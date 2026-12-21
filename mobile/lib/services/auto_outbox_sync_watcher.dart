@@ -35,9 +35,17 @@ class AutoOutboxSyncWatcher {
   /// Returns number of records pushed.
   static Future<int> Function()? _pushFn;
 
+  /// Flush عند عودة الاتصال — يتجاوز backoff صراحةً فلا ينتظر
+  /// المعلّق انقضاء تأخير فشل سابق بعد شفاء الشبكة.
+  static Future<int> Function()? _flushFn;
+
   /// Sets the push function (call in main.dart after sync manager init).
   static set pushFunction(Future<int> Function() fn) {
     _pushFn = fn;
+  }
+
+  static set flushFunction(Future<int> Function() fn) {
+    _flushFn = fn;
   }
 
   /// Starts watching the outbox + connectivity.
@@ -79,7 +87,7 @@ class AutoOutboxSyncWatcher {
       if (_isOnline && !wasOnline) {
         // Just came back online → flush pending outbox
         dlog('🌐 AutoSync: back online → flushing outbox');
-        _schedulePush();
+        _schedulePush(force: true);
       } else if (!_isOnline && wasOnline) {
         dlog('📴 AutoSync: went offline → push paused');
       }
@@ -108,12 +116,15 @@ class AutoOutboxSyncWatcher {
     );
   }
 
-  void _schedulePush() {
+  void _schedulePush({bool force = false}) {
     _debounceTimer?.cancel();
-    _debounceTimer = Timer(SyncConstants.outboxDebounceWindow, _doPush);
+    _debounceTimer = Timer(
+      SyncConstants.outboxDebounceWindow,
+      () => _doPush(force: force),
+    );
   }
 
-  Future<void> _doPush() async {
+  Future<void> _doPush({bool force = false}) async {
     // ✅ Offline check: don't attempt push if no internet
     if (!_isOnline) {
       dlog('📴 AutoSync: offline — push deferred (outbox retains entries)');
@@ -136,7 +147,7 @@ class AutoOutboxSyncWatcher {
 
     _pushing = true;
     try {
-      final fn = _pushFn;
+      final fn = force ? (_flushFn ?? _pushFn) : _pushFn;
       if (fn == null) return;
       final result = await fn();
       if (result > 0) {

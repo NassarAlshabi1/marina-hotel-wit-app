@@ -161,6 +161,7 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
             serverId: existing.serverId,
             payload: payload,
             clientTs: now,
+            basePayload: existing.toJson(),
           );
         }
       }
@@ -210,6 +211,7 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: {'is_read': 1},
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows > 0;
@@ -258,6 +260,7 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: {'is_read': 0},
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows > 0;
@@ -306,6 +309,7 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: {}, // Payload often empty for delete, or ID only
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows > 0;

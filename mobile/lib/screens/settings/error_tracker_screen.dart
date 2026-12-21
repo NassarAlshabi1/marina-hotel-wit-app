@@ -16,6 +16,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../components/app_scaffold.dart';
 import '../../services/appwrite_logger.dart';
 import '../../services/logging/log_models.dart';
+import '../../services/sync/sync_closure_policy.dart';
 
 /// نوع الخطأ للفلترة
 enum ErrorCategory {
@@ -50,9 +51,16 @@ class TrackedError {
     this.statusCode,
     this.retryAfter,
     this.stackTrace,
+    this.repeatCount = 1,
+    this.firstTimestamp,
   });
 
+  /// آخر وقت حدوث (يتجدد مع كل تكرار).
   final DateTime timestamp;
+
+  /// عدد مرات تكرار هذا الخطأ المجمَّع وأول وقت له.
+  final int repeatCount;
+  final DateTime? firstTimestamp;
   final ErrorCategory category;
   final LogLevel severity;
   final String title;
@@ -73,6 +81,12 @@ class TrackedError {
     buffer.writeln('🔍 ${severity.name.toUpperCase()} — ${category.label}');
     buffer.writeln('📅 الوقت: $formattedTime');
     buffer.writeln('🏷️ العنوان: $title');
+    if (repeatCount > 1) {
+      buffer.writeln(
+        '🔁 تكرر $repeatCount مرة'
+        '${firstTimestamp == null ? '' : ' منذ ${DateFormat('yyyy-MM-dd HH:mm:ss').format(firstTimestamp!)}'}',
+      );
+    }
     if (statusCode != null) buffer.writeln('📡 HTTP: $statusCode');
     if (source != null) buffer.writeln('📂 المصدر: $source');
     if (retryAfter != null) {
@@ -98,14 +112,55 @@ class ErrorTrackerStore {
   static final ErrorTrackerStore instance = ErrorTrackerStore._();
 
   final List<TrackedError> _errors = [];
-  final int _maxErrors = 500;
 
   List<TrackedError> get errors => List.unmodifiable(_errors);
 
+  /// ✅ تجميع المتكرر (تكافؤ Kotlin SyncErrorHistoryPolicy):
+  /// DNS/مهلة/TLS المتكررة كل دورة سجل واحد بعدّاد وأول/آخر وقت
+  /// بدل عشرات الصفوف تطغى على خطأ حقيقي جديد. سقف 40 سجلاً
+  /// مميزاً، وانتهاء ما لم يتكرر خلال 14 يوماً.
   void addError(TrackedError error) {
-    _errors.insert(0, error); // الأحدث أولاً
-    if (_errors.length > _maxErrors) {
-      _errors.removeRange(_maxErrors, _errors.length);
+    final now = error.timestamp;
+    _errors.removeWhere(
+      (e) => now.difference(e.timestamp) > syncErrorRetention,
+    );
+    final key = syncErrorGroupKey(
+      title: error.title,
+      message: error.message,
+      source: error.source,
+    );
+    final existingIndex = _errors.indexWhere(
+      (e) =>
+          syncErrorGroupKey(
+            title: e.title,
+            message: e.message,
+            source: e.source,
+          ) ==
+          key,
+    );
+    if (existingIndex >= 0) {
+      final existing = _errors.removeAt(existingIndex);
+      _errors.insert(
+        0,
+        TrackedError(
+          timestamp: now,
+          category: error.category,
+          severity: error.severity,
+          title: error.title,
+          message: error.message,
+          source: error.source,
+          statusCode: error.statusCode,
+          retryAfter: error.retryAfter,
+          stackTrace: error.stackTrace,
+          repeatCount: existing.repeatCount + 1,
+          firstTimestamp: existing.firstTimestamp ?? existing.timestamp,
+        ),
+      );
+    } else {
+      _errors.insert(0, error); // الأحدث أولاً
+    }
+    if (_errors.length > syncErrorMaxRecords) {
+      _errors.removeRange(syncErrorMaxRecords, _errors.length);
     }
   }
 

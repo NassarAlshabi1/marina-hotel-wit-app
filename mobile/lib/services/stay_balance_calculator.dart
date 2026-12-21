@@ -214,11 +214,15 @@ class StayBalanceCalculator {
   /// [booking] - بيانات الحجز من قاعدة البيانات
   /// [roomRate] - سعر الليلة الفعلي (من جدول الغرف)
   /// [priceAdjustments] - تعديلات الأسعار النشطة (من booking_price_adjustments)
-  /// [now] - الوقت الحالي (للاختبار، يُستخدم DateTime.now() تلقائياً)
+  /// [storedNightBaseRates] - baseRate المخزّن في دفتر الليالي لكل
+  /// يوم فندقي: الليالي المنقضية تُسعَّر به (سعر غرفتها الأصلية قبل
+  /// النقل/تغيير السعر)، والجارية/القادمة بـ [roomRate].
+  /// [now] - لحظة الحساب الموحدة (توقيت الفندق).
   static StayBalanceResult calculate(
     Booking booking, {
     double? roomRate,
     List<BookingPriceAdjustment>? priceAdjustments,
+    Map<String, double>? storedNightBaseRates,
     DateTime? now,
   }) {
     // لحظة الحساب الموحدة بتوقيت الفندق — لا ساعة الجهاز أبداً (عقد refactor).
@@ -305,6 +309,69 @@ class StayBalanceCalculator {
             distributionEnd: distributionEnd,
           );
 
+    // ─── تقسيم الإقامة عند النقل/تغيير السعر (قرار المالك) ───
+    // الليالي المنقضية بسعرها المخزّن، والجارية/القادمة بسعر الغرفة
+    // الحالية. لا يُستخدم المخزّن حين اشتُق السعر من متوسط المستحق.
+    final currentHotelDayKey = HotelTimeEngine.getHotelDayKey(
+      dateTime: moment,
+    );
+    double baseRateForNight(String key) {
+      if (!baseRateIncludesAdjustments &&
+          key.compareTo(currentHotelDayKey) < 0) {
+        final stored = storedNightBaseRates?[key];
+        if (stored != null && stored > 0) {
+          return stored.truncateToDouble();
+        }
+      }
+      return baseRate;
+    }
+
+    // الخصم الإداري القديم كما يطبّقه المحرك: الليلي من تاريخ بدايته،
+    // والكلي مجمّد موزعاً على الليالي المقضية (أرضيته ريال/ليلة عند
+    // الإدخال؛ هنا يُحسب كما هو ويُعلن الشذوذ إن صفّر ليلة).
+    final effectiveStayEnd =
+        recordedCheckout != null && !recordedCheckout.isAfter(moment)
+        ? recordedCheckout
+        : moment;
+    final actualNightsSpent = Time.nightsWithCutoff(
+      checkin,
+      checkout: effectiveStayEnd,
+    );
+    final legacyDiscount = baseRateIncludesAdjustments
+        ? 0
+        : booking.discount.truncate();
+    final legacyStart = booking.discountStartDate == null
+        ? null
+        : DateTime.tryParse(booking.discountStartDate!);
+    final legacyStartKey = legacyStart == null
+        ? null
+        : HotelTimeEngine.getHotelDayKey(dateTime: legacyStart);
+    final distributionEndKey = Time.dateToString(distributionEnd);
+
+    double legacyDiscountForNight(String key, String firstKey) {
+      if (legacyDiscount <= 0) {
+        return 0;
+      }
+      if (booking.discountType == 'total') {
+        if (key.compareTo(distributionEndKey) > 0 || actualNightsSpent <= 0) {
+          return 0;
+        }
+        final index = DateTime.parse(
+          key,
+        ).difference(DateTime.parse(firstKey)).inDays;
+        if (index < 0 || index >= actualNightsSpent) {
+          return 0;
+        }
+        final basePart = legacyDiscount ~/ actualNightsSpent;
+        final remainder = legacyDiscount % actualNightsSpent;
+        return (basePart + (index < remainder ? 1 : 0)).toDouble();
+      }
+      if (legacyStartKey != null && key.compareTo(legacyStartKey) < 0) {
+        return 0;
+      }
+      return legacyDiscount.toDouble();
+    }
+
     // ─── حساب بداية يوم الفندق الأول (قاعدة 14:01) ───
     final hotelDay = HotelTimeEngine.getHotelDay(checkin);
     final firstHotelDay = HotelTimezone.atHotelTime(
@@ -314,6 +381,17 @@ class StayBalanceCalculator {
       HotelTimeEngine.boundaryHour,
       HotelTimeEngine.boundaryMinute,
     );
+    final firstHotelDayKey = Time.dateToString(firstHotelDay);
+
+    double nightRateFor(String key) {
+      final nightBase = baseRateForNight(key);
+      final adjustment =
+          (adjMap[key] ?? 0.0) - legacyDiscountForNight(key, firstHotelDayKey);
+      final capBase = nightBase > baseRate ? nightBase : baseRate;
+      return (nightBase + adjustment)
+          .clamp(0.0, capBase > 0 ? capBase * 3 : 0)
+          .toDouble();
+    }
 
     // ─── محاكاة يوم بيوم لحساب الليالي المغطاة ───
     final coveredDates = <DateTime>[];
@@ -329,10 +407,7 @@ class StayBalanceCalculator {
     String? anomalyReason;
     for (int i = 0; i < 3650; i++) {
       final key = Time.dateToString(currentNight);
-      final adjustment = adjMap[key] ?? 0.0;
-      final effectiveRate = (baseRate + adjustment)
-          .clamp(0.0, baseRate > 0 ? baseRate * 3 : 0)
-          .toDouble();
+      final effectiveRate = nightRateFor(key);
       final effectiveRateMinor = toMinor(effectiveRate);
 
       if (effectiveRateMinor <= 0) {
@@ -361,24 +436,13 @@ class StayBalanceCalculator {
 
     // ─── حساب تكلفة الأيام المقضية فعلياً ───
     // موعد المغادرة المخطط لا يوقف التراكم؛ وحده actualCheckout المسجل
-    // يحدد نهاية الإقامة. وإذا كان وقت الخروج مسجلاً في المستقبل نستخدم الآن.
-    final effectiveStayEnd =
-        recordedCheckout != null && !recordedCheckout.isAfter(moment)
-        ? recordedCheckout
-        : moment;
-    final actualNightsSpent = Time.nightsWithCutoff(
-      checkin,
-      checkout: effectiveStayEnd,
-    );
+    // يحدد نهاية الإقامة (effectiveStayEnd/actualNightsSpent أعلاه).
 
     int consumedCostMinor = 0;
     DateTime consumedNight = firstHotelDay;
     for (int i = 0; i < actualNightsSpent && i < 3650; i++) {
       final key = Time.dateToString(consumedNight);
-      final adjustment = adjMap[key] ?? 0.0;
-      final nightRate = (baseRate + adjustment)
-          .clamp(0.0, baseRate > 0 ? baseRate * 3 : 0)
-          .toDouble();
+      final nightRate = nightRateFor(key);
       // ✅ قاعدة «لا ليالٍ مجانية»: ليلة مقضية فعلياً بسعر صفري تُضاف
       // بتكلفة صادقة (مجموع الأسعار = 0) لكنها تُعلن كشذوذ ولا تمر بصمت.
       if (toMinor(nightRate) <= 0) {
@@ -552,9 +616,23 @@ class StayBalanceCalculator {
         final rangeStart = effDateOnly.isBefore(checkinDateOnly)
             ? checkinDateOnly
             : effDateOnly;
-        final rangeEnd = (adjEnd != null && adjEnd.isBefore(distributionEnd))
-            ? adjEnd
-            : distributionEnd;
+        // التوزيع على النطاق المخطط: نهاية محددة مستقبلية تُكمل
+        // النطاق، وبداية مستقبلية بلا نهاية تمتد للمغادرة المخططة.
+        final manualDay = manualCheckout == null
+            ? null
+            : DateTime.parse(
+                HotelTimeEngine.getHotelDayKey(dateTime: manualCheckout),
+              );
+        final DateTime rangeEnd;
+        if (adjEnd != null) {
+          rangeEnd = adjEnd;
+        } else if (rangeStart.isAfter(distributionEnd) &&
+            manualDay != null &&
+            manualDay.isAfter(rangeStart)) {
+          rangeEnd = manualDay;
+        } else {
+          rangeEnd = distributionEnd;
+        }
         int nightsInRange = rangeEnd.difference(rangeStart).inDays + 1;
         if (nightsInRange <= 0) {
           // التعديل خارج نطاق الإقامة — لا ليلة واحدة من الإقامة يتأثر به

@@ -6,8 +6,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
 import '../../components/app_scaffold.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
+import '../../services/payment_void_service.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/manual_sync_trigger.dart';
@@ -180,9 +182,12 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
           );
         }
 
-        final totalAmount = payments.fold<double>(
+        // المعلّقة تظهر موسومة للحسم اليدوي لكنها لا تدخل الإجمالي
+        // ولا العدد (قرار المالك) — ليست مالاً محتسباً بعد.
+        final counted = payments.where((p) => !p.isPendingBalance).toList();
+        final totalAmount = counted.fold<double>(
           0,
-          (sum, payment) => sum + payment.amount,
+          (sum, payment) => sum + payment.amount.truncateToDouble(),
         );
 
         return Column(
@@ -214,7 +219,7 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'عدد المدفوعات: ${payments.length}',
+                    'عدد المدفوعات: ${counted.length}',
                     style: const TextStyle(color: Colors.white70, fontSize: 14),
                   ),
                 ],
@@ -339,12 +344,14 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                               ],
                             ],
                           ),
-                          trailing: payment.roomNumber != null
-                              ? Chip(
-                                  label: Text(payment.roomNumber!),
-                                  backgroundColor: Colors.blue.shade50,
-                                )
-                              : null,
+                          trailing: payment.isPendingBalance
+                              ? _pendingActions(payment)
+                              : (payment.roomNumber != null
+                                    ? Chip(
+                                        label: Text(payment.roomNumber!),
+                                        backgroundColor: Colors.blue.shade50,
+                                      )
+                                    : null),
                           onTap: () => _showPaymentDetails(payment),
                         ),
                       ),
@@ -356,6 +363,71 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
           ],
         );
       },
+    );
+  }
+
+  /// حسم فردي للمعلّقة بصلاحية payments.void: تأكيد مدفوعة أو
+  /// إلغاء نهائي — باستثناء قاعدة اليوم الحالي (قرار مستقل).
+  Widget _pendingActions(Payment payment) {
+    final canResolve =
+        ref.watch(authProvider).currentUser?.canVoidPayments ?? false;
+    if (!canResolve) {
+      return const Chip(
+        label: Text('معلّقة — بانتظار الحسم'),
+        backgroundColor: Colors.orange,
+      );
+    }
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const Chip(
+          label: Text('معلّقة'),
+          backgroundColor: Colors.orange,
+        ),
+        IconButton(
+          icon: const Icon(Icons.check_circle, color: Colors.green),
+          tooltip: 'تأكيد مدفوعة',
+          onPressed: () => unawaited(_confirmPending(payment)),
+        ),
+        IconButton(
+          icon: const Icon(Icons.cancel, color: Colors.red),
+          tooltip: 'إلغاء المعلّقة',
+          onPressed: () => unawaited(_voidPending(payment)),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _confirmPending(Payment payment) async {
+    final user = ref.read(authProvider).currentUser;
+    final ok = await PaymentVoidService(ref.read(databaseProvider))
+        .confirmPendingBalance(
+          paymentUuid: payment.localUuid,
+          authorized: user?.canVoidPayments ?? false,
+        );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok ? 'تم تأكيد الدفعة المعلّقة مدفوعة' : 'تعذر حسم الدفعة المعلّقة',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _voidPending(Payment payment) async {
+    final user = ref.read(authProvider).currentUser;
+    if (!(user?.canVoidPayments ?? false)) return;
+    final ok = await PaymentVoidService(ref.read(databaseProvider)).voidPayment(
+      paymentUuid: payment.localUuid,
+      voidReason: 'إلغاء دفعة معلّقة عند الحسم اليدوي',
+      voidedBy: user!.username,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(ok ? 'تم إلغاء الدفعة المعلّقة' : 'تعذر إلغاء الدفعة'),
+      ),
     );
   }
 

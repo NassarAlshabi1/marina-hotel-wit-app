@@ -637,7 +637,6 @@ class EnhancedPdfUtils {
                     headers[columnIndex],
                     style: PdfTextStyles.tableHeader(fonts),
                     textAlign: getAlignment(columnIndex),
-                    maxLines: 2,
                   ),
                 );
               }),
@@ -668,8 +667,6 @@ class EnhancedPdfUtils {
                       value,
                       style: PdfTextStyles.tableCell(fonts),
                       textAlign: getAlignment(columnIndex),
-                      maxLines: 2,
-                      overflow: pw.TextOverflow.clip,
                     ),
                   );
                 }),

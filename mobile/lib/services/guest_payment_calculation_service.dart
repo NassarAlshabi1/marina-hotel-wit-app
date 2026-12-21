@@ -214,31 +214,68 @@ class GuestPaymentCalculationService {
             : (night.nightlyRate > 0 ? night.nightlyRate : nightlyRate);
         return sum + rate;
       });
-      // الخصم الإجمالي لا يُخزّن على مستوى الليلة؛ نوزعه نسبياً على
-      // الفترة المستهلكة حتى لا يظهر في هذا التقرير رصيد أعلى من المحرك.
+      // الخصم الإجمالي لا يُخزّن على مستوى الليلة.
       if (booking.discountType == 'total' &&
           booking.discount > 0 &&
           totalPlannedDays > 0) {
-        final allocatedDiscount =
-            booking.discount *
-            (actualDaysSpent / totalPlannedDays).clamp(0.0, 1.0);
-        costSoFar = (costSoFar - allocatedDiscount).clamp(0.0, costSoFar);
+        // الخصم الكلي مجمّد كاملاً لا نسبياً، بأرضية ريال/ليلة.
+        final floorCost = costSoFar < actualDaysSpent
+            ? costSoFar
+            : actualDaysSpent.toDouble();
+        costSoFar = (costSoFar - booking.discount.truncate())
+            .clamp(floorCost, costSoFar)
+            .toDouble();
       }
     } else {
-      // توافق مع الحجوزات القديمة التي لا تحتوي على سجلات ليالي.
-      costSoFar = actualDaysSpent * nightlyRate;
+      // احتياط جزئي/قديم: المنقضية الموجودة بسعرها المخزّن، والجارية/
+      // المفقودة بسعر الغرفة الحالية — لا إعادة تسعير الماضي بالجديد.
+      final storedByKey = {
+        for (final night in storedNights) night.hotelDayKey: night,
+      };
+      final currentHotelDayKey = HotelTimeEngine.getHotelDayKey(
+        dateTime: moment,
+      );
+      final firstHotelDay = HotelTimeEngine.getHotelDay(checkin);
+      final discountStart = booking.discountStartDate == null
+          ? null
+          : DateTime.tryParse(booking.discountStartDate!);
+      final discountStartKey = discountStart == null
+          ? null
+          : HotelTimeEngine.getHotelDayKey(dateTime: discountStart);
+      var fallbackCost = 0.0;
+      var fallbackDiscountedNights = 0;
+      for (var i = 0; i < actualDaysSpent; i++) {
+        final key = Time.dateToString(firstHotelDay.add(Duration(days: i)));
+        final stored = storedByKey[key];
+        if (stored != null && key.compareTo(currentHotelDayKey) < 0) {
+          fallbackCost += stored.finalRate > 0
+              ? stored.finalRate.truncateToDouble()
+              : (stored.nightlyRate > 0
+                    ? stored.nightlyRate.truncateToDouble()
+                    : nightlyRate.truncateToDouble());
+        } else {
+          fallbackCost += nightlyRate.truncateToDouble();
+          if (booking.discountType == 'per_night' &&
+              booking.discount > 0 &&
+              (discountStartKey == null ||
+                  key.compareTo(discountStartKey) >= 0)) {
+            fallbackDiscountedNights++;
+          }
+        }
+      }
+      costSoFar = fallbackCost;
       if (booking.discountType == 'per_night' && booking.discount > 0) {
-        costSoFar = (costSoFar - booking.discount * actualDaysSpent).clamp(
-          0.0,
-          costSoFar,
-        );
-      } else if (booking.discountType == 'total' &&
-          booking.discount > 0 &&
-          totalPlannedDays > 0) {
-        final allocatedDiscount =
-            booking.discount *
-            (actualDaysSpent / totalPlannedDays).clamp(0.0, 1.0);
-        costSoFar = (costSoFar - allocatedDiscount).clamp(0.0, costSoFar);
+        costSoFar =
+            (costSoFar - booking.discount.truncate() * fallbackDiscountedNights)
+                .clamp(0.0, costSoFar)
+                .toDouble();
+      } else if (booking.discountType == 'total' && booking.discount > 0) {
+        final floorCost = costSoFar < actualDaysSpent
+            ? costSoFar
+            : actualDaysSpent.toDouble();
+        costSoFar = (costSoFar - booking.discount.truncate())
+            .clamp(floorCost, costSoFar)
+            .toDouble();
       }
     }
 

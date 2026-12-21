@@ -8,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/auth_provider.dart';
 import '../services/blacklist_alert_service.dart';
+import '../services/blacklist_name_matcher.dart';
 
 /// بانر تحذيري يظهر على الشاشة الرئيسية عند وجود نزلاء مطابقين
 /// للقائمة السوداء
@@ -145,6 +147,12 @@ class _BlacklistBannerState extends ConsumerState<_BlacklistBanner> {
                     children: alerts.map((alert) {
                       return _AlertCard(
                         alert: alert,
+                        canSeeSensitive:
+                            ref
+                                .watch(authProvider)
+                                .currentUser
+                                ?.canManageRecords ??
+                            false,
                         onDismiss: () {
                           ref
                               .read(blacklistAlertServiceProvider)
@@ -164,9 +172,18 @@ class _BlacklistBannerState extends ConsumerState<_BlacklistBanner> {
 }
 
 class _AlertCard extends StatelessWidget {
-  const _AlertCard({required this.alert, required this.onDismiss});
+  const _AlertCard({
+    required this.alert,
+    required this.onDismiss,
+    required this.canSeeSensitive,
+  });
   final BlacklistAlert alert;
   final VoidCallback onDismiss;
+
+  /// هوية/هاتف/سبب/ملاحظات للمدير/المشرف فقط.
+  final bool canSeeSensitive;
+
+  String _mask(String v) => canSeeSensitive ? v : '••••••';
 
   @override
   Widget build(BuildContext context) {
@@ -224,22 +241,28 @@ class _AlertCard extends StatelessWidget {
               label: 'الاسم في القائمة',
               value: alert.blacklistEntry.name,
             ),
+            _InfoRow(
+              icon: Icons.warning_amber,
+              label: 'المستوى',
+              value:
+                  '${alert.level.label} — التشابه ليس إثباتًا للهوية',
+            ),
             if (alert.blacklistEntry.nationalId != null)
               _InfoRow(
                 icon: Icons.badge,
                 label: 'رقم الهوية',
-                value: alert.blacklistEntry.nationalId!,
+                value: _mask(alert.blacklistEntry.nationalId!),
               ),
             if (alert.blacklistEntry.phone != null)
               _InfoRow(
                 icon: Icons.phone,
                 label: 'الهاتف',
-                value: alert.blacklistEntry.phone!,
+                value: _mask(alert.blacklistEntry.phone!),
               ),
             _InfoRow(
               icon: Icons.report,
               label: 'السبب',
-              value: alert.reasonText,
+              value: _mask(alert.reasonText),
               valueColor: Colors.yellow.shade200,
             ),
             if (alert.blacklistEntry.notes != null &&
@@ -247,7 +270,7 @@ class _AlertCard extends StatelessWidget {
               _InfoRow(
                 icon: Icons.note,
                 label: 'ملاحظات',
-                value: alert.blacklistEntry.notes!,
+                value: _mask(alert.blacklistEntry.notes!),
               ),
             const SizedBox(height: 8),
             // أزرار

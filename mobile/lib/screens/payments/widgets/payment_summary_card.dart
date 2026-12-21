@@ -38,6 +38,7 @@ class PaymentSummaryCard extends StatelessWidget {
     this.actualNightsDynamic = 0,
     this.todayPaidAmount = 0,
     this.onAddBalancePayment,
+    this.storedNightBaseRates,
   });
 
   final BookingPaymentSummary summary;
@@ -64,6 +65,7 @@ class PaymentSummaryCard extends StatelessWidget {
   final int actualNightsDynamic;
   final double todayPaidAmount;
   final VoidCallback? onAddBalancePayment;
+  final Map<String, double>? storedNightBaseRates;
 
   @override
   Widget build(BuildContext context) {
@@ -207,6 +209,7 @@ class PaymentSummaryCard extends StatelessWidget {
                     liveBooking ?? booking,
                     roomRate: roomRate,
                     priceAdjustments: priceAdjustments,
+                    storedNightBaseRates: storedNightBaseRates,
                   );
                   if (!balanceResult.hasPayments) {
                     return const SizedBox.shrink();
@@ -370,7 +373,7 @@ class PaymentSummaryCard extends StatelessWidget {
               style: TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
             ),
             Text(
-              '${summary.paidPercentage.toStringAsFixed(1)}%',
+              '${summary.paidPercentage.round()}%',
               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 9),
             ),
           ],
@@ -403,7 +406,11 @@ class PaymentSummaryCard extends StatelessWidget {
         ),
         const SizedBox(width: 3),
         Expanded(
-          child: _amountChip('المتبقي', summary.remainingAmount, Colors.red),
+          child: _amountChip(
+            summary.remainingAmount < 0 ? 'رصيد دائن للنزيل' : 'المتبقي',
+            summary.remainingAmount,
+            summary.remainingAmount < 0 ? Colors.green : Colors.red,
+          ),
         ),
         const SizedBox(width: 3),
         Expanded(

@@ -205,6 +205,14 @@ class Env {
   /// المدمج المحجوب وبعد أي نطاق مخصص يضبطه المستخدم.
   /// --dart-define=CLOUDFLARE_RELAY_URL=… يتجاوزه، والقيمة الفارغة تعطّله.
 
+  /// النطاق المخصّص المدمج (مطابقة Kotlin 1.0.0.253): يُجرَّب أولًا،
+  /// وعند انتهائه أو تعثّره يدوّر التطبيق تلقائيًا إلى الجسر ثم
+  /// workers.dev فيعمل كالسابق دون تدخل.
+  static const String cloudflareCustomDomainUrl = String.fromEnvironment(
+    'CLOUDFLARE_CUSTOM_DOMAIN_URL',
+    defaultValue: 'https://api.adenmarina.dpdns.org',
+  );
+
   static const String cloudflareRelayUrl = String.fromEnvironment(
     'CLOUDFLARE_RELAY_URL',
     defaultValue: 'https://marina-hotel-api-relay.pages.dev',

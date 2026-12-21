@@ -63,8 +63,10 @@ class ActionsTab extends ConsumerWidget {
               : booking.actualCheckout!)
         : null;
 
-    final canVoidPayments =
-        ref.watch(authProvider).currentUser?.canVoidPayments ?? false;
+    final currentUser = ref.watch(authProvider).currentUser;
+    final canVoidPayments = currentUser?.canVoidPayments ?? false;
+    // تسجيل مغادرة ببوابة bookings.checkout — إخفاء لا تعطيل.
+    final canCheckoutBookings = currentUser?.canCheckoutBookings ?? false;
 
     final actions = <Widget>[
       _buildActionCard(
@@ -81,7 +83,7 @@ class ActionsTab extends ConsumerWidget {
         Colors.purple,
         onShowPaymentHistory,
       ),
-      if (canCheckOut) ...[
+      if (canCheckOut && canCheckoutBookings) ...[
         _buildActionCard(
           'تسجيل المغادرة',
           summary.isFullyPaid
@@ -98,7 +100,7 @@ class ActionsTab extends ConsumerWidget {
           Colors.amber.shade700,
           () => onShowEarlyCheckout(summary),
         ),
-      ] else
+      ] else if (!canCheckOut)
         _buildActionCard(
           'تمت المغادرة',
           checkoutDateLabel != null
@@ -127,7 +129,9 @@ class ActionsTab extends ConsumerWidget {
 
     final hasRemainingBalance = summary.remainingAmount > 0;
     final hasUnsettledDebt = debtAmount > 0 && unsettledDebts.isNotEmpty;
-    final isAdmin = ref.watch(authProvider).currentUser?.isAdmin ?? false;
+    // خصم مبلغ ببوابة payments.discount — إخفاء كامل لغير المخوّل.
+    final canDiscountPayments =
+        ref.watch(authProvider).currentUser?.canDiscountPayments ?? false;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(10),
@@ -208,7 +212,7 @@ class ActionsTab extends ConsumerWidget {
                       ),
                     ),
                   ),
-                if (isAdmin) ...[
+                if (canDiscountPayments) ...[
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.only(left: 4),
@@ -224,40 +228,6 @@ class ActionsTab extends ConsumerWidget {
                         ),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.green.shade600,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 6),
-                          minimumSize: const Size(0, 32),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ] else ...[
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.only(left: 4),
-                      child: ElevatedButton.icon(
-                        onPressed: () {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('⚠️ صلاحية الخصم متاحة للمدير فقط'),
-                              backgroundColor: Colors.red,
-                              duration: Duration(seconds: 2),
-                            ),
-                          );
-                        },
-                        icon: const Icon(Icons.lock_outline, size: 14),
-                        label: const Text(
-                          'خصم (مقيد)',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: Colors.grey.shade400,
                           foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(vertical: 6),
                           minimumSize: const Size(0, 32),

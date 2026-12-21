@@ -6,10 +6,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../services/repositories/employees_repository.dart';
 import '../../services/salary_entitlement_service.dart';
+import '../../services/salary_expense_service.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
@@ -529,7 +531,11 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                     ),
                   ),
                 ),
-                if (isActive) ...[
+                // سحب ببوابة employees.withdraw — إخفاء لغير المخوّل.
+                if (isActive &&
+                    (ref.watch(authProvider).currentUser
+                            ?.canWithdrawEmployee ??
+                        false)) ...[
                   const SizedBox(width: 8),
                   Expanded(
                     child: OutlinedButton.icon(
@@ -1381,6 +1387,18 @@ class SettingsEmployeesScreen extends ConsumerWidget {
     WidgetRef ref,
     Employee employee,
   ) {
+    if (!(ref.read(authProvider).currentUser?.canWithdrawEmployee ??
+        false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام',
+          ),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     final amountController = TextEditingController();
     final noteController = TextEditingController();
     String withdrawalType = 'سلفة';
@@ -1531,7 +1549,7 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                       prefixIcon: const Icon(Icons.attach_money),
                     ),
                     keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                      decimal: false,
                     ),
                     inputFormatters: const [englishIntegerInputFormatter],
                   ),
@@ -1612,8 +1630,6 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                   }
 
                   try {
-                    final repo = ref.read(salaryWithdrawalsRepoProvider);
-                    final expensesRepo = ref.read(expensesRepoProvider);
                     // ✅ إصلاح: استخدام selectedDate (اليوم الفندقي) بدلاً من DateTime.now()
                     final dateStr =
                         '${selectedDate.year}-${selectedDate.month.toString().padLeft(2, '0')}-${selectedDate.day.toString().padLeft(2, '0')}';
@@ -1644,31 +1660,22 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                     final expenseType = withdrawalType == 'أخرى'
                         ? 'سحب راتب'
                         : withdrawalType;
-                    final expenseId = await expensesRepo.create(
-                      expenseType: expenseType,
-                      relatedId: employee.id,
-                      description: note,
-                      amount: amount,
-                      date: dateStr,
-                      hotelDayKey: hotelDayKey,
-                      employeeUuid: employee.localUuid,
-                    );
-
-                    await repo.createFromExpense(
-                      expenseId: expenseId,
-                      employeeId: employee.id,
-                      // اتفاق saveFromExpense: reason = exp_<expenseId> —
-                      // تقرير المصروفات يطابق المصروف عبر expense_id
-                      // فلا يُعرض السحب مكرراً
-                      reason: 'exp_$expenseId',
-                      amount: amount,
-                      date: dateStr,
-                      hotelDayKey: hotelDayKey,
-                      withdrawalType: withdrawalType,
-                      description: note.isNotEmpty ? note : null,
-                      // المصروف أرسل الإشعار بالفعل — منع الازدواج
-                      notify: false,
-                    );
+                    // إنشاء ذري: المصروف ومرآة السحب وoutbox في
+                    // معاملة واحدة — فشل أي طرف يلغي الكل، فلا مصروف
+                    // يتيم يُخصم بلا سحب ولا سحب بلا مصروف.
+                    await ref
+                        .read(salaryExpenseServiceProvider)
+                        .saveSalaryExpense(
+                          SalaryExpenseDraft(
+                            expenseType: expenseType,
+                            amount: amount.truncateToDouble(),
+                            date: dateStr,
+                            hotelDayKey: hotelDayKey,
+                            description: note,
+                            isSalaryFamily: true,
+                            employeeUuid: employee.localUuid,
+                          ),
+                        );
 
                     if (ctx.mounted) {
                       Navigator.pop(ctx);

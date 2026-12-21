@@ -484,7 +484,15 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
           if (syncManager.token == null) {
             await syncManager.initialize(database: DatabaseManager.instance);
           }
-          return syncManager.pushLocalChanges();
+          // تلقائي: يحترم backoff الأسّي بعد فشل عابر.
+          return syncManager.pushLocalChanges(forceRetry: false);
+        };
+        AutoOutboxSyncWatcher.flushFunction = () async {
+          if (syncManager.token == null) {
+            await syncManager.initialize(database: DatabaseManager.instance);
+          }
+          // عودة الاتصال: رفع المعلّق فوراً بلا انتظار backoff.
+          return syncManager.pushLocalChanges(forceRetry: true);
         };
         unawaited(
           AutoOutboxSyncWatcher.instance.start(DatabaseManager.instance),

@@ -10,10 +10,12 @@ import 'package:intl/intl.dart';
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/appwrite_providers.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/english_digits_input_formatter.dart';
+import '../../utils/hotel_timezone.dart';
 import '../../utils/time.dart';
 import 'create_debt_from_booking.dart';
 
@@ -588,7 +590,10 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
             // أزرار الإجراءات — مدمجة وصغيرة
             Row(
               children: [
-                if (!isSettled) ...[
+                // سداد ببوابة debts.settle — إخفاء لغير المخوّل.
+                if (!isSettled &&
+                    (ref.watch(authProvider).currentUser?.canSettleDebts ??
+                        false)) ...[
                   // ✅ زر سداد كامل (مسدد بالكامل)
                   Expanded(
                     child: ElevatedButton.icon(
@@ -775,10 +780,13 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                   color: Colors.green,
                 ),
                 title: const Text('دين يدوي'),
-                subtitle: const Text('أدخل تفاصيل الدين يدوياً'),
+                subtitle: const Text(
+                  'لحجز نشط فقط وبسقف متبقيه غير المغطى',
+                ),
                 onTap: () {
                   Navigator.pop(context);
-                  unawaited(_openDebtForm(context));
+                  // لا دين يدوي بلا حجز: المسار الوحيد حجز نشط بسقف.
+                  unawaited(_createDebtFromBooking());
                 },
               ),
             ],
@@ -806,6 +814,15 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
   }
 
   Future<void> _markAsSettled(Debt debt) async {
+    if (!(ref.read(authProvider).currentUser?.canSettleDebts ?? false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('ليست لديك صلاحية سداد الدين — راجع مدير النظام'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     // ✅ المبلغ الذي يُسدّد الآن فعلياً هو المتبقي فقط (وليس الإجمالي) —
     // أي دفعات جزئية سابقة سُجّلت بالفعل كدفعات مستقلة عبر
     // [_showPartialPaymentDialog] فلا نكرر عدّها هنا
@@ -1069,9 +1086,20 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
   /// ويضيف الدفعة إلى سجل الدفعات المخزّن في note كـ JSON.
   /// مثال: دين 20,000 → دفع 5,000 في 1-1-2026 → دفع 4,000 في 10-2-2026.
   Future<void> _showPartialPaymentDialog(Debt debt) async {
+    if (!(ref.read(authProvider).currentUser?.canSettleDebts ?? false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('ليست لديك صلاحية سداد الدين — راجع مدير النظام'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     final amountController = TextEditingController();
-    // التاريخ الافتراضي = اليوم
-    DateTime selectedDate = DateTime.now();
+    // التاريخ الافتراضي = اليوم الفندقي (عدن لا منطقة الجهاز)
+    final hotelNow = HotelTimezone.now();
+    DateTime selectedDate = DateTime(hotelNow.year, hotelNow.month, hotelNow.day);
+    var selectedMethod = _kDebtPaymentMethods.first;
     final dateController = TextEditingController(
       text: DateFormat('yyyy-MM-dd').format(selectedDate),
     );
@@ -1123,7 +1151,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                     TextField(
                       controller: amountController,
                       keyboardType: const TextInputType.numberWithOptions(
-                        decimal: true,
+                        decimal: false,
                       ),
                       inputFormatters: const [englishIntegerInputFormatter],
                       decoration: const InputDecoration(
@@ -1136,6 +1164,39 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
                         ),
                         prefixIcon: Icon(Icons.attach_money, size: 18),
                       ),
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'طريقة الدفع:',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    DropdownButtonFormField<String>(
+                      initialValue: selectedMethod,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        border: OutlineInputBorder(),
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                      items: _kDebtPaymentMethods
+                          .map(
+                            (m) => DropdownMenuItem<String>(
+                              value: m,
+                              child: Text(m),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (value) {
+                        if (value != null) {
+                          setDialogState(() => selectedMethod = value);
+                        }
+                      },
                     ),
                     const SizedBox(height: 8),
                     const Text(
@@ -1217,7 +1278,9 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     if (confirmed != true) return;
 
     final amountStr = amountController.text.replaceAll(RegExp('[^0-9.]'), '');
-    final amount = double.tryParse(amountStr) ?? 0;
+    final amount = CurrencyFormatter.truncateAmount(
+      double.tryParse(amountStr) ?? 0,
+    );
     if (amount <= 0) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1229,7 +1292,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       return;
     }
 
-    if (amount > debt.remainingAmount) {
+    if (amount > CurrencyFormatter.truncateAmount(debt.remainingAmount)) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -1244,29 +1307,51 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
     try {
       final repo = ref.read(debtsRepoProvider);
-      final newPaidAmount = debt.paidAmount + amount;
-      final newRemaining = (debt.totalAmount - newPaidAmount)
+      final paymentsRepo = ref.read(paymentsRepoProvider);
+      final totalWhole = CurrencyFormatter.truncateAmount(debt.totalAmount);
+      final newPaidAmount =
+          CurrencyFormatter.truncateAmount(debt.paidAmount) + amount;
+      final newRemaining = (totalWhole - newPaidAmount)
           .clamp(0, double.infinity)
           .toDouble();
       final isSettled = newRemaining <= 0 ? 1 : 0;
+      final paymentDateStr = DateFormat('yyyy-MM-dd').format(selectedDate);
 
       // ✅ تحديث سجل الدفعات في note
       final payments = _parsePaymentHistory(debt);
       payments.add({
         'amount': amount,
-        'date': DateFormat('yyyy-MM-dd').format(selectedDate),
+        'date': paymentDateStr,
         'note': noteController.text.trim(),
       });
       final newNote = _buildPaymentHistoryNote(debt, payments);
 
-      await repo.update(
-        id: debt.id,
-        paidAmount: newPaidAmount,
-        remainingAmount: newRemaining,
-        isSettled: isSettled,
-        paymentDate: DateFormat('yyyy-MM-dd').format(selectedDate),
-        note: newNote,
-      );
+      // ذرياً: تحديث الدين + دفعة حقيقية مرتبطة بالدين تدخل الصندوق
+      // وتقارير اليوم الفندقي — فشل أي طرف يلغي الكل.
+      await repo.db.transaction(() async {
+        final updatedRows = await repo.update(
+          id: debt.id,
+          paidAmount: newPaidAmount,
+          remainingAmount: newRemaining,
+          isSettled: isSettled,
+          paymentDate: paymentDateStr,
+          note: newNote,
+        );
+        if (updatedRows != 1) {
+          throw StateError('تعذر تحديث سجل الدين');
+        }
+        await paymentsRepo.create(
+          amount: amount,
+          paymentDate: '${paymentDateStr}T14:01:00.000',
+          paymentMethod: selectedMethod,
+          revenueType: 'other',
+          bookingLocalId: debt.bookingLocalId,
+          notes:
+              'سداد جزئي دين — ${debt.guestName}'
+              '${noteController.text.trim().isEmpty ? '' : ' — ${noteController.text.trim()}'}',
+          linkedDebtUuid: debt.localUuid,
+        );
+      });
 
       markDataChanged();
 
@@ -1292,6 +1377,11 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
   }
 
   Future<void> _openDebtForm(BuildContext context, {Debt? existing}) async {
+    // الإنشاء اليدوي لحجز نشط فقط — النموذج الحر للتعديل فقط.
+    if (existing == null) {
+      await _createDebtFromBooking();
+      return;
+    }
     final guestNameCtrl = TextEditingController(
       text: existing?.guestName ?? '',
     );
@@ -1601,8 +1691,12 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       final checkoutDate = checkoutCtrl.text.trim().isEmpty
           ? Time.nowDateString()
           : checkoutCtrl.text.trim();
-      final totalAmount = CurrencyFormatter.parseAmount(totalCtrl.text) ?? 0;
-      final paidAmount = CurrencyFormatter.parseAmount(paidCtrl.text) ?? 0;
+      final totalAmount = CurrencyFormatter.truncateAmount(
+        CurrencyFormatter.parseAmount(totalCtrl.text) ?? 0,
+      );
+      final paidAmount = CurrencyFormatter.truncateAmount(
+        CurrencyFormatter.parseAmount(paidCtrl.text) ?? 0,
+      );
       final debtReason = debtReasonCtrl.text.trim();
       final pledge = pledgeCtrl.text.trim().isEmpty
           ? null

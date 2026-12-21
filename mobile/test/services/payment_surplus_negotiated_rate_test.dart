@@ -325,6 +325,8 @@ void main() {
           paymentUuid: (await payment).localUuid,
           voidReason: 'اختبار — إلغاء دفعة',
           voidedBy: 'اختبار',
+          // الإلغاء لليوم الفندقي الحالي فقط — لحظة الدفعة نفسها.
+          now: fourNightsLater,
         );
         expect(ok, isTrue);
 

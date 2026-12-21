@@ -1,4 +1,5 @@
 import '../../models/shift_note_adapter.dart' as adapter;
+import '../auth_local_store.dart';
 import '../daos/outbox_dao.dart';
 import '../daos/shift_notes_dao.dart';
 import '../local_db.dart';
@@ -64,8 +65,14 @@ class SimpleNotesRepository {
     );
   }
 
-  // وضع علامة مقروء/غير مقروء
-  Future<bool> markAsRead(String id) {
+  // إنجاز ملاحظة (تعليمها مقروءة) ببوابة notes.complete الصريح
+  // أو notes.update الفعلي أو المدير — حارس مستودع.
+  Future<bool> markAsRead(String id) async {
+    await AuthLocalStore().requireSessionPermission(
+      'notes',
+      'complete',
+      'ليست لديك صلاحية إنجاز ملاحظة — راجع مدير النظام',
+    );
     final intId = int.tryParse(id) ?? 0;
     return dao.markAsRead(intId);
   }

@@ -1022,7 +1022,20 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                                 // القاعدة لا يطابق عناصر القائمة فيظهر الحقل فارغاً
                                 // (عائلة خطأ حالة الموظف) — نضيفه ديناميكياً حفظاً
                                 // للبيانات بدل إسكات نوع المستخدم.
-                                ..._expenseTypes,
+                                // نوع «رواتب» يختفي عمّن لا يملك
+                                // employees.withdraw (إلا عرضاً
+                                // لمصروف راتب قائم — الحفظ يرفضه
+                                // الحارس عندها).
+                                ..._expenseTypes.where(
+                                  (t) =>
+                                      t != _salaryType ||
+                                      (ref
+                                              .read(authProvider)
+                                              .currentUser
+                                              ?.canWithdrawEmployee ??
+                                          false) ||
+                                      selectedType == _salaryType,
+                                ),
                                 if (!_isSalaryAction(selectedType) &&
                                     !_expenseTypes.contains(selectedType))
                                   selectedType,
@@ -1242,6 +1255,21 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       final trimmedDescription = description.text.trim();
       final trimmedDate = DateFormat('yyyy-MM-dd').format(selectedDate);
       final isSalaryExpense = selectedType == _salaryType;
+      if (isSalaryExpense &&
+          !(ref.read(authProvider).currentUser?.canWithdrawEmployee ??
+              false)) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام',
+              ),
+              backgroundColor: Colors.red,
+            ),
+          );
+        }
+        return;
+      }
       final isLoanRepaymentAction = dialogSalaryAction == _salaryRepayAction;
       // ✅ (2026-11-04) التسديد النقدي لا ينشئ مصروفاً — مرآة سالبة فقط
       // (نقد دخل الصندوق لا خرج) — §6.2 سحب مباشر.

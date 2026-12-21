@@ -146,7 +146,12 @@ void main() {
         db.employees,
       )..where((e) => e.id.equals(empId))).getSingle();
 
-      final ent = await service.calculateEmployeeEntitlement(emp);
+      // عند ذكرى الشهر بالضبط: 12 شهراً وتناسب جزئي صفر.
+      final now = DateTime.now();
+      final ent = await service.calculateEmployeeEntitlement(
+        emp,
+        now: DateTime(now.year, now.month),
+      );
       expect(ent.totalEntitlement, 12000);
       expect(ent.totalWithdrawals, 0);
       expect(ent.netEntitlement, 12000);

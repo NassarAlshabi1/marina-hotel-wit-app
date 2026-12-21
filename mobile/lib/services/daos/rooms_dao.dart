@@ -129,6 +129,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: _payloadFromRoom(comp, base: existing),
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;
@@ -167,6 +168,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: _payloadFromRoom(comp, base: existing),
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;
@@ -211,6 +213,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
             'last_modified': now,
           },
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;

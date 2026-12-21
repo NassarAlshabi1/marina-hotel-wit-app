@@ -543,7 +543,7 @@ class _SnapshotTile extends ConsumerWidget {
                                 '${CurrencyFormatter.formatAmount(w.forecast.inflow)} '
                                 '• فعلي '
                                 '${CurrencyFormatter.formatAmount(w.actual!.inflow)}'
-                                '${w.varianceNetPct == null ? '' : '  |  صافي الانحراف ${w.varianceNetPct!.toStringAsFixed(1)}%'}',
+                                '${w.varianceNetPct == null ? '' : '  |  صافي الانحراف ${w.varianceNetPct!.round()}%'}',
                                 style: TextStyle(
                                   fontSize: 10,
                                   color: Colors.grey[700],

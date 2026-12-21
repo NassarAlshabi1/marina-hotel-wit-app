@@ -196,6 +196,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
               ? comp.serverId.value
               : existing.serverId,
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return 1;
@@ -387,6 +388,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
     required String localUuid,
     required int clientTs,
     int? serverId,
+    Map<String, dynamic>? basePayload,
   }) async {
     final payload = await payloadForLocalUuid(localUuid);
     if (payload == null) {
@@ -399,6 +401,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
       serverId: serverId,
       payload: payload,
       clientTs: clientTs,
+      basePayload: basePayload,
     );
   }
 

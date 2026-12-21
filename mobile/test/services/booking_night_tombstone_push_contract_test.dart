@@ -1,11 +1,8 @@
-import 'dart:convert';
-
 import 'package:drift/drift.dart' as d;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/enhanced_booking_calculation_service.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
-import 'package:marina_hotel_mobile/services/sync/payload_normalizer.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -21,7 +18,7 @@ void main() {
   });
 
   test(
-    'المغادرة المبكرة تمرر tombstone الليلة إلى Worker عبر buildPushOperation',
+    'المغادرة المبكرة تختم الليلة المشتقة محلياً ولا ترفعها (ليالٍ مشتقة)',
     () async {
       final now = DateTime.now().toUtc();
       final departure = now.subtract(const Duration(hours: 2));
@@ -118,39 +115,13 @@ void main() {
       expect(deletedNight.deletedAt, isNotNull);
       expect(deletedNight.lastModified, deletedNight.deletedAt);
 
-      final outboxItem =
+      // الليالي مشتقة: تُبنى/تُختم محلياً على كل جهاز ولا تدخل
+      // outbox أصلاً (قرار المالك، تكافؤ Kotlin).
+      final outboxItems =
           await (db.select(db.outbox)
-                ..where((item) => item.entity.equals('booking_nights'))
-                ..where(
-                  (item) => item.localUuid.equals('night-deleted-contract'),
-                ))
-              .getSingle();
-      final payload = jsonDecode(outboxItem.payload) as Map<String, dynamic>;
-      expect(payload['deletedAt'], deletedNight.deletedAt);
-      expect(payload['lastModified'], deletedNight.lastModified);
-
-      final operation = await buildPushOperation(
-        outboxItem,
-        resolveRowVectorClock: (_, __) async => null,
-      );
-      final data = operation['data'] as Map<String, dynamic>;
-
-      expect(operation['entity'], 'booking_nights');
-      expect(operation['operation'], 'update');
-      expect(data['local_uuid'], 'night-deleted-contract');
-      expect(data['deleted_at'], deletedNight.deletedAt);
-      expect(data['deleted_at_iso'], deletedNight.deletedAtIso);
-      expect(data['last_modified'], deletedNight.lastModified);
-      expect(data['last_modified_epoch'], deletedNight.lastModifiedEpoch);
-      // Service and adapter store these sync epochs in seconds; normalizing
-      // camelCase keys must not alter those already-second-based timestamps.
-      expect(data['deleted_at'], lessThan(PayloadNormalizer.millisThreshold));
-      expect(
-        data['last_modified'],
-        lessThan(PayloadNormalizer.millisThreshold),
-      );
-      expect(data.containsKey('deletedAt'), isFalse);
-      expect(data.containsKey('lastModified'), isFalse);
+                ..where((item) => item.entity.equals('booking_nights')))
+              .get();
+      expect(outboxItems, isEmpty);
     },
   );
 }

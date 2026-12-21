@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -10,6 +11,8 @@ import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/english_digits_input_formatter.dart';
+import '../../utils/hotel_timezone.dart';
+import '../../utils/status_utils.dart';
 
 class CreateDebtFromBookingScreen extends ConsumerStatefulWidget {
   const CreateDebtFromBookingScreen({super.key});
@@ -101,8 +104,21 @@ class _CreateDebtFromBookingScreenState
   Widget _buildBookingSelector() {
     // ✅ استبدال StreamBuilder بـ Riverpod provider
     final bookingsAsync = ref.watch(bookingsListProvider);
+    // نشطة فعلاً فقط: مكتمل/ملغى بأي لغة حالة أو خروج فعلي مسجل
+    // لا يُنشأ منه دين يدوي جديد.
     final bookings = (bookingsAsync.valueOrNull ?? [])
-        .where((b) => b.status != 'checked_out' && b.status != 'cancelled')
+        .where(
+          (b) =>
+              b.deletedAt == null &&
+              (StatusUtils.isActiveBooking(b.status) ||
+                  const {
+                    'مؤكد',
+                    'مسجل دخول',
+                    'checked_in',
+                    'checked-in',
+                  }.contains(b.status.trim().toLowerCase())) &&
+              (b.actualCheckout == null || b.actualCheckout!.isEmpty),
+        )
         .toList();
 
     if (bookingsAsync.isLoading) {
@@ -326,24 +342,41 @@ class _CreateDebtFromBookingScreenState
         return;
       }
 
+      // ريالات صحيحة مقتطعة، وسقف بمتبقي الحجز الفعلي ناقص تغطية
+      // ديونه غير المسددة القائمة فلا تكرار ولا دين فوق المستحق.
+      final dueWhole = CurrencyFormatter.truncateAmount(
+        booking.totalDueCached,
+      ).clamp(0, double.infinity).toDouble();
+      final paidWhole = CurrencyFormatter.truncateAmount(
+        booking.totalPaidCached,
+      ).clamp(0, double.infinity).toDouble();
       final nightlyRate = booking.totalNightsCached > 0
-          ? booking.totalDueCached / booking.totalNightsCached
+          ? CurrencyFormatter.truncateAmount(
+              dueWhole / booking.totalNightsCached,
+            )
           : 0.0;
-
-      final total = nightlyRate * nights;
-      final paid = booking.totalPaidCached;
+      final total = booking.totalNightsCached > 0
+          ? CurrencyFormatter.truncateAmount(
+              dueWhole * nights / booking.totalNightsCached,
+            )
+          : 0.0;
+      final cap = await _uncoveredCap(booking);
 
       setState(() {
         _debtData = _DebtData(
           nights: nights,
           roomRate: nightlyRate,
           total: total,
-          paid: paid,
+          paid: paidWhole,
+          cap: cap,
         );
         _amountController.text = CurrencyFormatter.formatAmount(
           _debtData!.remaining,
         );
       });
+      if (cap <= 0) {
+        _showError('متبقي هذا الحجز مغطى بدين قائم أو لا متبقي عليه');
+      }
     } finally {
       _isComputing.value = false;
     }
@@ -439,14 +472,51 @@ class _CreateDebtFromBookingScreenState
     );
   }
 
+  /// سقف الدين الجديد: متبقي الحجز مقتطعاً ناقص تغطية ديونه غير
+  /// المسددة القائمة (بالحجز المحلي أو UUID الحجز).
+  Future<double> _uncoveredCap(Booking booking) async {
+    final db = ref.read(databaseProvider);
+    final bookingUuid = booking.localUuid.trim();
+    final debts = await (db.select(db.debts)
+          ..where(
+            (t) =>
+                t.deletedAt.isNull() &
+                (bookingUuid.isEmpty
+                    ? t.bookingLocalId.equals(booking.id)
+                    : t.bookingLocalId.equals(booking.id) |
+                          t.bookingUuidCache.equals(bookingUuid)),
+          ))
+        .get();
+    final covered = debts
+        .where((d) => d.isSettled != 1 && d.remainingAmount > 0)
+        .fold<double>(
+          0,
+          (sum, d) => sum + CurrencyFormatter.truncateAmount(d.remainingAmount),
+        );
+    final bookingRemaining = CurrencyFormatter.truncateAmount(
+      booking.remainingBalanceCached,
+    ).clamp(0, double.infinity).toDouble();
+    return (bookingRemaining - covered).clamp(0, double.infinity).toDouble();
+  }
+
   Future<void> _createDebt() async {
     if (_selectedBooking == null || _debtData == null) {
       return;
     }
 
-    final amount = CurrencyFormatter.parseAmount(_amountController.text);
+    final parsed = CurrencyFormatter.parseAmount(_amountController.text);
+    final amount = parsed == null
+        ? null
+        : CurrencyFormatter.truncateAmount(parsed);
     if (amount == null || amount <= 0) {
-      _showError('يرجى إدخال مبلغ صحيح');
+      _showError('يرجى إدخال مبلغ صحيح بريالات كاملة');
+      return;
+    }
+    if (amount > _debtData!.remaining) {
+      _showError(
+        'المبلغ يتجاوز متبقي الحجز غير المغطى بدين قائم '
+        '(${CurrencyFormatter.formatAmount(_debtData!.remaining)} ريال)',
+      );
       return;
     }
 
@@ -455,7 +525,13 @@ class _CreateDebtFromBookingScreenState
     try {
       final booking = _selectedBooking!;
       final debtsRepo = ref.read(debtsRepoProvider);
-      final now = DateTime.now();
+      // إعادة فحص التغطية لحظة الإنشاء: دين أُنشئ بعد الحساب لا يكرر.
+      if (amount > await _uncoveredCap(booking)) {
+        _showError('متبقي الحجز صار مغطى بدين قائم — أعد الحساب');
+        return;
+      }
+      final hotelNow = HotelTimezone.now();
+      final now = DateTime(hotelNow.year, hotelNow.month, hotelNow.day);
 
       await debtsRepo.create(
         bookingLocalId: booking.id,
@@ -557,11 +633,17 @@ class _DebtData {
     required this.roomRate,
     required this.total,
     required this.paid,
+    this.cap = double.infinity,
   });
   final int nights;
   final double roomRate;
   final double total;
   final double paid;
 
-  double get remaining => (total - paid).clamp(0, total).toDouble();
+  /// سقف الدين الجديد: متبقي الحجز بعد تغطية ديونه القائمة.
+  final double cap;
+
+  double get remaining => CurrencyFormatter.truncateAmount(total - paid)
+      .clamp(0, cap < 0 ? 0 : cap)
+      .toDouble();
 }

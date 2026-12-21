@@ -146,6 +146,7 @@ class DebtsDao extends DatabaseAccessor<AppDatabase> with _$DebtsDaoMixin {
           serverId: existing.serverId,
           payload: _payloadFrom(companion, base: existing),
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;
@@ -176,6 +177,7 @@ class DebtsDao extends DatabaseAccessor<AppDatabase> with _$DebtsDaoMixin {
           serverId: existing.serverId,
           payload: {'debt_id': existing.serverId},
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;

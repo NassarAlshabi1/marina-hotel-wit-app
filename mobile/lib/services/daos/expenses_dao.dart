@@ -349,6 +349,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
           localUuid: existing.localUuid,
           serverId: existing.serverId,
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;
@@ -389,6 +390,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
           localUuid: existing.localUuid,
           serverId: existing.serverId,
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;
@@ -435,6 +437,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
           localUuid: existing.localUuid,
           serverId: existing.serverId,
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;
@@ -491,6 +494,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
     required String localUuid,
     required int clientTs,
     int? serverId,
+    Map<String, dynamic>? basePayload,
   }) async {
     final payload = await _payloadForLocalUuid(localUuid);
     if (payload == null) {
@@ -503,6 +507,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
       serverId: serverId,
       payload: payload,
       clientTs: clientTs,
+      basePayload: basePayload,
     );
   }
 

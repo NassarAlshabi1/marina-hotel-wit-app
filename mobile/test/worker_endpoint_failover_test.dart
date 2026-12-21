@@ -52,6 +52,7 @@ void main() {
     // ✅ (2026-09-28) الجسر معطّل هنا للحفاظ على عقود المرشحَين
     // (المخصّص/المدمج) كما هي — عقود الجسر الثلاثية في مجموعة مستقلة أدناه.
     WorkerEndpoints.setRelayForTests('');
+    WorkerEndpoints.setBuiltinCustomForTests('');
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 

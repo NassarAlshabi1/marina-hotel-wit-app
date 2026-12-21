@@ -251,7 +251,11 @@ class UnifiedSyncOrchestrator {
     bool pull = true,
     String reason = 'manual',
     bool verifyIntegrity = false,
+    bool? silent,
   }) async {
+    // ✅ دورات الخلفية (foreground/periodic/workmanager) صامتة:
+    // لا حالة/تقدم يهز الواجهة ولا حجب تنقل. اليدوية ظاهرة.
+    final effectiveSilent = silent ?? reason != 'manual';
     if (_syncing) {
       dlog(() => '⏸️ syncNow: مشغول — تخطي (ليس فشل)');
       return true; // ✅ P1-2: مشغول ≠ فشل
@@ -277,7 +281,9 @@ class UnifiedSyncOrchestrator {
       var success = true;
 
       if (cloudflareEnabled) {
-        success = await _syncAppwrite(push: push, pull: pull) && success;
+        success =
+            await _syncAppwrite(push: push, pull: pull, silent: effectiveSilent) &&
+            success;
       }
 
       // فحص التكامل يقرأ جداول التطبيق كاملة، لذلك لا يكون جزءاً من كل
@@ -466,7 +472,11 @@ class UnifiedSyncOrchestrator {
     }
   }
 
-  Future<bool> _syncAppwrite({required bool push, required bool pull}) async {
+  Future<bool> _syncAppwrite({
+    required bool push,
+    required bool pull,
+    bool silent = false,
+  }) async {
     final manager = await _ensureAppwriteManager();
     if (manager == null) {
       return false;
@@ -479,8 +489,9 @@ class UnifiedSyncOrchestrator {
       final pullResult = await manager.sync(
         push: false,
         deltaOnly: true,
+        silent: silent,
       );
-      final pushResult = await manager.sync(pull: false);
+      final pushResult = await manager.sync(pull: false, silent: silent);
       return pullResult.isSuccess && pushResult.isSuccess;
     }
 
@@ -490,7 +501,7 @@ class UnifiedSyncOrchestrator {
       // `pushed >= 0` — شرط صادق دائماً (recordsPushed ليس سالباً أبداً)
       // فأي دورة فاشلة كانت تُحسب نجاحاً. الآن sync() مباشرة مع فحص
       // الحالة — نفس نمط فرع push&&pull أعلاه.
-      final result = await manager.sync(pull: false);
+      final result = await manager.sync(pull: false, silent: silent);
       success = result.isSuccess && success;
     }
     if (pull) {

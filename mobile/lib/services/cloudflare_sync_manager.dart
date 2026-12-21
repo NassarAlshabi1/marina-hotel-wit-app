@@ -33,6 +33,7 @@ import 'sync/fk_rules.dart';
 import 'sync/payload_normalizer.dart';
 import 'sync/pull_apply_rules.dart';
 import 'sync/pull_quarantine.dart';
+import 'sync/sync_closure_policy.dart';
 import 'sync_core/smart_conflict_resolver.dart';
 import 'sync_enums.dart';
 import 'sync_locks.dart';
@@ -325,22 +326,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   static const String _kTombstoneSweepCursorKey =
       'cf_tombstone_sweep_v1_cursor';
 
-  // ✅ (مراجعة 2026-09-09 #14) سقفا المحاولات على مسار الرفع:
-  // - سقف اختيار الحلقة (يطابق reclaimForPush.maxFailedAttempts) —
-  //   failed فوقه يُترك للمؤقت الدوري retryFailedWithBackoff.
-  // - سقف الـ dead-letter: فشل مؤقت/تعارض يتجاوز هذا العدد يوضع في
-  //   الحالة النهائية dead لمراجعة يدوية بدل إعادة محاولة صامتة للأبد
-  //   (validation يصل dead من أول رفض كما كان).
-  static const int _maxFailedAttemptsPerPushCycle = 5;
-  static const int _pushDeadLetterThreshold = 10;
-
-  /// ✅ (fix M4) رسائل رفض خادمية دائمة قد تصل بلا حقل status (عقد قديم
-  /// أو مسار غير موسوم) — نمط تصنيف فوري كخطأ دائم بدل إعادة الدفع
-  /// حتى عتبة dead-letter بلا فائدة (الخادم سيرفضها في كل مرة).
-  static final RegExp _permanentPushErrorPattern = RegExp(
-    'is required|Invalid operation|must be|Unknown entity|not in whitelist|invalid entity',
-    caseSensitive: false,
-  );
+  // ✅ لا سقف محاولات يدفن العابر/التعارض (تكافؤ Kotlin): الدائم
+  // الصريح وحده dead-letter، والباقي backoff أسّي من طابع آخر فشل
+  // (sync_closure_policy) تتجاوزه الدورة اليدوية/عودة الاتصال.
 
   /// ✅ (fix R1) تهدئة 429: عند ردّ الخادم 429 مع Retry-After نوقف محاولات
   /// الدفع حتى انتهاء المدة بدل اختراق الحد في كل دورة.
@@ -436,11 +424,26 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   SyncPullProgress _lastPullProgress = SyncPullProgress(pulledRows: 0);
   SyncPullProgress get lastPullProgress => _lastPullProgress;
 
+  /// ✅ مزامنة صامتة (تكافؤ Kotlin 1.0.0.253): دورات الخلفية لا
+  /// تبثّ حالة syncing/success ولا تقدم سحب يهزّ الواجهة — الفشل
+  /// وحده يظهر. اليدوية تبثّ كالمعتاد.
+  bool _silentCycle = false;
+
+  /// تجميع إشعارات الجداول أثناء دورة سحب: إشعار واحد في النهاية
+  /// بدل إعادة بناء القوائم مع كل صف/صفحة (اهتزاز الواجهة).
+  Set<String>? _pendingTableNotifications;
+
   void _emitPullProgress(SyncPullProgress progress) {
     _lastPullProgress = progress;
+    if (_silentCycle && !progress.isFullSync) return;
     if (!_pullProgressController.isClosed) {
       _pullProgressController.add(progress);
     }
+  }
+
+  void _emitStatus(SyncStatus status) {
+    if (_silentCycle && status != SyncStatus.failed) return;
+    _statusController.add(status);
   }
 
   // ─── HTTP client with DoH + tunnel fallback (bypasses broken ISP DNS/connect) ──
@@ -900,26 +903,12 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
 
     if (response.statusCode == 200) {
       debugPrint('✅ Device registered: $_deviceId');
-      // ✅ (2026-09-05) devices كيان متزامن في النطاق الافتراضي
-      // (تعليمات المستخدم): كتابة محلية + outbox — السجل يُرفع عبر
-      // push ويُسحب عبر delta لكل الأجهزة.
+      // ✅ devices لا يُدفع كبيانات مزامنة عادية (قرار المالك
+      // 2026-12-17، تكافؤ Kotlin): التسجيل/الحضور/FCM عبر REST
+      // أعلاه فقط، والصف المحلي يبقى كما هو. لا outbox هنا.
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final payload = _deviceSyncPayload(platform: 'android', now: now);
       await _writeLocalDeviceRow(payload);
-      final deviceRowUuid = payload['local_uuid'] as String?;
-      if (deviceRowUuid != null && deviceRowUuid.isNotEmpty) {
-        try {
-          await outboxDao.merge(
-            entity: 'devices',
-            op: 'create',
-            localUuid: deviceRowUuid,
-            payload: payload,
-            clientTs: now,
-          );
-        } catch (e) {
-          debugPrint('⚠️ devices outbox enqueue failed: $e');
-        }
-      }
       return _deviceId!;
     }
     // ✅ سجل في شاشة تتبع الأخطاء
@@ -953,7 +942,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           // 20s (كانت 10s) — نفس سبب registerDevice أعلاه.
           .timeout(const Duration(seconds: 20));
       debugPrint('✅ FCM token set for device: $_deviceId');
-      // ✅ (2026-09-05) devices كيان متزامن: كتابة محلية + outbox update.
+      // devices عبر REST فقط — لا outbox (انظر registerDevice).
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final payload = _deviceSyncPayload(
         fcmToken: token,
@@ -961,20 +950,6 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         now: now,
       );
       await _writeLocalDeviceRow(payload);
-      final deviceRowUuid = payload['local_uuid'] as String?;
-      if (deviceRowUuid != null && deviceRowUuid.isNotEmpty) {
-        try {
-          await outboxDao.merge(
-            entity: 'devices',
-            op: 'update',
-            localUuid: deviceRowUuid,
-            payload: payload,
-            clientTs: now,
-          );
-        } catch (e) {
-          debugPrint('⚠️ devices outbox enqueue failed: $e');
-        }
-      }
     } catch (e) {
       debugPrint('⚠️ Set FCM token error: $e');
     }
@@ -1085,18 +1060,24 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     bool pull = true,
     bool deltaOnly = false,
     bool forcePull = false,
+    bool silent = false,
+    bool forceRetry = false,
   }) => SyncLocks.runMain(
     () => _syncUnlocked(
       push: push,
       pull: pull,
       deltaOnly: deltaOnly,
       forcePull: forcePull,
+      silent: silent,
+      forceRetry: forceRetry,
     ),
   );
 
   Future<SyncResult> _syncUnlocked({
     bool push = true,
     bool pull = true,
+    bool silent = false,
+    bool forceRetry = false,
     // ✅ توافق Drop-in (perf call-sites: dashboard_screen deltaOnly،
     // dashboard_sync_button/enhanced_sync_button forcePull):
     // deltaOnly = سحب دلتا فقط بلا رفع ولا full-sync bootstrap —
@@ -1106,6 +1087,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     bool deltaOnly = false,
     bool forcePull = false,
   }) async {
+    _silentCycle = silent;
     // ✅ المرحلة 6 (Dual-Run): مفتاح الإيقاف عن بُعد — disabled يعني
     // عودة آمنة للمحلي بلا مزامنة سحابية (خطة الرجوع: دقائق).
     if (!await CloudflareDualRunService().isCloudflareSyncEnabled()) {
@@ -1236,7 +1218,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
 
     final startTime = DateTime.now();
     _currentStatus = SyncStatus.syncing;
-    _statusController.add(SyncStatus.syncing);
+    _emitStatus(SyncStatus.syncing);
     // ✅ (2026-09-08) عقد «فشل الدورة السابقة لا يلوّث هذه الدورة»:
     // تُفرَّغ المجموعة عند بداية كل دورة، فتصف «فشل آخر مزامنة» حرفياً.
     // قبل هذا: خطأ جدول عابر واحد كان يجعل كل الدورات اللاحقة
@@ -1257,7 +1239,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     try {
       if (push) {
         try {
-          recordsPushed = await _pushOutbox();
+          recordsPushed = await _pushOutbox(forceRetry: forceRetry);
         } catch (e) {
           pushError = e.toString();
           logError(
@@ -1284,14 +1266,14 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           pullError == null &&
           _failedCollectionsInLastSync.isEmpty) {
         _currentStatus = SyncStatus.success;
-        _statusController.add(SyncStatus.success);
+        _emitStatus(SyncStatus.success);
         _lastError = null;
       } else {
         // ✅ P0-C: فشل جزئي أو كلي — الـ checkpoint عولج داخل _pullChanges
         // (تراجع إلى ما قبل أول صفحة معطوبة)، والحالة failed لإعلام
         // المستخدم وإعادة المحاولة.
         _currentStatus = SyncStatus.failed;
-        _statusController.add(SyncStatus.failed);
+        _emitStatus(SyncStatus.failed);
         final parts = <String>[
           if (pushError != null) 'push: $pushError',
           if (pullError != null) 'pull: $pullError',
@@ -1309,7 +1291,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       }
     } catch (e) {
       _currentStatus = SyncStatus.failed;
-      _statusController.add(SyncStatus.failed);
+      _emitStatus(SyncStatus.failed);
       errorMessage = e.toString();
       _lastError = errorMessage;
       // ✅ سجل في شاشة تتبع الأخطاء (إذا لم يكن مسجلاً بالفعل)
@@ -1350,7 +1332,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   }
 
   // ─── Push outbox to D1 ──────────────────────────────────────
-  Future<int> _pushOutbox() async {
+  Future<int> _pushOutbox({bool forceRetry = false}) async {
     if (_db == null) return 0;
 
     // ✅ (fix R1) احترام تهدئة 429 — نفحص قبل أي reclaim حتى لا تبقى
@@ -1383,6 +1365,22 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       debugPrint('⚠️ reclaimForPush failed (push continues): $e');
     }
 
+    // ✅ devices لا يُدفع كبيانات مزامنة عادية: صفوف outbox إرثية
+    // له (تسجيل/FCM صارا عبر REST فقط) تُطهَّر بدل دفعها أو بقائها
+    // في عدّاد المعلّق للأبد. الصف المحلي والتسجيل لا يُمسان.
+    try {
+      await _db!.customStatement(
+        "DELETE FROM outbox WHERE entity IN ('devices', 'booking_nights')",
+      );
+    } catch (e) {
+      debugPrint('⚠️ devices/nights outbox purge failed (push continues): $e');
+    }
+
+    // ✅ تنظيف تعارضات dead-letter الواصلة: سجل dead-letter بلا
+    // صف outbox مقابله يعني أن الصف وصل الخادم ونُظّف من الطابور
+    // أو تُجاهل صراحة — يُحذف تلقائياً. التعارضات الحقيقية لا تُمس.
+    await _cleanupOrphanedDeadLetterConflicts();
+
     // ✅ حلقة الرفع: تكرر حتى يفرغ outbox من كل السجلات العالقة
     // هذا يضمن أن زر "رفع التغييرات" يرفع كل التغييرات دفعة واحدة
     // وليس فقط أول 25 سجل.
@@ -1392,9 +1390,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // للمؤقت الدوري retryFailedWithBackoff (backoff كل 30 دقيقة) — لكن
     // هذا الاختيار كان يلتقط failed بأي عدد محاولات فبطل الـ backoff
     // كلياً: سجل سام (رفض خادمي مزمن) يُدفع في كل دورة بلا تهدئة.
-    // الآن: failed فوق السقف لا يُختار هنا (كما صمّم reclaimForPush)،
-    // والفشل المؤقت المتكرر يبلغ dead-letter بعد _pushDeadLetterThreshold
-    // محاولة (في _pushBatch) فلا تبقى سجلات عالقة في failed للأبد.
+    // الآن: الاختيار يحترم backoff الأسّي من طابع آخر فشل، ولا
+    // يُدفن العابر/التعارض مهما تكرر (في _pushBatch).
     //
     // ✅ (مراجعة #14 — الجزء الدقيق) ما فشل في هذا الاستدعاء لا يُعاد
     // اختياره في نفس الاستدعاء: كان الحلقة تعيد دفع الفاشل بعد كل
@@ -1415,19 +1412,30 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         ..where(
           (t) =>
               t.processingStatus.equals('pending') |
-              (t.processingStatus.equals('failed') &
-                  t.attempts.isSmallerOrEqualValue(
-                    _maxFailedAttemptsPerPushCycle,
-                  )),
+              t.processingStatus.equals('failed'),
         )
         ..orderBy([(t) => OrderingTerm.asc(t.clientTs)])
-        // ✅ (2026-09-30) دفعات أصغر على الأجهزة الضعيفة (10/20/50 بدل
-        // 100): ترميز JSON أخف على الـ main isolate وذروة ذاكرة أدنى.
-        ..limit(pushBatchLimit);
+        ..limit(500);
       if (failedThisCall.isNotEmpty) {
         query.where((t) => t.id.isNotIn(failedThisCall));
       }
-      final pending = await query.get();
+      final candidates = await query.get();
+      // ✅ backoff فعلي: صف فشل حديثاً لا يُرسل في الدورات
+      // التلقائية حتى ينقضي تأخيره الأسّي من طابع آخر فشل.
+      // اليدوي/عودة الاتصال (forceRetry) يتجاوزه صراحةً.
+      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final pending = candidates
+          .where(
+            (row) =>
+                forceRetry ||
+                pushRetryEligible(
+                  attempts: row.attempts,
+                  lastFailureEpochSec: row.processingStartedAt,
+                  nowEpochSec: nowSec,
+                ),
+          )
+          .take(pushBatchLimit)
+          .toList();
 
       if (pending.isEmpty) break;
 
@@ -1513,17 +1521,14 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         category: ErrorCategory.network,
         source: 'sync:push',
       );
-      // إعادة السجلات إلى pending (reclaim)
+      // ✅ فشل عابر: failed بمحاولة وطابع فشل لbackoff أسّي —
+      // لا دفن dead مهما تكرر انقطاع الشبكة/DNS.
       for (final item in pending) {
         try {
-          await (outboxDao.update(
-            outboxDao.outbox,
-          )..where((t) => t.id.equals(item.id))).write(
-            const OutboxCompanion(
-              processingStatus: Value('pending'),
-              processingStartedAt: Value(null),
-              processingWorker: Value(null),
-            ),
+          await outboxDao.setError(
+            item.id,
+            'Push network error: $e',
+            item.attempts + 1,
           );
         } catch (_) {
           // تجاهل — ستُلتقط لاحقاً
@@ -1587,6 +1592,18 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
                 processingStartedAt: Value(null),
                 processingWorker: Value(null),
               ),
+            );
+          } catch (_) {}
+        }
+      } else {
+        // ✅ 5xx/429/غيرها على مستوى الدفعة: فشل عابر بمحاولة
+        // وطابع لbackoff — لا دفن dead ولا إعادة فورية بلا تهدئة.
+        for (final item in pending) {
+          try {
+            await outboxDao.setError(
+              item.id,
+              'Push failed: ${response.statusCode}',
+              item.attempts + 1,
             );
           } catch (_) {}
         }
@@ -1663,75 +1680,49 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           outboxDao.outbox,
         )..where((t) => t.id.equals(outboxItem.id))).go();
         successCount++;
+        // ✅ وصل الصف الخادم: نسخته تصبح الأساس المشترك للدمج
+        // الثلاثي القادم، وسجل تعارض dead-letter له (إن وُجد من
+        // دفن سابق) يُنظَّف تلقائياً — التعارضات الحقيقية لا تُمس.
+        await _saveAncestorFromPayload(outboxItem);
+        await _deleteDeadLetterConflictsFor(
+          outboxItem.entity,
+          outboxItem.localUuid,
+        );
       } else {
         workerRejections.add(
           '${opStatus ?? "unknown"} | $key | ${errorMsg ?? "بدون تفاصيل"}',
         );
-        // ✅ P0-G: نفرّق بين أنواع الفشل
-        // - 'conflict' (409): تعارض إصدار — نطبّق resolveConflict لاحقاً
-        // - 'validation_error' (400): خطأ بيانات دائم — dead-letter
-        // - 'not_found' (404): لا يمكن أن يحدث في push (يحدث في pull)
-        // - أي شيء آخر: فشل مؤقت — failed + إعادة محاولة
-        final isPermanentError =
-            opStatus == 'validation_error' ||
-            errorMsg != null && errorMsg.contains('validation') ||
-            errorMsg != null && _permanentPushErrorPattern.hasMatch(errorMsg);
-        final isConflict =
-            opStatus == 'conflict' ||
-            errorMsg != null && errorMsg.contains('conflict');
-        // ✅ (مراجعة #14) سقف الـ dead-letter: كل الأسباب غير الـ
-        // validation تبلغ الحالة النهائية dead بعد العتبة — لا إعادة
-        // دفع صامتة لا نهائية للتسجيلات السامّة.
+        // ✅ تصنيف الفشل (تكافؤ Kotlin): الدائم الصريح وحده يُدفن
+        // dead-letter. التعارض والعابر (5xx/شبكة/غير معروف) يبقيان
+        // failed بمحاولة وطابع فشل لbackoff — لا دفن مهما تكررا،
+        // فانقطاع طويل لا يحوّل تعديلاً سليماً إلى فقد صامت.
+        final kind = classifyPushFailure(status: opStatus, error: errorMsg);
         final nextAttempts = outboxItem.attempts + 1;
-        final overDeadLetterCap = nextAttempts >= _pushDeadLetterThreshold;
-
-        if (isPermanentError) {
-          // ✅ P0-G: خطأ دائم — ضع السجل في dead-letter
-          await outboxDao.setDead(
-            outboxItem.id,
-            errorMsg ?? 'Permanent validation error',
-            nextAttempts,
-          );
-          failedIds.add(outboxItem.id);
-        } else if (isConflict) {
-          // ✅ P0-F: تعارض — علّمه كـ failed مع lastError واضح
-          // conflict resolver سيلتقطه لاحقاً عبر getConflicts()
-          if (overDeadLetterCap) {
+        switch (kind) {
+          case PushFailureKind.permanent:
             await outboxDao.setDead(
               outboxItem.id,
-              'CONFLICT تجاوز الحد الأقصى ($_pushDeadLetterThreshold '
-              'محاولة): ${errorMsg ?? "version mismatch"}',
+              errorMsg ?? 'Permanent validation error',
               nextAttempts,
             );
-          } else {
+            await _recordDeadLetterConflict(
+              outboxItem,
+              errorMsg ?? 'Permanent validation error',
+            );
+          case PushFailureKind.conflict:
             await outboxDao.setError(
               outboxItem.id,
               'CONFLICT: ${errorMsg ?? "version mismatch"}',
               nextAttempts,
             );
-          }
-          failedIds.add(outboxItem.id);
-        } else if (overDeadLetterCap) {
-          await outboxDao.setDead(
-            outboxItem.id,
-            'تجاوز الحد الأقصى للمحاولات ($_pushDeadLetterThreshold): '
-            '${errorMsg ?? "فشل مؤقت مزمن"}',
-            nextAttempts,
-          );
-          failedIds.add(outboxItem.id);
-        } else {
-          // فشل مؤقت — إعادة المحاولة في الدورة القادمة
-          await (outboxDao.update(
-            outboxDao.outbox,
-          )..where((t) => t.id.equals(outboxItem.id))).write(
-            OutboxCompanion(
-              processingStatus: const Value('failed'),
-              attempts: Value(nextAttempts),
-              lastError: Value(errorMsg ?? 'Unknown push failure'),
-            ),
-          );
-          failedIds.add(outboxItem.id);
+          case PushFailureKind.transient:
+            await outboxDao.setError(
+              outboxItem.id,
+              errorMsg ?? 'Unknown push failure',
+              nextAttempts,
+            );
         }
+        failedIds.add(outboxItem.id);
       }
     }
 
@@ -1750,26 +1741,12 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         workerRejections.add(
           'missing_result | $key | لم يُعَد ناتج لهذه العملية من الخادم',
         );
-        if (nextAttempts >= _pushDeadLetterThreshold) {
-          await outboxDao.setDead(
-            item.id,
-            'لم يُعَد ناتج من الخادم بعد $_pushDeadLetterThreshold محاولة '
-            '(results ناقصة)',
-            nextAttempts,
-          );
-        } else {
-          await (outboxDao.update(
-            outboxDao.outbox,
-          )..where((t) => t.id.equals(item.id))).write(
-            OutboxCompanion(
-              processingStatus: const Value('failed'),
-              attempts: Value(nextAttempts),
-              lastError: const Value(
-                'لم يُعَد ناتج لهذه العملية من الخادم (results ناقصة)',
-              ),
-            ),
-          );
-        }
+        // نتيجة مفقودة = فشل عابر دائماً — لا دفن.
+        await outboxDao.setError(
+          item.id,
+          'لم يُعَد ناتج من الخادم (results ناقصة)',
+          nextAttempts,
+        );
         failedIds.add(item.id);
       }
       debugPrint(
@@ -1793,6 +1770,151 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     }
     debugPrint('📤 Pushed $successCount/${pending.length} operations');
     return (pushed: successCount, failedIds: failedIds);
+  }
+
+  // ─── أساس الدمج الثلاثي + دورة حياة تعارضات dead-letter ───
+
+  /// يحفظ آخر نسخة مشتركة معروفة (ancestor) لصف — أساس base
+  /// الاحتياطي عند تعديل لاحق بلا لقطة صريحة من المنتج.
+  Future<void> _saveAncestor(
+    String entity,
+    String localUuid,
+    Map<String, dynamic> data,
+  ) async {
+    if (_db == null || localUuid.isEmpty) return;
+    try {
+      final clean = Map<String, dynamic>.from(data)..remove(basePayloadKey);
+      await _db!.customStatement(
+        'INSERT INTO ancestor_cache (entity, local_uuid, data_json, captured_at) '
+        'VALUES (?, ?, ?, ?) '
+        'ON CONFLICT(entity, local_uuid) DO UPDATE SET '
+        'data_json = excluded.data_json, captured_at = excluded.captured_at',
+        [
+          entity,
+          localUuid,
+          jsonEncode(clean),
+          DateTime.now().millisecondsSinceEpoch,
+        ],
+      );
+    } catch (e) {
+      debugPrint('⚠️ ancestor save failed for $entity/$localUuid: $e');
+    }
+  }
+
+  Future<void> _saveAncestorFromPayload(OutboxData item) async {
+    try {
+      final payload = jsonDecode(item.payload) as Map<String, dynamic>;
+      await _saveAncestor(item.entity, item.localUuid, payload);
+    } catch (_) {
+      // حمولة تالفة — الأساس اختياري، لا نُفشل دورة ناجحة.
+    }
+  }
+
+  /// يسجّل تعارض dead-letter مرئياً لرفض دائم — resolution موسومة
+  /// dead_letter ليمسحها التنظيف التلقائي عند وصول الصف لاحقاً،
+  /// دون مساس بالتعارضات الحقيقية.
+  Future<void> _recordDeadLetterConflict(
+    OutboxData item,
+    String error,
+  ) async {
+    await _upsertConflictRecord(
+      entity: item.entity,
+      localUuid: item.localUuid,
+      localPayload: item.payload,
+      remotePayload: jsonEncode({'error': error}),
+      resolution: 'dead_letter: $error',
+    );
+  }
+
+  Future<void> _upsertConflictRecord({
+    required String entity,
+    required String localUuid,
+    required String localPayload,
+    required String remotePayload,
+    required String resolution,
+  }) async {
+    if (_db == null) return;
+    try {
+      final existing = await _db!
+          .customSelect(
+            'SELECT id FROM sync_conflicts '
+            'WHERE table_name = ? AND uuid = ? AND resolution = ? LIMIT 1',
+            variables: [
+              Variable<String>(entity),
+              Variable<String>(localUuid),
+              Variable<String>(resolution),
+            ],
+          )
+          .getSingleOrNull();
+      if (existing != null) {
+        await _db!.customStatement(
+          'UPDATE sync_conflicts SET local_payload = ?, remote_payload = ?, '
+          'created_at = ? WHERE id = ?',
+          [
+            localPayload,
+            remotePayload,
+            DateTime.now().toIso8601String(),
+            existing.data['id'],
+          ],
+        );
+        return;
+      }
+      final latestLog = await _db!
+          .customSelect('SELECT id FROM sync_log ORDER BY id DESC LIMIT 1')
+          .getSingleOrNull();
+      await _db!.customStatement(
+        'INSERT INTO sync_conflicts '
+        '(log_id, table_name, uuid, resolution, local_payload, remote_payload, created_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?)',
+        [
+          latestLog?.data['id'] ?? 0,
+          entity,
+          localUuid,
+          resolution,
+          localPayload,
+          remotePayload,
+          DateTime.now().toIso8601String(),
+        ],
+      );
+    } catch (e) {
+      debugPrint('⚠️ conflict record failed for $entity/$localUuid: $e');
+    }
+  }
+
+  /// يمسح سجلات تعارض dead-letter لصف وصل الخادم — فقط الموسومة
+  /// dead_letter، فالتعارضات الحقيقية تبقى للمراجعة.
+  Future<void> _deleteDeadLetterConflictsFor(
+    String entity,
+    String localUuid,
+  ) async {
+    if (_db == null) return;
+    try {
+      await _db!.customStatement(
+        'DELETE FROM sync_conflicts WHERE table_name = ? AND uuid = ? '
+        "AND (resolution LIKE 'dead_letter%' OR resolution LIKE 'dead-letter%')",
+        [entity, localUuid],
+      );
+    } catch (e) {
+      debugPrint('⚠️ dead-letter conflict cleanup failed: $e');
+    }
+  }
+
+  /// مسح يتامى dead-letter كل دورة رفع: سجل بلا صف outbox مقابله
+  /// (وصل ونُظّف أو تُجاهل صراحة) يُحذف تلقائياً بدل بقائه في كل
+  /// تقرير. ما له صف معلّق/مدفون يبقى، والحقيقي لا يُمس.
+  Future<void> _cleanupOrphanedDeadLetterConflicts() async {
+    if (_db == null) return;
+    try {
+      await _db!.customStatement(
+        'DELETE FROM sync_conflicts '
+        "WHERE (resolution LIKE 'dead_letter%' OR resolution LIKE 'dead-letter%') "
+        'AND NOT EXISTS (SELECT 1 FROM outbox '
+        'WHERE outbox.entity = sync_conflicts.table_name '
+        'AND outbox.local_uuid = sync_conflicts.uuid)',
+      );
+    } catch (e) {
+      debugPrint('⚠️ orphaned dead-letter conflict sweep failed: $e');
+    }
   }
 
   /// يقرأ ساعة المتجه الحالية لصف الكيان المحلي — العقد المرجعي الذي
@@ -1962,6 +2084,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // (تلتقطها try-catch فتضيع السجلات بينما يتحرك الـ cursor) —
     // النتيجة: full sync "ينجح" بدون بيانات. نفس نمط الـ backup
     // services (google_drive_backup_service.dart:1267).
+    _pendingTableNotifications = <String>{};
     try {
       await _db!.customStatement('PRAGMA foreign_keys = OFF');
     } catch (e) {
@@ -2556,6 +2679,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       } catch (e) {
         debugPrint('⚠️ Failed to re-enable FKs after pull: $e');
       }
+      _flushTableNotifications();
       if (wasFullSync) {
         _isFullSyncInProgress = false;
         _fullSyncRemainingPages = 0;
@@ -3089,7 +3213,56 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// (watchTotalByHotelDayKey وغيرها) على القيمة القديمة حتى يُعاد
   /// بناء المزوّدات autoDispose عند تنقّل الشاشات — وهو العَرَض المُبلَّغ.
   void _notifyTableTouched(String tableName, UpdateKind kind) {
+    final pending = _pendingTableNotifications;
+    if (pending != null) {
+      // أثناء دورة سحب: تُجمَع وتُبثّ مرة واحدة في النهاية فلا
+      // تهتز القوائم مع كل صف مطبَّق.
+      pending.add(tableName);
+      return;
+    }
     _db?.notifyUpdates({TableUpdate(tableName, kind: kind)});
+  }
+
+  void _flushTableNotifications() {
+    final pending = _pendingTableNotifications;
+    _pendingTableNotifications = null;
+    if (pending == null || pending.isEmpty || _db == null) return;
+    _db!.notifyUpdates({
+      for (final table in pending) TableUpdate(table, kind: UpdateKind.update),
+    });
+  }
+
+  /// تعديل محلي معلّق/فاشل/مدفون لنفس الصف — بوابة السحب تحميه
+  /// من الكتابة الصامتة فوقه. blacklist له اسمان على السلك/محلياً.
+  Future<OutboxData?> _pendingOutboxEdit(
+    String entity,
+    String localUuid,
+  ) async {
+    if (_db == null) return null;
+    try {
+      final entities = entity == 'blacklist' || entity == 'blacklist_entries'
+          ? const ['blacklist', 'blacklist_entries']
+          : [entity];
+      final dao = OutboxDao(_db!);
+      final rows =
+          await (dao.select(dao.outbox)
+                ..where(
+                  (t) =>
+                      t.entity.isIn(entities) &
+                      t.localUuid.equals(localUuid) &
+                      t.processingStatus.isIn(const [
+                        'pending',
+                        'processing',
+                        'failed',
+                        'dead',
+                      ]),
+                )
+                ..limit(1))
+              .get();
+      return rows.isEmpty ? null : rows.first;
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<bool> _applyChange(
@@ -3098,6 +3271,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     bool allowQuarantineSkip = true,
   }) async {
     if (_db == null) return true;
+
+    // ✅ devices لا يُسحب أبداً (قرار المالك، تكافؤ Kotlin) —
+    // دفاعي ضد Worker أقدم يبثّه؛ التسجيل/FCM عبر REST فقط
+    // والصف المحلي القائم لا يُمس.
+    if (entity == 'devices') return true;
 
     if (record.isEmpty) return true;
 
@@ -3232,6 +3410,60 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           '  ↩️ $entity/$localUuid: طابع محلي أحدث لكن version الوارد أعلى '
           '(v$remoteVersion > v$localVersion) — احتمال انزياح ساعة: تطبيق الوارد',
         );
+      }
+
+      // ✅ بوابة تعارض السحب فوق تعديل معلّق (تكافؤ Kotlin): وارد
+      // مختلف جوهرياً فوق تعديل محلي لم يُرفع بعد لا يُكتب صامتاً
+      // فوقه — يبقى المحلي، ويُسجَّل تعارض مرئي بالحمولتين،
+      // والمعلّق يُرفع مع base فيحسمه الدمج الثلاثي. وارد مطابق
+      // للأساس (صدى ما قبل التعديل) يُتخطى بلا تعارض وبلا كتابة.
+      final pendingEdit = await _pendingOutboxEdit(entity, localUuid);
+      if (pendingEdit != null) {
+        Map<String, dynamic>? pendingBase;
+        try {
+          final pendingPayload =
+              jsonDecode(pendingEdit.payload) as Map<String, dynamic>;
+          final rawBase = pendingPayload[basePayloadKey];
+          if (rawBase is Map) {
+            pendingBase = PayloadNormalizer.normalize(
+              Map<String, dynamic>.from(rawBase),
+            );
+          }
+        } catch (_) {}
+        final remoteIsBaseEcho =
+            pendingBase != null &&
+            !hasSubstantiveDifference(pendingBase, filtered);
+        if (remoteIsBaseEcho) {
+          debugPrint(
+            '  ⏭️ $entity/$localUuid: وارد مطابق لأساس تعديل معلّق — تخطٍّ بلا كتابة',
+          );
+          return true;
+        }
+        if (pullGateDecision(
+              hasPendingLocalEdit: true,
+              local: localData,
+              remote: filtered,
+            ) ==
+            PullGateDecision.holdForConflict) {
+          await _upsertConflictRecord(
+            entity: entity,
+            localUuid: localUuid,
+            localPayload: jsonEncode(localData),
+            remotePayload: jsonEncode(filtered),
+            resolution: '',
+          );
+          logError(
+            title: 'تعارض سحب فوق تعديل معلّق: $entity',
+            message:
+                'وصل تعديل خادمي مختلف فوق تعديل محلي لم يُرفع بعد '
+                '($localUuid) — لم يُكتب فوقه؛ سُجّل تعارض مرئي '
+                'وسيُرفع المعلّق مع base للدمج الثلاثي.',
+            category: ErrorCategory.sync,
+            source: 'sync:pull-gate',
+            severity: LogLevel.warning,
+          );
+          return true;
+        }
       }
 
       // ✅ P0-F: السجل البعيد أحدث. طبّق SmartConflictResolver للتحقق
@@ -3381,6 +3613,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         );
       }
     }
+
+    // ✅ النسخة الواردة صارت الأساس المشترك، وسجل dead-letter
+    // لهذا الصف (إن وُجد) وصلت نسخته فتُنظَّف تلقائياً.
+    await _saveAncestor(entity, localUuid, filtered);
+    await _deleteDeadLetterConflictsFor(entity, localUuid);
 
     // ✅ (مراجعة #2+#16) تطبيق ناجح لسجل كان معزولاً — يُمسح من الحجر
     // (بلا كتابة prefs إلا فعلاً كان في الحجر). عند استدعائه من حلقة
@@ -3645,6 +3882,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     Map<String, dynamic> record,
   ) async {
     if (_db == null) return true;
+    if (entity == 'devices') return true;
 
     final tableName = CloudflareConfig.tableNameFor(entity);
     if (tableName == null) {
@@ -4337,12 +4575,12 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// الآن: ترمي [StateError] عند أي حالة غير `success`، وتُرجع العدد
   /// عند نجاح فعلي فقط. المستدعي dashboard_sync_button يلتقط الاستثناء
   /// في try/catch لكل هدف (:539-546) فيُظهر snackbar أحمر مع «إعادة».
-  Future<int> pushLocalChanges() async {
+  Future<int> pushLocalChanges({bool forceRetry = true}) async {
     // ✅ (2026-09-13) forcePull: الرفع اليدوي طلب مستخدم صريح — يتجاوز
     // تبريد الدخول الكسول في sync() فيجرّب admin/admin المدمجة فوراً
     // بدل StateError('Not initialized') رغم أن الشبكة سليمة (نفس عقد
     // زر السحب اليدوي forcePull: true).
-    final r = await sync(pull: false, forcePull: true);
+    final r = await sync(pull: false, forcePull: true, forceRetry: forceRetry);
     if (r.status != SyncStatus.success) {
       throw StateError(r.errorMessage ?? 'Push failed (${r.status.name})');
     }

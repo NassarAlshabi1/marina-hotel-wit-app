@@ -71,9 +71,10 @@ class SalaryAdvanceInstallmentsService {
         // ✅ hotelDayKey يُحتسب تلقائياً من date داخل المستودع
       );
 
-      final base = totalAmount / installments;
-      final baseRounded = double.parse(base.toStringAsFixed(2));
-      double remaining = double.parse(totalAmount.toStringAsFixed(2));
+      // ريالات صحيحة بلا كسور: القسط الأساسي صحيح والباقي في الأخير.
+      final totalWhole = totalAmount.truncate();
+      final baseRounded = (totalWhole ~/ installments).toDouble();
+      double remaining = totalWhole.toDouble();
 
       DateTime baseDate;
       try {
@@ -85,7 +86,7 @@ class SalaryAdvanceInstallmentsService {
       for (var i = 1; i <= installments; i++) {
         final isLast = i == installments;
         final amt = isLast ? remaining : baseRounded;
-        remaining = double.parse((remaining - amt).toStringAsFixed(2));
+        remaining -= amt;
 
         final monthsToAdd = (startNextMonth ? 1 : 0) + (i - 1);
         final due = _addMonthsPreserveDay(baseDate, monthsToAdd);

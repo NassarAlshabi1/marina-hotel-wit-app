@@ -150,15 +150,27 @@ const Map<SearchEntityKind, String> kSearchPermissionKeyByKind = {
 };
 
 class GlobalSearchService {
-  GlobalSearchService(this.db, {Set<String>? allowedPermissionKeys})
-    : _allowedPermissionKeys = allowedPermissionKeys;
+  GlobalSearchService(
+    this.db, {
+    Set<String>? allowedPermissionKeys,
+    bool? canSeeBlacklistSensitive,
+  }) : _allowedPermissionKeys = allowedPermissionKeys,
+       _canSeeBlacklistSensitive = canSeeBlacklistSensitive;
 
   /// سقف النتائج المعروضة لكل نوع — الواجهة تعرض «+N أخرى» من الإجمالي.
   static const int maxHitsPerKind = 15;
 
   /// null = بلا قيد (المدير يرى كل الأنواع).
   final Set<String>? _allowedPermissionKeys;
+  final bool? _canSeeBlacklistSensitive;
   final AppDatabase db;
+
+  /// هوية/هاتف/سبب/ملاحظات Blacklist للمدير/المشرف فقط؛ الافتراض
+  /// يتبع عقد الخدمة (بلا قيد مفاتيح = مدير).
+  bool get _blacklistSensitiveVisible =>
+      _canSeeBlacklistSensitive ??
+      (_allowedPermissionKeys == null ||
+          _allowedPermissionKeys.contains('all'));
 
   /// الأنواع التي يُسمح لهذه الخدمة بالبحث فيها.
   Set<SearchEntityKind> get allowedKinds =>
@@ -871,10 +883,10 @@ class GlobalSearchService {
       for (final value in {
         entry.name,
         entry.nationality,
-        entry.nationalId,
-        entry.phone,
-        entry.reason,
-        entry.notes,
+        if (_blacklistSensitiveVisible) entry.nationalId,
+        if (_blacklistSensitiveVisible) entry.phone,
+        if (_blacklistSensitiveVisible) entry.reason,
+        if (_blacklistSensitiveVisible) entry.notes,
       }) {
         if (value == null || value.isEmpty) {
           continue;
@@ -897,10 +909,12 @@ class GlobalSearchService {
           GlobalSearchHit(
             kind: SearchEntityKind.blacklist,
             id: entry.id,
-            localUuid: '',
+            localUuid: entry.uuidKey,
             title: entry.name,
             subtitle: [
-              if (entry.reason != null && entry.reason!.isNotEmpty)
+              if (_blacklistSensitiveVisible &&
+                  entry.reason != null &&
+                  entry.reason!.isNotEmpty)
                 entry.reason!,
               if (entry.active) 'نشط' else 'موقوف',
             ].join(' • '),

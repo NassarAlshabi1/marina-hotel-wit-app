@@ -9,11 +9,16 @@ import 'package:permission_handler/permission_handler.dart';
 
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/appwrite_providers.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/custom_list_providers.dart';
 import '../../providers/repository_providers.dart';
 import '../../providers/room_payment_status_provider.dart';
 import '../../providers/service_providers.dart';
+import '../../services/blacklist_ack_store.dart';
+import '../../services/blacklist_name_matcher.dart';
+import '../../services/checkout_refund_service.dart';
 import '../../services/local_db.dart';
+import '../../services/repositories/blacklist_repository.dart';
 import '../../services/screen_sync_controller.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
@@ -659,97 +664,37 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                           final notes = _optionalText(_notes.text);
                           // email removed - unused
 
-                          // فحص القائمة السوداء (مطابقة أول 3 أسماء)
-                          final blacklist = ref.read(blacklistRepoProvider);
-                          final blacklistedMatch = await blacklist
-                              .findBlacklistMatch(name);
-                          if (blacklistedMatch != null && mounted) {
-                            final e = blacklistedMatch;
-                            final snackBar = SnackBar(
-                              duration: const Duration(seconds: 30),
-                              backgroundColor: Colors.red.shade900,
-                              content: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Row(
-                                    children: [
-                                      Icon(
-                                        Icons.gavel,
-                                        color: Colors.white,
-                                        size: 22,
-                                      ),
-                                      SizedBox(width: 8),
-                                      Expanded(
-                                        child: Text(
-                                          'تحذير أمني — اسم في القائمة السوداء',
-                                          style: TextStyle(
-                                            color: Colors.white,
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 15,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    e.name,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                  if (e.nationality != null &&
-                                      e.nationality!.isNotEmpty)
-                                    Text(
-                                      'الجنسية: ${e.nationality}',
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  if (e.nationalId != null &&
-                                      e.nationalId!.isNotEmpty)
-                                    Text(
-                                      'الهوية: ${e.nationalId}',
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  if (e.phone != null && e.phone!.isNotEmpty)
-                                    Text(
-                                      'الهاتف: ${e.phone}',
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  if (e.reason != null && e.reason!.isNotEmpty)
-                                    Text(
-                                      'السبب: ${e.reason}',
-                                      style: const TextStyle(
-                                        color: Colors.white70,
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                ],
-                              ),
-                              action: SnackBarAction(
-                                label: 'متابعة الحجز',
-                                textColor: Colors.yellow,
-                                onPressed: () {
-                                  /* يكمل التنفيذ تلقائياً */
-                                },
+                          // مغادرة من التعديل ببوابة bookings.checkout.
+                          if (widget.existing != null &&
+                              widget.existing!.status != 'مكتمل' &&
+                              _status == 'مكتمل' &&
+                              !(ref
+                                      .read(authProvider)
+                                      .currentUser
+                                      ?.canCheckoutBookings ??
+                                  false)) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(
+                                content: Text(
+                                  'ليست لديك صلاحية مغادرة / إتمام حجز — راجع مدير النظام',
+                                ),
+                                backgroundColor: Colors.red,
                               ),
                             );
-                            ScaffoldMessenger.of(context).clearSnackBars();
-                            ScaffoldMessenger.of(
-                              context,
-                            ).showSnackBar(snackBar);
-                            // لا نوقف الحجز — نعرض التحذير فقط
+                            return;
+                          }
+
+                          // فحص Blacklist قبل الحفظ: اسم + هوية + هاتف
+                          // بمحرك الأجزاء الأربعة. الإلغاء قرار مستخدم،
+                          // والمتابعة إقرار موثق — لا حجب تلقائي أبدًا.
+                          final blacklistMatches =
+                              await _reviewBlacklistBeforeSave(
+                                name: name,
+                                nationalId: idNumber,
+                                phone: phone,
+                              );
+                          if (blacklistMatches == null) {
+                            return; // ألغى المستخدم بعد المراجعة
                           }
 
                           try {
@@ -798,26 +743,42 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                     );
                               }
 
-                              await repo.update(
-                                widget.existing!.id,
-                                roomNumber: roomNumber,
-                                guestName: name,
-                                guestPhone: phone,
-                                guestIdType: _idType,
-                                guestIdNumber: idNumber,
-                                guestIdIssueDate: idIssueDate,
-                                guestIdIssuePlace: idIssuePlace,
-                                guestNationality: nationality,
-                                guestAddress: address,
-                                checkinDate: checkin,
-                                checkoutDate: checkout,
-                                actualCheckout: actualCheckoutValue,
-                                status: _status,
-                                notes: notes,
-                                expectedNights: expectedNights,
-                                calculatedNights:
-                                    checkoutCalculatedNights ??
-                                    calculatedNights,
+                              // المغادرة من التعديل + ردّ الرصيد الدائن
+                              // في معاملة واحدة (لا ردّ مزدوج).
+                              await ref.read(databaseProvider).transaction(
+                                () async {
+                                  await repo.update(
+                                    widget.existing!.id,
+                                    roomNumber: roomNumber,
+                                    guestName: name,
+                                    guestPhone: phone,
+                                    guestIdType: _idType,
+                                    guestIdNumber: idNumber,
+                                    guestIdIssueDate: idIssueDate,
+                                    guestIdIssuePlace: idIssuePlace,
+                                    guestNationality: nationality,
+                                    guestAddress: address,
+                                    checkinDate: checkin,
+                                    checkoutDate: checkout,
+                                    actualCheckout: actualCheckoutValue,
+                                    status: _status,
+                                    notes: notes,
+                                    expectedNights: expectedNights,
+                                    calculatedNights:
+                                        checkoutCalculatedNights ??
+                                        calculatedNights,
+                                  );
+
+                                  if (isNowCompleted && wasNotCompleted) {
+                                    await CheckoutRefundService(
+                                      ref.read(databaseProvider),
+                                    ).refundCreditBalanceInTransaction(
+                                      bookingId: widget.existing!.id,
+                                      refundNote:
+                                          'رد نقدي — رصيد دائن عند المغادرة',
+                                    );
+                                  }
+                                },
                               );
 
                               // ✅ تحديث حالة الغرف بعد تسجيل المغادرة
@@ -829,6 +790,52 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                             // ✅ الحفظ نجح — نلغي حالة "تغييرات غير مزامنة"
                             // حتى لا يمنع PopScope الخروج
                             markSaved();
+
+                            // إقرار موثق بعد نجاح الحفظ فعليًا، مربوط
+                            // بـUUID الحجز × UUID سجل Blacklist. فشله
+                            // لا يلغي حجزًا حُفظ.
+                            if (blacklistMatches.isNotEmpty) {
+                              try {
+                                final saved = await repo
+                                    .watchOne(newBookingId)
+                                    .first;
+                                final bookingUuid =
+                                    saved?.localUuid ??
+                                    widget.existing?.localUuid ??
+                                    '';
+                                if (bookingUuid.isNotEmpty) {
+                                  final store = BlacklistAckStore();
+                                  final userName =
+                                      ref
+                                          .read(authProvider)
+                                          .currentUser
+                                          ?.username ??
+                                      '';
+                                  for (final m in blacklistMatches) {
+                                    await store.recordAck(
+                                      BlacklistAcknowledgement(
+                                        bookingUuid: bookingUuid,
+                                        blacklistUuid: m.entry.uuidKey,
+                                        level: m.result.level,
+                                        userName: userName,
+                                        acknowledgedAtIso: DateTime.now()
+                                            .toUtc()
+                                            .toIso8601String(),
+                                        nameFingerprint:
+                                            BlacklistNameMatcher
+                                                .nameFingerprint(name),
+                                        summary: m.result.summary(),
+                                        identityMatch:
+                                            m.result.identityMatch,
+                                        phoneMatch: m.result.phoneMatch,
+                                      ),
+                                    );
+                                  }
+                                }
+                              } catch (_) {
+                                // الإقرار محلي؛ فشله يعيد التنبيه فقط.
+                              }
+                            }
 
                             // ✅ رفع فوري لإنشاء/تحديث الحجز إلى Appwrite Cloud.
                             // قبل الإصلاح: كان الرفع يحدث فقط عبر syncNow() في نهاية الكتلة،
@@ -884,7 +891,9 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                             ref.invalidate(bookingsListProvider);
                             ref.invalidate(roomsWithPaymentStatusProvider);
 
-                            await syncNow();
+                            // ✅ الحفظ المحلي اكتمل — المزامنة صامتة في الخلفية
+                            // ولا تحجب التنقل ولا تنتظر الشبكة.
+                            unawaited(syncNow());
                             if (mounted) {
                               Navigator.pop(context);
                             }
@@ -926,6 +935,130 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
         ),
       ),
     );
+  }
+
+
+  /// مراجعة Blacklist قبل الحفظ. يعيد:
+  /// - `null`: ألغى المستخدم بعد رؤية التنبيه (قراره، لا حجب آلي).
+  /// - قائمة فارغة: لا تنبيه، أو سبق الإقرار به لنفس الحجز×السجل
+  ///   بنفس الاسم والمستوى والدليل، أو فشل الفحص (لا يكسر الحفظ).
+  /// - قائمة: تطابقات أقرّ بها المستخدم وتُوثَّق بعد نجاح الحفظ.
+  Future<List<BlacklistMatch>?> _reviewBlacklistBeforeSave({
+    required String name,
+    required String nationalId,
+    required String phone,
+  }) async {
+    List<BlacklistMatch> matches;
+    try {
+      matches = await ref
+          .read(blacklistRepoProvider)
+          .findBlacklistMatches(name, nationalId: nationalId, phone: phone);
+    } catch (_) {
+      return const [];
+    }
+    if (matches.isEmpty) return const [];
+
+    // كتم المُقرّ به سابقًا لنفس الحجز (تعديل قائم) — تغيّر الاسم
+    // أو ارتفاع المستوى أو دليل هوية/هاتف جديد يعيد التنبيه.
+    final existingUuid = widget.existing?.localUuid ?? '';
+    if (existingUuid.isNotEmpty) {
+      try {
+        final store = BlacklistAckStore();
+        final fingerprint = BlacklistNameMatcher.nameFingerprint(name);
+        final pending = <BlacklistMatch>[];
+        for (final m in matches) {
+          final acked = await store.isAcknowledged(
+            bookingUuid: existingUuid,
+            blacklistUuid: m.entry.uuidKey,
+            level: m.result.level,
+            nameFingerprint: fingerprint,
+            identityMatch: m.result.identityMatch,
+            phoneMatch: m.result.phoneMatch,
+          );
+          if (!acked) pending.add(m);
+        }
+        matches = pending;
+      } catch (_) {
+        // فشل قراءة الإقرارات = تنبيه من جديد، لا كتم صامت.
+      }
+    }
+    if (matches.isEmpty || !mounted) return matches;
+
+    final canSeeSensitive =
+        ref.read(authProvider).currentUser?.canManageRecords ?? false;
+    String mask(String? v) {
+      final t = (v ?? '').trim();
+      if (t.isEmpty) return '—';
+      return canSeeSensitive ? t : '••••••';
+    }
+
+    final proceed = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.gavel, color: Colors.red),
+            SizedBox(width: 8),
+            Expanded(child: Text('تنبيه Blacklist — مراجعة قبل الحفظ')),
+          ],
+        ),
+        content: SizedBox(
+          width: double.maxFinite,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'التشابه ليس إثباتًا للهوية، ولا يُمنع الحجز '
+                  'تلقائيًا. راجع الأجزاء المتطابقة والمختلفة، '
+                  'فالمتابعة إقرار موثق باسمك ووقته.',
+                ),
+                const SizedBox(height: 12),
+                for (final m in matches) ...[
+                  Text(
+                    '${m.result.level.label} — درجة '
+                    '${m.result.score.toStringAsFixed(1)}',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.red,
+                    ),
+                  ),
+                  Text('في القائمة: ${m.entry.name}'),
+                  Text('في الحجز: $name'),
+                  if (m.result.matchedParts.isNotEmpty)
+                    Text(
+                      'أجزاء متطابقة: ${m.result.matchedParts.map((c) => '${c.positionNote ?? c.part.label} (${c.blacklistPart}${c.fuzzy ? ' ≈ تقريبي' : ''})').join('، ')}',
+                    ),
+                  if (m.result.differingParts.isNotEmpty)
+                    Text(
+                      'أجزاء مختلفة: ${m.result.differingParts.map((c) => '${c.part.label} (${c.blacklistPart} ≠ ${c.bookingPart ?? '—'})').join('، ')}',
+                    ),
+                  if (m.result.reasons.isNotEmpty)
+                    Text('السبب: ${m.result.reasons.join('، ')}'),
+                  Text('الهوية: ${mask(m.entry.nationalId)}'),
+                  Text('الهاتف: ${mask(m.entry.phone)}'),
+                  Text('سبب الإدراج: ${mask(m.entry.reason)}'),
+                  const Divider(),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('إلغاء الحفظ'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('راجعتُ وأقرّ — متابعة الحفظ'),
+          ),
+        ],
+      ),
+    );
+    return proceed == true ? matches : null;
   }
 
   Widget _buildSyncIndicator(SyncStatus status) {
@@ -1213,7 +1346,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
               TextButton(
                 onPressed: () async {
                   Navigator.pop(ctx);
-                  await syncNow();
+                  unawaited(syncNow());
                   if (mounted) {
                     Navigator.pop(context);
                   }

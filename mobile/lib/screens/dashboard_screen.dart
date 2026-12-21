@@ -25,6 +25,7 @@ import '../utils/performance_monitor.dart';
 import '../utils/responsive.dart';
 import '../utils/status_utils.dart';
 import '../widgets/dashboard_conflicts_badge.dart';
+import '../widgets/domain_renewal_reminder.dart';
 import '../widgets/dashboard_sync_button.dart';
 import '../widgets/sync/sync_indicator.dart';
 import 'bookings/booking_edit.dart';
@@ -313,6 +314,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             children: [
               _buildHeader(),
               const SizedBox(height: 16),
+              const DomainRenewalReminder(),
               _buildStatisticsCards(),
               const SizedBox(height: 20),
               _buildRoomsSection(),

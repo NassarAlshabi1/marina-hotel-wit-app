@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/appwrite_providers.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/repositories/blacklist_repository.dart';
 import '../../utils/english_digits_input_formatter.dart';
@@ -23,6 +24,11 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(blacklistRepoProvider);
+    // هوية/هاتف/سبب/ملاحظات وإدارة السجلات للمدير/المشرف فقط؛
+    // غيره يرى الاسم والحالة مقنّعًا.
+    final canManage =
+        ref.watch(authProvider).currentUser?.canManageRecords ?? false;
+    String mask(String v) => canManage ? v : '••••••';
 
     return AppScaffold(
       title: 'القائمة السوداء',
@@ -81,9 +87,12 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
                   .where(
                     (e) =>
                         e.name.toLowerCase().contains(query) ||
-                        (e.nationalId?.toLowerCase().contains(query) ??
-                            false) ||
-                        (e.phone?.toLowerCase().contains(query) ?? false) ||
+                        (canManage &&
+                            (e.nationalId?.toLowerCase().contains(query) ??
+                                false)) ||
+                        (canManage &&
+                            (e.phone?.toLowerCase().contains(query) ??
+                                false)) ||
                         (e.nationality?.toLowerCase().contains(query) ?? false),
                   )
                   .toList();
@@ -233,23 +242,25 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
                                     if (e.nationalId != null &&
                                         e.nationalId!.isNotEmpty)
                                       Text(
-                                        'الهوية: ${e.nationalId!}',
+                                        'الهوية: ${mask(e.nationalId!)}',
                                         style: const TextStyle(fontSize: 13),
                                       ),
                                     if (e.phone != null && e.phone!.isNotEmpty)
                                       Text(
-                                        'الهاتف: ${e.phone!}',
+                                        'الهاتف: ${mask(e.phone!)}',
                                         style: const TextStyle(fontSize: 13),
                                       ),
                                     if (e.reason != null &&
                                         e.reason!.isNotEmpty)
                                       Text(
-                                        'السبب: ${e.reason!}',
+                                        'السبب: ${mask(e.reason!)}',
                                         style: const TextStyle(fontSize: 13),
                                       ),
                                   ],
                                 ),
-                                trailing: PopupMenuButton<String>(
+                                trailing: !canManage
+                                    ? null
+                                    : PopupMenuButton<String>(
                                   onSelected: (value) async {
                                     switch (value) {
                                       case 'edit':
@@ -411,8 +422,10 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
           },
         ),
       ), // RepaintBoundary
-      fab: FloatingActionButton(
-        onPressed: () => _openEntryDialog(context, repo),
+      fab: !canManage
+          ? null
+          : FloatingActionButton(
+              onPressed: () => _openEntryDialog(context, repo),
         tooltip: 'إضافة شخص للقائمة السوداء',
         child: const Icon(Icons.person_add_disabled),
       ),
@@ -541,6 +554,15 @@ class _BlacklistScreenState extends ConsumerState<BlacklistScreen> {
     BlacklistRepository repo, {
     BlacklistEntry? entry,
   }) {
+    if (!(ref.read(authProvider).currentUser?.canManageRecords ?? false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('إدارة القائمة السوداء للمدير/المشرف فقط'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
     final isEdit = entry != null;
     final nameCtrl = TextEditingController(text: isEdit ? entry.name : '');
     final nationalityCtrl = TextEditingController(

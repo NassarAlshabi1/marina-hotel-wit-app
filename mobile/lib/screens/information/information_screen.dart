@@ -184,7 +184,15 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
           headingRowColor: WidgetStateProperty.all(
             Theme.of(context).colorScheme.primary,
           ),
-          headingTextStyle: const TextStyle(color: Colors.white),
+          headingTextStyle: const TextStyle(
+            color: Colors.white,
+            fontSize: 13,
+            fontWeight: FontWeight.bold,
+          ),
+          dataTextStyle: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.bold,
+          ),
           columns: const [
             DataColumn(
               label: Text('#', style: TextStyle(fontWeight: FontWeight.bold)),

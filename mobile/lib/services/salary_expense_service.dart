@@ -20,6 +20,7 @@
 import 'package:drift/drift.dart' as d;
 
 import '../utils/debug_log.dart';
+import 'auth_local_store.dart';
 import 'local_db.dart';
 import 'repositories/expenses_repository.dart';
 import 'repositories/salary_withdrawals_repository.dart';
@@ -123,6 +124,16 @@ class SalaryExpenseService {
     }
     if (draft.cashRepaymentOnly && existing != null) {
       throw ArgumentError('التسديد النقدي عملية إنشاء فقط (بلا مصروف)');
+    }
+    // عملية راتب (سلفة/سحب/خصم/تسديد) ببوابة employees.withdraw
+    // الصريح أو المدير — حارس خدمة. التحويل بعيداً عن الراتب
+    // (isSalaryFamily=false) لا يُحجب.
+    if (draft.isSalaryFamily || draft.cashRepaymentOnly) {
+      await AuthLocalStore().requireSessionPermission(
+        'employees',
+        'withdraw',
+        'ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام',
+      );
     }
 
     // ── حل الموظف من UUID داخل المعاملة (§5.1) — قبل أي كتابة ──

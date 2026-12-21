@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../models/shift_note_adapter.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/performance_config.dart';
@@ -207,7 +208,10 @@ class _NotesScreenState extends ConsumerState<NotesScreen>
               ),
             PopupMenuButton(
               itemBuilder: (context) => [
-                if (!note.isRead)
+                // إنجاز ببوابة notes.complete — إخفاء لغير المخوّل.
+                if (!note.isRead &&
+                    (ref.watch(authProvider).currentUser?.canCompleteNotes ??
+                        false))
                   const PopupMenuItem(
                     value: 'read',
                     child: Text('وضع علامة مقروء'),
@@ -228,6 +232,20 @@ class _NotesScreenState extends ConsumerState<NotesScreen>
 
     switch (action) {
       case 'read':
+        if (!(ref.read(authProvider).currentUser?.canCompleteNotes ??
+            false)) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'ليست لديك صلاحية إنجاز ملاحظة — راجع مدير النظام',
+                ),
+                backgroundColor: Colors.red,
+              ),
+            );
+          }
+          return;
+        }
         try {
           await repo.markAsRead(note.id);
           unawaited(_refreshData());

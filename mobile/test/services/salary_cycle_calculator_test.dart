@@ -9,7 +9,8 @@ void main() {
       );
 
       expect(result.remainingBalance, 50000);
-      expect(result.carryOverToNext, 0);
+      // فائض غير مسحوب يرحل سالباً ولا يختفي
+      expect(result.carryOverToNext, -50000);
       expect(result.advanceBalance, 0);
     });
 
@@ -26,7 +27,7 @@ void main() {
 
       expect(result.totalBeforeCarryOver, 30000);
       expect(result.remainingBalance, 20000);
-      expect(result.carryOverToNext, 0);
+      expect(result.carryOverToNext, -20000);
     });
 
     test('لا يخصم أقساط السلفة مرة ثانية من صافي الدورة', () {
@@ -39,6 +40,7 @@ void main() {
       );
 
       expect(result.remainingBalance, 35000);
+      expect(result.carryOverToNext, -35000);
       expect(result.advanceBalance, 10000);
     });
 
@@ -129,7 +131,7 @@ void main() {
       expect(result.advanceBalance, 0);
     });
 
-    test('يقرب البيانات القديمة ذات الكسور مرة واحدة إلى أعداد صحيحة', () {
+    test('يقتطع البيانات القديمة ذات الكسور إلى أعداد صحيحة بلا تقريب', () {
       final result = SalaryCycleCalculator.calculate(
         const SalaryCycleInput(
           basicSalary: 50000.7,
@@ -138,9 +140,9 @@ void main() {
         ),
       );
 
-      expect(result.basicSalary, 50001);
+      expect(result.basicSalary, 50000);
       expect(result.withdrawals, 10000);
-      expect(result.advances, 5001);
+      expect(result.advances, 5000);
       expect(result.remainingBalance, 35000);
     });
 
@@ -154,6 +156,32 @@ void main() {
       );
 
       expect(result.advanceBalance, 0);
+    });
+
+    test('فائض مرحّل سالب يزيد متاح الدورة التالية', () {
+      final result = SalaryCycleCalculator.calculate(
+        const SalaryCycleInput(
+          basicSalary: 50000,
+          withdrawals: 60000,
+          carriedOverFromPrevious: -20000,
+        ),
+      );
+      expect(result.totalBeforeCarryOver, 40000);
+      expect(result.remainingBalance, 10000);
+      expect(result.carryOverToNext, -10000);
+    });
+
+    test('رصيد السلفة تراكمي عبر الدورات', () {
+      final result = SalaryCycleCalculator.calculate(
+        const SalaryCycleInput(
+          basicSalary: 50000,
+          advances: 0,
+          installmentsPaid: 3000,
+          cumulativeAdvances: 10000,
+          cumulativeInstallmentsPaid: 3000,
+        ),
+      );
+      expect(result.advanceBalance, 7000);
     });
   });
 }

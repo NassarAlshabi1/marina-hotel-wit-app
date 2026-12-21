@@ -15,6 +15,7 @@ import '../../services/salary_mirror_matcher.dart';
 import '../../services/sync/payload_mapper.dart';
 import '../../src/pdf/report_templates/salary_withdrawals_report_pdf.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/currency_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/sql_date_range.dart';
 import '../../utils/status_utils.dart';
@@ -63,7 +64,6 @@ class SalaryWithdrawalsReportScreen extends ConsumerStatefulWidget {
 class _SalaryWithdrawalsReportScreenState
     extends ConsumerState<SalaryWithdrawalsReportScreen>
     with PdfExportGuardMixin {
-  final NumberFormat _currencyFmt = NumberFormat('#,##0', 'en_US');
   final _filterController = DateFilterController();
   final DateFormat _dateLabelFormat = DateFormat('yyyy/MM/dd');
   final DateFormat _timeFormat = DateFormat('HH:mm');
@@ -264,7 +264,7 @@ class _SalaryWithdrawalsReportScreenState
       );
       final group = groups[empId]!;
       group.transactions.add(row);
-      group.totalAmount += row.amount;
+      group.totalAmount += row.amount.truncateToDouble();
       group.txCount++;
     }
 
@@ -347,7 +347,7 @@ class _SalaryWithdrawalsReportScreenState
     final filteredGroups = _filteredGroups;
     final totalFiltered = filteredRows.fold<double>(
       0,
-      (sum, r) => sum + r.amount,
+      (sum, r) => sum + r.amount.truncateToDouble(),
     );
 
     return AppScaffold(
@@ -496,7 +496,7 @@ class _SalaryWithdrawalsReportScreenState
                       ),
                     ),
                     Text(
-                      '${_currencyFmt.format(totalFiltered)} ريال',
+                      '${CurrencyFormatter.formatAmount(totalFiltered)} ريال',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
@@ -641,7 +641,7 @@ class _SalaryWithdrawalsReportScreenState
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Text(
-                    _currencyFmt.format(group.totalAmount),
+                    CurrencyFormatter.formatAmount(group.totalAmount),
                     style: TextStyle(
                       fontWeight: FontWeight.bold,
                       fontSize: 16,
@@ -765,7 +765,7 @@ class _SalaryWithdrawalsReportScreenState
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
-                  _currencyFmt.format(tx.amount),
+                  CurrencyFormatter.formatAmount(tx.amount),
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 15,

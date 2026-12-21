@@ -11,6 +11,7 @@ import '../appwrite_logger.dart';
 import '../appwrite_sync_manager.dart';
 import '../crashlytics_service.dart';
 import '../local_db.dart';
+import '../sync/sync_closure_policy.dart';
 import '../vector_clock_service.dart';
 
 part 'outbox_dao.g.dart';
@@ -145,6 +146,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     // 2) إعادة السجلات الفاشلة قليلة المحاولات إلى 'pending' (المستخدم يطلب
     //    إعادة المحاولة صراحةً بالضغط على الزر). لا نلمس 'dead' (فشل دائم)
     //    ولا السجلات كثيرة المحاولات (تُترك لمنطق backoff الدوري).
+    // طابع آخر فشل يبقى: بوابة اختيار الرفع تقرأه لتطبيق backoff
+    // على الدورات التلقائية (اليدوية تتجاوزه صراحةً).
     final reclaimedFailed =
         await (update(outbox)..where(
               (t) =>
@@ -154,7 +157,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             .write(
               const OutboxCompanion(
                 processingStatus: Value('pending'),
-                processingStartedAt: Value(null),
                 processingWorker: Value(null),
               ),
             );
@@ -275,8 +277,29 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     required int clientTs,
     int? serverId,
     String source = 'local',
+    Map<String, dynamic>? basePayload,
   }) async {
-    final payloadJson = jsonEncode(payload);
+    // ✅ لا تُرفع أبداً كبيانات مزامنة عادية: الليالي مشتقة تُبنى
+    // محلياً على كل جهاز بهويات حتمية (قرار المالك)، وdevices
+    // تسجيله/FCM عبر REST فقط. حارس مركزي يغطي كل منتج.
+    if (entity == 'booking_nights' || entity == 'devices') return -1;
+    // ✅ الدمج الثلاثي: لقطة ما قبل التعديل تُحمل داخل الحمولة
+    // بمفتاح محجوز وتُستخرج عند الرفع إلى حقل base (لا داخل data).
+    // الأولوية: لقطة صريحة من المنتج (قرأ الصف قبل كتابته) ← لقطة
+    // داخل الحمولة ← لقطة الصف المعلّق الأصلي عند الدمج (الأساس
+    // يبقى ما قبل أول تعديل، لا ما قبل آخر تعديل) ← آخر نسخة
+    // مشتركة معروفة (ancestor_cache من سحب/رفع ناجح سابق).
+    var effectivePayload = payload;
+    if (op == 'update' || op == 'edit') {
+      final explicit = basePayload ?? payload[basePayloadKey];
+      if (explicit is Map && explicit.isNotEmpty) {
+        effectivePayload = <String, dynamic>{
+          ...payload,
+          basePayloadKey: Map<String, dynamic>.from(explicit),
+        };
+      }
+    }
+    final payloadJson = jsonEncode(effectivePayload);
     final idempKey = _buildIdempotencyKey(entity, op, localUuid, clientTs);
 
     // ✅ إصلاح P0-1 (2026-06-28): احسب delivered_to_secondary ديناميكياً
@@ -324,7 +347,24 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // لا يعيد رفع حقول credentials — auth_users_management_test).
         // لذلك لا دمج عميق في merge؛ الصانع الجزئي يجب أن يرسل لقطة
         // صف كاملة — أُصلح PaymentVoidService على هذا الأساس.
-        final payloadChanged = existing.payload != payloadJson;
+        var mergedPayloadJson = payloadJson;
+        if ((op == 'update' || op == 'edit') &&
+            !effectivePayload.containsKey(basePayloadKey)) {
+          try {
+            final prev =
+                jsonDecode(existing.payload) as Map<String, dynamic>;
+            final prevBase = prev[basePayloadKey];
+            if (prevBase is Map && prevBase.isNotEmpty) {
+              mergedPayloadJson = jsonEncode(<String, dynamic>{
+                ...effectivePayload,
+                basePayloadKey: prevBase,
+              });
+            }
+          } catch (_) {
+            // حمولة سابقة تالفة — بلا أساس، لا نُفشل الحفظ المحلي.
+          }
+        }
+        final payloadChanged = existing.payload != mergedPayloadJson;
         final opChanged = existing.op != op && existing.op != 'delete';
         final contentChanged = payloadChanged || opChanged;
 
@@ -332,7 +372,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           OutboxCompanion(
             // ✅ P0-3 fix: لا نستبدل 'delete' بـ 'update'
             op: existing.op == 'delete' ? const Value.absent() : Value(op),
-            payload: Value(payloadJson),
+            payload: Value(mergedPayloadJson),
             clientTs: Value(clientTs),
             idempotencyKey: Value(idempKey),
             serverId: Value(serverId),
@@ -376,13 +416,24 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         return existing.id;
       }
 
+      var insertPayloadJson = payloadJson;
+      if ((op == 'update' || op == 'edit') &&
+          !effectivePayload.containsKey(basePayloadKey)) {
+        final ancestor = await _ancestorPayload(entity, localUuid);
+        if (ancestor != null && ancestor.isNotEmpty) {
+          insertPayloadJson = jsonEncode(<String, dynamic>{
+            ...effectivePayload,
+            basePayloadKey: ancestor,
+          });
+        }
+      }
       return into(outbox).insert(
         OutboxCompanion.insert(
           entity: entity,
           op: op,
           localUuid: localUuid,
           serverId: Value(serverId),
-          payload: payloadJson,
+          payload: insertPayloadJson,
           clientTs: clientTs,
           idempotencyKey: Value(idempKey),
           source: Value(source),
@@ -391,6 +442,30 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         ),
       );
     });
+  }
+
+  /// آخر نسخة مشتركة معروفة للصف (ancestor_cache) — أساس احتياطي
+  /// للدمج الثلاثي حين لا يملك المنتج لقطة قبل التعديل. فشل القراءة
+  /// لا يُفشل الحفظ المحلي أبداً: بلا أساس يبقى الحسم LWW كما كان.
+  Future<Map<String, dynamic>?> _ancestorPayload(
+    String entity,
+    String localUuid,
+  ) async {
+    try {
+      final row = await attachedDatabase
+          .customSelect(
+            'SELECT data_json FROM ancestor_cache '
+            'WHERE entity = ? AND local_uuid = ? LIMIT 1',
+            variables: [Variable<String>(entity), Variable<String>(localUuid)],
+          )
+          .getSingleOrNull();
+      final raw = row?.data['data_json'];
+      if (raw is! String || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// جلب دفعة من عناصر outbox للمعالجة
@@ -551,7 +626,13 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         lastError: Value(message),
         attempts: Value(attempts),
         processingStatus: const Value('failed'),
-        processingStartedAt: const Value(null),
+        // ✅ طابع آخر فشل لbackoff فعلي: processingStartedAt يُعاد
+        // استخدامه خارج حالة processing (استرجاع العالق يفحص الحالة
+        // أولاً فلا يتعارض). بدونه كان backoff يقيس من clientTs
+        // (وقت التعديل) فيصبح مؤهلاً فوراً مهما تكرر الفشل.
+        processingStartedAt: Value(
+          DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        ),
         processingWorker: const Value(null),
       ),
     );
@@ -608,7 +689,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         lastError: Value(message),
         attempts: Value(attempts),
         processingStatus: const Value('dead'),
-        processingStartedAt: const Value(null),
+        processingStartedAt: Value(
+          DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        ),
         processingWorker: const Value(null),
       ),
     );
@@ -898,10 +981,10 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     int maxAttempts = 5,
     int backoffMinutes = 30,
   }) async {
-    final cutoff =
-        (DateTime.now().millisecondsSinceEpoch ~/ 1000) - (backoffMinutes * 60);
+    final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
-    // عناصر قليلة المحاولات → retry فوراً
+    // عناصر قليلة المحاولات → pending فوراً (بوابة اختيار الرفع
+    // تطبّق backoff الأسّي على الإرسال الفعلي في الدورات التلقائية).
     final lowAttempts =
         await (update(outbox)..where(
               (t) =>
@@ -911,26 +994,41 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             .write(
               const OutboxCompanion(
                 processingStatus: Value('pending'),
-                processingStartedAt: Value(null),
                 processingWorker: Value(null),
               ),
             );
 
-    // عناصر كثيرة المحاولات → انتظر backoffMinutes قبل إعادة المحاولة
-    final highAttempts =
-        await (update(outbox)..where(
+    // ✅ عناصر كثيرة المحاولات: الأهلية من طابع آخر فشل فعلي
+    // (processingStartedAt عند الفشل) لا من clientTs — التعديل
+    // القديم كان يجعلها مؤهلة فوراً فلا يعمل backoff أبداً.
+    // التأخير الأسّي بسقف backoffMinutes.
+    final highRows =
+        await (select(outbox)..where(
               (t) =>
                   t.processingStatus.equals('failed') &
-                  t.attempts.isBiggerThanValue(maxAttempts) &
-                  t.clientTs.isSmallerOrEqualValue(cutoff),
+                  t.attempts.isBiggerThanValue(maxAttempts),
             ))
-            .write(
-              const OutboxCompanion(
-                processingStatus: Value('pending'),
-                processingStartedAt: Value(null),
-                processingWorker: Value(null),
-              ),
-            );
+            .get();
+    final capSec = backoffMinutes * 60;
+    final eligibleIds = <int>[
+      for (final row in highRows)
+        if (row.processingStartedAt == null ||
+            nowSec - row.processingStartedAt! >=
+                (pushBackoffDelay(row.attempts).inSeconds < capSec
+                    ? pushBackoffDelay(row.attempts).inSeconds
+                    : capSec))
+          row.id,
+    ];
+    var highAttempts = 0;
+    if (eligibleIds.isNotEmpty) {
+      highAttempts =
+          await (update(outbox)..where((t) => t.id.isIn(eligibleIds))).write(
+            const OutboxCompanion(
+              processingStatus: Value('pending'),
+              processingWorker: Value(null),
+            ),
+          );
+    }
 
     return lowAttempts + highAttempts;
   }
@@ -1249,6 +1347,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           payload: item['payload'] as Map<String, dynamic>,
           clientTs: item['clientTs'] as int,
           source: item['source'] as String? ?? 'local',
+          basePayload: item['basePayload'] as Map<String, dynamic>?,
         );
         if (id != null) ids.add(id);
       }
@@ -1265,8 +1364,20 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     required int clientTs,
     int? serverId,
     String source = 'local',
+    Map<String, dynamic>? basePayload,
   }) async {
-    final payloadJson = jsonEncode(payload);
+    if (entity == 'booking_nights' || entity == 'devices') return null;
+    var effectivePayload = payload;
+    if (op == 'update' || op == 'edit') {
+      final explicit = basePayload ?? payload[basePayloadKey];
+      if (explicit is Map && explicit.isNotEmpty) {
+        effectivePayload = <String, dynamic>{
+          ...payload,
+          basePayloadKey: Map<String, dynamic>.from(explicit),
+        };
+      }
+    }
+    var payloadJson = jsonEncode(effectivePayload);
     final idempKey = _buildIdempotencyKey(entity, op, localUuid, clientTs);
 
     // ✅ Sync Simplification: Secondary sync disabled — always true
@@ -1288,6 +1399,19 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             .getSingleOrNull();
 
     if (existing != null) {
+      if ((op == 'update' || op == 'edit') &&
+          !effectivePayload.containsKey(basePayloadKey)) {
+        try {
+          final prev = jsonDecode(existing.payload) as Map<String, dynamic>;
+          final prevBase = prev[basePayloadKey];
+          if (prevBase is Map && prevBase.isNotEmpty) {
+            payloadJson = jsonEncode(<String, dynamic>{
+              ...effectivePayload,
+              basePayloadKey: prevBase,
+            });
+          }
+        } catch (_) {}
+      }
       await (update(outbox)..where((t) => t.id.equals(existing.id))).write(
         OutboxCompanion(
           op: existing.op == 'delete' ? const Value.absent() : Value(op),
@@ -1314,6 +1438,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       return existing.id;
     }
 
+    if ((op == 'update' || op == 'edit') &&
+        !effectivePayload.containsKey(basePayloadKey)) {
+      final ancestor = await _ancestorPayload(entity, localUuid);
+      if (ancestor != null && ancestor.isNotEmpty) {
+        payloadJson = jsonEncode(<String, dynamic>{
+          ...effectivePayload,
+          basePayloadKey: ancestor,
+        });
+      }
+    }
     return into(outbox).insert(
       OutboxCompanion.insert(
         entity: entity,

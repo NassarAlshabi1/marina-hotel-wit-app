@@ -1085,7 +1085,7 @@ class _GuestPaymentsDetailReportScreenState
                 ),
               ),
               Text(
-                '${paidPercent.toStringAsFixed(0)}%',
+                '${paidPercent.truncate()}%',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,

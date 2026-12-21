@@ -438,7 +438,7 @@ void main() {
     },
   );
 
-  test('#14b فشل مؤقت مزمن يبلغ dead-letter عند العتبة (10)', () async {
+  test('#14b فشل مؤقت مزمن لا يُدفن dead مهما تكرر (backoff فقط)', () async {
     final outboxId = await OutboxDao(db).merge(
       entity: 'rooms',
       op: 'update',
@@ -476,9 +476,11 @@ void main() {
           variables: [Variable<int>(outboxId)],
         )
         .getSingle();
-    expect(row.data['processing_status'], 'dead');
+    // عابر (server_error/timeout): failed بمحاولة إضافية وbackoff،
+    // لا دفن dead عند أي عتبة (تكافؤ Kotlin).
+    expect(row.data['processing_status'], 'failed');
     expect(row.data['attempts'], 10);
-    expect(row.data['last_error'], contains('تجاوز الحد الأقصى'));
+    expect(row.data['last_error'], contains('timeout'));
   });
 
   // ─── #15: مطابقة results مع المُرسَل ────────────────────────

@@ -31,6 +31,7 @@
 import 'dart:convert';
 
 import '../local_db.dart';
+import 'sync_closure_policy.dart' show basePayloadKey;
 
 class PayloadNormalizer {
   PayloadNormalizer._();
@@ -127,11 +128,27 @@ Future<Map<String, dynamic>> buildPushOperation(
   required RowVectorClockResolver resolveRowVectorClock,
   String? deviceId,
 }) async {
-  final data = PayloadNormalizer.normalize(
-    jsonDecode(item.payload) as Map<String, dynamic>,
-  );
+  final rawPayload = jsonDecode(item.payload) as Map<String, dynamic>;
+  // ✅ الدمج الثلاثي (تكافؤ Kotlin PushWireContract): لقطة base
+  // تُستخرج من الحمولة المخزنة ولا تسافر داخل data أبداً — حقلها
+  // على السلك `base` في العملية، وللتحديث فقط. غيابها يحذف الحقل
+  // كلياً (لا base:null — ذلك ما دفن دفعة غرفة 103 في Kotlin).
+  final rawBase = rawPayload.remove(basePayloadKey);
+  final data = PayloadNormalizer.normalize(rawPayload);
   final entity = canonicalEntity(item.entity);
   final operation = mapOperation(item.op);
+  Map<String, dynamic>? base;
+  if (operation == 'update' && rawBase is Map) {
+    final baseMap = <String, dynamic>{
+      for (final e in rawBase.entries)
+        if (e.key is String && e.value != null) e.key as String: e.value,
+    };
+    final normalized = PayloadNormalizer.normalize(baseMap)
+      ..remove('id')
+      ..remove('server_id')
+      ..remove(basePayloadKey);
+    if (normalized.isNotEmpty) base = normalized;
+  }
 
   // ✅ عقد الهوية: صف outbox يحمل local_uuid دائماً (OutboxDao.merge
   // required localUuid) — الحمولات الرقيقة (soft-deletes `{'id': n}`)
@@ -181,6 +198,7 @@ Future<Map<String, dynamic>> buildPushOperation(
       final String d when d.trim().isNotEmpty => d,
       _ => 'unknown-origin',
     },
+    if (base != null) 'base': base,
   };
 }
 

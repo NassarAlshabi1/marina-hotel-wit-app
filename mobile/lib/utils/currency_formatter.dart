@@ -22,6 +22,15 @@ class CurrencyFormatter {
     return amount.ceil();
   }
 
+  /// اقتطاع مبلغ إلى ريالات صحيحة نحو الصفر — السياسة الموحدة لكل
+  /// التقارير والرواتب والديون (لا تقريب لأعلى أبداً).
+  static double truncateAmount(num amount) =>
+      amount.isFinite ? amount.truncateToDouble() : 0;
+
+  /// نسبة مئوية صحيحة بالاقتطاع نحو الصفر، بلا كسور.
+  static int truncatePercent(num percent) =>
+      percent.isFinite ? percent.truncate() : 0;
+
   /// تنسيق المبلغ بالفواصل فقط (5,000)، وفق سياسة الفندق بدون كسور.
   ///
   /// `showDecimals` متروك للتوافق مع الاستدعاءات القديمة، لكنه لا يغيّر

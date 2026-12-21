@@ -150,6 +150,7 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: await _payloadFrom(comp, base: existing),
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;
@@ -184,6 +185,7 @@ class BookingNotesDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: {'deleted_at': now, 'updated_at': now, 'last_modified': now},
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;

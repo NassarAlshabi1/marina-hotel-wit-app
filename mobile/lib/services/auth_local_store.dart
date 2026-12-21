@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
+import 'app_user_session_guard.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
 import 'password_hasher.dart';
@@ -129,64 +130,205 @@ class AuthLocalStore {
   static bool isManagerialRole(String? userType) =>
       userType == 'admin' || userType == 'manager' || userType == 'supervisor';
 
+  static bool _isAdmin(String? userType, List<String> permissions) =>
+      userType == 'admin' || permissions.contains('all');
+
+  static bool _canManage(String? userType, List<String> permissions) =>
+      isManagerialRole(userType) || permissions.contains('all');
+
+  /// إلغاء دفعة (void) — قواعد المنح (مطابقة Kotlin): المدير/`all`
+  /// دائماً؛ المفتاح الصريح `payments.void` يمنح أي دور؛ الدور
+  /// الإداري (manager/supervisor) يبقى مانحاً كما كان قبل المفتاح
+  /// حتى لا تنكسر الحسابات القائمة. مفتاح `payments` القديم
+  /// و`payments.delete` لا يمنحان الإلغاء ضمنياً.
+  static bool canVoidPayments({
+    required String? userType,
+    required List<String> permissions,
+  }) =>
+      _isAdmin(userType, permissions) ||
+      _canManage(userType, permissions) ||
+      permissions.contains(PermissionCatalog.paymentsVoid);
+
+  /// خصم مبلغ — كان للمدير فقط: المدير/`all` أو المفتاح الصريح
+  /// `payments.discount` فقط؛ لا الدور الإداري ولا المفتاح القديم
+  /// ولا `payments.delete`.
+  static bool canDiscountPayments({
+    required String? userType,
+    required List<String> permissions,
+  }) =>
+      _isAdmin(userType, permissions) ||
+      permissions.contains(PermissionCatalog.paymentsDiscount);
+
+  /// سداد دين كامل/جزئي: المدير/`all` أو `debts.settle` الصريح، أو
+  /// من يملك `debts.update` فعلياً عبر [canPerform] (يملك السداد
+  /// أصلاً من حوار تعديل الدين). المفتاح القديم وحده وview/create
+  /// لغير الإداري لا يمنحانه ضمنياً.
+  static bool canSettleDebts({
+    required String? userType,
+    required List<String> permissions,
+  }) =>
+      _isAdmin(userType, permissions) ||
+      permissions.contains(PermissionCatalog.debtsSettle) ||
+      canPerform(
+        userType: userType,
+        permissions: permissions,
+        module: 'debts',
+        action: 'update',
+      );
+
+  /// سلفة/سحب/خصم موظف (نقد يخرج): المدير/`all` أو المفتاح الصريح
+  /// `employees.withdraw` فقط — لا الدور الإداري ولا
+  /// `employees.update` ولا المفتاح القديم. الحارس نفسه يغطي مسار
+  /// مصروف «رواتب» فلا التفاف.
+  static bool canWithdrawEmployee({
+    required String? userType,
+    required List<String> permissions,
+  }) =>
+      _isAdmin(userType, permissions) ||
+      permissions.contains(PermissionCatalog.employeesWithdraw);
+
+  /// إنجاز ملاحظة: المدير/`all` أو `notes.complete` الصريح، أو من
+  /// يملك `notes.update` فعلياً عبر [canPerform]. المفتاح القديم
+  /// وview/create لغير الإداري لا يمنحانه ضمنياً.
+  static bool canCompleteNotes({
+    required String? userType,
+    required List<String> permissions,
+  }) =>
+      _isAdmin(userType, permissions) ||
+      permissions.contains(PermissionCatalog.notesComplete) ||
+      canPerform(
+        userType: userType,
+        permissions: permissions,
+        module: 'notes',
+        action: 'update',
+      );
+
+  /// تسجيل مغادرة من المدفوعات (عادية/مبكرة): المدير/`all` أو
+  /// `bookings.checkout` الصريح، أو من يملك `bookings.update`
+  /// فعلياً عبر [canPerform]. المفتاح القديم وview/create لغير
+  /// الإداري لا يمنحانه ضمنياً.
+  static bool canCheckoutBookings({
+    required String? userType,
+    required List<String> permissions,
+  }) =>
+      _isAdmin(userType, permissions) ||
+      permissions.contains(PermissionCatalog.bookingsCheckout) ||
+      canPerform(
+        userType: userType,
+        permissions: permissions,
+        module: 'bookings',
+        action: 'update',
+      );
+
   /// يتحقق من صلاحية عملية محددة مع إبقاء الحسابات الحالية متوافقة.
   /// القاعدة: view/create متاحان لكل مستخدم يملك دخول الوحدة؛
-  /// update/delete مقيّدان بالدور (admin/manager/supervisor) أو 'all'.
+  /// update/delete مقيّدان بالدور الإداري أو المفتاح الدقيق الصريح.
+  /// العمليات الخاصة الست لها قواعدها الصريحة أعلاه، لا قاعدة
+  /// update/delete العامة (التي كانت ستمنح الخصم لكل إداري).
   static bool canPerform({
     required String? userType,
     required List<String> permissions,
     required String module,
     required String action,
   }) {
-    if (userType == 'admin' || permissions.contains('all')) return true;
+    if (module == 'payments' && action == 'void') {
+      return canVoidPayments(userType: userType, permissions: permissions);
+    }
+    if (module == 'payments' && action == 'discount') {
+      return canDiscountPayments(userType: userType, permissions: permissions);
+    }
+    if (module == 'debts' && action == 'settle') {
+      return canSettleDebts(userType: userType, permissions: permissions);
+    }
+    if (module == 'employees' && action == 'withdraw') {
+      return canWithdrawEmployee(userType: userType, permissions: permissions);
+    }
+    if (module == 'notes' && action == 'complete') {
+      return canCompleteNotes(userType: userType, permissions: permissions);
+    }
+    if (module == 'bookings' && action == 'checkout') {
+      return canCheckoutBookings(userType: userType, permissions: permissions);
+    }
+    if (_isAdmin(userType, permissions)) return true;
     final canEnter =
         permissions.contains(module) ||
-        permissionKeysForModule(module).any(permissions.contains);
+        permissions.any((k) => k.startsWith('$module.'));
     if (!canEnter) return false;
     if (action == 'view' || action == 'create') return true;
-    // ✅ (من فرع الأداء) الفعل الصريح «module.action» يمنح الفعل نفسه —
-    // صلاحية expenses.update تمنح التعديل دون الحذف.
+    // الفعل الصريح «module.action» يمنح الفعل نفسه — صلاحية
+    // expenses.update تمنح التعديل دون الحذف.
     return isManagerialRole(userType) ||
         permissions.contains('$module.$action');
   }
 
-  /// يستخدم لحارس الصفحة والقائمة: يكفي امتلاك أي صلاحية تشغيلية.
+  /// يستخدم لحارس الصفحة والقائمة: يكفي امتلاك أي صلاحية تشغيلية
+  /// (مفتاح خاص وحده — كـ`debts.settle` لمحصّل — يفتح وحدته).
   static bool canAccessModule({
     required String? userType,
     required List<String> permissions,
     required String module,
   }) {
-    if (userType == 'admin' || permissions.contains('all')) return true;
-    if (permissions.contains(module)) return true;
-    return permissionKeysForModule(module).any(permissions.contains);
+    if (_isAdmin(userType, permissions)) return true;
+    return permissions.any((k) => k == module || k.startsWith('$module.'));
   }
 
-  /// ✅ (2026-09-30) تبسيط محرر الصلاحيات — مجمّع حسب القسم:
-  /// هل القسم ممنوح بالكامل؟ (المفتاح القديم وحده أو العمليات الأربع معاً).
-  /// تُستخدم لحالة زر «الكل» في كل قسم — قراءة فقط، لا تغيّر التخزين.
+  /// حارس خدمة/مستودع: يقرأ مستخدم الجلسة المحفوظ ويرفض برسالة
+  /// واضحة إن وُجدت جلسة ولا تملك العملية. غياب جلسة محفوظة =
+  /// مسار نظامي/اختبار داخلي لا واجهة مستخدم (الواجهة لا تُفتح
+  /// بلا دخول، والدخول يحفظ الجلسة دائماً) فلا يُكسر تتابع داخلي
+  /// كحذف نزيل أو مرآة راتب. الإخفاء في الواجهة طبقة أولى فقط.
+  Future<void> requireSessionPermission(
+    String module,
+    String action,
+    String deniedMessage,
+  ) async {
+    final user = await loadCurrentUser();
+    if (user == null) return;
+    final rawPerms = user['permissions'];
+    final permissions = rawPerms is List
+        ? [for (final e in rawPerms) e.toString()]
+        : const <String>[];
+    final allowed = canPerform(
+      userType: user['user_type']?.toString(),
+      permissions: permissions,
+      module: module,
+      action: action,
+    );
+    if (!allowed) throw StateError(deniedMessage);
+  }
+
+  /// تبسيط محرر الصلاحيات — مجمّع حسب القسم: هل القسم ممنوح
+  /// بالكامل؟ (المفتاح القديم وحده أو العمليات الأساسية الأربع
+  /// معاً). العمليات الخاصة لا تدخل في «الكل» — تُمنح برقائقها
+  /// الصريحة وحدها. قراءة فقط، لا تغيّر التخزين.
   static bool moduleFullyGranted(List<String> permissions, String module) =>
       permissions.contains(module) ||
-      permissionKeysForModule(module).every(permissions.contains);
+      PermissionCatalog.baseKeysForModule(module).every(permissions.contains);
 
   /// نسخة جديدة من القائمة بعد منح/سحب قسم كامل — مطبّعة تخزينياً:
-  /// المنح يخزّن المفتاح القديم وحده (وصول كامل — نفس دلالة العمليات
-  /// الأربع تماماً في canPerform/canAccessModule لكن بمفتاح واحد)،
-  /// والسحب يزيل المفتاح القديم وكل عمليات القسم. لا تمس بقية الأقسام.
+  /// المنح يخزّن المفتاح القديم وحده للعمليات الأساسية، والسحب
+  /// يزيله وعملياته الأساسية. المفاتيح الخاصة للوحدة تبقى كما هي
+  /// في الحالتين (منح القسم لا يمنحها وسحبه لا يسحبها صمتاً) —
+  /// إلغاؤها من رقائقها الصريحة فقط. لا تمس بقية الأقسام.
   static List<String> withModuleGranted(
     List<String> permissions,
     String module,
     bool granted,
   ) {
+    final baseKeys = PermissionCatalog.baseKeysForModule(module).toSet();
     final next = List<String>.from(permissions)
-      ..removeWhere((k) => k == module || k.startsWith('$module.'));
+      ..removeWhere((k) => k == module || baseKeys.contains(k));
     if (granted) next.add(module);
     return next;
   }
 
   /// نسخة جديدة بعد تبديل عملية واحدة — مع تطبيع يحفظ الدلالة:
-  /// إكمال العمليات الأربع يطويها في المفتاح القديم وحده، وإسقاط عملية
-  /// من مفتاح قديم يفكّه إلى العمليات الثلاث الباقية (لا يضيع حق الوصول)،
-  /// ومنح عملية مغطاة بالمفتاح القديم أصلاً = بلا تغيير.
+  /// إكمال العمليات الأساسية الأربع يطويها في المفتاح القديم وحده
+  /// (المفاتيح الخاصة تبقى)، وإسقاط عملية أساسية من مفتاح قديم
+  /// يفكّه إلى الثلاث الباقية، ومنح عملية أساسية مغطاة بالمفتاح
+  /// القديم أصلاً = بلا تغيير. العملية الخاصة مستقلة تماماً:
+  /// منحها يضيف مفتاحها الصريح ولو وُجد المفتاح القديم (الذي لا
+  /// يمنحها)، وسحبها يزيل مفتاحها فقط دون فكّ المفتاح القديم.
   static List<String> withOperationToggled(
     List<String> permissions,
     String module,
@@ -195,20 +337,28 @@ class AuthLocalStore {
   ) {
     final key = '$module.$action';
     final next = List<String>.from(permissions);
+    if (PermissionCatalog.isSpecialAction(module, action)) {
+      if (granted) {
+        if (!next.contains(key)) next.add(key);
+      } else {
+        next.remove(key);
+      }
+      return next;
+    }
     if (granted) {
       if (next.contains(module) || next.contains(key)) return next;
       next.add(key);
-      final ops = permissionKeysForModule(module);
+      final ops = PermissionCatalog.baseKeysForModule(module);
       if (ops.every(next.contains)) {
         next
-          ..removeWhere((k) => k.startsWith('$module.'))
+          ..removeWhere(ops.contains)
           ..add(module);
       }
       return next;
     }
     if (next.contains(module)) {
       next.removeWhere((k) => k == module);
-      for (final op in permissionKeysForModule(module)) {
+      for (final op in PermissionCatalog.baseKeysForModule(module)) {
         if (op != key && !next.contains(op)) next.add(op);
       }
       return next;
@@ -444,11 +594,23 @@ class AuthLocalStore {
   ) async {
     final normalized = username.trim();
 
+    // الصف المتزامن في app_users (إن وُجد) هو مرجع النشاط/النسخة
+    // حتى للحساب الثابت/المخصص — لا إعفاء admin من التعطيل
+    // المتزامن. غياب الصف يبقي الدخول المحلي الصرف يعمل.
+    final synced = await loadSyncedAccount(username: normalized);
+    final syncedPassword = synced == null
+        ? ''
+        : await _syncedAccountPassword(synced.localUuid);
+    if (synced != null && (synced.deleted || !synced.active)) {
+      return null;
+    }
+
     // 1️⃣ البحث في الحسابات المحلية (hardcoded + custom)
     Map<String, dynamic>? account = _fixedAccounts[normalized];
+    final isFixed = account != null;
     account ??= await _getCustomAccount(normalized);
 
-    // 2️⃣ البحث في Appwrite Cloud
+    // 2️⃣ البحث في الحسابات المتزامنة (مرآة app_users)
     if (account == null) {
       final cloudAccounts = await loadCloudAccounts();
       account = cloudAccounts[normalized];
@@ -456,6 +618,16 @@ class AuthLocalStore {
 
     if (account == null) {
       return null;
+    }
+    // حساب مخصص له صف متزامن: كلمة الصف هي المرجع، فتغييرها من
+    // جهاز آخر لا تُبقي القديمة مقبولة محلياً. الثابت وحده يبقى
+    // مخرج طوارئ محلياً (هويته لا تُصادر)، لكن جلسته تخضع
+    // لحارس النشاط/النسخة كغيره.
+    if (!isFixed &&
+        account['is_cloud'] != true &&
+        synced != null &&
+        syncedPassword.isNotEmpty) {
+      account = {...account, 'password': syncedPassword};
     }
     final storedPassword = account['password']?.toString() ?? '';
 
@@ -496,32 +668,10 @@ class AuthLocalStore {
         );
         perms = await getPermissions(normalized);
       }
-      // حفظ credentials_version لمراقبة الجلسة — ✅ (2026-09-05)
-      // Cloudflare-only: القراءة من صف app_users المحلي (مرآة D1) —
-      // كان يقرأ مجموعة app_users من Appwrite مباشرة.
-      try {
-        if (DatabaseManager.isInitialized) {
-          final db = DatabaseManager.instance;
-          final rows = await db
-              .customSelect(
-                'SELECT credentials_version FROM app_users '
-                'WHERE username = ? AND deleted_at IS NULL LIMIT 1',
-                variables: [Variable.withString(normalized)],
-              )
-              .get();
-          if (rows.isNotEmpty) {
-            final version =
-                (rows.first.data['credentials_version'] as num?)?.toInt() ?? 0;
-            await saveCredentialsVersion(version);
-          }
-        }
-      } catch (e, st) {
-        AppLogger.warning(
-          'تعذر حفظ credentials_version للمستخدم $normalized',
-          tag: 'AUTH',
-          error: e,
-          stackTrace: st,
-        );
+      // حفظ credentials_version لمراقبة الجلسة (توافق قديم؛
+      // اللقطة الأساسية الآن داخل JSON الجلسة نفسه).
+      if (synced != null) {
+        await saveCredentialsVersion(synced.credentialsVersion);
       }
     } else {
       perms = await getPermissions(normalized);
@@ -529,11 +679,12 @@ class AuthLocalStore {
 
     return {
       'id': account['id'] ?? 0,
-      'cloud_user_id': account['cloud_user_id'],
+      'cloud_user_id': account['cloud_user_id'] ?? synced?.localUuid,
       'username': normalized,
       'full_name': (account['full_name'] ?? normalized).toString(),
       'user_type': (account['user_type'] ?? 'employee').toString(),
       'permissions': perms,
+      'credentials_version': synced?.credentialsVersion ?? 0,
     };
   }
 
@@ -795,10 +946,9 @@ class AuthLocalStore {
   }
 
   /// تحديث بيانات مستخدم سحابي (اسم، كلمة مرور، صلاحيات).
-  /// credentials_version (عدّاد إبطال الجلسات على الأجهزة الأخرى) يُرفع
-  /// فقط عند تغيير كلمة المرور — ✅ (2026-09-07).
-  /// يعيد true إذا نجح → عند تغيير كلمة المرور يجب قطع الجلسة على
-  /// الأجهزة الأخرى.
+  /// credentials_version (عدّاد إبطال الجلسات) يُرفع عند تغيير
+  /// فعلي في كلمة المرور/النوع/الصلاحيات/التفعيل — مطابقة Kotlin.
+  /// يعيد true إذا نجح.
   Future<bool> updateCloudUser({
     required String username,
     required String docId,
@@ -828,11 +978,61 @@ class AuthLocalStore {
       }
       final nextVersion = currentVersion + 1;
 
-      // ✅ (2026-09-07) credentials_version هو عدّاد إبطال الجلسات — يُرفع
-      // فقط عند تغيير كلمة المرور (نفس وعد الواجهة: «سيتم قطع الجلسة على
-      // الأجهزة الأخرى عند حفظ كلمة المرور»). رفعه على كل تعديل (اسم/نوع)
-      // كان يقطع جلسات كل الأجهزة الأخرى بلا سبب.
+      // credentials_version عدّاد إبطال الجلسات (مطابقة Kotlin):
+      // يُرفع عند تغيير فعلي في كلمة المرور/النوع/الصلاحيات/
+      // التفعيل، فتُقطع جلسات الأجهزة الأخرى فور وصوله
+      // بالمزامنة. تعديل الاسم وحده أو حفظ بلا تغيير لا يرفعه.
       final hasPasswordChange = newPassword != null && newPassword.isNotEmpty;
+      var credentialsChanged = hasPasswordChange;
+      if (!credentialsChanged && DatabaseManager.isInitialized) {
+        try {
+          final rows = await DatabaseManager.instance
+              .customSelect(
+                'SELECT user_type, role, permissions, active FROM app_users '
+                'WHERE local_uuid = ? LIMIT 1',
+                variables: [Variable.withString(docId)],
+              )
+              .get();
+          if (rows.isNotEmpty) {
+            final d = rows.first.data;
+            final currentType = (d['user_type'] ?? d['role'] ?? '')
+                .toString()
+                .trim()
+                .toLowerCase();
+            if (newUserType != null &&
+                newUserType.trim().toLowerCase() != currentType) {
+              credentialsChanged = true;
+            }
+            if (newPermissions != null) {
+              List<String> currentPerms = const [];
+              try {
+                final parsed = jsonDecode((d['permissions'] ?? '[]').toString());
+                if (parsed is List) {
+                  currentPerms = [for (final e in parsed) e.toString()];
+                }
+              } catch (_) {}
+              if (PermissionCatalog.sanitize(currentPerms).join(',') !=
+                  PermissionCatalog.sanitize(newPermissions).join(',')) {
+                credentialsChanged = true;
+              }
+            }
+            if (active != null) {
+              final rawActive = d['active'];
+              final currentActive = rawActive is bool
+                  ? rawActive
+                  : (rawActive as num? ?? 1) != 0;
+              if (active != currentActive) credentialsChanged = true;
+            }
+          } else if (newUserType != null ||
+              newPermissions != null ||
+              active != null) {
+            credentialsChanged = true;
+          }
+        } catch (_) {
+          credentialsChanged =
+              newUserType != null || newPermissions != null || active != null;
+        }
+      }
 
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final syncPayload = AuthLocalStore.appUsersSyncPayload(
@@ -842,10 +1042,10 @@ class AuthLocalStore {
         fullName: newFullName,
         userType: newUserType,
         permissionsJson: newPermissions != null
-            ? jsonEncode(newPermissions)
+            ? jsonEncode(PermissionCatalog.sanitize(newPermissions))
             : null,
         active: active,
-        credentialsVersion: hasPasswordChange ? nextVersion : null,
+        credentialsVersion: credentialsChanged ? nextVersion : null,
         role: newUserType,
         now: now,
         version: nextVersion,
@@ -888,7 +1088,7 @@ class AuthLocalStore {
       AppLogger.info(
         'Cloud user $username updated locally, outbox=$queued '
         '(version $currentVersion → $nextVersion, '
-        'credentialsBumped=$hasPasswordChange)',
+        'credentialsBumped=$credentialsChanged)',
         tag: 'AUTH',
       );
       return true;
@@ -1055,66 +1255,160 @@ class AuthLocalStore {
     return prefs.getInt(_kCredVersion);
   }
 
-  /// التحقق من صلاحية الجلسة — يقارن credentials_version المحلي مع السحابة
-  /// يعيد true إذا الجلسة صالحة، false إذا تم تغيير البيانات من جهاز آخر
-  Future<bool> checkSessionValidity() async {
+  SyncedAppUserAccount? _syncedFromRow(Map<String, dynamic> d) {
+    final localUuid = (d['local_uuid'] ?? '').toString().trim();
+    final username = (d['username'] ?? '').toString().trim();
+    if (localUuid.isEmpty || username.isEmpty) return null;
+    List<String> permissions = const [];
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final storedVersion = prefs.getInt(_kCredVersion);
+      final parsed = jsonDecode((d['permissions'] ?? '[]').toString());
+      if (parsed is List) {
+        permissions = [for (final e in parsed) e.toString()];
+      }
+    } catch (_) {}
+    final rawActive = d['active'];
+    return SyncedAppUserAccount(
+      localUuid: localUuid,
+      username: username,
+      fullName: (d['full_name'] ?? username).toString(),
+      userType: (d['user_type'] ?? d['role'] ?? 'employee').toString(),
+      permissions: permissions,
+      active: rawActive is bool ? rawActive : (rawActive as num? ?? 1) != 0,
+      credentialsVersion: (d['credentials_version'] as num?)?.toInt() ?? 0,
+      deleted: d['deleted_at'] != null,
+    );
+  }
 
-      final currentUser = await loadCurrentUser();
-      if (currentUser == null) return true;
-
-      final username = currentUser['username']?.toString() ?? '';
-      if (username.isEmpty) return true;
-      if (_fixedAccounts.containsKey(username)) return true; // hardcoded
-
-      // ✅ (2026-09-05) Cloudflare-only: نقرأ صف app_users المحلي
-      // (مرآة D1) — يشمل الحسابات النشطة وغير النشطة لأننا نقرأ الجدول
-      // مباشرة، ولا يعتمد على شبكة. غياب الصف = حذف/تعطيل الحساب.
-      if (!DatabaseManager.isInitialized) return true;
+  /// قراءة صف الحساب المتزامن من مرآة `app_users` المحلية —
+  /// بالـUUID إن وُجد وإلا باسم المستخدم (جلسات ثابتة/قديمة).
+  /// يشمل المعطّل والمحذوف ناعماً لأن الحارس يحتاج رؤيتهما.
+  /// null = لا صف متزامن (أو قاعدة غير مهيأة بعد).
+  Future<SyncedAppUserAccount?> loadSyncedAccount({
+    String? cloudUserId,
+    String? username,
+  }) async {
+    try {
+      if (!DatabaseManager.isInitialized) return null;
       final db = DatabaseManager.instance;
-      final rows = await db
+      final uuid = cloudUserId?.trim() ?? '';
+      final rows = uuid.isNotEmpty
+          ? await db
+                .customSelect(
+                  'SELECT * FROM app_users WHERE local_uuid = ? LIMIT 1',
+                  variables: [Variable.withString(uuid)],
+                )
+                .get()
+          : await db
+                .customSelect(
+                  'SELECT * FROM app_users WHERE username = ? '
+                  'ORDER BY deleted_at IS NOT NULL, updated_at DESC LIMIT 1',
+                  variables: [Variable.withString(username?.trim() ?? '')],
+                )
+                .get();
+      if (rows.isEmpty) return null;
+      return _syncedFromRow(rows.first.data);
+    } catch (e) {
+      AppLogger.warning(
+        'تعذر قراءة صف الحساب المتزامن للجلسة',
+        tag: 'AUTH',
+        error: e,
+      );
+      return null;
+    }
+  }
+
+  /// مراقبة حية لصف الحساب المتزامن: أي كتابة مزامنة على
+  /// `app_users` (تعطيل/حذف/رفع نسخة) تصل فوراً والتطبيق مفتوح.
+  /// غياب قاعدة مهيأة = بث فارغ، ويبقى الفحص الدوري احتياطاً.
+  /// هل قاعدة البيانات مهيأة لمراقبة صف الحساب المتزامن حياً؟
+  bool get canWatchSyncedAccount => DatabaseManager.isInitialized;
+
+  Stream<SyncedAppUserAccount?> watchSyncedAccount({
+    String? cloudUserId,
+    String? username,
+  }) {
+    if (!DatabaseManager.isInitialized) {
+      return const Stream<SyncedAppUserAccount?>.empty();
+    }
+    final db = DatabaseManager.instance;
+    final uuid = cloudUserId?.trim() ?? '';
+    final query = uuid.isNotEmpty
+        ? db.customSelect(
+            'SELECT * FROM app_users WHERE local_uuid = ? LIMIT 1',
+            variables: [Variable.withString(uuid)],
+            readsFrom: {db.appUsers},
+          )
+        : db.customSelect(
+            'SELECT * FROM app_users WHERE username = ? '
+            'ORDER BY deleted_at IS NOT NULL, updated_at DESC LIMIT 1',
+            variables: [Variable.withString(username?.trim() ?? '')],
+            readsFrom: {db.appUsers},
+          );
+    return query.watch().map(
+      (rows) => rows.isEmpty ? null : _syncedFromRow(rows.first.data),
+    );
+  }
+
+  Future<String> _syncedAccountPassword(String localUuid) async {
+    try {
+      if (!DatabaseManager.isInitialized) return '';
+      final rows = await DatabaseManager.instance
           .customSelect(
-            'SELECT active, credentials_version FROM app_users '
-            'WHERE username = ? AND deleted_at IS NULL LIMIT 1',
-            variables: [Variable.withString(username)],
+            'SELECT password FROM app_users WHERE local_uuid = ? LIMIT 1',
+            variables: [Variable.withString(localUuid)],
           )
           .get();
+      if (rows.isEmpty) return '';
+      return (rows.first.data['password'] ?? '').toString();
+    } catch (_) {
+      return '';
+    }
+  }
 
-      if (rows.isEmpty) {
-        AppLogger.warning(
-          'Session invalid for $username: account deleted or inactive',
-          tag: 'AUTH',
-        );
-        return false;
-      }
-      final d = rows.first.data;
-      final active = d['active'];
-      final isActive = active is bool ? active : (active as num? ?? 1) != 0;
-      if (!isActive) {
-        AppLogger.warning(
-          'Session invalid for $username: account deleted or inactive',
-          tag: 'AUTH',
-        );
-        return false;
-      }
+  /// التحقق من صلاحية الجلسة المحفوظة مقابل الصف المتزامن الحي
+  /// عبر [AppUserSessionGuard] — بلا إعفاء للحساب الثابت إن وُجد
+  /// له صف متزامن. عند الإبقاء تُحدَّث اللقطة المحفوظة بهوية/
+  /// صلاحيات الحساب الحي. عطل قراءة عابر لا يقطع الجلسة.
+  Future<bool> checkSessionValidity() async {
+    try {
+      final currentUser = await loadCurrentUser();
+      if (currentUser == null) return true;
+      final username = currentUser['username']?.toString() ?? '';
+      if (username.isEmpty) return true;
+      if (!DatabaseManager.isInitialized) return true;
 
-      final cloudVersion = (d['credentials_version'] as num?)?.toInt() ?? 0;
-      if (storedVersion == null) {
-        // جلسة قديمة من إصدار لا يحفظ النسخة: نثبت النسخة الحالية بعد
-        // التحقق من أن الحساب موجود ونشط، بدلاً من تجاوز الإلغاء تماماً.
-        await saveCredentialsVersion(cloudVersion);
-        return true;
+      // لقطة قديمة بلا نسخة داخل JSON: النسخة المحفوظة منفصلة
+      // عند الدخول السحابي القديم تُعتمد لقطةً للمقارنة.
+      final session = {...currentUser};
+      if (session['credentials_version'] == null) {
+        final storedVersion = await getCredentialsVersion();
+        if (storedVersion != null) {
+          session['credentials_version'] = storedVersion;
+        }
       }
-      if (cloudVersion != storedVersion) {
-        AppLogger.warning(
-          'Session invalid for $username: local=$storedVersion, cloud=$cloudVersion',
-          tag: 'AUTH',
-        );
-        return false;
+      final account = await loadSyncedAccount(
+        cloudUserId: session['cloud_user_id']?.toString(),
+        username: username,
+      );
+      final decision = AppUserSessionGuard.evaluate(
+        session: session,
+        account: account,
+      );
+      switch (decision) {
+        case AppUserSessionCut(:final reason):
+          AppLogger.warning(
+            'Session invalid for $username: $reason',
+            tag: 'AUTH',
+          );
+          return false;
+        case AppUserSessionKeep(:final userJson):
+          if (userJson.toString() != currentUser.toString()) {
+            await saveCurrentUser(userJson);
+          }
+          final version = (userJson['credentials_version'] as num?)?.toInt();
+          if (version != null) await saveCredentialsVersion(version);
+          return true;
       }
-      return true;
     } catch (e) {
       AppLogger.warning(
         'Session check failed (ignoring)',
@@ -1343,7 +1637,9 @@ class AuthLocalStore {
       }
     }
     final previous = map.containsKey(username) ? map[username] : null;
-    final nextPermissions = username == 'admin' ? <String>['all'] : permissions;
+    final nextPermissions = username == 'admin'
+        ? <String>['all']
+        : PermissionCatalog.sanitize(permissions);
     map[username] = nextPermissions;
     await prefs.setString(_kPermissionsMap, jsonEncode(map));
 
@@ -1389,13 +1685,45 @@ class AuthLocalStore {
           version = (rows.first.data['version'] as num?)?.toInt() ?? 0;
         }
       }
-      // ✅ (2026-09-07) لا نرفع credentials_version هنا — هو عدّاد إبطال
-      // الجلسات (كلمة المرور فقط). رفعه عند كل نقرة صلاحية كان يقطع جلسة
-      // كل الأجهزة الأخرى فيُلزم بإعادة الدخول رغم عدم تغيير بيانات الدخول.
+      // تغيير الصلاحيات الفعلي يرفع credentials_version (مطابقة
+      // Kotlin updatePermissions) فتُقطع جلسة الحساب على الأجهزة
+      // الأخرى فور وصوله؛ حفظ بلا تغيير لا يرفعه ولا يكتب أصلاً
+      // فوق صف قائم بنفس الصلاحيات.
+      final cleaned = PermissionCatalog.sanitize(permissions);
+      int? credentialsVersion;
+      if (DatabaseManager.isInitialized) {
+        final rows = await DatabaseManager.instance
+            .customSelect(
+              'SELECT permissions, credentials_version FROM app_users '
+              'WHERE local_uuid = ? LIMIT 1',
+              variables: [Variable.withString(docId)],
+            )
+            .get();
+        if (rows.isNotEmpty) {
+          List<String> currentPerms = const [];
+          try {
+            final parsed = jsonDecode(
+              (rows.first.data['permissions'] ?? '[]').toString(),
+            );
+            if (parsed is List) {
+              currentPerms = [for (final e in parsed) e.toString()];
+            }
+          } catch (_) {}
+          if (PermissionCatalog.sanitize(currentPerms).join(',') ==
+              cleaned.join(',')) {
+            return true;
+          }
+          credentialsVersion =
+              ((rows.first.data['credentials_version'] as num?)?.toInt() ??
+                  0) +
+              1;
+        }
+      }
       final syncPayload = AuthLocalStore.appUsersSyncPayload(
         localUuid: docId,
         username: username,
-        permissionsJson: jsonEncode(permissions),
+        permissionsJson: jsonEncode(cleaned),
+        credentialsVersion: credentialsVersion,
         now: now,
         version: version + 1,
         deviceId: await _getDeviceId(),

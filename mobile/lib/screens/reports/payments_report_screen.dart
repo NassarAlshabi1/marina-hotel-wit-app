@@ -13,6 +13,7 @@ import '../../services/daos/payments_dao.dart';
 import '../../services/local_db.dart';
 import '../../src/pdf/report_templates/payments_report_pdf.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/currency_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../widgets/report_date_filter.dart';
 import 'report_page_scaffold.dart';
@@ -28,7 +29,6 @@ class PaymentsReportScreen extends ConsumerStatefulWidget {
 class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
     with PdfExportGuardMixin {
   final DateFormat _dateLabelFormat = DateFormat('yyyy/MM/dd HH:mm');
-  final NumberFormat _currencyFmt = NumberFormat('#,##0', 'en_US');
   final _filterController = DateFilterController();
 
   DateTime? _fromDate;
@@ -249,7 +249,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
         // دفعة غير منسوبة لأي حجز معروف — تُحصى في تقرير الاستثناءات
         // بدل أن تذوب بلا نزيل/غرفة (قاعدة المرحلة 2.3).
         unattributedCount++;
-        unattributedTotal += payment.amount;
+        unattributedTotal += payment.amount.truncateToDouble();
       }
       final roomNumber =
           booking?.roomNumber ?? payment.roomNumber ?? 'غير محدد';
@@ -259,9 +259,9 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
           : null;
 
       if (_isRoomPayment(payment.revenueType)) {
-        totalRoomPaid += payment.amount;
+        totalRoomPaid += payment.amount.truncateToDouble();
       } else {
-        totalOtherPaid += payment.amount;
+        totalOtherPaid += payment.amount.truncateToDouble();
       }
 
       if (booking != null) {
@@ -482,7 +482,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
           Expanded(
             child: Text(
               'تنبيه استثناءات: $_unattributedCount دفعة '
-              '(${_currencyFmt.format(_unattributedTotal)} ريال) غير منسوبة لحجز معروف '
+              '(${CurrencyFormatter.formatAmount(_unattributedTotal)} ريال) غير منسوبة لحجز معروف '
               '— دخلت الإجماليات دون نزيل أو غرفة وتحتاج مراجعة ربط.',
               style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600),
             ),
@@ -514,7 +514,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
                   ),
                 ),
                 Text(
-                  _currencyFmt.format(row.amount),
+                  CurrencyFormatter.formatAmount(row.amount),
                   style: const TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
@@ -583,7 +583,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
                 Expanded(
                   child: _buildSummaryTile(
                     'مدفوعات الغرفة',
-                    _currencyFmt.format(_totalPaid),
+                    CurrencyFormatter.formatAmount(_totalPaid),
                     Colors.green,
                   ),
                 ),
@@ -591,7 +591,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
                 Expanded(
                   child: _buildSummaryTile(
                     'مدفوعات أخرى',
-                    _currencyFmt.format(_totalOtherPaid),
+                    CurrencyFormatter.formatAmount(_totalOtherPaid),
                     Colors.teal,
                   ),
                 ),
@@ -603,7 +603,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
                 Expanded(
                   child: _buildSummaryTile(
                     'إجمالي المدفوعات',
-                    _currencyFmt.format(totalAll),
+                    CurrencyFormatter.formatAmount(totalAll),
                     Colors.indigo,
                     isLarge: true,
                   ),
@@ -612,7 +612,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
                 Expanded(
                   child: _buildSummaryTile(
                     'المبلغ المتبقي',
-                    _currencyFmt.format(_totalRemaining),
+                    CurrencyFormatter.formatAmount(_totalRemaining),
                     _totalRemaining > 0 ? Colors.red : Colors.green,
                     isLarge: true,
                   ),

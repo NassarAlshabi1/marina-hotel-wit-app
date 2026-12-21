@@ -3,6 +3,7 @@ import 'package:intl/intl.dart';
 
 import '../components/widgets/neu_card.dart';
 import '../utils/hotel_time_engine.dart';
+import '../utils/hotel_timezone.dart';
 
 /// نطاق تاريخ للتقرير
 class DateRange {
@@ -45,86 +46,59 @@ class DateFilterController {
   }
 
   /// النطاق الافتراضي لليوم الفندقي الحالي (14:01 → 14:00 من اليوم التالي)
-  static DateRange getDefaultHotelDayRange() {
-    final range = HotelTimeEngine.getHotelDayRange(DateTime.now());
+  /// بتوقيت الفندق Asia/Aden لا منطقة الجهاز.
+  static DateRange getDefaultHotelDayRange({DateTime? now}) {
+    final range = HotelTimeEngine.getHotelDayRange(
+      now ?? HotelTimezone.now(),
+    );
     return DateRange(from: range['start'], to: range['end']);
   }
 
-  /// حساب نطاق زمني لفلتر سريع محدد
-  static DateRange computeQuickFilterRange(String type) {
-    final now = DateTime.now();
+  /// حساب نطاق زمني لفلتر سريع محدد.
+  ///
+  /// الأساس هو تاريخ اليوم الفندقي الحالي في عدن: الأسبوع من اثنينه،
+  /// والشهر من أوله، والسنة من أولها — كلها 14:01، والنهاية 14:00:59
+  /// من اليوم التالي لليوم الفندقي الحالي. لا انزياح لليوم السابق
+  /// (كان أول الشهر منتصف الليل فيُحسب آخر يوم من الشهر السابق).
+  /// [now] لحظة مطلقة (UTC) أو وقت جداري فندقي للاختبارات.
+  static DateRange computeQuickFilterRange(String type, {DateTime? now}) {
+    final hotelNow = HotelTimezone.toHotelDateTime(
+      now ?? HotelTimezone.now(),
+    );
+    final hotelDay = HotelTimeEngine.getHotelDay(hotelNow);
+    DateTime startOf(DateTime day) => DateTime(
+      day.year,
+      day.month,
+      day.day,
+      HotelTimeEngine.boundaryHour,
+      HotelTimeEngine.boundaryMinute,
+    );
+    final end = DateTime(
+      hotelDay.year,
+      hotelDay.month,
+      hotelDay.day + 1,
+      HotelTimeEngine.boundaryHour,
+      0,
+      59,
+    );
     switch (type) {
-      case 'hotelDay':
-        final range = HotelTimeEngine.getHotelDayRange(now);
-        return DateRange(from: range['start'], to: range['end']);
       case 'week':
-        final weekStart = now.subtract(Duration(days: now.weekday - 1));
-        final hotelWeekStart = HotelTimeEngine.getHotelDay(weekStart);
-        // ✅ نطاق الأسبوع: من 14:01 أول يوم فندقي → 14:00:59 آخر يوم فندقي
-        final hotelToday = HotelTimeEngine.getHotelDay(now);
-        return DateRange(
-          from: DateTime(
-            hotelWeekStart.year,
-            hotelWeekStart.month,
-            hotelWeekStart.day,
-            HotelTimeEngine.boundaryHour,
-            HotelTimeEngine.boundaryMinute,
-          ),
-          to: DateTime(
-            hotelToday.year,
-            hotelToday.month,
-            hotelToday.day + 1,
-            HotelTimeEngine.boundaryHour,
-            0,
-            59,
-          ),
+        final monday = DateTime(
+          hotelDay.year,
+          hotelDay.month,
+          hotelDay.day - (hotelDay.weekday - 1),
         );
+        return DateRange(from: startOf(monday), to: end);
       case 'month':
-        final monthStart = DateTime(now.year, now.month);
-        final hotelMonthStart = HotelTimeEngine.getHotelDay(monthStart);
-        // ✅ نطاق الشهر: من 14:01 أول يوم → 14:00:59 آخر يوم
-        final hotelTodayMonth = HotelTimeEngine.getHotelDay(now);
         return DateRange(
-          from: DateTime(
-            hotelMonthStart.year,
-            hotelMonthStart.month,
-            hotelMonthStart.day,
-            HotelTimeEngine.boundaryHour,
-            HotelTimeEngine.boundaryMinute,
-          ),
-          to: DateTime(
-            hotelTodayMonth.year,
-            hotelTodayMonth.month,
-            hotelTodayMonth.day + 1,
-            HotelTimeEngine.boundaryHour,
-            0,
-            59,
-          ),
+          from: startOf(DateTime(hotelDay.year, hotelDay.month)),
+          to: end,
         );
       case 'year':
-        final yearStart = DateTime(now.year);
-        final hotelYearStart = HotelTimeEngine.getHotelDay(yearStart);
-        // ✅ نطاق السنة: من 14:01 أول يوم → 14:00:59 آخر يوم
-        final hotelTodayYear = HotelTimeEngine.getHotelDay(now);
-        return DateRange(
-          from: DateTime(
-            hotelYearStart.year,
-            hotelYearStart.month,
-            hotelYearStart.day,
-            HotelTimeEngine.boundaryHour,
-            HotelTimeEngine.boundaryMinute,
-          ),
-          to: DateTime(
-            hotelTodayYear.year,
-            hotelTodayYear.month,
-            hotelTodayYear.day + 1,
-            HotelTimeEngine.boundaryHour,
-            0,
-            59,
-          ),
-        );
+        return DateRange(from: startOf(DateTime(hotelDay.year)), to: end);
+      case 'hotelDay':
       default:
-        return getDefaultHotelDayRange();
+        return getDefaultHotelDayRange(now: hotelNow);
     }
   }
 }
@@ -279,11 +253,12 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
             );
           }
         } else {
-          // ✅ ضبط الساعة 14:00:59 تلقائياً (نهاية اليوم الفندقي)
+          // نهاية اليوم الفندقي المختار نفسه: 14:00:59 من اليوم
+          // التالي — اختيار «إلى» لا ينزاح لليوم السابق.
           _toDate = DateTime(
             picked.year,
             picked.month,
-            picked.day,
+            picked.day + 1,
             HotelTimeEngine.boundaryHour,
             0,
             59,
@@ -310,47 +285,34 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
 
   /// هل الفلتر الحالي مطابق لليوم الفندقي؟
   bool _isHotelDayActive() {
-    final hotelDay = HotelTimeEngine.getHotelDay(DateTime.now());
-    final expectedFrom = DateTime(
-      hotelDay.year,
-      hotelDay.month,
-      hotelDay.day,
-      HotelTimeEngine.boundaryHour,
-      HotelTimeEngine.boundaryMinute,
-    );
-    return _fromDate.year == expectedFrom.year &&
-        _fromDate.month == expectedFrom.month &&
-        _fromDate.day == expectedFrom.day;
+    final range = DateFilterController.computeQuickFilterRange('hotelDay');
+    return _fromDate.year == range.from!.year &&
+        _fromDate.month == range.from!.month &&
+        _fromDate.day == range.from!.day;
   }
 
   /// هل الفلتر الحالي مطابق لبداية الأسبوع الحالي؟
   bool _isThisWeekActive() {
-    final now = DateTime.now();
-    final weekStart = now.subtract(Duration(days: now.weekday - 1));
-    final hotelWeekStart = HotelTimeEngine.getHotelDay(weekStart);
-    return _fromDate.year == hotelWeekStart.year &&
-        _fromDate.month == hotelWeekStart.month &&
-        _fromDate.day == hotelWeekStart.day;
+    final range = DateFilterController.computeQuickFilterRange('week');
+    return _fromDate.year == range.from!.year &&
+        _fromDate.month == range.from!.month &&
+        _fromDate.day == range.from!.day;
   }
 
   /// هل الفلتر الحالي مطابق لبداية الشهر الحالي؟
   bool _isThisMonthActive() {
-    final now = DateTime.now();
-    final monthStart = DateTime(now.year, now.month);
-    final hotelMonthStart = HotelTimeEngine.getHotelDay(monthStart);
-    return _fromDate.year == hotelMonthStart.year &&
-        _fromDate.month == hotelMonthStart.month &&
-        _fromDate.day == hotelMonthStart.day;
+    final range = DateFilterController.computeQuickFilterRange('month');
+    return _fromDate.year == range.from!.year &&
+        _fromDate.month == range.from!.month &&
+        _fromDate.day == range.from!.day;
   }
 
   /// هل الفلتر الحالي مطابق لبداية السنة الحالية؟
   bool _isThisYearActive() {
-    final now = DateTime.now();
-    final yearStart = DateTime(now.year);
-    final hotelYearStart = HotelTimeEngine.getHotelDay(yearStart);
-    return _fromDate.year == hotelYearStart.year &&
-        _fromDate.month == hotelYearStart.month &&
-        _fromDate.day == hotelYearStart.day;
+    final range = DateFilterController.computeQuickFilterRange('year');
+    return _fromDate.year == range.from!.year &&
+        _fromDate.month == range.from!.month &&
+        _fromDate.day == range.from!.day;
   }
 
   // ═══════════════════════════════════════════════════════════════

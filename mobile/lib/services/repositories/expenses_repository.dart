@@ -4,11 +4,13 @@ import 'package:drift/drift.dart' as d;
 
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/time.dart';
+import '../auth_local_store.dart';
 import '../auto_backup_manager.dart';
 import '../crashlytics_service.dart';
 import '../daos/expenses_dao.dart';
 import '../daos/outbox_dao.dart';
 import '../local_db.dart';
+import '../salary_expense_classifier.dart';
 import '../telegram/telegram_notification_service.dart';
 import '../telegram/whatsapp_notification_service.dart';
 
@@ -53,6 +55,25 @@ class ExpensesRepository {
     excludeAdvance: excludeAdvance,
   );
 
+  /// مصروف عائلة الرواتب (سلفة/سحب/خصم/تسديد) = سحب موظف ببوابة
+  /// employees.withdraw الصريح أو المدير — حارس مستودع يغطي شاشة
+  /// المصروفات وشاشة الموظفين معاً فلا التفاف. المصروفات
+  /// المولّدة تلقائياً (أقساط) خارج هذا الحارس.
+  Future<void> _requireWithdrawIfSalaryType(String? expenseType) async {
+    final type = (expenseType ?? '').trim();
+    if (type.isEmpty) return;
+    final isSalaryFamily =
+        SalaryExpenseClassifier.isSalaryCashOut(type) ||
+        SalaryExpenseClassifier.isSalaryDeduction(type) ||
+        SalaryExpenseClassifier.isLoanRepayment(type);
+    if (!isSalaryFamily) return;
+    await AuthLocalStore().requireSessionPermission(
+      'employees',
+      'withdraw',
+      'ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام',
+    );
+  }
+
   Future<int> create({
     required String expenseType,
     required String description,
@@ -66,6 +87,7 @@ class ExpensesRepository {
     // للسجلات القديمة التي أُنشئت قبل هذا الإصلاح.
     String? employeeUuid,
   }) async {
+    await _requireWithdrawIfSalaryType(expenseType);
     try {
       final normalizedDate = Time.safeIsoToDateString(date);
       // التاريخ الذي يحمل وقتاً يحدد يومه الفندقي الحقيقي. أما التاريخ
@@ -189,6 +211,13 @@ class ExpensesRepository {
     String? employeeUuid,
     bool originIsServer = false,
   }) async {
+    if (!originIsServer) {
+      // تعديل مصروف راتب قائم (ولو بلا تغيير نوع) أو تحويل مصروف
+      // إلى راتب: نفس البوابة. التحويل بعيداً عن الراتب مسموح.
+      final effectiveType =
+          expenseType ?? (await dao.getById(id))?.expenseType;
+      await _requireWithdrawIfSalaryType(effectiveType);
+    }
     try {
       final normalizedDate = date != null
           ? Time.safeIsoToDateString(date)

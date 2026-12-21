@@ -428,6 +428,12 @@ class _SalaryEntitlementsScreenState
                   '- ${CurrencyFormatter.formatAmount(cycle.carriedOverFromPrevious)}',
                   Colors.orange.shade700,
                 ),
+              if (calculation.carriedOverFromPrevious < 0)
+                _row(
+                  'فائض مرحّل',
+                  '+ ${CurrencyFormatter.formatAmount(-cycle.carriedOverFromPrevious)}',
+                  Colors.green.shade700,
+                ),
               if (cycle.totalWithdrawals > 0)
                 _row(
                   'المسحوبات',

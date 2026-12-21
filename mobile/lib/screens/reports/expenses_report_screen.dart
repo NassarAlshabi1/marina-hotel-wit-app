@@ -14,6 +14,7 @@ import '../../services/local_db.dart';
 import '../../services/salary_mirror_matcher.dart';
 import '../../src/pdf/report_templates/expenses_report_pdf.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/currency_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/sql_date_range.dart';
 import '../../widgets/report_date_filter.dart';
@@ -98,7 +99,6 @@ class ExpensesReportScreen extends ConsumerStatefulWidget {
 
 class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     with PdfExportGuardMixin {
-  final NumberFormat _currencyFmt = NumberFormat('#,##0', 'en_US');
   final _filterController = DateFilterController();
 
   final DateFormat _dateLabelFormat = DateFormat('yyyy/MM/dd');
@@ -443,7 +443,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
           ? expense.hotelDayKey!
           : expense.date;
       final date = _parseExpenseDate(displayDateStr);
-      totalAmount += expense.amount;
+      totalAmount += expense.amount.truncateToDouble();
       if (_isSalaryType(expense.expenseType)) {
         hasSalaryData = true;
       }
@@ -581,7 +581,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
           }
           final description = descParts.join(' — ');
 
-          totalAmount += sw.amount;
+          totalAmount += sw.amount.truncateToDouble();
           rows.add(
             _ExpenseReportRow(
               date: date,
@@ -809,7 +809,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
             ),
           ),
           Text(
-            _currencyFmt.format(subtotal),
+            CurrencyFormatter.formatAmount(subtotal),
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.bold,
@@ -922,7 +922,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
                 ),
                 // المبلغ
                 Text(
-                  _currencyFmt.format(row.amount),
+                  CurrencyFormatter.formatAmount(row.amount),
                   style: TextStyle(
                     fontWeight: FontWeight.bold,
                     fontSize: 13,
@@ -1089,7 +1089,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     // حساب إجمالي الرواتب والمصروفات التشغيلية
     final salaryTotal = _rows
         .where((r) => _isSalaryType(r.type))
-        .fold<double>(0, (sum, r) => sum + r.amount);
+        .fold<double>(0, (sum, r) => sum + r.amount.truncateToDouble());
     final nonSalaryTotal = _totalAmount - salaryTotal;
     final salaryCount = _rows.where((r) => _isSalaryType(r.type)).length;
 
@@ -1114,7 +1114,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
               ),
               const Spacer(),
               Text(
-                _currencyFmt.format(_totalAmount),
+                CurrencyFormatter.formatAmount(_totalAmount),
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
@@ -1183,7 +1183,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
                                 ),
                               ),
                               Text(
-                                _currencyFmt.format(salaryTotal),
+                                CurrencyFormatter.formatAmount(salaryTotal),
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,
@@ -1241,7 +1241,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
                                 ),
                               ),
                               Text(
-                                _currencyFmt.format(nonSalaryTotal),
+                                CurrencyFormatter.formatAmount(nonSalaryTotal),
                                 style: TextStyle(
                                   fontSize: 11,
                                   fontWeight: FontWeight.bold,

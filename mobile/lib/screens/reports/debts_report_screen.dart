@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:intl/intl.dart';
 import '../../components/admin_layout.dart';
 import '../../components/app_scaffold.dart';
 import '../../components/widgets/empty_state.dart';
@@ -9,6 +8,8 @@ import '../../mixins/pdf_export_guard_mixin.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../src/pdf/report_templates/debts_report_pdf.dart';
+import '../../utils/currency_formatter.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/time.dart';
 import '../../widgets/report_date_filter.dart';
 
@@ -21,7 +22,6 @@ class DebtsReportScreen extends ConsumerStatefulWidget {
 
 class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
     with PdfExportGuardMixin {
-  final NumberFormat _currencyFormat = NumberFormat('#,##0', 'en_US');
   final _filterController = DateFilterController();
 
   DateTime? _fromDate;
@@ -65,46 +65,72 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
     });
     try {
       final db = ref.read(databaseProvider);
-      final query = db.select(db.debts);
-      final allDebts = await query.get();
-      final filtered = <Debt>[];
-      final fromFilter = _fromDate;
-      final toFilter = _toDate;
-      for (final debt in allDebts) {
-        final paymentDate = _parseDateTime(debt.paymentDate);
-        if (paymentDate == null) continue;
-        if (fromFilter != null && paymentDate.isBefore(fromFilter)) {
-          continue;
-        }
-        if (toFilter != null && paymentDate.isAfter(toFilter)) {
-          continue;
-        }
-        filtered.add(debt);
+      // بلا محذوف، وبفلتر اليوم الفندقي (14:01 عدن): paymentDate
+      // تاريخ فقط هو مفتاح يومه، والطابع الكامل يُحلّ بحدّ 14:01 —
+      // دين صباحي لا يسقط من تقرير يومه ولا ينزاح لليوم السابق.
+      final allDebts = await (db.select(
+        db.debts,
+      )..where((t) => t.deletedAt.isNull())).get();
+      String? debtHotelDay(Debt debt) {
+        final raw = debt.paymentDate.trim();
+        if (raw.length == 10) return raw;
+        return HotelTimeEngine.resolvePaymentHotelDayKey(
+          storedHotelDayKey: null,
+          paymentDate: raw,
+        );
       }
-      filtered.sort((a, b) {
-        final dateA = _parseDateTime(a.paymentDate);
-        final dateB = _parseDateTime(b.paymentDate);
-        if (dateA == null && dateB == null) return 0;
-        if (dateA == null) return 1;
-        if (dateB == null) return -1;
-        return dateB.compareTo(dateA);
-      });
+
+      final fromKey = _fromDate == null
+          ? null
+          : HotelTimeEngine.getHotelDayKey(
+              dateTime: _fromDate!.add(const Duration(seconds: 1)),
+            );
+      final toKey = _toDate == null
+          ? null
+          : HotelTimeEngine.getHotelDayKey(dateTime: _toDate);
+      final filtered = allDebts.where((debt) {
+        final key = debtHotelDay(debt);
+        if (key == null) return false;
+        if (fromKey != null && key.compareTo(fromKey) < 0) return false;
+        if (toKey != null && key.compareTo(toKey) > 0) return false;
+        return true;
+      }).toList()
+        ..sort(
+          (a, b) => (debtHotelDay(b) ?? '').compareTo(debtHotelDay(a) ?? ''),
+        );
       final guestMap = <String, _GuestDebtSummary>{};
       final monthlyMap = <String, _MonthlyDebtSummary>{};
       double totalDebt = 0;
       double totalPaid = 0;
       double totalRemaining = 0;
       for (final debt in filtered) {
-        totalDebt += debt.totalAmount;
-        totalPaid += debt.paidAmount;
-        totalRemaining += debt.remainingAmount;
+        totalDebt += CurrencyFormatter.truncateAmount(debt.totalAmount);
+        totalPaid += CurrencyFormatter.truncateAmount(debt.paidAmount);
+        totalRemaining += CurrencyFormatter.truncateAmount(
+          debt.remainingAmount,
+        );
+        // التجميع بهوية الحجز/الهاتف لا الاسم وحده.
+        final groupKey =
+            (debt.bookingUuidCache?.trim().isNotEmpty ?? false)
+            ? debt.bookingUuidCache!.trim()
+            : debt.bookingLocalId != null
+            ? 'booking:${debt.bookingLocalId}'
+            : (debt.guestPhone?.trim().isNotEmpty ?? false)
+            ? debt.guestPhone!.trim()
+            : debt.guestName;
         final guestEntry = guestMap.putIfAbsent(
-          debt.guestName,
+          groupKey,
           () => _GuestDebtSummary(guestName: debt.guestName),
         );
-        guestEntry.totalAmount += debt.totalAmount;
-        guestEntry.paidAmount += debt.paidAmount;
-        guestEntry.remainingAmount += debt.remainingAmount;
+        guestEntry.totalAmount += CurrencyFormatter.truncateAmount(
+          debt.totalAmount,
+        );
+        guestEntry.paidAmount += CurrencyFormatter.truncateAmount(
+          debt.paidAmount,
+        );
+        guestEntry.remainingAmount += CurrencyFormatter.truncateAmount(
+          debt.remainingAmount,
+        );
         final date = _parseDateTime(debt.paymentDate);
         if (date == null) continue;
         final monthKey =
@@ -116,9 +142,15 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
             month: DateTime(date.year, date.month),
           ),
         );
-        monthEntry.totalAmount += debt.totalAmount;
-        monthEntry.paidAmount += debt.paidAmount;
-        monthEntry.remainingAmount += debt.remainingAmount;
+        monthEntry.totalAmount += CurrencyFormatter.truncateAmount(
+          debt.totalAmount,
+        );
+        monthEntry.paidAmount += CurrencyFormatter.truncateAmount(
+          debt.paidAmount,
+        );
+        monthEntry.remainingAmount += CurrencyFormatter.truncateAmount(
+          debt.remainingAmount,
+        );
       }
       final guestSummaries = guestMap.values.toList()
         ..sort((a, b) => b.remainingAmount.compareTo(a.remainingAmount));
@@ -130,7 +162,9 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
       _roomPriceMap.clear();
       for (final booking in allBookings) {
         final price = booking.totalNightsCached > 0
-            ? booking.totalDueCached / booking.totalNightsCached
+            ? CurrencyFormatter.truncateAmount(
+                booking.totalDueCached / booking.totalNightsCached,
+              )
             : 0.0;
         _roomPriceMap[booking.id] = price;
       }
@@ -298,7 +332,7 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
             Expanded(
               child: _buildSummaryChip(
                 'إجمالي الديون',
-                _currencyFormat.format(_totalDebt),
+                CurrencyFormatter.formatAmount(_totalDebt),
                 Colors.red,
               ),
             ),
@@ -306,7 +340,7 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
             Expanded(
               child: _buildSummaryChip(
                 'المدفوعة',
-                _currencyFormat.format(_totalPaid),
+                CurrencyFormatter.formatAmount(_totalPaid),
                 Colors.green,
               ),
             ),
@@ -314,7 +348,7 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
             Expanded(
               child: _buildSummaryChip(
                 'المتبقية',
-                _currencyFormat.format(_totalRemaining),
+                CurrencyFormatter.formatAmount(_totalRemaining),
                 Colors.orange,
               ),
             ),
@@ -359,15 +393,15 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
               (guest) => [
                 Text(guest.guestName, style: const TextStyle(fontSize: 10)),
                 Text(
-                  _currencyFormat.format(guest.totalAmount),
+                  CurrencyFormatter.formatAmount(guest.totalAmount),
                   style: const TextStyle(fontSize: 10),
                 ),
                 Text(
-                  _currencyFormat.format(guest.paidAmount),
+                  CurrencyFormatter.formatAmount(guest.paidAmount),
                   style: const TextStyle(fontSize: 10),
                 ),
                 Text(
-                  _currencyFormat.format(guest.remainingAmount),
+                  CurrencyFormatter.formatAmount(guest.remainingAmount),
                   style: const TextStyle(
                     fontSize: 10,
                     fontWeight: FontWeight.w600,
@@ -420,19 +454,19 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
               style: const TextStyle(fontSize: 9),
             ),
             Text(
-              _currencyFormat.format(roomPrice),
+              CurrencyFormatter.formatAmount(roomPrice),
               style: const TextStyle(fontSize: 9),
             ),
             Text(
-              _currencyFormat.format(debt.totalAmount),
+              CurrencyFormatter.formatAmount(debt.totalAmount),
               style: const TextStyle(fontSize: 9),
             ),
             Text(
-              _currencyFormat.format(debt.paidAmount),
+              CurrencyFormatter.formatAmount(debt.paidAmount),
               style: const TextStyle(fontSize: 9),
             ),
             Text(
-              _currencyFormat.format(debt.remainingAmount),
+              CurrencyFormatter.formatAmount(debt.remainingAmount),
               style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w600),
             ),
             Text(

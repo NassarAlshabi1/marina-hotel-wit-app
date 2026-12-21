@@ -245,10 +245,15 @@ class PaymentsRepository {
     }
   }
 
-  /// إلغاء الدفعة (void) متاح للمدير والمشرف فقط — دفاع عميق حتى لو
-  /// وصل الاستدعاء من مسار لم تخفِ فيه الواجهة الزر.
+  /// إلغاء الدفعة (void): `payments.void` الصريح أو الدور الإداري
+  /// أو المدير/`all` — دفاع عميق حتى لو وصل الاستدعاء من مسار لم
+  /// تخفِ فيه الواجهة الزر. المفتاح القديم و`payments.delete`
+  /// لا يمنحانه.
   bool _canVoid({String? userType, List<String> permissions = const []}) =>
-      AuthLocalStore.isManagerialRole(userType) || permissions.contains('all');
+      AuthLocalStore.canVoidPayments(
+        userType: userType,
+        permissions: permissions,
+      );
 
   Stream<List<Payment>> paymentsByBooking(int bookingLocalId) {
     final bookingStream = (db.select(
@@ -521,7 +526,11 @@ class PaymentsRepository {
     // لكنه لم يكن يُملأ من أي مسار إنشاء دفعة قبل هذا الإصلاح
     // (منطق refactor/performance-fixes-v2).
     String? linkedDebtUuid,
+    // هوية حتمية اختيارية (حركة ردّ المغادرة) — منع الردّ المزدوج.
+    String? localUuid,
   }) async {
+    // مبالغ صحيحة بلا كسور: القطع نحو الصفر قبل أي كتابة.
+    amount = amount.truncateToDouble();
     try {
       if (!PaymentSessionContext.isActive) {
         throw StateError('لا يمكن تسجيل دفعة دون جلسة مستخدم نشطة');
@@ -549,6 +558,9 @@ class PaymentsRepository {
       final result = await db.transaction(() async {
         final id = await dao.insertOne(
           PaymentsCompanion(
+            localUuid: localUuid == null
+                ? const d.Value.absent()
+                : d.Value(localUuid),
             bookingLocalId: d.Value(bookingLocalId),
             serverBookingId: d.Value(serverBookingId),
             roomNumber: d.Value(roomNumber),
@@ -700,7 +712,11 @@ class PaymentsRepository {
   /// يُعلّم الدفعة isVoided=true مع voidedBy/voidReason بدل tombstone،
   /// فيبقى أثرها المالي قابلاً للتدقيق وتُستثنى من الأرصدة والقوائم.
   /// [voidReason] سبب الإلغاء — من cascade حذف الحجز مرّر سبباً أوضح.
-  Future<int> delete(int id, {String? voidReason}) async {
+  Future<int> delete(
+    int id, {
+    String? voidReason,
+    bool forBookingDeletion = false,
+  }) async {
     try {
       final payment = await (db.select(
         db.payments,
@@ -711,18 +727,19 @@ class PaymentsRepository {
       // هوية الملغي: المستخدم الحالي في جلسة التطبيق.
       final deleter = await _resolveDeleter();
 
-      // إلغاء الدفعة متاح للمدير والمشرف فقط.
+      // إلغاء الدفعة ببوابة payments.void/الدور الإداري/المدير.
       if (!_canVoid(
         userType: deleter.userType,
         permissions: deleter.permissions,
       )) {
-        throw StateError('إلغاء الدفعات متاح للمدير والمشرف فقط');
+        throw StateError('ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام');
       }
 
       final voided = await PaymentVoidService(db).voidPayment(
         paymentUuid: payment.localUuid,
         voidReason: voidReason ?? 'إلغاء من واجهة التطبيق',
         voidedBy: deleter.name ?? 'مستخدم غير معروف',
+        allowOutsideCurrentHotelDayForBookingDeletion: forBookingDeletion,
       );
       final result = voided ? 1 : 0;
 
@@ -785,7 +802,8 @@ class PaymentsRepository {
     final result = await db
         .customSelect(
           'SELECT COALESCE(SUM(amount), 0.0) AS total FROM payments '
-          'WHERE payment_date LIKE ? AND deleted_at IS NULL AND is_voided = 0',
+          'WHERE payment_date LIKE ? AND deleted_at IS NULL AND is_voided = 0 '
+          'AND is_pending_balance = 0',
           variables: [d.Variable.withString('$date%')],
           readsFrom: {db.payments},
         )

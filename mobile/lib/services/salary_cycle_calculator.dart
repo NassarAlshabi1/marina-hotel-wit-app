@@ -3,8 +3,9 @@
 /// القاعدة المحاسبية المستخدمة في النظام الحالي:
 /// - السلفة مبلغ استلمه الموظف فعلاً، لذلك تُخصم من استحقاق الدورة.
 /// - قسط السلفة يسدد رصيد السلفة، ولا يُخصم مرة ثانية من صافي الدورة.
-/// - الترحيل السابق يُخصم من الدورة الحالية.
-/// - العجز في نهاية الدورة يُرحّل إلى الدورة التالية مرة واحدة.
+/// - الترحيل السابق موقّع: موجب عجز يُخصم، وسالب فائض غير مسحوب
+///   يزيد متاح الدورة الحالية (لا يختفي).
+/// - نهاية الدورة تُرحّل العجز موجباً والفائض سالباً مرة واحدة.
 ///
 /// جميع القيم المالية هنا أعداد صحيحة متوافقة مع سياسة الفندق.
 class SalaryCycleInput {
@@ -15,6 +16,8 @@ class SalaryCycleInput {
     this.installmentsPaid = 0,
     this.deductions = 0,
     this.carriedOverFromPrevious = 0,
+    this.cumulativeAdvances,
+    this.cumulativeInstallmentsPaid,
   });
 
   final num basicSalary;
@@ -22,7 +25,13 @@ class SalaryCycleInput {
   final num advances;
   final num installmentsPaid;
   final num deductions;
+  /// موقّع: موجب عجز مرحّل، سالب فائض مرحّل.
   final num carriedOverFromPrevious;
+
+  /// سلف/أقساط تراكمية عبر كل الدورات لرصيد السلفة (سلفة دورة سابقة
+  /// لا تختفي لأن أقساطها في دورة لاحقة). null = قيم الدورة فقط.
+  final num? cumulativeAdvances;
+  final num? cumulativeInstallmentsPaid;
 }
 
 class SalaryCycleResult {
@@ -51,7 +60,7 @@ class SalaryCycleResult {
   final int advanceBalance;
 
   bool get hasExceeded => carryOverToNext > 0;
-  bool get isFullySettled => remainingBalance == 0 && !hasExceeded;
+  bool get isFullySettled => remainingBalance == 0 && carryOverToNext == 0;
 }
 
 class SalaryCycleCalculator {
@@ -64,15 +73,20 @@ class SalaryCycleCalculator {
     final advances = _money(input.advances);
     final installmentsPaid = _money(input.installmentsPaid);
     final deductions = _money(input.deductions);
-    final carriedOver = _money(input.carriedOverFromPrevious);
+    final carriedOver = _signedMoney(input.carriedOverFromPrevious);
 
     final totalBeforeCarryOver =
         withdrawals + advances + deductions + carriedOver;
     final signedRemaining = basicSalary - totalBeforeCarryOver;
     final remainingBalance = signedRemaining > 0 ? signedRemaining : 0;
-    final carryOverToNext = signedRemaining < 0 ? -signedRemaining : 0;
+    // موقّع: عجز موجب، وفائض غير مسحوب سالب يرحل ولا يختفي.
+    final carryOverToNext = -signedRemaining;
 
-    final advanceBalance = (advances - installmentsPaid).clamp(0, advances);
+    final advanceBase = _money(input.cumulativeAdvances ?? advances);
+    final advancePaid = _money(
+      input.cumulativeInstallmentsPaid ?? installmentsPaid,
+    );
+    final advanceBalance = (advanceBase - advancePaid).clamp(0, advanceBase);
 
     return SalaryCycleResult(
       basicSalary: basicSalary,
@@ -88,7 +102,12 @@ class SalaryCycleCalculator {
     );
   }
 
-  /// يحوّل قيمة قديمة من SQLite/Drift إلى مبلغ صحيح.
-  /// يتم التقريب مرة واحدة عند حدود النظام، وليس أثناء الجمع المتكرر.
-  static int _money(num value) => value.round().clamp(0, 0x7fffffff);
+  /// يحوّل قيمة قديمة من SQLite/Drift إلى مبلغ صحيح بالاقتطاع نحو
+  /// الصفر (سياسة الريالات الصحيحة الموحدة — لا تقريب لأعلى).
+  static int _money(num value) =>
+      value.isFinite ? value.truncate().clamp(0, 0x7fffffff) : 0;
+
+  static int _signedMoney(num value) => value.isFinite
+      ? value.truncate().clamp(-0x7fffffff, 0x7fffffff)
+      : 0;
 }

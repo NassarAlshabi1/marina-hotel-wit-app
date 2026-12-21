@@ -9,6 +9,8 @@ import '../../providers/repository_providers.dart';
 import '../../src/pdf/report_templates/inventory_report_pdf.dart';
 import '../../widgets/report_date_filter.dart';
 import 'report_page_scaffold.dart';
+import '../../utils/currency_formatter.dart';
+import '../../utils/hotel_timezone.dart';
 
 class InventoryReportScreen extends ConsumerStatefulWidget {
   const InventoryReportScreen({super.key});
@@ -92,9 +94,19 @@ class _InventoryReportScreenState extends ConsumerState<InventoryReportScreen>
 
     try {
       final db = ref.read(databaseProvider);
+      // from/to وقت جداري فندقي (14:01/14:00:59 عدن) — تحويله إلى
+      // epoch عبر منطقة الفندق لا منطقة الجهاز.
+      int hotelEpochSeconds(DateTime wall) => HotelTimezone.atHotelTime(
+        wall.year,
+        wall.month,
+        wall.day,
+        wall.hour,
+        wall.minute,
+        wall.second,
+      ).millisecondsSinceEpoch ~/ 1000;
       final variables = <drift.Variable<Object>>[
-        drift.Variable.withInt(fromDate.millisecondsSinceEpoch ~/ 1000),
-        drift.Variable.withInt(toDate.millisecondsSinceEpoch ~/ 1000),
+        drift.Variable.withInt(hotelEpochSeconds(fromDate)),
+        drift.Variable.withInt(hotelEpochSeconds(toDate)),
       ];
       var categoryClause = '';
       if (_selectedCategory != null && _selectedCategory!.isNotEmpty) {
@@ -284,7 +296,7 @@ class _InventoryReportScreenState extends ConsumerState<InventoryReportScreen>
           const SizedBox(width: 5),
           Flexible(
             child: Text(
-              '$label: ${_numberFormat.format(value)}',
+              '$label: ${CurrencyFormatter.formatAmount(value.toDouble())}',
               overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11, color: color),
             ),

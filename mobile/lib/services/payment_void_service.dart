@@ -1,5 +1,7 @@
 // ignore_for_file: sort_constructors_first
 
+import 'dart:convert';
+
 import 'package:drift/drift.dart' as drift;
 
 import '../utils/debug_log.dart';
@@ -9,6 +11,7 @@ import '../utils/time.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/source.dart';
 import 'appwrite_sync_manager.dart';
+import 'auth_local_store.dart';
 import 'booking_derived_fields_service.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
@@ -68,7 +71,23 @@ class PaymentVoidService {
     required String voidReason,
     required String voidedBy,
     String? approvedBy,
+    // لحظة التنفيذ لحساب اليوم الفندقي الحالي (اختبارات/حتمية).
+    DateTime? now,
+    // استثناء مسمّى: حذف حجز/ضيف كاملاً يلغي دفعاته مهما كان يومها.
+    bool allowOutsideCurrentHotelDayForBookingDeletion = false,
   }) async {
+    // بوابة payments.void في الخدمة نفسها — لا اعتماد على إخفاء
+    // الزر أو فحص المستودع وحده. الرفض يعود false كعقد الدالة.
+    try {
+      await AuthLocalStore().requireSessionPermission(
+        'payments',
+        'void',
+        'ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام',
+      );
+    } on StateError catch (e) {
+      dlog(() => '⚠️ PaymentVoid: ${e.message}');
+      return false;
+    }
     try {
       return await _db.transaction(() async {
         // 1) جلب الدفعة الأصلية
@@ -89,11 +108,10 @@ class PaymentVoidService {
           return false;
         }
 
-        // No currency scale is declared: do not silently round REAL amounts
-        // into the integer voidedAmount schema. Reject unrepresentable values.
-        if (!payment.amount.isFinite ||
-            payment.amount != payment.amount.roundToDouble()) {
-          dlog(() => 'PaymentVoid refused: amount requires rounding');
+        // مبالغ صحيحة بلا كسور: مبلغ إرثي كسري يُقطع نحو الصفر في
+        // سجل الإلغاء (100.5 ← 100) ولا يمنع الإلغاء.
+        if (!payment.amount.isFinite) {
+          dlog(() => 'PaymentVoid refused: amount is not finite');
           return false;
         }
 
@@ -112,6 +130,16 @@ class PaymentVoidService {
           throw StateError('تعذر تحديد اليوم الفندقي للدفعة المراد إلغاؤها');
         }
 
+        // قرار المالك: إلغاء الدفعات لليوم الفندقي الحالي فقط (14:01 عدن)،
+        // يُفرض في الخدمة لا الواجهة فقط. الحسم اليدوي للمعلّقة الإرثية
+        // مستثنى لأنه قرار مستقل.
+        if (!payment.isPendingBalance &&
+            !allowOutsideCurrentHotelDayForBookingDeletion &&
+            hotelDayKey != HotelTimeEngine.getHotelDayKey(dateTime: now)) {
+          dlog(() => '⚠️ PaymentVoid: إلغاء دفعات يوم سابق ممنوع');
+          return false;
+        }
+
         // إذا لم يكن bookingUuid متوفراً، نحاول حله من bookingLocalId
         if (bookingUuid.isEmpty && payment.bookingLocalId != null) {
           final booking =
@@ -121,6 +149,27 @@ class PaymentVoidService {
                   .getSingleOrNull();
           if (booking != null) {
             bookingUuid = booking.localUuid;
+          }
+        }
+
+        // دفعة دين: حل الحجز من الدين المرتبط عند غيابه عن الدفعة.
+        if (bookingUuid.isEmpty &&
+            (payment.linkedDebtUuid ?? '').trim().isNotEmpty) {
+          final debt =
+              await (_db.select(_db.debts)
+                    ..where(
+                      (t) => t.localUuid.equals(payment.linkedDebtUuid!.trim()),
+                    )
+                    ..limit(1))
+                  .getSingleOrNull();
+          bookingUuid = (debt?.bookingUuidCache ?? '').trim();
+          if (bookingUuid.isEmpty && debt?.bookingLocalId != null) {
+            final booking =
+                await (_db.select(_db.bookings)
+                      ..where((t) => t.id.equals(debt!.bookingLocalId!))
+                      ..limit(1))
+                    .getSingleOrNull();
+            bookingUuid = booking?.localUuid ?? '';
           }
         }
 
@@ -145,7 +194,7 @@ class PaymentVoidService {
                 originalPaymentUuid: paymentUuid,
                 originalPaymentId: payment.id,
                 bookingUuid: bookingUuid,
-                voidedAmount: payment.amount.toInt(),
+                voidedAmount: payment.amount.truncate(),
                 voidReason: voidReason,
                 voidedBy: voidedBy,
                 voidedAt: nowEpoch,
@@ -161,7 +210,6 @@ class PaymentVoidService {
                 approvedBy: drift.Value(approvedBy),
               ),
             );
-
 
         // Durable audit entry, in the same transaction as the void.
         await _db
@@ -185,7 +233,7 @@ class PaymentVoidService {
                 updatedAt: nowEpoch,
                 lastModified: nowEpoch,
                 isFinancial: const drift.Value(true),
-                amountImpact: drift.Value(payment.amount.toInt()),
+                amountImpact: drift.Value(payment.amount.truncate()),
                 deviceId: drift.Value(
                   AppwriteSyncManager.currentDeviceIdStatic ?? '',
                 ),
@@ -222,7 +270,7 @@ class PaymentVoidService {
             'originalPaymentUuid': paymentUuid,
             'originalPaymentId': payment.id,
             'bookingUuid': bookingUuid,
-            'voidedAmount': payment.amount.round(),
+            'voidedAmount': payment.amount.truncate(),
             'voidReason': voidReason,
             'voidedBy': voidedBy,
             'voidedAt': nowEpoch,
@@ -254,6 +302,88 @@ class PaymentVoidService {
           ).payments.toJsonForSource(freshPayment, src: Source.appwrite),
         );
 
+        // 5.5) دفعة مرتبطة بدين: إلغاؤها يعيد فتح الدين بقدر الموزع
+        // منه فعلاً (لا يتجاوز مدفوع الدين) داخل المعاملة نفسها،
+        // مع outbox للدين وسجل دفعاته في note.
+        final linkedDebtUuid = (payment.linkedDebtUuid ?? '').trim();
+        if (linkedDebtUuid.isNotEmpty) {
+          final debt =
+              await (_db.select(_db.debts)
+                    ..where(
+                      (t) =>
+                          t.localUuid.equals(linkedDebtUuid) &
+                          t.deletedAt.isNull(),
+                    )
+                    ..limit(1))
+                  .getSingleOrNull();
+          if (debt != null) {
+            final totalWhole = debt.totalAmount.truncateToDouble();
+            final paidWhole = debt.paidAmount.truncateToDouble();
+            final allocated = payment.amount
+                .truncateToDouble()
+                .clamp(0, paidWhole < 0 ? 0 : paidWhole)
+                .toDouble();
+            if (allocated > 0) {
+              final newPaid = paidWhole - allocated;
+              final newRemaining = (totalWhole - newPaid)
+                  .clamp(0, double.infinity)
+                  .toDouble();
+              // إزالة آخر قيد مطابق من سجل الدفعات الجزئية في note.
+              var newNote = debt.note;
+              final note = debt.note ?? '';
+              if (note.startsWith('{')) {
+                try {
+                  final decoded = jsonDecode(note) as Map<String, dynamic>;
+                  final history = (decoded['payments'] as List<dynamic>?)
+                      ?.map((e) => Map<String, dynamic>.from(e as Map))
+                      .toList();
+                  if (history != null) {
+                    final idx = history.lastIndexWhere(
+                      (e) =>
+                          ((e['amount'] as num?)?.toDouble() ?? 0)
+                              .truncateToDouble() ==
+                          allocated,
+                    );
+                    if (idx >= 0) {
+                      history.removeAt(idx);
+                      decoded['payments'] = history;
+                      newNote = jsonEncode(decoded);
+                    }
+                  }
+                } catch (_) {
+                  // note غير منظم — يبقى كما هو.
+                }
+              }
+              await (_db.update(
+                _db.debts,
+              )..where((t) => t.id.equals(debt.id))).write(
+                DebtsCompanion(
+                  paidAmount: drift.Value(newPaid),
+                  remainingAmount: drift.Value(newRemaining),
+                  isSettled: drift.Value(newRemaining <= 0 ? 1 : 0),
+                  note: drift.Value(newNote),
+                  updatedAt: drift.Value(nowEpoch),
+                  lastModified: drift.Value(nowEpoch),
+                  lastModifiedEpoch: drift.Value(nowEpoch),
+                  version: drift.Value(debt.version + 1),
+                ),
+              );
+              final freshDebt = await (_db.select(
+                _db.debts,
+              )..where((t) => t.id.equals(debt.id))).getSingle();
+              await _outboxDao.merge(
+                entity: 'debts',
+                op: 'update',
+                localUuid: debt.localUuid,
+                clientTs: nowEpoch,
+                payload: AdapterRegistry(
+                  _db,
+                ).debts.toJsonForSource(freshDebt, src: Source.appwrite),
+              );
+            }
+          }
+        }
+
         // 6) تحديث الحقول المشتقة للحجز فوراً (الرصيد الفعلي) — حتى لا
         // تبقى totalPaidCached/remainingBalanceCached تحسب الدفعة الملغاة
         // إلى أن يُTrigger تحديث لاحق. معاملة متداخلة (savepoint) آمنة.
@@ -268,6 +398,71 @@ class PaymentVoidService {
       });
     } catch (e, st) {
       dlog(() => '❌ PaymentVoid: فشل إلغاء الدفعة $paymentUuid: $e');
+      dlog(() => 'Stack: $st');
+      return false;
+    }
+  }
+
+  /// حسم يدوي فردي لدفعة معلّقة إرثية: تأكيدها مدفوعة فتدخل
+  /// الاحتساب من الآن. بصلاحية payments.void (يمرّرها المستدعي من
+  /// جلسة المستخدم — [authorized])، وباستثناء قاعدة اليوم الحالي:
+  /// المعلّقة قديمة بطبيعتها وحسمها قرار مستقل. ذري: تحديث + outbox
+  /// بلقطة كاملة + تحديث مشتقات الحجز في معاملة واحدة. ليست معلّقة/
+  /// ملغاة/محذوفة = لا عمل (لا احتساب مزدوج).
+  Future<bool> confirmPendingBalance({
+    required String paymentUuid,
+    required bool authorized,
+  }) async {
+    if (!authorized) {
+      dlog(() => '⚠️ ConfirmPending: بلا صلاحية payments.void');
+      return false;
+    }
+    try {
+      return await _db.transaction(() async {
+        final payment =
+            await (_db.select(_db.payments)
+                  ..where((t) => t.localUuid.equals(paymentUuid))
+                  ..limit(1))
+                .getSingleOrNull();
+        if (payment == null ||
+            !payment.isPendingBalance ||
+            payment.isVoided ||
+            payment.deletedAt != null) {
+          return false;
+        }
+        final nowEpoch = Time.nowEpoch();
+        await (_db.update(
+          _db.payments,
+        )..where((t) => t.localUuid.equals(paymentUuid))).write(
+          PaymentsCompanion(
+            isPendingBalance: const drift.Value(false),
+            amount: drift.Value(payment.amount.truncateToDouble()),
+            updatedAt: drift.Value(nowEpoch),
+            lastModified: drift.Value(nowEpoch),
+            version: drift.Value(payment.version + 1),
+          ),
+        );
+        final fresh = await (_db.select(
+          _db.payments,
+        )..where((t) => t.localUuid.equals(paymentUuid))).getSingle();
+        await _outboxDao.merge(
+          entity: 'payments',
+          op: 'update',
+          localUuid: paymentUuid,
+          clientTs: nowEpoch,
+          payload: AdapterRegistry(
+            _db,
+          ).payments.toJsonForSource(fresh, src: Source.appwrite),
+        );
+        if (payment.bookingLocalId != null) {
+          await BookingDerivedFieldsService(
+            _db,
+          ).refreshForBookingId(payment.bookingLocalId!);
+        }
+        return true;
+      });
+    } catch (e, st) {
+      dlog(() => '❌ ConfirmPending: فشل حسم $paymentUuid: $e');
       dlog(() => 'Stack: $st');
       return false;
     }

@@ -115,7 +115,7 @@ class DebtsReportPdf {
                   title: 'المدفوع',
                   value: fmt(data.totalPaid),
                   subtitle: data.totalDebt > 0
-                      ? '${(data.totalPaid / data.totalDebt * 100).toStringAsFixed(0)}%'
+                      ? '${(data.totalPaid / data.totalDebt * 100).truncate()}%'
                       : '0%',
                   fonts: fonts,
                   color: PdfColors.success,

@@ -43,6 +43,7 @@ class WorkerEndpoints {
   /// [Env.cloudflareRelayUrl] (سلوك الإنتاج)، '' = معطّل (عقود
   /// المرشحَين القديمة في الاختبارات)، غير فارغ = قاعدة اختبار محددة.
   static String? _relayOverride;
+  static String? _builtinCustomOverride;
   static bool _loaded = false;
   static SharedPreferences? _prefsRef;
 
@@ -55,6 +56,10 @@ class WorkerEndpoints {
   /// دومين؛ مُثبت تشغيلياً: /health 200 + WebSocket عبره). مرشّح
   /// دائم بين المخصّص والمدمج.
   static String get relay => _relayOverride ?? Env.cloudflareRelayUrl;
+
+  /// النطاق المخصّص المدمج — أول مرشح بعد نطاق المستخدم.
+  static String get builtinCustom =>
+      _builtinCustomOverride ?? Env.cloudflareCustomDomainUrl;
 
   /// هل مرشّح الجسر مفعّل؟ (القيمة الفارغة تعطّله، والتطابق مع المدمج
   /// يعالجه إزالة التكرار في المرشحين تلقائياً).
@@ -112,13 +117,10 @@ class WorkerEndpoints {
       // والنجاح على المدمج يعيده sticky خلال الجلسة.
       if (_customUrl != null && _activeOverride == builtin) {
         _activeOverride = _customUrl;
-      } else if (_customUrl == null && hasRelay && _activeOverride == builtin) {
-        // ✅ (2026-09-29) C4: ترقية تركيبات ما قبل الجسر — sticky قديم
-        // على workers.dev (حُفظ قبل وجود الجسر) كان يُبقي الجلسة الأولى
-        // بعد التحديث على النطاق المحجوب فتدخل مسار المهلات كاملاً قبل
-        // أي تدوير. نبدأ على الجسر بنفس منطق المخصّص أعلاه: في الذاكرة
-        // فقط — النجاح وحده ما يُحفظ، والفشل يدوّر للمدمج تلقائياً.
-        _activeOverride = relay;
+      } else if (_customUrl == null && _activeOverride == builtin) {
+        // مطابقة Kotlin: sticky قديم على workers.dev لا يبقي المحجوب
+        // أولًا؛ نبدأ على النطاق المخصّص المدمج والفشل يدوّر تلقائيًا.
+        _activeOverride = builtinCustom;
       }
     } catch (e) {
       dwarn(() => 'WorkerEndpoints.load failed (fail-open to builtin): $e');
@@ -245,6 +247,7 @@ class WorkerEndpoints {
   /// المرشحون المسجلون بترتيب الأولوية: المخصّص ثم المدمج.
   static List<String> get _orderedBases => <String>[
     if (_customUrl != null) _customUrl!,
+    if (builtinCustom.isNotEmpty) builtinCustom,
     if (hasRelay) relay,
     builtin,
   ];
@@ -293,6 +296,7 @@ class WorkerEndpoints {
     _customUrl = null;
     _activeOverride = null;
     _relayOverride = null;
+    _builtinCustomOverride = null;
     _loaded = false;
     _prefsRef = null;
   }
@@ -300,4 +304,9 @@ class WorkerEndpoints {
   /// Test-only: ضبط مرشّح الجسر (null = اتبع Env، '' = معطّل).
   @visibleForTesting
   static void setRelayForTests(String? url) => _relayOverride = url;
+
+  /// Test-only: ضبط النطاق المخصّص المدمج ('' = معطّل).
+  @visibleForTesting
+  static void setBuiltinCustomForTests(String? url) =>
+      _builtinCustomOverride = url;
 }

@@ -871,7 +871,7 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
                       ),
                     ),
                     keyboardType: const TextInputType.numberWithOptions(
-                      decimal: true,
+                      decimal: false,
                     ),
                     inputFormatters: const [englishIntegerInputFormatter],
                     validator: (v) {

@@ -66,6 +66,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       allowedPermissionKeys: (user == null || user.isAdmin)
           ? null
           : user.permissions.toSet(),
+      canSeeBlacklistSensitive: user?.canManageRecords ?? false,
     );
   }
 

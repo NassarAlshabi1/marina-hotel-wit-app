@@ -175,6 +175,7 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: _payloadFrom(comp, base: existing),
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;
@@ -213,6 +214,7 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: _payloadFrom(comp, base: existing),
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;
@@ -257,6 +259,7 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: _payloadFrom(comp, base: existing),
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;
@@ -292,6 +295,7 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
           serverId: existing.serverId,
           payload: {'id': id},
           clientTs: now,
+          basePayload: existing.toJson(),
         );
       }
       return rows;

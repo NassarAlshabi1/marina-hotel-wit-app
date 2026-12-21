@@ -16,6 +16,7 @@ import '../../services/daos/outbox_dao.dart';
 import '../../services/daos/payments_dao.dart';
 import '../../services/local_db.dart' show Booking, Room;
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/hotel_timezone.dart';
 import '../../utils/manual_sync_trigger.dart';
 import '../finance/cash_flow_forecast_screen.dart';
 import '../finance/kpi_dashboard_screen.dart';
@@ -103,7 +104,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               );
           double income = 0;
           for (final p in todayPayments) {
-            income += p.amount;
+            income += p.amount.truncateToDouble();
           }
 
           // المصروفات: فلترة بـ hotelDayKey
@@ -117,7 +118,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           final todayExpenses = await expensesQuery.get();
           double expense = 0;
           for (final e in todayExpenses) {
-            expense += e.amount;
+            expense += e.amount.truncateToDouble();
           }
           final result = {'income': income, 'expense': expense};
           _cachedFinancials = result;
@@ -149,15 +150,26 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               .get();
 
       // 1) الإشغال اليومي — آخر 7 أيام فندقية (الأقدم إلى الأحدث)
+      final hotelToday = HotelTimeEngine.getHotelDay(HotelTimezone.now());
+      String dayKeyDaysAgo(int days) {
+        final day = DateTime(
+          hotelToday.year,
+          hotelToday.month,
+          hotelToday.day - days,
+        );
+        return '${day.year}-${day.month.toString().padLeft(2, '0')}-${day.day.toString().padLeft(2, '0')}';
+      }
+
       final daily = <BarChartGroupData>[];
       for (var i = 6; i >= 0; i--) {
-        final dayKey = HotelTimeEngine.getHotelDayKey(
-          dateTime: DateTime.now().subtract(Duration(days: i)),
-        );
+        final dayKey = dayKeyDaysAgo(i);
+        // غرف مميزة لا حجوزات: حجزا غرفة واحدة في يوم لا يتجاوزان 100%.
         final occupied = occupancyBookings
             .where((b) => _occupiedOnHotelDay(b, dayKey))
+            .map((b) => b.roomNumber)
+            .toSet()
             .length;
-        final occ = (occupied * 100 / total).roundToDouble();
+        final occ = (occupied * 100 ~/ total).clamp(0, 100).toDouble();
         daily.add(
           BarChartGroupData(
             x: 6 - i,
@@ -167,9 +179,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       }
 
       // 3) إيرادات ومصروفات الشهر الفندقي الحالي (عقد التقارير نفسه)
-      final now = DateTime.now();
       final monthStartHotelDay = HotelTimeEngine.getHotelDayKey(
-        dateTime: DateTime(now.year, now.month, 1, 14, 1),
+        dateTime: DateTime(hotelToday.year, hotelToday.month, 1, 14, 1),
       );
       final todayHotelDay = HotelTimeEngine.getHotelDayKey();
       final outboxDao = OutboxDao(db);
@@ -193,11 +204,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
           );
       final monthIncome = monthPayments.fold<double>(
         0,
-        (sum, p) => sum + p.amount,
+        (sum, p) => sum + p.amount.truncateToDouble(),
       );
       final monthExpense = monthExpenses.fold<double>(
         0,
-        (sum, e) => sum + e.amount,
+        (sum, e) => sum + e.amount.truncateToDouble(),
       );
 
       final revExp = [
@@ -216,18 +227,16 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       ];
 
       // 2) أعلى الغرف إشغالاً — عدد ليالي الاحتلال في آخر 30 يوم فندقي
-      final last30Days = [
-        for (var i = 29; i >= 0; i--)
-          HotelTimeEngine.getHotelDayKey(
-            dateTime: DateTime.now().subtract(Duration(days: i)),
-          ),
-      ];
+      final last30Days = [for (var i = 29; i >= 0; i--) dayKeyDaysAgo(i)];
       final nightsByRoom = <String, int>{};
-      for (final b in occupancyBookings) {
-        for (final dayKey in last30Days) {
-          if (_occupiedOnHotelDay(b, dayKey)) {
-            nightsByRoom[b.roomNumber] = (nightsByRoom[b.roomNumber] ?? 0) + 1;
-          }
+      for (final dayKey in last30Days) {
+        // ليلة واحدة لكل غرفة في اليوم مهما تعددت حجوزاتها.
+        final roomsThatDay = occupancyBookings
+            .where((b) => _occupiedOnHotelDay(b, dayKey))
+            .map((b) => b.roomNumber)
+            .toSet();
+        for (final room in roomsThatDay) {
+          nightsByRoom[room] = (nightsByRoom[room] ?? 0) + 1;
         }
       }
       final topEntries = nightsByRoom.entries.toList()

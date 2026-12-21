@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/auth_provider.dart';
 import '../../services/auth_local_store.dart';
+import '../../services/permission_catalog.dart';
 import '../../utils/snackbar_helper.dart';
 
 class SettingsUsersScreen extends ConsumerStatefulWidget {
@@ -1108,9 +1109,10 @@ class _UserPermissionsCardState extends ConsumerState<UserPermissionsCard> {
                       ),
                       onPressed: _savingPermissions
                           ? null
-                          : () => _savePermissions(
-                              AuthLocalStore.permissionKeys,
-                            ),
+                          : () => _savePermissions([
+                              ...AuthLocalStore.permissionKeys,
+                              ...PermissionCatalog.specialKeys,
+                            ]),
                       icon: const Icon(Icons.done_all, size: 14),
                       label: const Text('تحديد الكل'),
                     ),
@@ -1233,6 +1235,34 @@ class _PermissionModuleEditor extends StatelessWidget {
                                   permissions,
                                   module,
                                   action,
+                                  v,
+                                ),
+                              )
+                            : null,
+                      ),
+                    // عمليات خاصة حساسة (إلغاء دفعة/خصم/سداد/سلفة/
+                    // إنجاز/مغادرة): منح صريح فقط — مفتاح القسم
+                    // القديم وزر «الكل» لا يمنحانها، فتحديدها هنا
+                    // بالمفتاح الصريح وحده.
+                    for (final action
+                        in PermissionCatalog.specialActions[module] ??
+                            const <PermissionAction>[])
+                      FilterChip(
+                        label: Text(
+                          action.label,
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        visualDensity: VisualDensity.compact,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        selected: permissions.contains(
+                          '$module.${action.key}',
+                        ),
+                        onSelected: enabled
+                            ? (v) => onChanged(
+                                AuthLocalStore.withOperationToggled(
+                                  permissions,
+                                  module,
+                                  action.key,
                                   v,
                                 ),
                               )

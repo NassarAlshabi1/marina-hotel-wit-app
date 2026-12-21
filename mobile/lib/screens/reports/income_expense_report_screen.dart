@@ -19,6 +19,7 @@ import '../../services/daos/outbox_dao.dart';
 import '../../services/daos/payments_dao.dart';
 import '../../src/pdf/report_templates/income_expense_report_pdf.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/currency_formatter.dart';
 import '../../utils/performance_config.dart';
 import '../../utils/salary_expense_classification.dart';
 import '../../utils/status_utils.dart';
@@ -35,7 +36,6 @@ class IncomeExpenseReportScreen extends ConsumerStatefulWidget {
 class _IncomeExpenseReportScreenState
     extends ConsumerState<IncomeExpenseReportScreen> {
   final DateFormat _dateFormat = DateFormat('yyyy-MM-dd');
-  final NumberFormat _currencyFormat = NumberFormat('#,##0', 'en_US');
   final _filterController = DateFilterController();
 
   DateTime? _fromDate;
@@ -133,8 +133,8 @@ class _IncomeExpenseReportScreenState
       final employeesDao = EmployeesDao(db, outboxDao);
 
       // الحجوزات: فلترة بنطاق تاريخ checkin (تاريخ فقط بدون وقت)
-      final bookingFromStr = DateFormat('yyyy-MM-dd').format(fromDate);
-      final bookingToStr = DateFormat('yyyy-MM-dd').format(toDate);
+      final bookingFromStr = fromHotelDay;
+      final bookingToStr = toHotelDay;
       final bookings = await bookingsDao.list(
         from: bookingFromStr,
         to: bookingToStr,
@@ -179,7 +179,7 @@ class _IncomeExpenseReportScreenState
                   'guestName': p.bookingLocalId != null
                       ? (bookingGuestMap[p.bookingLocalId] ?? '')
                       : '',
-                  'amount': p.amount,
+                  'amount': p.amount.truncateToDouble(),
                   'paymentMethod': p.paymentMethod,
                   'revenueType': p.revenueType,
                 },
@@ -191,7 +191,7 @@ class _IncomeExpenseReportScreenState
                   'date': e.date,
                   'type': e.expenseType,
                   'description': e.description,
-                  'amount': e.amount,
+                  'amount': e.amount.truncateToDouble(),
                 },
               )
               .toList(),
@@ -208,7 +208,7 @@ class _IncomeExpenseReportScreenState
           terminatedEmployeesCount: terminatedEmployees.length,
           totalSalaryObligation: employees.fold<double>(
             0,
-            (s, e) => s + e.basicSalary,
+            (s, e) => s + e.basicSalary.truncateToDouble(),
           ),
         ),
       );
@@ -372,7 +372,7 @@ class _IncomeExpenseReportScreenState
           'type': 'دخل',
           'date': _dateFormat.format(e.date),
           'desc': e.description,
-          'amount': e.amount,
+          'amount': e.amount.truncateToDouble(),
           'category': 'دفعة',
         });
       }
@@ -381,7 +381,7 @@ class _IncomeExpenseReportScreenState
           'type': e.isSalary ? 'راتب' : 'مصروف',
           'date': _dateFormat.format(e.date),
           'desc': e.description.isNotEmpty ? e.description : e.type,
-          'amount': e.amount,
+          'amount': e.amount.truncateToDouble(),
           'category': e.type,
         });
       }
@@ -748,7 +748,7 @@ class _IncomeExpenseReportScreenState
             child: NeuStatCard(
               icon: Icons.trending_down_rounded,
               title: 'إجمالي الدخل',
-              value: _currencyFormat.format(_incomeTotal),
+              value: CurrencyFormatter.formatAmount(_incomeTotal),
               iconColor: Colors.green,
               valueColor: Colors.green.shade700,
             ),
@@ -758,7 +758,7 @@ class _IncomeExpenseReportScreenState
             child: NeuStatCard(
               icon: Icons.trending_up_rounded,
               title: 'إجمالي المصروفات',
-              value: _currencyFormat.format(_expenseTotal),
+              value: CurrencyFormatter.formatAmount(_expenseTotal),
               iconColor: Colors.red,
               valueColor: Colors.red.shade700,
             ),
@@ -768,7 +768,7 @@ class _IncomeExpenseReportScreenState
             child: NeuStatCard(
               icon: Icons.people_rounded,
               title: 'مصروفات الرواتب',
-              value: _currencyFormat.format(_salaryTotal),
+              value: CurrencyFormatter.formatAmount(_salaryTotal),
               iconColor: Colors.orange,
               valueColor: Colors.orange.shade700,
             ),
@@ -780,7 +780,7 @@ class _IncomeExpenseReportScreenState
                   ? Icons.rocket_launch_rounded
                   : Icons.warning_rounded,
               title: 'صافي الربح',
-              value: _currencyFormat.format(_net),
+              value: CurrencyFormatter.formatAmount(_net),
               iconColor: _net >= 0 ? Colors.teal : Colors.red,
               valueColor: _net >= 0
                   ? Colors.teal.shade700
@@ -889,7 +889,7 @@ class _IncomeExpenseReportScreenState
               ],
             ),
             trailing: Text(
-              '${entry.isIncome ? '+' : '-'}${_currencyFormat.format(entry.amount)}',
+              '${entry.isIncome ? '+' : '-'}${CurrencyFormatter.formatAmount(entry.amount)}',
               style: TextStyle(
                 fontWeight: FontWeight.bold,
                 color: color,

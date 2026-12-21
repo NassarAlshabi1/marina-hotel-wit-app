@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart' as d;
 
+import '../auth_local_store.dart';
 import '../auto_backup_manager.dart';
 import '../crashlytics_service.dart';
 import '../daos/debts_dao.dart';
@@ -107,6 +108,19 @@ class DebtsRepository {
       final existing = await dao.getById(id);
       if (existing == null) {
         return 0;
+      }
+      // زيادة المدفوع أو قلب الحالة لمسدد = سداد ببوابة
+      // debts.settle الصريح أو debts.update الفعلي أو المدير —
+      // حارس مستودع. تعديل بقية الحقول لا يُحجب.
+      final settlesNow =
+          (paidAmount != null && paidAmount > existing.paidAmount) ||
+          (isSettled != null && isSettled != 0 && existing.isSettled == 0);
+      if (settlesNow) {
+        await AuthLocalStore().requireSessionPermission(
+          'debts',
+          'settle',
+          'ليست لديك صلاحية سداد الدين — راجع مدير النظام',
+        );
       }
       final newTotal = totalAmount ?? existing.totalAmount;
       final newPaid = paidAmount ?? existing.paidAmount;

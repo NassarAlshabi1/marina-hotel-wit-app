@@ -2,37 +2,17 @@ import 'package:drift/drift.dart' as d;
 
 import '../../utils/id.dart';
 import '../../utils/time.dart';
+import '../blacklist_name_matcher.dart';
 import '../daos/outbox_dao.dart';
 import '../local_db.dart';
 
-String _normalizeArabic(String input) {
-  var s = input.trim();
-  s = s.replaceAll(
-    RegExp('[\u0617-\u061A\u064B-\u0652\u0670\u0653-\u065F\u06D6-\u06ED]'),
-    '',
-  ); // tashkeel
-  s = s.replaceAll('\u0640', ''); // tatweel
-  s = s.replaceAll(RegExp('[إأٱآ]'), 'ا');
-  s = s.replaceAll('ؤ', 'و');
-  s = s.replaceAll('ئ', 'ي');
-  s = s.replaceAll('ى', 'ي');
-  s = s.replaceAll(
-    RegExp('[^\u0621-\u064A0-9 ]+'),
-    ' ',
-  ); // keep arabic letters, digits, space
-  s = s.replaceAll(RegExp(' +'), ' ').trim();
-  return s.toLowerCase();
-}
+/// تطابق Blacklist واحد: السجل + نتيجة المحرك (مستوى، أجزاء
+/// متطابقة/مختلفة بمواضعها، أسباب صريحة).
+class BlacklistMatch {
+  const BlacklistMatch({required this.entry, required this.result});
 
-List<String> _tokens(String name) => _normalizeArabic(
-  name,
-).split(RegExp(r'\s+')).where((e) => e.isNotEmpty).toList();
-
-bool _tripleMatch(List<String> a, List<String> b) {
-  if (a.length < 3 || b.length < 3) {
-    return false;
-  }
-  return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+  final BlacklistEntry entry;
+  final BlacklistMatchResult result;
 }
 
 class BlacklistEntry {
@@ -78,12 +58,26 @@ class BlacklistEntry {
   final String? idempotencyKey;
   final int? deletedAt;
   final int? updatedAt;
+
+  /// هوية السجل للإقرارات ومنع التكرار: UUID حصرًا، لا `id` الرقمي.
+  /// سجل قديم بلا UUID يُعرَّف ببصمة اسمه المطبّع.
+  String get uuidKey => localUuid != null && localUuid!.isNotEmpty
+      ? localUuid!
+      : 'blacklist-no-uuid:${BlacklistNameMatcher.nameFingerprint(name)}';
 }
 
 class BlacklistRepository {
   BlacklistRepository(this.db) : _outboxDao = OutboxDao(db);
   final AppDatabase db;
   final OutboxDao _outboxDao;
+
+  // فهرس حرف أول + هوية/هاتف لحصر المرشحين قبل أي مسافة تحرير.
+  // يُبنى من جديد فقط عند تغيّر بصمة القائمة (UUID+version).
+  String? _indexFingerprint;
+  List<BlacklistEntry> _indexedEntries = const [];
+  Map<String, Set<int>> _firstLetterIndex = const {};
+  Map<String, Set<int>> _identityIndex = const {};
+  Map<String, Set<int>> _phoneIndex = const {};
 
   BlacklistEntry _fromRow(BlacklistEntryRow row) {
     return BlacklistEntry(
@@ -326,30 +320,185 @@ class BlacklistRepository {
     });
   }
 
-  Future<bool> isNameBlacklisted(String name) async {
-    return await findBlacklistMatch(name) != null;
+  /// كل التطابقات القابلة للتنبيه مرتبة بالمستوى ثم الدرجة.
+  ///
+  /// المحرك [BlacklistNameMatcher] بعقد المالك: أجزاء الاسم الأربعة
+  /// مستقلة، 2=مراجعة 3=عالٍ 4=عالٍ جدًا، جزء واحد ضعيف لا يُعاد
+  /// هنا إلا بهوية/هاتف (هوية وحدها عالٍ جدًا، هاتف عالٍ على
+  /// الأقل)، تقارب مقيد لا يخلط محمد/محمود، أوزان ندرة وموضع.
+  /// التشابه ليس إثبات هوية ولا يمنع الحجز تلقائيًا.
+  Future<List<BlacklistMatch>> findBlacklistMatches(
+    String name, {
+    String? nationalId,
+    String? phone,
+  }) async {
+    final entries = await listAll();
+    return matchEntries(
+      entries,
+      name: name,
+      nationalId: nationalId,
+      phone: phone,
+    );
   }
 
-  /// فحص هل الاسم مطابق لشخص في القائمة السوداء وارجاع بياناته
-  /// تطابق: الاسم الكامل أو أول 3 أسماء متطابقة
-  /// ✅ إصلاح: استبعاد المحذوفة ناعماً
-  Future<BlacklistEntry?> findBlacklistMatch(String name) async {
-    final rows =
-        await (db.select(db.blacklistEntries)..where(
-              (t) => t.deletedAt.isNull() & t.active.equals(true),
-            ))
-            .get();
-    final nNorm = _normalizeArabic(name);
-    final nTokens = _tokens(name);
-    for (final row in rows) {
-      final rNorm = _normalizeArabic(row.name);
-      final rTokens = _tokens(row.name);
-      final fullEq = rNorm == nNorm;
-      final tripleEq = _tripleMatch(rTokens, nTokens);
-      if (fullEq || tripleEq) {
-        return _fromRow(row);
+  /// مطابقة ضد قائمة معطاة دون إعادة قراءة قاعدة البيانات لكل حجز.
+  /// تعيد القابلة للتنبيه فقط (الضعيف مستبعد).
+  List<BlacklistMatch> matchEntries(
+    List<BlacklistEntry> entries, {
+    required String name,
+    String? nationalId,
+    String? phone,
+  }) {
+    final active = entries.where((e) => e.active).toList();
+    _ensureIndex(active);
+    final candidates = _candidateIndexes(
+      name: name,
+      nationalId: nationalId,
+      phone: phone,
+    );
+    final matches = <BlacklistMatch>[];
+    for (final i in candidates) {
+      final entry = _indexedEntries[i];
+      final result = BlacklistNameMatcher.match(
+        blacklistName: entry.name,
+        bookingName: name,
+        blacklistNationalId: entry.nationalId,
+        bookingNationalId: nationalId,
+        blacklistPhone: entry.phone,
+        bookingPhone: phone,
+      );
+      if (result.shouldAlert) {
+        matches.add(BlacklistMatch(entry: entry, result: result));
       }
     }
-    return null;
+    matches.sort((a, b) {
+      final byLevel = b.result.level.index.compareTo(a.result.level.index);
+      if (byLevel != 0) return byLevel;
+      final byScore = b.result.score.compareTo(a.result.score);
+      if (byScore != 0) return byScore;
+      return b.result.matchedCount.compareTo(a.result.matchedCount);
+    });
+    return matches;
+  }
+
+  /// UUIDs الحجوزات ذات تنبيه قائم (بلا بيانات حساسة)، بـUUID حصرًا.
+  Set<String> flaggedBookingUuids(
+    List<BlacklistEntry> entries,
+    List<({String uuid, String name, String? nationalId, String? phone})>
+    guests,
+  ) {
+    if (entries.isEmpty || guests.isEmpty) return const {};
+    final flagged = <String>{};
+    for (final guest in guests) {
+      final matches = matchEntries(
+        entries,
+        name: guest.name,
+        nationalId: guest.nationalId,
+        phone: guest.phone,
+      );
+      if (matches.isNotEmpty) flagged.add(guest.uuid);
+    }
+    return flagged;
+  }
+
+  void _ensureIndex(List<BlacklistEntry> active) {
+    final fingerprint = active
+        .map((e) => '${e.uuidKey}:${e.version ?? 0}')
+        .join('|');
+    if (fingerprint == _indexFingerprint) return;
+    _indexFingerprint = fingerprint;
+    _indexedEntries = active;
+    final letterIndex = <String, Set<int>>{};
+    final identityIndex = <String, Set<int>>{};
+    final phoneIndex = <String, Set<int>>{};
+    for (var i = 0; i < active.length; i++) {
+      final entry = active[i];
+      final entryTokens = BlacklistNameMatcher.tokens(entry.name);
+      final roles = BlacklistNameMatcher.rolesForTokens(entryTokens);
+      for (var t = 0; t < entryTokens.length; t++) {
+        for (final letter in _indexLetters(entryTokens[t], roles[t])) {
+          letterIndex.putIfAbsent(letter, () => <int>{}).add(i);
+        }
+      }
+      final id = BlacklistNameMatcher.normalizeNationalId(entry.nationalId);
+      if (id != null) identityIndex.putIfAbsent(id, () => <int>{}).add(i);
+      final phone = BlacklistNameMatcher.normalizePhone(entry.phone);
+      if (phone != null) {
+        phoneIndex.putIfAbsent(phone, () => <int>{}).add(i);
+      }
+    }
+    _firstLetterIndex = letterIndex;
+    _identityIndex = identityIndex;
+    _phoneIndex = phoneIndex;
+  }
+
+  Set<String> _indexLetters(String token, BlacklistNamePart role) {
+    final letters = <String>{};
+    final canonical = BlacklistNameMatcher.canonicalToken(
+      token,
+      isSurname: role == BlacklistNamePart.surname,
+    );
+    if (canonical.isNotEmpty) letters.add(canonical[0]);
+    final asSurname = BlacklistNameMatcher.canonicalToken(
+      token,
+      isSurname: true,
+    );
+    if (asSurname.isNotEmpty) letters.add(asSurname[0]);
+    if (token.isNotEmpty) letters.add(token[0]);
+    return letters;
+  }
+
+  Set<int> _candidateIndexes({
+    required String name,
+    String? nationalId,
+    String? phone,
+  }) {
+    final candidates = <int>{};
+    final guestTokens = BlacklistNameMatcher.tokens(name);
+    final roles = BlacklistNameMatcher.rolesForTokens(guestTokens);
+    for (var t = 0; t < guestTokens.length; t++) {
+      for (final letter in _indexLetters(guestTokens[t], roles[t])) {
+        final bucket = _firstLetterIndex[letter];
+        if (bucket != null) candidates.addAll(bucket);
+      }
+    }
+    final id = BlacklistNameMatcher.normalizeNationalId(nationalId);
+    if (id != null) {
+      final bucket = _identityIndex[id];
+      if (bucket != null) candidates.addAll(bucket);
+    }
+    final normalizedPhone = BlacklistNameMatcher.normalizePhone(phone);
+    if (normalizedPhone != null) {
+      final bucket = _phoneIndex[normalizedPhone];
+      if (bucket != null) candidates.addAll(bucket);
+    }
+    return candidates;
+  }
+
+  Future<bool> isNameBlacklisted(
+    String name, {
+    String? nationalId,
+    String? phone,
+  }) async {
+    final matches = await findBlacklistMatches(
+      name,
+      nationalId: nationalId,
+      phone: phone,
+    );
+    return matches.isNotEmpty;
+  }
+
+  /// أعلى تطابق قابل للتنبيه أو `null` (توافق مع المستدعين القدامى).
+  Future<BlacklistEntry?> findBlacklistMatch(
+    String name, {
+    String? nationalId,
+    String? phone,
+  }) async {
+    final matches = await findBlacklistMatches(
+      name,
+      nationalId: nationalId,
+      phone: phone,
+    );
+    return matches.isEmpty ? null : matches.first.entry;
   }
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/appwrite_realtime_sync.dart';
+import '../services/app_user_session_guard.dart';
 import '../services/auth_local_store.dart' show AuthLocalStore, AuthType;
 import '../services/payment_session_context.dart';
 import '../utils/app_logger.dart';
@@ -15,6 +16,7 @@ class AuthUser {
     required this.userType,
     this.cloudUserId,
     this.permissions = const [],
+    this.credentialsVersion = 0,
   });
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
@@ -37,6 +39,7 @@ class AuthUser {
       permissions: rawPerms is List
           ? rawPerms.map((e) => e.toString()).toList()
           : const <String>[],
+      credentialsVersion: (json['credentials_version'] as num?)?.toInt() ?? 0,
     );
   }
   final int id;
@@ -45,6 +48,11 @@ class AuthUser {
   final String userType;
   final String? cloudUserId;
   final List<String> permissions;
+
+  /// نسخة اعتمادات حساب `app_users` لحظة الدخول — حارس الجلسة
+  /// يقارنها بالحالية فيقطع عند تغيير كلمة/صلاحيات/تفعيل.
+  /// 0 = لقطة قبل هذا العقد أو حساب محلي صرف.
+  final int credentialsVersion;
 
   String get name => fullName.isNotEmpty ? fullName : username;
 
@@ -55,9 +63,43 @@ class AuthUser {
   bool get canManageRecords =>
       AuthLocalStore.isManagerialRole(userType) || permissions.contains('all');
 
-  /// إلغاء الدفعات (void) متاح للمدير والمشرف فقط — لا يكفي
-  /// امتلاك صلاحية القسم؛ الدور نفسه يجب أن يكون admin أو manager أو supervisor.
-  bool get canVoidPayments => canManageRecords;
+  /// إلغاء دفعة: `payments.void` الصريح أو الدور الإداري أو
+  /// المدير/`all` — المفتاح القديم و`payments.delete` لا يمنحانه.
+  bool get canVoidPayments => AuthLocalStore.canVoidPayments(
+    userType: userType,
+    permissions: permissions,
+  );
+
+  /// خصم مبلغ: المدير/`all` أو `payments.discount` الصريح فقط.
+  bool get canDiscountPayments => AuthLocalStore.canDiscountPayments(
+    userType: userType,
+    permissions: permissions,
+  );
+
+  /// سداد دين: `debts.settle` الصريح أو `debts.update` الفعلي أو المدير.
+  bool get canSettleDebts => AuthLocalStore.canSettleDebts(
+    userType: userType,
+    permissions: permissions,
+  );
+
+  /// سلفة/سحب موظف: المدير/`all` أو `employees.withdraw` الصريح فقط.
+  bool get canWithdrawEmployee => AuthLocalStore.canWithdrawEmployee(
+    userType: userType,
+    permissions: permissions,
+  );
+
+  /// إنجاز ملاحظة: `notes.complete` الصريح أو `notes.update` الفعلي أو المدير.
+  bool get canCompleteNotes => AuthLocalStore.canCompleteNotes(
+    userType: userType,
+    permissions: permissions,
+  );
+
+  /// تسجيل مغادرة: `bookings.checkout` الصريح أو `bookings.update`
+  /// الفعلي أو المدير.
+  bool get canCheckoutBookings => AuthLocalStore.canCheckoutBookings(
+    userType: userType,
+    permissions: permissions,
+  );
 
   bool canPerform(String module, String action) => AuthLocalStore.canPerform(
     userType: userType,
@@ -77,16 +119,26 @@ class AuthUser {
     'username': username,
     'full_name': fullName,
     'user_type': userType,
+    'cloud_user_id': cloudUserId,
     'permissions': permissions,
+    'credentials_version': credentialsVersion,
   };
 
-  AuthUser copyWith({List<String>? permissions}) {
+  AuthUser copyWith({
+    String? fullName,
+    String? userType,
+    List<String>? permissions,
+    int? credentialsVersion,
+    String? cloudUserId,
+  }) {
     return AuthUser(
       id: id,
       username: username,
-      fullName: fullName,
-      userType: userType,
+      fullName: fullName ?? this.fullName,
+      userType: userType ?? this.userType,
+      cloudUserId: cloudUserId ?? this.cloudUserId,
       permissions: permissions ?? this.permissions,
+      credentialsVersion: credentialsVersion ?? this.credentialsVersion,
     );
   }
 }
@@ -142,57 +194,122 @@ class AuthNotifier extends StateNotifier<AuthState> {
       'local_admin_credential_version';
   static const _localAdminCredentialVersion = 2;
   Timer? _sessionCheckTimer;
+  StreamSubscription<SyncedAppUserAccount?>? _sessionGuardSub;
 
-  /// فحص دوري لصلاحية الجلسة — كل 30 ثانية
+  /// أثناء تحديث صلاحيات الحساب الحالي نفسه من هذا الجهاز:
+  /// أحداث الحارس تُتجاهل لحظياً ثم يُعاد الفحص بعد ختم اللقطة
+  /// بالنسخة الجديدة، فلا يقطع التعديل الذاتي جلسته.
+  bool _selfCredentialUpdateInFlight = false;
+
+  /// فحص دوري احتياطي لصلاحية الجلسة — كل 30 ثانية. المراقبة
+  /// الحية لصف `app_users` هي الأساس الفوري، وهذا يغطي غياب
+  /// قاعدة مهيأة عند بدء الجلسة أو أي كتابة لا تُطلق البث.
   void _startSessionCheck() {
     _sessionCheckTimer?.cancel();
     _sessionCheckTimer = Timer.periodic(
       const Duration(seconds: 30),
-      (_) => _checkSession(),
+      (_) => unawaited(_checkSession()),
     );
   }
 
   void _stopSessionCheck() {
     _sessionCheckTimer?.cancel();
     _sessionCheckTimer = null;
+    unawaited(_sessionGuardSub?.cancel());
+    _sessionGuardSub = null;
   }
 
-  /// يبدأ فحص الجلسة فقط للحسابات المخزنة في Appwrite.
-  ///
-  /// الحسابات المحلية الثابتة، ومنها `admin`، لا تحتاج اتصالاً بالشبكة للتحقق
-  /// من جلساتها. تجاوز التحميل السحابي هنا يبقي تسجيل الدخول فورياً ويمنع
-  /// انتظار مهلة الشبكة على الأجهزة الضعيفة أو في الاختبارات غير المتصلة.
-  Future<void> _startCloudSessionCheckIfNeeded(AuthUser user) async {
-    if (_store.isFixedAccount(user.username)) return;
-
-    try {
-      final accounts = await _store.loadCloudAccounts();
-      if (accounts.containsKey(user.username)) {
-        _startSessionCheck();
-      }
-    } catch (e) {
-      dlog(() => r'Error loading cloud accounts: $e');
+  /// حارس جلسة حي (مطابقة Kotlin 1.0.0.253): مراقبة صف الحساب
+  /// المتزامن في مرآة `app_users` المحلية — تعطيل/حذف/تغيير
+  /// كلمة أو صلاحيات واصل بالمزامنة والتطبيق مفتوح يقطع الجلسة
+  /// فوراً، والصلاحيات تتجدد من الحساب الحي دون دخول جديد.
+  /// لا إعفاء للحساب الثابت إن وُجد له صف متزامن؛ غياب الصف
+  /// يبقي الدخول المحلي الصرف يعمل. بلا شبكة إطلاقاً.
+  void _watchAppUserSession(AuthUser user) {
+    unawaited(_sessionGuardSub?.cancel());
+    _sessionGuardSub = null;
+    if (!_store.canWatchSyncedAccount) {
+      // قاعدة غير مهيأة بعد: الفحص الدوري يعيد تشغيل المراقبة
+      // فور جاهزيتها.
+      _startSessionCheck();
+      return;
     }
+    _sessionGuardSub = _store
+        .watchSyncedAccount(
+          cloudUserId: user.cloudUserId,
+          username: user.username,
+        )
+        .listen(
+          (account) => unawaited(_applySessionGuard(account)),
+          onError: (Object e) => dlog(() => 'Session guard watch error: $e'),
+        );
+    _startSessionCheck();
+  }
+
+  Future<void> _applySessionGuard(SyncedAppUserAccount? account) async {
+    final current = state.currentUser;
+    if (!state.isAuthenticated || current == null || !mounted) return;
+    if (_selfCredentialUpdateInFlight) return;
+    final decision = AppUserSessionGuard.evaluate(
+      session: current.toJson(),
+      account: account,
+    );
+    switch (decision) {
+      case AppUserSessionCut(:final reason):
+        AppLogger.warning(
+          'Session invalidated ($reason) — account changed',
+          tag: 'AUTH',
+        );
+        await _cutSession();
+      case AppUserSessionKeep(:final userJson):
+        final refreshed = AuthUser.fromJson(userJson);
+        if (refreshed.toJson().toString() != current.toJson().toString()) {
+          await _store.saveCurrentUser(refreshed.toJson());
+          if (!mounted) return;
+          state = state.copyWith(currentUser: refreshed);
+        }
+    }
+  }
+
+  Future<void> _cutSession() async {
+    _stopSessionCheck();
+    PaymentSessionContext.clear();
+    await _store.clearSession();
+    if (!mounted) return;
+    state = const AuthState(
+      isAuthenticated: false,
+      error:
+          'تم تغيير بيانات الدخول أو تعطيل الحساب. يرجى تسجيل الدخول مجدداً.',
+      sessionInvalidated: true,
+    );
   }
 
   Future<void> _checkSession() async {
-    if (!state.isAuthenticated || state.currentUser == null) {
-      return;
-    }
+    if (!state.isAuthenticated || state.currentUser == null) return;
+    if (_selfCredentialUpdateInFlight) return;
     final valid = await _store.checkSessionValidity();
     if (!valid && mounted) {
       AppLogger.warning(
         'Session invalidated — credentials changed from another device',
         tag: 'AUTH',
       );
-      await _store.clearSession();
-      PaymentSessionContext.clear();
-      _stopSessionCheck();
-      state = const AuthState(
-        isAuthenticated: false,
-        error: 'تم تغيير بيانات الدخول من جهاز آخر. يرجى تسجيل الدخول مجدداً.',
-        sessionInvalidated: true,
-      );
+      await _cutSession();
+      return;
+    }
+    if (_sessionGuardSub == null &&
+        _store.canWatchSyncedAccount &&
+        state.currentUser != null) {
+      _watchAppUserSession(state.currentUser!);
+    }
+    // تجديد الهوية/الصلاحيات من اللقطة التي حدّثها الفحص.
+    final json = await _store.loadCurrentUser();
+    if (json == null || !mounted) return;
+    final refreshed = AuthUser.fromJson(json);
+    final current = state.currentUser;
+    if (current != null &&
+        refreshed.username == current.username &&
+        refreshed.toJson().toString() != current.toJson().toString()) {
+      state = state.copyWith(currentUser: refreshed);
     }
   }
 
@@ -250,36 +367,39 @@ class AuthNotifier extends StateNotifier<AuthState> {
       }
     }
 
-    // التحقق من صلاحية الجلسة عند الاستعادة
-    if (!_store.isFixedAccount(user.username)) {
-      final valid = await _store.checkSessionValidity();
-      if (!valid) {
-        await _store.clearSession();
-        PaymentSessionContext.clear();
-        state = const AuthState(
-          isAuthenticated: false,
-          error:
-              'تم تغيير بيانات الدخول من جهاز آخر. يرجى تسجيل الدخول مجدداً.',
-          sessionInvalidated: true,
-        );
-        return;
-      }
+    // التحقق من صلاحية الجلسة عند الاستعادة — للجميع بلا إعفاء
+    // ثابت إن وُجد صف متزامن (غيابه يبقي الدخول المحلي يعمل).
+    final valid = await _store.checkSessionValidity();
+    if (!valid) {
+      await _store.clearSession();
+      PaymentSessionContext.clear();
+      state = const AuthState(
+        isAuthenticated: false,
+        error:
+            'تم تغيير بيانات الدخول أو تعطيل الحساب. يرجى تسجيل الدخول مجدداً.',
+        sessionInvalidated: true,
+      );
+      return;
     }
+    // الهوية/الصلاحيات من الحساب الحي بعد الفحص، لا اللقطة القديمة.
+    final refreshedJson = await _store.loadCurrentUser();
+    final restoredUser = refreshedJson == null
+        ? user
+        : AuthUser.fromJson(refreshedJson);
 
     state = AuthState(
       isAuthenticated: true,
-      currentUser: user,
+      currentUser: restoredUser,
       rememberMe: rememberMe,
       authType: authType,
     );
     PaymentSessionContext.start(
-      userId: user.id,
-      userName: user.name,
-      cloudUserId: user.cloudUserId,
+      userId: restoredUser.id,
+      userName: restoredUser.name,
+      cloudUserId: restoredUser.cloudUserId,
     );
 
-    // يبدأ للمستخدمين السحابيين فقط؛ الحسابات المحلية لا تتصل بالشبكة.
-    await _startCloudSessionCheckIfNeeded(user);
+    _watchAppUserSession(restoredUser);
 
     // ✅ V-4 (perf 014cc156): استئناف مستمع Realtime بعد الدخول/الاستعادة
     // (أُوقف في logout). Idempotent: start() تعود مبكراً إن كان الاستماع
@@ -329,8 +449,7 @@ class AuthNotifier extends StateNotifier<AuthState> {
       cloudUserId: user.cloudUserId,
     );
 
-    // يبدأ للمستخدمين السحابيين فقط؛ الحسابات المحلية لا تتصل بالشبكة.
-    await _startCloudSessionCheckIfNeeded(user);
+    _watchAppUserSession(user);
 
     // ✅ V-4 (perf 014cc156): استئناف مستمع Realtime بعد الدخول/الاستعادة
     // (أُوقف في logout). Idempotent: start() تعود مبكراً إن كان الاستماع
@@ -397,15 +516,31 @@ class AuthNotifier extends StateNotifier<AuthState> {
     List<String> permissions,
   ) async {
     _requireAdmin();
-    final updatedCloud = await _store.setPermissions(username, permissions);
-    if (state.currentUser != null && state.currentUser!.username == username) {
-      final updated = state.currentUser!.copyWith(
-        permissions: username == 'admin' ? ['all'] : permissions,
-      );
-      await _store.saveCurrentUser(updated.toJson());
-      state = state.copyWith(currentUser: updated);
+    final isSelf = state.currentUser?.username == username;
+    if (isSelf) _selfCredentialUpdateInFlight = true;
+    try {
+      final updatedCloud = await _store.setPermissions(username, permissions);
+      if (isSelf && state.currentUser != null) {
+        // ختم اللقطة بالنسخة الجديدة بعد رفعها بتغيير الصلاحيات،
+        // فلا يقطع الحارس الحي جلسة المعدِّل نفسه.
+        final account = await _store.loadSyncedAccount(username: username);
+        final updated = state.currentUser!.copyWith(
+          permissions: username == 'admin' ? ['all'] : permissions,
+          credentialsVersion:
+              account?.credentialsVersion ??
+              state.currentUser!.credentialsVersion,
+          cloudUserId: account?.localUuid,
+        );
+        await _store.saveCurrentUser(updated.toJson());
+        state = state.copyWith(currentUser: updated);
+      }
+      return updatedCloud;
+    } finally {
+      if (isSelf) {
+        _selfCredentialUpdateInFlight = false;
+        unawaited(_checkSession());
+      }
     }
-    return updatedCloud;
   }
 
   Future<void> addUser({
@@ -436,15 +571,43 @@ class AuthNotifier extends StateNotifier<AuthState> {
     bool? active,
   }) async {
     _requireAdmin();
-    return _store.updateCloudUser(
-      username: username,
-      docId: docId,
-      newPassword: newPassword,
-      newFullName: newFullName,
-      newUserType: newUserType,
-      newPermissions: newPermissions,
-      active: active,
-    );
+    final isSelf = state.currentUser?.username == username;
+    if (isSelf) _selfCredentialUpdateInFlight = true;
+    try {
+      final ok = await _store.updateCloudUser(
+        username: username,
+        docId: docId,
+        newPassword: newPassword,
+        newFullName: newFullName,
+        newUserType: newUserType,
+        newPermissions: newPermissions,
+        active: active,
+      );
+      // تعديل الذات (كلمة مرور/صلاحيات/نوع) يختم اللقطة بالنسخة
+      // الجديدة فلا يقطع الحارس جلسة المعدِّل؛ تعطيل الذات يقطعها.
+      if (ok && isSelf && active != false && state.currentUser != null) {
+        final account = await _store.loadSyncedAccount(username: username);
+        if (account != null) {
+          final updated = state.currentUser!.copyWith(
+            fullName: account.fullName,
+            userType: account.userType,
+            permissions: username == 'admin'
+                ? ['all']
+                : account.permissions,
+            credentialsVersion: account.credentialsVersion,
+            cloudUserId: account.localUuid,
+          );
+          await _store.saveCurrentUser(updated.toJson());
+          state = state.copyWith(currentUser: updated);
+        }
+      }
+      return ok;
+    } finally {
+      if (isSelf) {
+        _selfCredentialUpdateInFlight = false;
+        unawaited(_checkSession());
+      }
+    }
   }
 
   /// تحديث حساب محلي مخصص
@@ -456,13 +619,39 @@ class AuthNotifier extends StateNotifier<AuthState> {
     List<String>? newPermissions,
   }) async {
     _requireAdmin();
-    return _store.updateLocalUser(
-      username: username,
-      newPassword: newPassword,
-      newFullName: newFullName,
-      newUserType: newUserType,
-      newPermissions: newPermissions,
-    );
+    final isSelf = state.currentUser?.username == username;
+    if (isSelf) _selfCredentialUpdateInFlight = true;
+    try {
+      final ok = await _store.updateLocalUser(
+        username: username,
+        newPassword: newPassword,
+        newFullName: newFullName,
+        newUserType: newUserType,
+        newPermissions: newPermissions,
+      );
+      if (ok && isSelf && state.currentUser != null) {
+        final account = await _store.loadSyncedAccount(username: username);
+        final updated = state.currentUser!.copyWith(
+          fullName: newFullName ?? state.currentUser!.fullName,
+          userType: newUserType ?? state.currentUser!.userType,
+          permissions: username == 'admin'
+              ? ['all']
+              : (newPermissions ?? state.currentUser!.permissions),
+          credentialsVersion:
+              account?.credentialsVersion ??
+              state.currentUser!.credentialsVersion,
+          cloudUserId: account?.localUuid,
+        );
+        await _store.saveCurrentUser(updated.toJson());
+        state = state.copyWith(currentUser: updated);
+      }
+      return ok;
+    } finally {
+      if (isSelf) {
+        _selfCredentialUpdateInFlight = false;
+        unawaited(_checkSession());
+      }
+    }
   }
 
   /// حذف مستخدم محلي مخصص

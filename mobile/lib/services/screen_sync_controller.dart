@@ -126,7 +126,9 @@ class ScreenSyncController {
             // (Google Drive) — بعد حذف Drive صار الرفع لمدير Cloudflare
             // الحقيقي. pushLocalChanges ترمي عند الفشل (يُفعّل إعادة
             // المحاولة) وتُنجز بنجاح عند اكتمال الرفع.
-            await CloudflareSyncManager.instance.pushLocalChanges();
+            await CloudflareSyncManager.instance.pushLocalChanges(
+              forceRetry: false,
+            );
             return true;
           });
         },

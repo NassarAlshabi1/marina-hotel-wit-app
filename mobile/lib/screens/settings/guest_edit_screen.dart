@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/appwrite_providers.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/booking_price_adjustment_service.dart';
@@ -107,7 +108,10 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
       _checkinDateControllers[booking.id] = TextEditingController(
         text: booking.checkinDate.split('T').first,
       );
-      _adjustmentTypeSelections[booking.id] = AdjustmentType.discount;
+      _adjustmentTypeSelections[booking.id] =
+          (ref.read(authProvider).currentUser?.canDiscountPayments ?? false)
+          ? AdjustmentType.discount
+          : AdjustmentType.surcharge;
       _adjustmentModeSelections[booking.id] = AdjustmentMode.perNight;
       _discountControllers[booking.id]?.addListener(_markUnsaved);
       _discountStartDateControllers[booking.id]?.addListener(_markUnsaved);
@@ -189,11 +193,21 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         final roomChanged = oldRoomNumber != newRoomNumber;
         final discountText =
             _discountControllers[booking.id]?.text.trim() ?? '';
-        final discount = _parseAmount(discountText);
-        final discountType = _discountTypeSelections[booking.id] ?? 'per_night';
+        // بلا payments.discount يبقى الخصم القديم كما هو حرفيًا —
+        // حقل المبلغ عندها للزيادة فقط ولا يتحول خصمًا عند الحفظ.
+        final canDiscount =
+            ref.read(authProvider).currentUser?.canDiscountPayments ?? false;
+        final discount = canDiscount
+            ? _parseAmount(discountText)
+            : booking.discount;
+        final discountType = canDiscount
+            ? (_discountTypeSelections[booking.id] ?? 'per_night')
+            : booking.discountType;
         final discountStartDateText =
             _discountStartDateControllers[booking.id]?.text.trim() ?? '';
-        final discountStartDate = discountStartDateText.isNotEmpty
+        final discountStartDate = !canDiscount
+            ? booking.discountStartDate
+            : discountStartDateText.isNotEmpty
             ? discountStartDateText
             : null;
         final checkinDateText =
@@ -201,6 +215,17 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         final checkinDateChanged =
             checkinDateText.isNotEmpty &&
             checkinDateText != booking.checkinDate.split('T').first;
+
+        // حارس لا ليالٍ مجانية على الخصم القديم بنوعيه قبل الحفظ —
+        // بسعر الغرفة الجديدة لليلة النقل والمخزّن للماضي.
+        await BookingPriceAdjustmentService(
+          db,
+        ).assertLegacyDiscountNoFreeNights(
+          booking: booking.copyWith(roomNumber: newRoomNumber),
+          discount: discount.truncate(),
+          discountType: discountType,
+          discountStartDate: discountStartDate,
+        );
 
         await bookingsRepo.update(
           booking.id,
@@ -253,8 +278,13 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
           );
         }
 
+        // الليالي مشتقة: إعادة بنائها بلا outbox (تحديث الحجز نفسه
+        // مُدرج أصلاً، والماضي يبقى بسعره المخزّن بعد النقل).
         final derivedService = BookingDerivedFieldsService(db);
-        await derivedService.refreshForBookingId(booking.id);
+        await derivedService.refreshForBookingId(
+          booking.id,
+          enqueueOutbox: false,
+        );
       }
 
       // ✅ رفع فوري لتحديث بيانات الضيف (ونقل البيانات المالية إذا تغيرت الغرفة)
@@ -1241,12 +1271,19 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                               border: OutlineInputBorder(),
                               isDense: true,
                             ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: AdjustmentType.discount,
-                                child: Text('تخفيض'),
-                              ),
-                              DropdownMenuItem(
+                            items: [
+                              // التخفيض يختفي عمّن لا يملك
+                              // payments.discount — الزيادة تبقى.
+                              if (ref
+                                      .watch(authProvider)
+                                      .currentUser
+                                      ?.canDiscountPayments ??
+                                  false)
+                                const DropdownMenuItem(
+                                  value: AdjustmentType.discount,
+                                  child: Text('تخفيض'),
+                                ),
+                              const DropdownMenuItem(
                                 value: AdjustmentType.surcharge,
                                 child: Text('زيادة'),
                               ),
@@ -1381,6 +1418,18 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         _adjustmentTypeSelections[booking.id] ?? AdjustmentType.discount;
     final mode =
         _adjustmentModeSelections[booking.id] ?? AdjustmentMode.perNight;
+
+    if (type == AdjustmentType.discount &&
+        !(ref.read(authProvider).currentUser?.canDiscountPayments ??
+            false)) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('ليست لديك صلاحية خصم مبلغ — راجع مدير النظام'),
+          backgroundColor: Colors.red,
+        ),
+      );
+      return;
+    }
 
     try {
       setState(() => _saving = true);

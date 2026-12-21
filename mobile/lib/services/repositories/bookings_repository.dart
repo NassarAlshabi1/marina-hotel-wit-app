@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' as d;
 import '../../utils/debug_log.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
+import '../auth_local_store.dart';
 import '../auto_backup_manager.dart';
 import '../booking_derived_fields_service.dart';
 import '../crashlytics_service.dart';
@@ -166,6 +167,20 @@ class BookingsRepository {
         // لا تتأثر: القيمة نفسها (idempotent) مسموحة، والغياب (null)
         // لا يغيّر شيئاً، والمزامنة تستخدم upsert عبر DAO لا هذه الدالة.
         final current = await dao.getById(id);
+        // تغيير الخصم فعلياً ببوابة payments.discount الصريح أو
+        // المدير — حارس مستودع لا إخفاء زر فقط. إعادة كتابة
+        // القيمة نفسها (حفظ حجز عادي) لا تُحجب.
+        if (current != null &&
+            ((discount != null && discount != current.discount) ||
+                (discountType != null &&
+                    discountType != current.discountType &&
+                    (discount ?? current.discount) > 0))) {
+          await AuthLocalStore().requireSessionPermission(
+            'payments',
+            'discount',
+            'ليست لديك صلاحية خصم مبلغ — راجع مدير النظام',
+          );
+        }
         final recorded = current?.actualCheckout;
         final hasRecordedCheckout = recorded != null && recorded.isNotEmpty;
         final isFirstCheckout =
@@ -296,7 +311,15 @@ class BookingsRepository {
     required int id,
     required String actualCheckout,
     required int calculatedNights,
+    Future<void> Function()? withinTransaction,
   }) async {
+    // تسجيل مغادرة ببوابة bookings.checkout الصريح أو
+    // bookings.update الفعلي أو المدير — حارس مستودع.
+    await AuthLocalStore().requireSessionPermission(
+      'bookings',
+      'checkout',
+      'ليست لديك صلاحية تسجيل مغادرة — راجع مدير النظام',
+    );
     final roomsRepository = RoomsRepository(db);
 
     final updated = await db.transaction(() async {
@@ -308,6 +331,11 @@ class BookingsRepository {
       );
       if (result == 0) return 0;
 
+      // ردّ الرصيد الدائن داخل معاملة المغادرة نفسها (ذرية): فشله
+      // يُرجع المغادرة كلها فلا مغادرة بلا ردّ ولا ردّ مزدوج.
+      if (withinTransaction != null) {
+        await withinTransaction();
+      }
       await roomsRepository.refreshAllRoomOccupancy();
       return result;
     });

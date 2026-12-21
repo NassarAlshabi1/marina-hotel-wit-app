@@ -15,6 +15,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/local_db.dart';
 import '../services/repositories/blacklist_repository.dart';
+import 'blacklist_ack_store.dart';
+import 'blacklist_name_matcher.dart';
 import 'sync_notification_manager.dart';
 
 /// نموذج تنبيه القائمة السوداء
@@ -25,6 +27,8 @@ class BlacklistAlert {
     required this.bookingId,
     required this.blacklistEntry,
     required this.detectedAt,
+    this.level = BlacklistMatchLevel.review,
+    this.bookingUuid,
   });
 
   factory BlacklistAlert.fromJson(
@@ -37,6 +41,11 @@ class BlacklistAlert {
       bookingId: json['bookingId'] as int,
       blacklistEntry: entry,
       detectedAt: DateTime.parse(json['detectedAt'] as String),
+      level: BlacklistMatchLevel.values.firstWhere(
+        (l) => l.name == json['level'],
+        orElse: () => BlacklistMatchLevel.review,
+      ),
+      bookingUuid: json['bookingUuid'] as String?,
     );
   }
 
@@ -45,6 +54,8 @@ class BlacklistAlert {
   final int bookingId;
   final BlacklistEntry blacklistEntry;
   final DateTime detectedAt;
+  final BlacklistMatchLevel level;
+  final String? bookingUuid;
 
   String get displayName => '${blacklistEntry.name} (غرفة $roomNumber)';
 
@@ -55,7 +66,9 @@ class BlacklistAlert {
     'roomNumber': roomNumber,
     'bookingId': bookingId,
     'blacklistName': blacklistEntry.name,
-    'reason': blacklistEntry.reason,
+    'blacklistUuid': blacklistEntry.uuidKey,
+    'level': level.name,
+    'bookingUuid': bookingUuid,
     'detectedAt': detectedAt.toIso8601String(),
   };
 }
@@ -78,10 +91,36 @@ class BlacklistAlertService {
     required String guestName,
     int? bookingId,
     String? roomNumber,
+    String? nationalId,
+    String? phone,
+    String? bookingUuid,
   }) async {
     try {
-      final match = await _injectedRepo!.findBlacklistMatch(guestName);
-      if (match == null) return null;
+      final matches = await _injectedRepo!.findBlacklistMatches(
+        guestName,
+        nationalId: nationalId,
+        phone: phone,
+      );
+      if (matches.isEmpty) return null;
+      final top = matches.first;
+      final match = top.entry;
+      // منع تكرار الإشعار لنفس الحجز×السجل بمستوى لا يرتفع؛
+      // الربط بـUUID الحجز حصرًا لا برقمه المحلي.
+      if (bookingUuid != null && bookingUuid.isNotEmpty) {
+        final store = BlacklistAckStore();
+        if (await store.wasNotified(
+          bookingUuid: bookingUuid,
+          blacklistUuid: match.uuidKey,
+          level: top.result.level,
+        )) {
+          return match;
+        }
+        await store.markNotified(
+          bookingUuid: bookingUuid,
+          blacklistUuid: match.uuidKey,
+          level: top.result.level,
+        );
+      }
       try {
         final where = [
           if (roomNumber != null && roomNumber.isNotEmpty) 'غرفة $roomNumber',
@@ -89,10 +128,13 @@ class BlacklistAlertService {
         ].join(' — ');
         await SyncNotificationManager.instance.showSystemNotification(
           title: 'تحذير أمني — مطلوب في القائمة السوداء',
+          // بلا هوية/هاتف/سبب في الإشعار — المستوى والاسم فقط،
+          // والتشابه ليس إثبات هوية.
           body:
-              '${match.name}${where.isEmpty ? '' : ' ($where)'} '
-              'تم تسجيله في الحجوزات. يُرجى إبلاغ الشرطة.',
-          payload: 'blacklist:${match.localUuid ?? match.id}',
+              '${match.name}${where.isEmpty ? '' : ' ($where)'} — '
+              '${top.result.level.label}. التشابه ليس إثباتًا '
+              'للهوية؛ راجع الحجز قبل أي إجراء.',
+          payload: 'blacklist:${match.uuidKey}',
         );
       } catch (_) {
         // فشل الإشعار لا يلغي المطابقة — المتصل قد يعرض تنبيهاً بديلاً.
@@ -129,15 +171,38 @@ class BlacklistAlertService {
     required String guestName,
     required String roomNumber,
     required int bookingId,
+    String? nationalId,
+    String? phone,
+    String? bookingUuid,
   }) async {
     final repo = BlacklistRepository(db);
-    final match = await repo.findBlacklistMatch(guestName);
+    final matches = await repo.findBlacklistMatches(
+      guestName,
+      nationalId: nationalId,
+      phone: phone,
+    );
+    if (matches.isEmpty) return null;
+    final top = matches.first;
+    final match = top.entry;
 
-    if (match == null || !match.active) return null;
+    // مُقرّ به قبل الحفظ لنفس الحجز×السجل؟ لا تنبيه مكرر.
+    if (bookingUuid != null && bookingUuid.isNotEmpty) {
+      final acked = await BlacklistAckStore().isAcknowledged(
+        bookingUuid: bookingUuid,
+        blacklistUuid: match.uuidKey,
+        level: top.result.level,
+        nameFingerprint: BlacklistNameMatcher.nameFingerprint(guestName),
+        identityMatch: top.result.identityMatch,
+        phoneMatch: top.result.phoneMatch,
+      );
+      if (acked) return null;
+    }
 
-    // تحقق من عدم وجود تنبيه مكرر لنفس الحجز
+    // تحقق من عدم وجود تنبيه مكرر لنفس الحجز×السجل
     final existing = _activeAlerts.where(
-      (a) => a.bookingId == bookingId && a.guestName == guestName,
+      (a) =>
+          a.bookingId == bookingId &&
+          a.blacklistEntry.uuidKey == match.uuidKey,
     );
     if (existing.isNotEmpty) return existing.first;
 
@@ -147,15 +212,15 @@ class BlacklistAlertService {
       bookingId: bookingId,
       blacklistEntry: match,
       detectedAt: DateTime.now(),
+      level: top.result.level,
+      bookingUuid: bookingUuid,
     );
 
     _activeAlerts.insert(0, alert);
     _alertsController.add(_activeAlerts);
     await _persistAlerts();
 
-    debugPrint(
-      '🚨 BLACKLIST ALERT: ${match.name} matched guest "$guestName" in room $roomNumber',
-    );
+    debugPrint('🚨 BLACKLIST ALERT: ${top.result.level.name} in room $roomNumber');
 
     return alert;
   }
@@ -165,7 +230,8 @@ class BlacklistAlertService {
     try {
       final activeBookings = await db
           .customSelect(
-            'SELECT id, guest_name, room_number FROM bookings '
+            'SELECT id, local_uuid, guest_name, guest_phone, '
+            'guest_id_number, room_number FROM bookings '
             'WHERE status = ? AND deleted_at IS NULL AND actual_checkout IS NULL',
             variables: [const Variable<String>('checked_in')],
           )
@@ -174,23 +240,48 @@ class BlacklistAlertService {
       final repo = BlacklistRepository(db);
       var newAlerts = 0;
 
+      final ackStore = BlacklistAckStore();
       for (final row in activeBookings) {
         final guestName = row.data['guest_name'] as String;
         final roomNumber = row.data['room_number'] as String;
         final bookingId = row.data['id'] as int;
-
-        // تخطي إذا كان هناك تنبيه موجود بالفعل
-        if (_activeAlerts.any((a) => a.bookingId == bookingId)) continue;
-
-        final match = await repo.findBlacklistMatch(guestName);
-        if (match != null && match.active) {
+        final bookingUuid = row.data['local_uuid'] as String?;
+        final matches = await repo.findBlacklistMatches(
+          guestName,
+          nationalId: row.data['guest_id_number'] as String?,
+          phone: row.data['guest_phone'] as String?,
+        );
+        for (final m in matches) {
+          if (_activeAlerts.any(
+            (a) =>
+                a.bookingId == bookingId &&
+                a.blacklistEntry.uuidKey == m.entry.uuidKey,
+          )) {
+            continue;
+          }
+          // إقرار موثق قبل الحفظ يكتم إعادة التنبيه لنفس
+          // الحجز×السجل ما لم يرتفع المستوى أو يظهر دليل جديد.
+          if (bookingUuid != null && bookingUuid.isNotEmpty) {
+            final acked = await ackStore.isAcknowledged(
+              bookingUuid: bookingUuid,
+              blacklistUuid: m.entry.uuidKey,
+              level: m.result.level,
+              nameFingerprint:
+                  BlacklistNameMatcher.nameFingerprint(guestName),
+              identityMatch: m.result.identityMatch,
+              phoneMatch: m.result.phoneMatch,
+            );
+            if (acked) continue;
+          }
           _activeAlerts.add(
             BlacklistAlert(
               guestName: guestName,
               roomNumber: roomNumber,
               bookingId: bookingId,
-              blacklistEntry: match,
+              blacklistEntry: m.entry,
               detectedAt: DateTime.now(),
+              level: m.result.level,
+              bookingUuid: bookingUuid,
             ),
           );
           newAlerts++;
@@ -251,9 +342,12 @@ class BlacklistAlertService {
 
         if (booking == null) continue; // النزيل غادر — تخطى
 
-        // ابحث عن مدخل القائمة السوداء بالاسم
+        // ابحث بـUUID السجل أولًا، والاسم توافق للبيانات القديمة
+        final uuid = json['blacklistUuid'] as String?;
         final name = json['blacklistName'] as String;
-        final entry = allEntries.where((e) => e.name == name).firstOrNull;
+        final entry = allEntries
+            .where((e) => uuid != null ? e.uuidKey == uuid : e.name == name)
+            .firstOrNull;
         if (entry == null || !entry.active) continue;
 
         _activeAlerts.add(BlacklistAlert.fromJson(json, entry));
