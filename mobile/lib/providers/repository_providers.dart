@@ -464,26 +464,17 @@ final currentUserSessionPaymentsProvider = StreamProvider.autoDispose<double>((
 final otherUsersHotelDayReceiptsProvider =
     StreamProvider.autoDispose<List<PaymentUserHotelDaySummary>>((ref) {
       final user = ref.watch(authProvider).currentUser;
-      // كل مستخدم مسجل يرى استلامات الآخرين بحسب اليوم الفندقي.
-      // لا نعرض إجمالي جلسة المستخدم الحالي هنا؛ المدير يرى بقية المستخدمين
-      // والموظفين بالطريقة نفسها، دون بطاقة منفصلة لاستلامه الشخصي.
+      // مطابقة Kotlin: كل مستخدم مستلِم يظهر لليوم الفندقي الحالي،
+      // بما فيه المستخدم الحالي نفسه، دون استبعاد.
       if (user == null) {
         return Stream.value(const <PaymentUserHotelDaySummary>[]);
       }
 
       ref.watch(hotelDayTickerProvider);
       final hotelDay = HotelTimeEngine.getHotelDayKey();
-      // ✅ (2026-09-14) الاستبعاد بهوية ثابتة (تقرير التشخيص): cloud_id
-      // هو الأساس للصفوف السحابية، والمعرّف المحلي للصفوف الإرثية بلا
-      // cloud_id، والاسم احتياط أخير للإرث — لا يستبعد صفاً سحابياً.
       return ref
           .watch(paymentsRepoProvider)
-          .watchPaymentUserHotelDaySummaries(
-            hotelDay,
-            excludedUserId: user.id,
-            excludedUserName: user.name,
-            excludedUserCloudId: user.cloudUserId,
-          );
+          .watchPaymentUserHotelDaySummaries(hotelDay);
     });
 
 final todayExpensesProvider = StreamProvider.autoDispose<double>((ref) {

@@ -390,13 +390,15 @@ class PaymentsRepository {
           'FROM payments '
           'WHERE deleted_at IS NULL AND is_voided = 0 '
           'AND is_pending_balance = 0 '
-          'AND received_by_user_id IS NOT NULL '
-          'AND (received_by_cloud_id IS NOT NULL OR received_by_name IS NOT NULL) '
+          'AND (received_by_cloud_id IS NOT NULL OR received_by_user_id IS NOT NULL '
+          'OR received_by_name IS NOT NULL) '
           '$excludedUserIdFilter'
           '$excludedNameFilter'
           '$excludedCloudIdFilter'
           'AND ${_hotelDayPaymentPredicate()} '
-          "GROUP BY COALESCE(received_by_cloud_id, 'legacy:' || received_by_user_id) "
+          "GROUP BY COALESCE(received_by_cloud_id, "
+          "'legacy:' || received_by_user_id, "
+          "'name:' || COALESCE(NULLIF(TRIM(received_by_name), ''), 'مستخدم غير معروف')) "
           'ORDER BY total_amount DESC',
           variables: [
             if (excludedUserId != null) d.Variable.withInt(excludedUserId),
