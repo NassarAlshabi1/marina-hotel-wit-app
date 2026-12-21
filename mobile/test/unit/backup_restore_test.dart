@@ -1640,15 +1640,18 @@ void main() {
   //  الحفظ المحلي الافتراضي: نسخة .db خام تُحفظ تلقائياً في
   //  /storage/emulated/0/Documents/MarinaHotelBackups
   // ═════════════════════════════════════════════════════════════════════════
-  group('Local backup safe default format (.json)', () {
+  group('Local backup default format (.sqlite)', () {
     test(
-      'getPreferredBackupFormat defaults to restorable BackupFormat.json',
+      'getPreferredBackupFormat defaults to BackupFormat.sqlite',
       () async {
         SharedPreferences.setMockInitialValues({});
         final service = LocalBackupService();
         final format = await service.getPreferredBackupFormat();
-        expect(format, BackupFormat.json);
-        expect(format.name, 'json');
+        // الافتراضي الحالي: SQLite (.db) للنسخ التلقائي (انظر
+        // getPreferredBackupFormat) — نسخة neww من هذا الاختبار
+        // توثق نفس العقد؛ كانت هذه النسخة على الافتراضي القديم json.
+        expect(format, BackupFormat.sqlite);
+        expect(format.name, 'sqlite');
       },
     );
 

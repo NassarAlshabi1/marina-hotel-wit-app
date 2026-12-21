@@ -236,17 +236,20 @@ class EnhancedBookingCalculationService {
 
     for (final segment in segments) {
       final nightKey = segment.hotelDayKey;
-      final nightDate = DateTime.parse(nightKey);
       final baseRate = baseRateForNight(nightKey);
 
-      final nightAdjustments = _adjustmentsForNight(
-        nightDate: nightDate,
-        segments: segments,
-        adjustments: adjustments,
-        legacyDiscount: legacyDiscount,
-        legacyDiscountStart: legacyDiscountStart,
-        plannedCheckoutHotelDay: plannedCheckoutHotelDay,
-      );
+      // بلا تعديلات ولا خصم قديم: لا تحليل تاريخ لكل ليلة (إقامة
+      // طويلة = آلاف الليالي في إعادة بناء الاستعادة).
+      final nightAdjustments = adjustments.isEmpty && legacyDiscount <= 0
+          ? (total: 0, applied: const <AppliedAdjustment>[])
+          : _adjustmentsForNight(
+              nightDate: DateTime.parse(nightKey),
+              segments: segments,
+              adjustments: adjustments,
+              legacyDiscount: legacyDiscount,
+              legacyDiscountStart: legacyDiscountStart,
+              plannedCheckoutHotelDay: plannedCheckoutHotelDay,
+            );
 
       final int finalRate = (baseRate + nightAdjustments.total).clamp(
         0,

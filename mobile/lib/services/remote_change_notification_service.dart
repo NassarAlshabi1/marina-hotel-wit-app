@@ -59,6 +59,27 @@ import 'sync_notification_manager.dart';
 /// ```dart
 /// await RemoteChangeNotificationService.instance.flushPendingNotifications();
 /// ```
+/// سجل بعيد طُبّق محلياً — مدخل [RemoteChangeNotificationService]
+/// .onRemoteRecordsAppliedBatch.
+class RemoteRecordApplied {
+  const RemoteRecordApplied({
+    required this.entity,
+    required this.localUuid,
+    required this.remoteDeviceId,
+    required this.currentDeviceId,
+    required this.lastModified,
+  });
+
+  final String entity;
+  final String localUuid;
+  final String remoteDeviceId;
+  final String? currentDeviceId;
+  final int? lastModified;
+
+  String get fingerprint =>
+      '$entity:$localUuid:$remoteDeviceId:${lastModified ?? 0}';
+}
+
 class RemoteChangeNotificationService {
   RemoteChangeNotificationService._();
   static RemoteChangeNotificationService? _instance;
@@ -107,57 +128,125 @@ class RemoteChangeNotificationService {
     required String remoteDeviceId,
     required String? currentDeviceId,
     required int? lastModified,
-  }) async {
-    // ✅ Filter: skip if change is from this device
-    if (currentDeviceId != null &&
-        currentDeviceId.isNotEmpty &&
-        remoteDeviceId == currentDeviceId) {
-      return; // Same device — no notification
+  }) => onRemoteRecordsAppliedBatch([
+    RemoteRecordApplied(
+      entity: entity,
+      localUuid: localUuid,
+      remoteDeviceId: remoteDeviceId,
+      currentDeviceId: currentDeviceId,
+      lastModified: lastModified,
+    ),
+  ]);
+
+  /// ✅ أداء (سحب booking_nights: آلاف السجلات/دورة): نفس دلالات
+  /// [onRemoteRecordApplied] تماماً (فلترة الجهاز الذاتي/الفارغ،
+  /// dedup جلسة + دائم، عدّ pending لكل جهاز وكيان) لكن بقراءة
+  /// وكتابة SharedPreferences واحدة للدفعة كلها.
+  ///
+  /// المسار الفردي السابق لكل سجل: getInstance + setBool + فكّ
+  /// وترميز فهرس LRU (~500 مدخل) مرتين + تنظيف — أي O(n×500)
+  /// CPU وكتابات قرص لكل سجل، وهو ما جعل إشعارات سحب 7000 ليلة
+  /// أثقل من تطبيق الليالي نفسه.
+  ///
+  /// التخزين الدائم: فهرس البصمات نفسه (كان يُكتب أصلاً لكل سجل)
+  /// هو مخزن dedup هنا؛ مفاتيح `remote_notif_dedup_*` القديمة
+  /// تُقرأ للتوافق ولا تُكتب من جديد في المسار المجمّع (تُحذف عند
+  /// إخلائها LRU). فشل prefs لا يُسقط الإشعار: تُعدّ السجلات كما
+  /// كان المسار الفردي يفعل عند فشل dedup.
+  Future<void> onRemoteRecordsAppliedBatch(
+    List<RemoteRecordApplied> records,
+  ) async {
+    final candidates = <RemoteRecordApplied>[];
+    final seenInBatch = <String>{};
+    for (final r in records) {
+      if (r.remoteDeviceId.isEmpty) continue;
+      final current = r.currentDeviceId;
+      if (current != null &&
+          current.isNotEmpty &&
+          r.remoteDeviceId == current) {
+        continue;
+      }
+      if (_sessionNotified.contains(r.fingerprint)) continue;
+      if (!seenInBatch.add(r.fingerprint)) continue;
+      candidates.add(r);
     }
+    if (candidates.isEmpty) return;
 
-    // ✅ Filter: skip if remoteDeviceId is empty (can't determine source)
-    if (remoteDeviceId.isEmpty) {
-      // Can't determine if it's from another device — skip to be safe
-      return;
-    }
-
-    // ✅ Dedup: check if we already notified about this exact change
-    final fingerprint =
-        '$entity:$localUuid:$remoteDeviceId:${lastModified ?? 0}';
-
-    // Check session dedup first (fast path)
-    if (_sessionNotified.contains(fingerprint)) {
-      return;
-    }
-
-    // Check persistent dedup (survives restart)
+    var accepted = candidates;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final dedupKey = '$_dedupKeyPrefix$fingerprint';
-      if (prefs.getBool(dedupKey) == true) {
-        // Already notified about this change — skip
-        _sessionNotified.add(fingerprint);
-        return;
+      final index = _readDedupIndex(prefs);
+      accepted = [
+        for (final r in candidates)
+          if (!index.containsKey(r.fingerprint) &&
+              prefs.getBool('$_dedupKeyPrefix${r.fingerprint}') != true)
+            r,
+      ];
+      // بصمات مُخطاة بالفعل دائماً تدخل dedup الجلسة (كما كان).
+      for (final r in candidates) {
+        _sessionNotified.add(r.fingerprint);
       }
-
-      // Mark as notified (persistent)
-      await prefs.setBool(dedupKey, true);
-      _sessionNotified.add(fingerprint);
-
-      // ✅ Wave 7 tighten: Update timestamp index for LRU eviction.
-      await _updateDedupIndex(prefs, fingerprint);
-
-      // ✅ Cleanup: if we have too many dedup keys, remove oldest ones
-      await _cleanupOldDedupKeys(prefs);
+      if (accepted.isNotEmpty) {
+        final nowMs = DateTime.now().millisecondsSinceEpoch;
+        for (var i = 0; i < accepted.length; i++) {
+          // +i يحفظ ترتيب الوصول داخل نفس الميلي ثانية لعدالة LRU.
+          index[accepted[i].fingerprint] = nowMs + i;
+        }
+        await _evictAndWriteDedupIndex(prefs, index);
+      }
     } catch (e) {
       dlog(() => '⚠️ RemoteChangeNotification: dedup check failed: $e');
-      // Continue anyway — better to show duplicate than miss a change
+      // كما كان: فشل dedup لا يمنع الإشعار.
+      accepted = candidates;
+      for (final r in candidates) {
+        _sessionNotified.add(r.fingerprint);
+      }
     }
 
-    // ✅ Batch: collect change, don't show immediately
-    _pendingChanges[remoteDeviceId] =
-        (_pendingChanges[remoteDeviceId] ?? 0) + 1;
-    _pendingEntities.add(entity);
+    for (final r in accepted) {
+      _pendingChanges[r.remoteDeviceId] =
+          (_pendingChanges[r.remoteDeviceId] ?? 0) + 1;
+      _pendingEntities.add(r.entity);
+    }
+  }
+
+  Map<String, dynamic> _readDedupIndex(SharedPreferences prefs) {
+    final indexJson = prefs.getString(_dedupIndexKey) ?? '{}';
+    return Map<String, dynamic>.from(
+      jsonDecode(indexJson) as Map<String, dynamic>,
+    );
+  }
+
+  /// إخلاء LRU (الأقدم أولاً) حتى حد [_maxDedupKeys] ثم كتابة
+  /// الفهرس مرة واحدة — بديل _updateDedupIndex+_cleanupOldDedupKeys
+  /// اللذين كانا يُفكّان/يُرمّزان الفهرس لكل سجل على حدة.
+  Future<void> _evictAndWriteDedupIndex(
+    SharedPreferences prefs,
+    Map<String, dynamic> index,
+  ) async {
+    if (index.length > _maxDedupKeys) {
+      final sorted = index.entries.toList()
+        ..sort((a, b) {
+          final tsA = (a.value as num?)?.toInt() ?? 0;
+          final tsB = (b.value as num?)?.toInt() ?? 0;
+          return tsA.compareTo(tsB);
+        });
+      final excess = index.length - _maxDedupKeys;
+      var removed = 0;
+      for (var i = 0; i < excess && i < sorted.length; i++) {
+        final fingerprint = sorted[i].key;
+        await prefs.remove('$_dedupKeyPrefix$fingerprint');
+        index.remove(fingerprint);
+        removed++;
+      }
+      if (removed > 0) {
+        dlog(
+          () =>
+              '🧹 RemoteChangeNotification: LRU cleanup removed $removed oldest dedup keys',
+        );
+      }
+    }
+    await prefs.setString(_dedupIndexKey, jsonEncode(index));
   }
 
   /// Flush pending notifications — called after all sync phases complete.
@@ -251,80 +340,13 @@ class RemoteChangeNotificationService {
       final prefs = await SharedPreferences.getInstance();
       final keys = prefs.getKeys();
       for (final key in keys) {
-        if (key.startsWith(_dedupKeyPrefix)) {
+        if (key.startsWith(_dedupKeyPrefix) || key == _dedupIndexKey) {
           await prefs.remove(key);
         }
       }
       _sessionNotified.clear();
     } catch (e) {
       dlog(() => '⚠️ clearPersistentDedup failed: $e');
-    }
-  }
-
-  /// ✅ Wave 7 tighten: Update the dedup timestamp index.
-  /// Stores a JSON map of `fingerprint → epoch_ms` in SharedPreferences.
-  /// Used by `_cleanupOldDedupKeys` to evict oldest entries (true LRU).
-  Future<void> _updateDedupIndex(
-    SharedPreferences prefs,
-    String fingerprint,
-  ) async {
-    try {
-      final indexJson = prefs.getString(_dedupIndexKey) ?? '{}';
-      final index = Map<String, dynamic>.from(
-        jsonDecode(indexJson) as Map<String, dynamic>,
-      );
-      index[fingerprint] = DateTime.now().millisecondsSinceEpoch;
-      await prefs.setString(_dedupIndexKey, jsonEncode(index));
-    } catch (e) {
-      // Non-critical — dedup still works without the index
-    }
-  }
-
-  /// ✅ Wave 7 tighten: Cleanup old dedup keys using timestamp-based LRU eviction.
-  /// Reads the dedup index, sorts by timestamp, and removes the oldest entries
-  /// when the count exceeds `_maxDedupKeys`. This is a true LRU — not arbitrary.
-  Future<void> _cleanupOldDedupKeys(SharedPreferences prefs) async {
-    try {
-      // Read the timestamp index
-      final indexJson = prefs.getString(_dedupIndexKey) ?? '{}';
-      final index = Map<String, dynamic>.from(
-        jsonDecode(indexJson) as Map<String, dynamic>,
-      );
-
-      if (index.length <= _maxDedupKeys) {
-        return; // Under limit — no cleanup needed
-      }
-
-      // Sort fingerprints by timestamp (oldest first)
-      final sortedEntries = index.entries.toList()
-        ..sort((a, b) {
-          final tsA = (a.value as num?)?.toInt() ?? 0;
-          final tsB = (b.value as num?)?.toInt() ?? 0;
-          return tsA.compareTo(tsB);
-        });
-
-      // Remove oldest entries until we're under the limit
-      final excess = index.length - _maxDedupKeys;
-      var removed = 0;
-      for (var i = 0; i < excess && i < sortedEntries.length; i++) {
-        final fingerprint = sortedEntries[i].key;
-        final dedupKey = '$_dedupKeyPrefix$fingerprint';
-        await prefs.remove(dedupKey);
-        index.remove(fingerprint);
-        removed++;
-      }
-
-      // Save updated index
-      await prefs.setString(_dedupIndexKey, jsonEncode(index));
-
-      if (removed > 0) {
-        dlog(
-          () =>
-              '🧹 RemoteChangeNotification: LRU cleanup removed $removed oldest dedup keys',
-        );
-      }
-    } catch (e) {
-      // Non-critical — don't fail the notification
     }
   }
 

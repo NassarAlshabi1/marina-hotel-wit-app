@@ -288,16 +288,22 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
 
     // ✅ إصلاح PR review: إخراج FCM خارج transaction
     final id = await db.transaction(() async {
-      final insertedId = await into(expenses).insert(comp);
+      // ✅ insertReturning: الصف الكامل (بالافتراضيات) من نفس
+      // عبارة الإدراج — حمولة outbox بلا SELECT إعادة قراءة.
+      final insertedRow = await into(expenses).insertReturning(comp);
       if (!originIsServer) {
         await _mergeOutbox(
           op: 'create',
           localUuid: uu,
           serverId: comp.serverId.present ? comp.serverId.value : null,
           clientTs: now,
+          payloadOverride: adapters.expenses.toJsonForSource(
+            insertedRow,
+            src: Source.appwrite,
+          ),
         );
       }
-      return insertedId;
+      return insertedRow.id;
     });
 
     // ✅ FCM: إشعار الأجهزة الأخرى بمصروف جديد (fire-and-forget)
@@ -495,8 +501,11 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
     required int clientTs,
     int? serverId,
     Map<String, dynamic>? basePayload,
+    Map<String, dynamic>? payloadOverride,
   }) async {
-    final payload = await _payloadForLocalUuid(localUuid);
+    // ✅ أداء: حمولة جاهزة من صف insertReturning تغني عن إعادة
+    // قراءة الصف الذي أُدخل للتو (SELECT لكل insertOne).
+    final payload = payloadOverride ?? await _payloadForLocalUuid(localUuid);
     if (payload == null) {
       return;
     }

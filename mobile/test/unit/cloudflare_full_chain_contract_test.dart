@@ -1222,12 +1222,11 @@ void main() {
         }
       }
 
-      // devices: الهوية والحالة
-      final dev = dataOf('devices');
-      for (final k in ['device_id', 'platform', 'is_active']) {
-        if (!dev.containsKey(k)) {
-          failures.add('devices: حقل خاص $k مفقود');
-        }
+      // devices: لا تُزامَن عبر outbox بقرار المالك (لا سحب لجدول
+      // devices؛ التسجيل عبر HTTP مباشر) — غيابها من الحمولات هو
+      // العقد، وكان الاختبار يفترض صف outbox لها فانهار بـ null.
+      if (byEntity.containsKey('devices')) {
+        failures.add('devices: ظهرت في outbox رغم استثنائها من المزامنة');
       }
 
       // app_users: العقد الثابت

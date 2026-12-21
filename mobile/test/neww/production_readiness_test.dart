@@ -29,7 +29,7 @@ void main() {
         expect(opt.isWeakDevice, isTrue);
         expect(opt.isCriticalLowMemoryDevice, isTrue);
         expect(opt.optimizationLevel, equals(3));
-        expect(opt.maxListItemsBeforePagination, equals(15));
+        expect(opt.maxListItemsBeforePagination, equals(150));
         expect(opt.maxDataCacheSizeMB, equals(2));
         expect(opt.syncConcurrency, equals(1));
       });

@@ -292,7 +292,7 @@ void main() {
     );
 
     test(
-      'C: انقطاع خادمي (503) — الزر يرمي، السجلات تبقى pending بلا فقد',
+      'C: انقطاع خادمي (503) — الزر يرمي، لا فقد: الدفعة الأولى failed للـbackoff والبقية pending',
       () async {
         await seedRooms(500);
         final worker = _WorkerSim(failHttpWith: 503);
@@ -319,7 +319,12 @@ void main() {
         );
         expect(worker.delivered, isEmpty);
         final statusCounts = await outboxStatusCounts();
-        expect(statusCounts['pending'], 500);
+        // عقد backoff الحالي: الدفعة المُرسَلة (100) تُختم failed
+        // بمحاولة وطابع فشل فلا تُعاد فوراً، والبقية (400) pending —
+        // المجموع غير المسلَّم 500 بلا دفن dead وبلا فقد.
+        expect(statusCounts['pending'], 400);
+        expect(statusCounts['failed'], 100);
+        expect(statusCounts['dead'] ?? 0, 0);
       },
     );
   });

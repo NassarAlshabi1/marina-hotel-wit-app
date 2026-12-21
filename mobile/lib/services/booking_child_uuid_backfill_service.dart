@@ -8,8 +8,9 @@ import 'local_db.dart';
 
 /// Other devices resolve pulled booking nights and notes by booking UUID only.
 /// Rows created before that rule were pushed without `bookingUuidCache`, so
-/// they are skipped on pull. This stamps the UUID on local nights and queues
-/// the affected nights and notes for a one-off re-push.
+/// they are skipped on pull. This stamps the UUID on local nights (derived
+/// rows: no outbox — each device rebuilds its own nights) and queues the
+/// affected notes for a one-off re-push.
 class BookingChildUuidBackfillService {
   BookingChildUuidBackfillService._();
   static final BookingChildUuidBackfillService instance =
@@ -30,8 +31,8 @@ class BookingChildUuidBackfillService {
       if (nights > 0 || notes > 0) {
         dlog(
           () =>
-              '✅ BookingChildUuidBackfill: ليالي=$nights، ملاحظات=$notes '
-              'أُضيفت إلى طابور الرفع',
+              '✅ BookingChildUuidBackfill: ليالي=$nights (ختم محلي)، '
+              'ملاحظات=$notes أُضيفت إلى طابور الرفع',
         );
       }
     } catch (e) {
@@ -39,7 +40,9 @@ class BookingChildUuidBackfillService {
     }
   }
 
-  /// Fills `bookingUuidCache` on nights that lack it and queues them for push.
+  /// Fills `bookingUuidCache` on nights that lack it. No outbox entry:
+  /// nights are derived locally on every device (owner decision), and
+  /// OutboxDao refuses booking_nights rows outright.
   /// `lastModified` is left untouched: the content is unchanged and the
   /// remote copy must not look older than the local one.
   Future<int> backfillNights(AppDatabase db) async {
@@ -57,31 +60,21 @@ class BookingChildUuidBackfillService {
         .get();
     if (rows.isEmpty) return 0;
 
-    final outboxDao = OutboxDao(db);
-    final clientTs = Time.nowEpoch();
     for (var i = 0; i < rows.length; i += _chunkSize) {
       final chunk = rows.sublist(
         i,
         i + _chunkSize < rows.length ? i + _chunkSize : rows.length,
       );
-      await db.transaction(() async {
+      await db.batch((batch) {
         for (final row in chunk) {
-          await (db.update(
+          batch.update(
             db.bookingNights,
-          )..where((n) => n.id.equals(row.read<int>('id')))).write(
             BookingNightsCompanion(
               bookingUuidCache: d.Value(row.read<String>('booking_uuid')),
             ),
+            where: (n) => n.id.equals(row.read<int>('id')),
           );
         }
-        await outboxDao.mergeBatch([
-          for (final row in chunk)
-            _outboxItem(
-              'booking_nights',
-              row.read<String>('night_uuid'),
-              clientTs,
-            ),
-        ]);
       });
     }
     return rows.length;
@@ -128,16 +121,4 @@ class BookingChildUuidBackfillService {
     await prefs.setBool(notesRepushPrefKey, true);
     return rows.length;
   }
-
-  Map<String, dynamic> _outboxItem(
-    String entity,
-    String localUuid,
-    int clientTs,
-  ) => <String, dynamic>{
-    'entity': entity,
-    'op': 'update',
-    'localUuid': localUuid,
-    'payload': <String, dynamic>{'localUuid': localUuid},
-    'clientTs': clientTs,
-  };
 }

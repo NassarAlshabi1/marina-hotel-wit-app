@@ -12,7 +12,6 @@ import '../appwrite_sync_manager.dart';
 import '../crashlytics_service.dart';
 import '../local_db.dart';
 import '../sync/sync_closure_policy.dart';
-import '../vector_clock_service.dart';
 
 part 'outbox_dao.g.dart';
 
@@ -178,7 +177,6 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return row.read(countExp) ?? 0;
   }
 
-
   /// مراقبة حيّة لعدد العناصر غير المسلّمة إلى الوجهة الرئيسية.
   Stream<int> watchUndeliveredToPrimaryCount({List<String>? sources}) {
     final countExp = outbox.id.count();
@@ -312,10 +310,53 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     // هذا يضمن أن السجل يُحذف فور تسليمه للرئيسي فقط.
     const deliveredToSecondary = true;
 
+    // ✅ مسار سريع بلا معاملة متداخلة: الإدراج الذرّي الواحد
+    // (_insertIfAbsent) لا يحتاج BEGIN/SAVEPOINT حوله — العبارة
+    // نفسها ذرّية، وإن كان المستدعي داخل معاملة شارك فيها كما هو.
+    // هذا يزيل عبارتي savepoint/release من كل merge شائع (إنشاء/
+    // استيراد/استعادة). مسار الدمج مع عنصر موجود يبقى داخل
+    // معاملة كما كان حرفياً.
+    // ملاحظة ذرّية: رفع VC ثم الإدراج عبارتان منفصلتان في المسار
+    // السريع المستقل؛ انهيار بينهما يترك VC متقدماً بلا عنصر
+    // معلّق — التعديل التالي يرفع أحدث حمولة، فلا فقدان بيانات.
+    final needsAncestorBase =
+        (op == 'update' || op == 'edit') &&
+        !effectivePayload.containsKey(basePayloadKey);
+    var vcBumped = false;
+    // ✅ P0-VC fix: زيادة Vector Clock عند كل كتابة محلية
+    if (source == 'local' && op != 'delete') {
+      await _bumpVectorClockForLocalWrite(entity, localUuid);
+      vcBumped = true;
+    }
+    var fastPayloadJson = payloadJson;
+    if (needsAncestorBase) {
+      // أساس ancestor يُجلب قبل محاولة الإدراج الذرّي: إن لم يوجد
+      // عنصر معلّق أُدرجت الحمولة بأساسها بعبارة واحدة؛ وإن وُجد
+      // تولى مسار المعاملة أدناه prevBase كما كان (قراءة ancestor
+      // الزائدة عندها هي الثمن الوحيد، مقابل إلغاء savepoint +
+      // SELECT الوجود من كل update جديد — الحالة الغالبة).
+      final ancestor = await _ancestorPayload(entity, localUuid);
+      if (ancestor != null && ancestor.isNotEmpty) {
+        fastPayloadJson = jsonEncode(<String, dynamic>{
+          ...effectivePayload,
+          basePayloadKey: ancestor,
+        });
+      }
+    }
+    final insertedId = await _insertIfAbsent(
+      entity: entity,
+      op: op,
+      localUuid: localUuid,
+      serverId: serverId,
+      payloadJson: fastPayloadJson,
+      clientTs: clientTs,
+      idempKey: idempKey,
+      source: source,
+    );
+    if (insertedId != null) return insertedId;
+
     return transaction(() async {
-      // ✅ P0-VC fix: زيادة Vector Clock عند كل كتابة محلية (لا عند الدفع فقط)
-      // هذا يضمن كشف كل التعديلات المتزامنة حتى لو حدثت عدة تعديلات بين مزامنتين
-      if (source == 'local' && op != 'delete') {
+      if (!vcBumped && source == 'local' && op != 'delete') {
         await _bumpVectorClockForLocalWrite(entity, localUuid);
       }
 
@@ -351,8 +392,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         if ((op == 'update' || op == 'edit') &&
             !effectivePayload.containsKey(basePayloadKey)) {
           try {
-            final prev =
-                jsonDecode(existing.payload) as Map<String, dynamic>;
+            final prev = jsonDecode(existing.payload) as Map<String, dynamic>;
             final prevBase = prev[basePayloadKey];
             if (prevBase is Map && prevBase.isNotEmpty) {
               mergedPayloadJson = jsonEncode(<String, dynamic>{
@@ -442,6 +482,58 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         ),
       );
     });
+  }
+
+  /// ✅ أداء: إدراج ذرّي بعبارة واحدة إن لم يوجد عنصر معلّق/قيد
+  /// معالجة لنفس (entity, localUuid) — الحالة الغالبة في الإنشاء
+  /// والاستيراد والاستعادة. يغني عن SELECT الوجود + INSERT
+  /// المنفصلين (نصف عبارات merge في المسار الشائع) مع بقاء
+  /// الذرّية: WHERE NOT EXISTS داخل نفس العبارة، فلا سباق بين
+  /// فحص وإدراج. يعيد id الجديد، أو null إن وُجد عنصر سابق
+  /// فيتولى المستدعي مسار الدمج/التحديث الأصلي كما هو.
+  ///
+  /// يُستخدم فقط حين لا حاجة لأساس الدمج الثلاثي من ancestor_cache
+  /// (create/delete أو update بأساس صريح داخل الحمولة)؛ وإلا بقي
+  /// المسار الأصلي حرفياً.
+  Future<int?> _insertIfAbsent({
+    required String entity,
+    required String op,
+    required String localUuid,
+    required int? serverId,
+    required String payloadJson,
+    required int clientTs,
+    required String idempKey,
+    required String source,
+  }) async {
+    final rows = await attachedDatabase
+        .customSelect(
+          'INSERT INTO outbox '
+          '(entity, op, local_uuid, server_id, payload, client_ts, '
+          'idempotency_key, source, delivered_to_secondary) '
+          'SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1 '
+          'WHERE NOT EXISTS ('
+          '  SELECT 1 FROM outbox WHERE entity = ? AND local_uuid = ? '
+          "  AND processing_status IN ('pending', 'processing') "
+          ') RETURNING id',
+          variables: [
+            Variable<String>(entity),
+            Variable<String>(op),
+            Variable<String>(localUuid),
+            Variable<int>(serverId),
+            Variable<String>(payloadJson),
+            Variable<int>(clientTs),
+            Variable<String>(idempKey),
+            Variable<String>(source),
+            Variable<String>(entity),
+            Variable<String>(localUuid),
+          ],
+          readsFrom: {outbox},
+        )
+        .get();
+    if (rows.isEmpty) return null;
+    // كتابة SQL خام لا تُعلم watchers تلقائياً كما تفعل into().insert.
+    markTablesUpdated([outbox]);
+    return rows.first.read<int>('id');
   }
 
   /// آخر نسخة مشتركة معروفة للصف (ancestor_cache) — أساس احتياطي
@@ -1330,137 +1422,393 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     return totalRemoved;
   }
 
-  /// ✅ P0: إدراج/تحديث دفعة من عناصر outbox في معاملة واحدة
-  /// أسرع بكثير من استدعاء merge() لكل عنصر على حدة عند العمليات المجمّعة
-  /// مثل: استيراد نسخة احتياطية، إضافة حجز مع دفعات وليالي
+  /// ✅ إدراج/تحديث دفعة outbox باستعلامات مجمّعة لا حلقة فردية:
+  ///
+  /// كان mergeBatch حلقة _mergeSingle (VC + فحص وجود + كتابة لكل
+  /// عنصر = 3 عبارات/عنصر). الآن داخل معاملة واحدة:
+  ///   1. رفع VC مجمّع لكل جدول (UPDATE واحد لكل chunk).
+  ///   2. SELECT واحد (IN على أزواج entity/uuid) للعناصر المعلّقة
+  ///      الموجودة + SELECT واحد لأساس ancestor عند الحاجة.
+  ///   3. محاكاة التسلسل الأصلي في الذاكرة بنفس الدلالات حرفياً:
+  ///      تكرار نفس (entity,uuid) داخل الدفعة يدمج في الصف نفسه،
+  ///      حماية op='delete' من الاستبدال، prevBase من الحمولة
+  ///      السابقة، payloadVersion يزيد مرة لكل تحديث، وإعادة
+  ///      processing إلى pending.
+  ///   4. كتابة: INSERT متعدد الصفوف RETURNING للإدخالات،
+  ///      وdb.batch واحد لتحديثات الصفوف الموجودة (مطوية لكل صف).
+  /// النتيجة النهائية وترتيب ids المُعادة مطابقان للحلقة السابقة،
+  /// وbooking_nights/devices يُتخطيان كما كانا.
   Future<List<int>> mergeBatch(List<Map<String, dynamic>> items) async {
     if (items.isEmpty) return [];
 
     return transaction(() async {
-      final ids = <int>[];
+      // ── 1) تحليل العناصر (تخطي الليالي/الأجهزة كما كان) ──────────
+      final parsed = <_OutboxBatchItem?>[];
       for (final item in items) {
-        final id = await _mergeSingle(
-          entity: item['entity'] as String,
-          op: item['op'] as String,
-          localUuid: item['localUuid'] as String,
-          serverId: item['serverId'] as int?,
-          payload: item['payload'] as Map<String, dynamic>,
-          clientTs: item['clientTs'] as int,
-          source: item['source'] as String? ?? 'local',
-          basePayload: item['basePayload'] as Map<String, dynamic>?,
+        final entity = item['entity'] as String;
+        if (entity == 'booking_nights' || entity == 'devices') {
+          parsed.add(null);
+          continue;
+        }
+        final op = item['op'] as String;
+        final payload = item['payload'] as Map<String, dynamic>;
+        final basePayload = item['basePayload'] as Map<String, dynamic>?;
+        var effectivePayload = payload;
+        if (op == 'update' || op == 'edit') {
+          final explicit = basePayload ?? payload[basePayloadKey];
+          if (explicit is Map && explicit.isNotEmpty) {
+            effectivePayload = <String, dynamic>{
+              ...payload,
+              basePayloadKey: Map<String, dynamic>.from(explicit),
+            };
+          }
+        }
+        final localUuid = item['localUuid'] as String;
+        final clientTs = item['clientTs'] as int;
+        parsed.add(
+          _OutboxBatchItem(
+            entity: entity,
+            op: op,
+            localUuid: localUuid,
+            serverId: item['serverId'] as int?,
+            effectivePayload: effectivePayload,
+            payloadJson: jsonEncode(effectivePayload),
+            clientTs: clientTs,
+            source: item['source'] as String? ?? 'local',
+            idempKey: _buildIdempotencyKey(entity, op, localUuid, clientTs),
+          ),
         );
-        if (id != null) ids.add(id);
       }
-      return ids;
+      final active = parsed.whereType<_OutboxBatchItem>().toList();
+      if (active.isEmpty) return <int>[];
+
+      // ── 2) رفع Vector Clock مجمّع ────────────────────────────────
+      await _bumpVectorClocksBatch(active);
+
+      // ── 3) الموجود المعلّق + أساس ancestor باستعلامي IN ──────────
+      final states = await _loadOutboxBatchStates(active);
+      final ancestors = await _loadAncestorsBatch(active);
+
+      // ── 4) محاكاة التسلسل الأصلي في الذاكرة ──────────────────────
+      final inserts = <_OutboxBatchState>[];
+      final updates = <int, _OutboxBatchState>{};
+      final resultStates = <_OutboxBatchState?>[];
+      for (final item in parsed) {
+        if (item == null) {
+          resultStates.add(null);
+          continue;
+        }
+        final key = '${item.entity}\u0000${item.localUuid}';
+        final state = states[key];
+        if (state == null) {
+          var payloadJson = item.payloadJson;
+          if (item.needsAncestorBase) {
+            final ancestor = ancestors[key];
+            if (ancestor != null && ancestor.isNotEmpty) {
+              payloadJson = jsonEncode(<String, dynamic>{
+                ...item.effectivePayload,
+                basePayloadKey: ancestor,
+              });
+            }
+          }
+          final created = _OutboxBatchState.insert(
+            entity: item.entity,
+            localUuid: item.localUuid,
+            op: item.op,
+            payloadJson: payloadJson,
+            clientTs: item.clientTs,
+            idempKey: item.idempKey,
+            serverId: item.serverId,
+            source: item.source,
+          );
+          states[key] = created;
+          inserts.add(created);
+          resultStates.add(created);
+          continue;
+        }
+        var payloadJson = item.payloadJson;
+        if (item.needsAncestorBase) {
+          try {
+            final prev = jsonDecode(state.payloadJson) as Map<String, dynamic>;
+            final prevBase = prev[basePayloadKey];
+            if (prevBase is Map && prevBase.isNotEmpty) {
+              payloadJson = jsonEncode(<String, dynamic>{
+                ...item.effectivePayload,
+                basePayloadKey: prevBase,
+              });
+            }
+          } catch (_) {}
+        }
+        state.applyUpdate(
+          op: item.op,
+          payloadJson: payloadJson,
+          clientTs: item.clientTs,
+          idempKey: item.idempKey,
+          serverId: item.serverId,
+          source: item.source,
+        );
+        if (state.existingId != null) {
+          updates[state.existingId!] = state;
+        }
+        resultStates.add(state);
+      }
+
+      // ── 5) الكتابة المجمّعة ──────────────────────────────────────
+      if (inserts.isNotEmpty) {
+        await _insertOutboxBatchRows(inserts);
+      }
+      if (updates.isNotEmpty) {
+        await batch((b) {
+          for (final state in updates.values) {
+            b.update(
+              outbox,
+              OutboxCompanion(
+                op: state.opChanged ? Value(state.op) : const Value.absent(),
+                payload: Value(state.payloadJson),
+                payloadVersion: Value(state.payloadVersion),
+                clientTs: Value(state.clientTs),
+                idempotencyKey: Value(state.idempKey),
+                serverId: Value(state.serverId),
+                source: Value(state.source),
+                deliveredToSecondary: const Value(true),
+                processingStatus: state.wasProcessing
+                    ? const Value('pending')
+                    : const Value.absent(),
+                processingStartedAt: state.wasProcessing
+                    ? const Value(null)
+                    : const Value.absent(),
+                processingWorker: state.wasProcessing
+                    ? const Value(null)
+                    : const Value.absent(),
+              ),
+              where: (t) => t.id.equals(state.existingId!),
+            );
+          }
+        });
+      }
+      if (inserts.isNotEmpty || updates.isNotEmpty) {
+        markTablesUpdated([outbox]);
+      }
+
+      return [
+        for (final state in resultStates)
+          if (state != null) state.resolvedId,
+      ];
     });
   }
 
-  /// ✅ P0: إدراج/تحديث عنصر outbox واحد (للاستخدام الداخلي في mergeBatch)
-  Future<int?> _mergeSingle({
-    required String entity,
-    required String op,
-    required String localUuid,
-    required Map<String, dynamic> payload,
-    required int clientTs,
-    int? serverId,
-    String source = 'local',
-    Map<String, dynamic>? basePayload,
-  }) async {
-    if (entity == 'booking_nights' || entity == 'devices') return null;
-    var effectivePayload = payload;
-    if (op == 'update' || op == 'edit') {
-      final explicit = basePayload ?? payload[basePayloadKey];
-      if (explicit is Map && explicit.isNotEmpty) {
-        effectivePayload = <String, dynamic>{
-          ...payload,
-          basePayloadKey: Map<String, dynamic>.from(explicit),
-        };
-      }
+  /// رفع VC لكل عناصر الدفعة: UPDATE واحد لكل جدول/chunk، والزيادة
+  /// بعدد مرات ظهور كل uuid (كما كانت الحلقة ترفع مرة لكل عنصر).
+  Future<void> _bumpVectorClocksBatch(List<_OutboxBatchItem> items) async {
+    final deviceId = AppwriteSyncManager.currentDeviceIdStatic;
+    if (deviceId == null || deviceId.isEmpty) return;
+    final countsByTable = <String, Map<String, int>>{};
+    for (final item in items) {
+      if (item.source != 'local' || item.op == 'delete') continue;
+      final table = _entityTableMap[item.entity];
+      if (table == null) continue;
+      final counts = countsByTable.putIfAbsent(table, () => {});
+      counts[item.localUuid] = (counts[item.localUuid] ?? 0) + 1;
     }
-    var payloadJson = jsonEncode(effectivePayload);
-    final idempKey = _buildIdempotencyKey(entity, op, localUuid, clientTs);
-
-    // ✅ Sync Simplification: Secondary sync disabled — always true
-    const deliveredToSecondary = true;
-
-    if (source == 'local' && op != 'delete') {
-      await _bumpVectorClockForLocalWrite(entity, localUuid);
-    }
-
-    final existing =
-        await (select(outbox)
-              ..where(
-                (t) =>
-                    t.entity.equals(entity) &
-                    t.localUuid.equals(localUuid) &
-                    t.processingStatus.isIn(const ['pending', 'processing']),
-              )
-              ..limit(1))
-            .getSingleOrNull();
-
-    if (existing != null) {
-      if ((op == 'update' || op == 'edit') &&
-          !effectivePayload.containsKey(basePayloadKey)) {
+    if (countsByTable.isEmpty) return;
+    final escapedDevice = deviceId
+        .replaceAll(r'\', r'\\')
+        .replaceAll('"', r'\"');
+    const validVc =
+        "CASE WHEN vector_clock IS NULL OR vector_clock = '' "
+        'OR json_valid(vector_clock) = 0 '
+        "OR json_type(vector_clock) <> 'object' "
+        "THEN '{}' ELSE vector_clock END";
+    for (final entry in countsByTable.entries) {
+      final uuids = entry.value.keys.toList();
+      const chunkSize = 200;
+      for (var i = 0; i < uuids.length; i += chunkSize) {
+        final chunk = uuids.sublist(
+          i,
+          (i + chunkSize).clamp(0, uuids.length),
+        );
         try {
-          final prev = jsonDecode(existing.payload) as Map<String, dynamic>;
-          final prevBase = prev[basePayloadKey];
-          if (prevBase is Map && prevBase.isNotEmpty) {
-            payloadJson = jsonEncode(<String, dynamic>{
-              ...effectivePayload,
-              basePayloadKey: prevBase,
-            });
-          }
-        } catch (_) {}
+          final caseWhens = chunk.map((_) => 'WHEN ? THEN ?').join(' ');
+          final placeholders = List.filled(chunk.length, '?').join(',');
+          await attachedDatabase.customStatement(
+            'UPDATE ${entry.key} SET vector_clock = json_set($validVc, '
+            '\'\$."$escapedDevice"\', '
+            'COALESCE(CAST(json_extract($validVc, '
+            '\'\$."$escapedDevice"\') AS INTEGER), 0) '
+            '+ CASE local_uuid $caseWhens ELSE 0 END) '
+            'WHERE local_uuid IN ($placeholders)',
+            [
+              for (final uuid in chunk) ...[uuid, entry.value[uuid]],
+              ...chunk,
+            ],
+          );
+        } catch (e, st) {
+          // نفس عقد المسار الفردي: فشل VC لا يُفشل الحفظ المحلي.
+          developer.log(
+            '⚠️ VC batch bump failed for ${entry.key}: $e',
+            name: 'VectorClock',
+            error: e,
+            stackTrace: st,
+          );
+          dlog(() => '⚠️ Vector clock batch bump failed (${entry.key}): $e');
+        }
       }
-      await (update(outbox)..where((t) => t.id.equals(existing.id))).write(
-        OutboxCompanion(
-          op: existing.op == 'delete' ? const Value.absent() : Value(op),
-          payload: Value(payloadJson),
-          // ✅ Wave 5: زيادة payload_version عند كل تحديث — أي عامل قديم
-          // التقط النسخة السابقة لن يستطيع تأكيد التسليم بعدها.
-          payloadVersion: Value((existing.payloadVersion) + 1),
-          clientTs: Value(clientTs),
-          idempotencyKey: Value(idempKey),
-          serverId: Value(serverId),
-          source: Value(source),
-          deliveredToSecondary: const Value(deliveredToSecondary),
-          processingStatus: existing.processingStatus == 'processing'
-              ? const Value('pending')
-              : const Value.absent(),
-          processingStartedAt: existing.processingStatus == 'processing'
-              ? const Value(null)
-              : const Value.absent(),
-          processingWorker: existing.processingStatus == 'processing'
-              ? const Value(null)
-              : const Value.absent(),
-        ),
-      );
-      return existing.id;
     }
+  }
 
-    if ((op == 'update' || op == 'edit') &&
-        !effectivePayload.containsKey(basePayloadKey)) {
-      final ancestor = await _ancestorPayload(entity, localUuid);
-      if (ancestor != null && ancestor.isNotEmpty) {
-        payloadJson = jsonEncode(<String, dynamic>{
-          ...effectivePayload,
-          basePayloadKey: ancestor,
-        });
+  /// العناصر المعلّقة/قيد المعالجة الموجودة لمفاتيح الدفعة —
+  /// SELECT IN واحد لكل chunk بدل استعلام لكل عنصر.
+  Future<Map<String, _OutboxBatchState>> _loadOutboxBatchStates(
+    List<_OutboxBatchItem> items,
+  ) async {
+    final keys = <String, (String, String)>{};
+    for (final item in items) {
+      keys['${item.entity}\u0000${item.localUuid}'] = (
+        item.entity,
+        item.localUuid,
+      );
+    }
+    final pairs = keys.values.toList();
+    final states = <String, _OutboxBatchState>{};
+    const chunkSize = 200;
+    for (var i = 0; i < pairs.length; i += chunkSize) {
+      final chunk = pairs.sublist(i, (i + chunkSize).clamp(0, pairs.length));
+      final values = List.filled(chunk.length, '(?, ?)').join(',');
+      final rows = await attachedDatabase
+          .customSelect(
+            'SELECT id, entity, local_uuid, op, payload, '
+            'processing_status, payload_version FROM outbox '
+            'WHERE (entity, local_uuid) IN (VALUES $values) '
+            "AND processing_status IN ('pending', 'processing')",
+            variables: [
+              for (final pair in chunk) ...[
+                Variable<String>(pair.$1),
+                Variable<String>(pair.$2),
+              ],
+            ],
+            readsFrom: {outbox},
+          )
+          .get();
+      for (final row in rows) {
+        final entity = row.read<String>('entity');
+        final localUuid = row.read<String>('local_uuid');
+        // أول صف لكل مفتاح (نفس limit(1) السابق عند ازدواج تاريخي).
+        states.putIfAbsent(
+          '$entity\u0000$localUuid',
+          () => _OutboxBatchState.existing(
+            existingId: row.read<int>('id'),
+            entity: entity,
+            localUuid: localUuid,
+            op: row.read<String>('op'),
+            payloadJson: row.read<String>('payload'),
+            payloadVersion: row.read<int>('payload_version'),
+            wasProcessing:
+                row.read<String>('processing_status') == 'processing',
+          ),
+        );
       }
     }
-    return into(outbox).insert(
-      OutboxCompanion.insert(
-        entity: entity,
-        op: op,
-        localUuid: localUuid,
-        serverId: Value(serverId),
-        payload: payloadJson,
-        clientTs: clientTs,
-        idempotencyKey: Value(idempKey),
-        source: Value(source),
-        deliveredToSecondary: const Value(deliveredToSecondary),
-      ),
-    );
+    return states;
+  }
+
+  /// أساس الدمج الثلاثي من ancestor_cache للعناصر المحتاجة —
+  /// SELECT IN واحد لكل chunk؛ فشل القراءة = بلا أساس كما كان.
+  Future<Map<String, Map<String, dynamic>>> _loadAncestorsBatch(
+    List<_OutboxBatchItem> items,
+  ) async {
+    final keys = <String, (String, String)>{};
+    for (final item in items) {
+      if (!item.needsAncestorBase) continue;
+      keys['${item.entity}\u0000${item.localUuid}'] = (
+        item.entity,
+        item.localUuid,
+      );
+    }
+    if (keys.isEmpty) return const {};
+    final pairs = keys.values.toList();
+    final ancestors = <String, Map<String, dynamic>>{};
+    const chunkSize = 200;
+    try {
+      for (var i = 0; i < pairs.length; i += chunkSize) {
+        final chunk = pairs.sublist(
+          i,
+          (i + chunkSize).clamp(0, pairs.length),
+        );
+        final values = List.filled(chunk.length, '(?, ?)').join(',');
+        final rows = await attachedDatabase
+            .customSelect(
+              'SELECT entity, local_uuid, data_json FROM ancestor_cache '
+              'WHERE (entity, local_uuid) IN (VALUES $values)',
+              variables: [
+                for (final pair in chunk) ...[
+                  Variable<String>(pair.$1),
+                  Variable<String>(pair.$2),
+                ],
+              ],
+            )
+            .get();
+        for (final row in rows) {
+          final raw = row.data['data_json'];
+          if (raw is! String || raw.isEmpty) continue;
+          final decoded = jsonDecode(raw);
+          if (decoded is Map) {
+            ancestors['${row.read<String>('entity')}\u0000'
+                    '${row.read<String>('local_uuid')}'] =
+                Map<String, dynamic>.from(decoded);
+          }
+        }
+      }
+    } catch (_) {
+      return const {};
+    }
+    return ancestors;
+  }
+
+  /// INSERT متعدد الصفوف RETURNING — عبارة واحدة لكل chunk،
+  /// وتُربط ids بالمفتاح (entity/uuid فريد داخل الإدخالات بعد الطي).
+  Future<void> _insertOutboxBatchRows(List<_OutboxBatchState> inserts) async {
+    const chunkSize = 50; // 50×10 متغيرات < حد SQLite ‏999.
+    for (var i = 0; i < inserts.length; i += chunkSize) {
+      final chunk = inserts.sublist(
+        i,
+        (i + chunkSize).clamp(0, inserts.length),
+      );
+      final values = List.filled(
+        chunk.length,
+        '(?, ?, ?, ?, ?, ?, ?, ?, 1, ?)',
+      ).join(',');
+      final rows = await attachedDatabase
+          .customSelect(
+            'INSERT INTO outbox (entity, op, local_uuid, server_id, '
+            'payload, client_ts, idempotency_key, source, '
+            'delivered_to_secondary, payload_version) '
+            'VALUES $values RETURNING id, entity, local_uuid',
+            variables: [
+              for (final s in chunk) ...[
+                Variable<String>(s.entity),
+                Variable<String>(s.op),
+                Variable<String>(s.localUuid),
+                Variable<int>(s.serverId),
+                Variable<String>(s.payloadJson),
+                Variable<int>(s.clientTs),
+                Variable<String>(s.idempKey),
+                Variable<String>(s.source),
+                Variable<int>(s.payloadVersion),
+              ],
+            ],
+            readsFrom: {outbox},
+          )
+          .get();
+      final byKey = {
+        for (final s in chunk) '${s.entity}\u0000${s.localUuid}': s,
+      };
+      for (final row in rows) {
+        final state =
+            byKey['${row.read<String>('entity')}\u0000'
+                '${row.read<String>('local_uuid')}'];
+        state?.resolvedId = row.read<int>('id');
+      }
+    }
   }
 
   /// يُستدعى من merge() عند source='local' لضمان كشف كل التعديلات المتزامنة.
@@ -1481,32 +1829,27 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     if (deviceId == null || deviceId.isEmpty) return;
 
     try {
-      final rows = await attachedDatabase
-          .customSelect(
-            'SELECT vector_clock AS vc FROM $tableName WHERE local_uuid = ? LIMIT 1',
-            variables: [Variable<String>(localUuid)],
-          )
-          .get();
-
-      if (rows.isEmpty) return;
-
-      final currentVcStr = (rows.first.data['vc'] as String?) ?? '{}';
-      final vc = VectorClock.fromString(currentVcStr);
-
-      // ✅ مراقبة: تسجيل السجلات ذات الـ VC الفارغ لإحصائيات الصحة
-      if (vc.isEmpty) {
-        developer.log(
-          'VC bump: initializing empty vector clock for $entity/$localUuid '
-          '(first local edit on device $deviceId)',
-          name: 'VectorClock',
-        );
-      }
-
-      vc.increment(deviceId);
-
+      // ✅ أداء: رفع العداد بعبارة UPDATE واحدة (دوال JSON في SQLite
+      // المدمج) بدل SELECT + فكّ/ترميز Dart + UPDATE لكل كتابة
+      // محلية. دلالات مطابقة: غياب الصف = لا تحديث؛ VC فارغ/تالف/
+      // غير كائن = يبدأ من {} ثم يُرفع عداد هذا الجهاز (نفس ما كان
+      // يفعله VectorClock.fromString عند التلف)؛ بقية العدادات
+      // تُحفظ كما هي. مفتاح الجهاز يُهرَّب لمسار JSON.
+      final escapedDevice = deviceId
+          .replaceAll(r'\', r'\\')
+          .replaceAll('"', r'\"');
+      const validVc =
+          "CASE WHEN vector_clock IS NULL OR vector_clock = '' "
+          'OR json_valid(vector_clock) = 0 '
+          "OR json_type(vector_clock) <> 'object' "
+          "THEN '{}' ELSE vector_clock END";
       await attachedDatabase.customStatement(
-        'UPDATE $tableName SET vector_clock = ? WHERE local_uuid = ?',
-        [vc.toString(), localUuid],
+        'UPDATE $tableName SET vector_clock = json_set($validVc, '
+        '\'\$."$escapedDevice"\', '
+        'COALESCE(CAST(json_extract($validVc, '
+        '\'\$."$escapedDevice"\') AS INTEGER), 0) + 1) '
+        'WHERE local_uuid = ?',
+        [localUuid],
       );
     } catch (e, st) {
       // ✅ تحسين: تسجيل الخطأ بدلاً من التجاهل الصامت
@@ -1537,6 +1880,100 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         ),
       );
     }
+  }
+}
+
+/// عنصر mergeBatch بعد التحليل (انظر OutboxDao.mergeBatch).
+class _OutboxBatchItem {
+  _OutboxBatchItem({
+    required this.entity,
+    required this.op,
+    required this.localUuid,
+    required this.serverId,
+    required this.effectivePayload,
+    required this.payloadJson,
+    required this.clientTs,
+    required this.source,
+    required this.idempKey,
+  });
+
+  final String entity;
+  final String op;
+  final String localUuid;
+  final int? serverId;
+  final Map<String, dynamic> effectivePayload;
+  final String payloadJson;
+  final int clientTs;
+  final String source;
+  final String idempKey;
+
+  bool get needsAncestorBase =>
+      (op == 'update' || op == 'edit') &&
+      !effectivePayload.containsKey(basePayloadKey);
+}
+
+/// حالة صف outbox أثناء محاكاة mergeBatch: صف موجود في DB أو
+/// إدخال جديد مطويّ، تُطبق عليه التحديثات اللاحقة في الذاكرة
+/// بنفس دلالات الحلقة الفردية السابقة.
+class _OutboxBatchState {
+  _OutboxBatchState.existing({
+    required this.existingId,
+    required this.entity,
+    required this.localUuid,
+    required this.op,
+    required this.payloadJson,
+    required this.payloadVersion,
+    required this.wasProcessing,
+  }) : resolvedId = existingId ?? -1;
+
+  _OutboxBatchState.insert({
+    required this.entity,
+    required this.localUuid,
+    required this.op,
+    required this.payloadJson,
+    required this.clientTs,
+    required this.idempKey,
+    required this.serverId,
+    required this.source,
+  }) : existingId = null,
+       payloadVersion = 1,
+       wasProcessing = false,
+       resolvedId = -1;
+
+  final int? existingId;
+  final String entity;
+  final String localUuid;
+  final bool wasProcessing;
+
+  String op;
+  String payloadJson;
+  int payloadVersion;
+  int clientTs = 0;
+  String idempKey = '';
+  int? serverId;
+  String source = 'local';
+  bool opChanged = false;
+  int resolvedId;
+
+  void applyUpdate({
+    required String op,
+    required String payloadJson,
+    required int clientTs,
+    required String idempKey,
+    required int? serverId,
+    required String source,
+  }) {
+    // حماية P0-3: لا نستبدل delete بـ update.
+    if (this.op != 'delete') {
+      this.op = op;
+      opChanged = true;
+    }
+    this.payloadJson = payloadJson;
+    payloadVersion += 1;
+    this.clientTs = clientTs;
+    this.idempKey = idempKey;
+    this.serverId = serverId;
+    this.source = source;
   }
 }
 

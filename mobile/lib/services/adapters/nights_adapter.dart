@@ -44,21 +44,30 @@ class NightsAdapter
       uuid: bookingUuid,
       fromRemote: isRemote,
     );
-    final resolvedBooking = resolvedId == null
+    // ✅ أداء: UUID الحجز من فهرس الذاكرة عند بنائه (سحب الليالي
+    // المجمّع) بدل SELECT لكل ليلة؛ وبلا فهرس يبقى مسار SQL الأصلي.
+    // إخفاق الفهرس (حجز أُدخل بعد بنائه) يرجع لـ SQL حفاظاً على
+    // فحص تطابق UUID كما هو.
+    final indexedUuid = resolvedId == null
         ? null
-        : await (db.select(
-            db.bookings,
-          )..where((b) => b.id.equals(resolvedId))).getSingleOrNull();
+        : resolver.bookingUuidForId(resolvedId);
+    final resolvedBookingUuidFromDb =
+        (resolvedId == null || indexedUuid != null)
+        ? indexedUuid
+        : (await (db.select(
+                db.bookings,
+              )..where((b) => b.id.equals(resolvedId))).getSingleOrNull())
+              ?.localUuid;
     String normalize(String value) =>
         value.trim().toLowerCase().replaceAll('-', '');
     final uuidMismatch =
         bookingUuid?.trim().isNotEmpty == true &&
-        resolvedBooking != null &&
-        normalize(bookingUuid!) != normalize(resolvedBooking.localUuid);
+        resolvedBookingUuidFromDb != null &&
+        normalize(bookingUuid!) != normalize(resolvedBookingUuidFromDb);
     final safeResolvedId = uuidMismatch ? null : resolvedId;
     final resolvedBookingUuid = safeResolvedId == null
         ? null
-        : resolvedBooking?.localUuid;
+        : resolvedBookingUuidFromDb;
     final createdAt = _epoch(json, 'createdAt', src);
     final lastModified = _epoch(json, 'lastModified', src);
 

@@ -22,7 +22,9 @@ void main() {
 
     setUp(() {
       realtime = AppwriteRealtimeSync();
-      unawaited(realtime.stop());
+      // عزل كامل لحالة الـsingleton: stop() وحده يترك _lastFireAt
+      // فيدخل الاختبار التالي في cooldown الـ15s ويتجاوز مهلة الـ2s.
+      realtime.resetForTest();
       realtime.remoteChangeQueue.clear();
       realtime.resetRemoteChangesFlag();
     });

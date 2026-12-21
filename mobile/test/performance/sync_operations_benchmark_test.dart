@@ -50,6 +50,28 @@ void main() {
     await db.close();
   });
 
+  // ✅ منهجية قياس حتمية: إحماء JIT على قاعدة مؤقتة قبل أي قياس.
+  // flutter test يعمل بـ JIT، فأول استدعاء لمسار drift/outbox يدفع
+  // كلفة ترجمة لا وجود لها في الإنتاج (AOT). بلا إحماء يقيس الاختبار
+  // حرارة المترجم لا سرعة الكود، ويتقلب مع حمل CI. العتبات لم تتغير.
+  setUpAll(() async {
+    final warmDb = AppDatabase.forTesting(NativeDatabase.memory());
+    final warmDao = OutboxDao(warmDb);
+    await warmDb.transaction(() async {
+      for (var i = 0; i < 100; i++) {
+        await warmDao.merge(
+          entity: 'bookings',
+          op: 'create',
+          localUuid: 'warmup-$i',
+          payload: {'id': i},
+          clientTs: i,
+          source: 'local',
+        );
+      }
+    });
+    await warmDb.close();
+  });
+
   // ═══════════════════════════════════════════════════════════════════════════
   //  1. Outbox merge — إضافة 100 entry
   // ═══════════════════════════════════════════════════════════════════════════

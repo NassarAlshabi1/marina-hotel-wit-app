@@ -181,20 +181,35 @@ class EnhancedPdfUtils {
   /// regular و light يستخدمان النسخة العادية، وbold النسخة السميكة —
   /// من نسخة Google Noto الرسمية (full — تشمل الحروف اللاتينية والأرقام).
   /// لا يوجد ملف Light مطلوب؛ يستخدم العادي للنصوص الثانوية.
-  static Future<ArabicPdfFonts> loadArabicFonts() async {
-    final regularData = await rootBundle.load(
-      'assets/fonts/NotoNaskhArabic-Regular.ttf',
-    );
+  /// ✅ تخزين مؤقت لبيانات الخطين — انظر PdfUtils.loadArabicFonts:
+  /// الـ Future مخزّن، وpw.Font يُبنى جديداً لكل مستند.
+  static Future<(ByteData, ByteData)>? _fontDataFuture;
 
-    final boldData = await rootBundle.load(
-      'assets/fonts/NotoNaskhArabic-Bold.ttf',
-    );
+  static Future<ArabicPdfFonts> loadArabicFonts() async {
+    final (regularData, boldData) = await _loadFontData();
 
     return ArabicPdfFonts(
       regular: pw.Font.ttf(regularData),
       bold: pw.Font.ttf(boldData),
       light: pw.Font.ttf(regularData),
     );
+  }
+
+  static Future<(ByteData, ByteData)> _loadFontData() async {
+    try {
+      return await (_fontDataFuture ??= () async {
+        final regular = await rootBundle.load(
+          'assets/fonts/NotoNaskhArabic-Regular.ttf',
+        );
+        final bold = await rootBundle.load(
+          'assets/fonts/NotoNaskhArabic-Bold.ttf',
+        );
+        return (regular, bold);
+      }());
+    } catch (_) {
+      _fontDataFuture = null;
+      rethrow;
+    }
   }
 
   static Future<pw.ImageProvider?> loadLogoImage() async {

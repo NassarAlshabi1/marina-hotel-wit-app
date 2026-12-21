@@ -91,16 +91,20 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
             ? const Value.absent()
             : Value(AppwriteSyncManager.currentDeviceIdStatic ?? ''),
       );
-      final id = await into(employees).insert(comp);
+      final insertedRow = await into(employees).insertReturning(comp);
       if (!originIsServer) {
         await _mergeOutbox(
           op: 'create',
           localUuid: uu,
           serverId: comp.serverId.present ? comp.serverId.value : null,
           clientTs: now,
+          payloadOverride: adapters.employees.toJsonForSource(
+            insertedRow,
+            src: Source.appwrite,
+          ),
         );
       }
-      return id;
+      return insertedRow.id;
     });
   }
 
@@ -288,8 +292,11 @@ class EmployeesDao extends DatabaseAccessor<AppDatabase>
     required String localUuid,
     required int clientTs,
     int? serverId,
+    Map<String, dynamic>? payloadOverride,
   }) async {
-    final payload = await _payloadForLocalUuid(localUuid);
+    // ✅ أداء: انظر bookings_dao — حمولة insertReturning بلا إعادة قراءة.
+    final payload =
+        payloadOverride ?? await _payloadForLocalUuid(localUuid);
     if (payload == null) {
       return;
     }

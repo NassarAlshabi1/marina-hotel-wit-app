@@ -613,6 +613,101 @@ void main() {
       final ids = await outboxDao.mergeBatch([]);
       expect(ids, isEmpty);
     });
+
+    test(
+      'mergeBatch المجمّع يحفظ دلالات الحلقة: تكرار داخل الدفعة، '
+      'حماية delete، إعادة processing، وتخطي الليالي',
+      () async {
+        // عنصر موجود قيد المعالجة سيُدمج ويعود pending.
+        final existingId = await outboxDao.merge(
+          entity: 'bookings',
+          op: 'create',
+          localUuid: 'b-existing',
+          payload: {'v': 1},
+          clientTs: 10,
+          source: 'local',
+        );
+        await db.customStatement(
+          "UPDATE outbox SET processing_status = 'processing', "
+          "processing_worker = 'w1' WHERE id = ?",
+          [existingId],
+        );
+
+        final ids = await outboxDao.mergeBatch([
+          {
+            'entity': 'rooms',
+            'op': 'create',
+            'localUuid': 'r-dup',
+            'payload': <String, dynamic>{'v': 1},
+            'clientTs': 100,
+          },
+          {
+            // تكرار نفس المفتاح: يدمج في الصف نفسه ويزيد الإصدار.
+            'entity': 'rooms',
+            'op': 'update',
+            'localUuid': 'r-dup',
+            'payload': <String, dynamic>{'v': 2},
+            'clientTs': 101,
+          },
+          {
+            'entity': 'rooms',
+            'op': 'delete',
+            'localUuid': 'r-del',
+            'payload': <String, dynamic>{},
+            'clientTs': 102,
+          },
+          {
+            // update بعد delete لا يستبدل عملية الحذف (P0-3).
+            'entity': 'rooms',
+            'op': 'update',
+            'localUuid': 'r-del',
+            'payload': <String, dynamic>{'v': 9},
+            'clientTs': 103,
+          },
+          {
+            'entity': 'bookings',
+            'op': 'update',
+            'localUuid': 'b-existing',
+            'payload': <String, dynamic>{'v': 2},
+            'clientTs': 104,
+          },
+          {
+            // الليالي مشتقة — تُتخطى ولا تظهر في ids.
+            'entity': 'booking_nights',
+            'op': 'create',
+            'localUuid': 'n1',
+            'payload': <String, dynamic>{},
+            'clientTs': 105,
+          },
+        ]);
+
+        expect(ids.length, 5);
+        expect(ids[0], ids[1], reason: 'التكرار يدمج في صف واحد');
+        expect(ids[2], ids[3]);
+        expect(ids[4], existingId);
+        expect(await outboxDao.count(), 3);
+
+        final dup = await (db.select(
+          db.outbox,
+        )..where((t) => t.id.equals(ids[0]))).getSingle();
+        expect(dup.op, 'update');
+        expect(dup.payload, contains('"v":2'));
+        expect(dup.payloadVersion, 2, reason: 'إدخال 1 + تحديث واحد');
+        expect(dup.clientTs, 101);
+
+        final del = await (db.select(
+          db.outbox,
+        )..where((t) => t.id.equals(ids[2]))).getSingle();
+        expect(del.op, 'delete', reason: 'حماية P0-3');
+
+        final existing = await (db.select(
+          db.outbox,
+        )..where((t) => t.id.equals(existingId))).getSingle();
+        expect(existing.processingStatus, 'pending');
+        expect(existing.processingWorker, isNull);
+        expect(existing.payloadVersion, 2);
+      },
+    );
   });
 
   group('OutboxDao — cleanup methods', () {

@@ -277,6 +277,8 @@ void main() {
         paymentUuid: servicePayment.localUuid,
         voidReason: 'اختبار: استبعاد الملغاة من الرصيد الفعلي',
         voidedBy: 'اختبار',
+        // الإلغاء لليوم الفندقي الحالي فقط — لحظة داخل يوم الدفعة (الدخول).
+        now: checkin,
       );
       expect(ok, true, reason: 'مسار الإلغاء يجب أن ينجح');
 
@@ -295,6 +297,7 @@ void main() {
         paymentUuid: servicePayment.localUuid,
         voidReason: 'تكرار',
         voidedBy: 'اختبار',
+        now: checkin,
       );
       expect(again, false);
       booking = await fetchBooking(bookingId);
@@ -355,6 +358,8 @@ void main() {
           paymentUuid: voidMe.localUuid,
           voidReason: 'اختبار الاتساق',
           voidedBy: 'اختبار',
+          // الإلغاء لليوم الفندقي الحالي فقط — لحظة داخل يوم الدفعة (الدخول).
+          now: checkin,
         );
 
         const int expectedPaid = 350; // 100 + 250 فقط

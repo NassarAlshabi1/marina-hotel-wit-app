@@ -395,13 +395,16 @@ class RestoreFixService {
           },
         );
 
-        await bookingsDao.updateById(
-          booking.id,
+        // ✅ اشتقاق صامت: كتابة مباشرة بلا lastModified وبلا outbox —
+        // updateById كان يرفع lastModified ويضع الحجز في طابور الرفع
+        // فيبدو إعادة الحساب تعديل مستخدم يُصدى إلى بقية الأجهزة.
+        await (db.update(
+          db.bookings,
+        )..where((b) => b.id.equals(booking.id))).write(
           BookingsCompanion(
             calculatedNights: Value(calculatedNights),
             expectedNights: Value(calculatedNights),
             updatedAt: Value(Time.nowEpoch()),
-            lastModified: Value(Time.nowEpoch()),
           ),
         );
 
@@ -495,15 +498,16 @@ class RestoreFixService {
             booking.totalPaidCached != totalPaid ||
             booking.remainingBalanceCached != remainingBalance ||
             booking.isFullyPaid != isFullyPaid) {
-          await bookingsDao.updateById(
-            booking.id,
+          // ✅ اشتقاق صامت (انظر _fixBookingDatesAndNights).
+          await (db.update(
+            db.bookings,
+          )..where((b) => b.id.equals(booking.id))).write(
             BookingsCompanion(
               totalDueCached: Value(expectedTotal),
               totalPaidCached: Value(totalPaid),
               remainingBalanceCached: Value(remainingBalance),
               isFullyPaid: Value(isFullyPaid),
               updatedAt: Value(Time.nowEpoch()),
-              lastModified: Value(Time.nowEpoch()),
             ),
           );
 
@@ -584,7 +588,7 @@ class RestoreFixService {
                 remainingAmount: Value(remaining),
                 isSettled: Value(isSettled),
                 updatedAt: Value(Time.nowEpoch()),
-                lastModified: Value(Time.nowEpoch()),
+                // بلا lastModified: إعادة حساب مشتقة لا تعديل مستخدم.
               ),
             );
             changes.add(
@@ -658,9 +662,8 @@ class RestoreFixService {
               RoomsCompanion(
                 status: Value(update.status),
                 updatedAt: Value(now),
-                lastModified: Value(now),
+                // حالة مشتقة من الحجوزات — بلا lastModified/رفع.
                 updatedAtIso: Value(isoNow),
-                lastModifiedEpoch: Value(now),
               ),
               where: (tbl) => tbl.id.equals(update.room.id),
             );
@@ -704,12 +707,53 @@ class RestoreFixService {
 
     final int totalRooms = math.max(rooms.length, 1);
 
+    // ✅ أداء + هوية: تحميل واحد بدل استعلام لكل حجز.
+    // - دفعات الغرف مجمعة بمفتاح ملكيتها (UUID الحجز، أو الرقم
+    //   المحلي للصفوف القديمة بلا UUID موثوق — نفس عقد المطابق).
+    // - هوية الليالي القائمة (bookingLocalId|hotelDayKey → localUuid)
+    //   كي تحفظ إعادة البناء localUuid الموجود بدل توليد بديل حتمي
+    //   يكسر أي مرجع خارجي للّيلة.
+    final paymentRows =
+        await (db.select(db.payments)
+              ..where((pay) => pay.deletedAt.isNull())
+              ..where((pay) => pay.isPendingBalance.equals(false))
+              ..where(
+                (pay) =>
+                    pay.revenueType.equals('room') |
+                    pay.revenueType.equals('') |
+                    pay.revenueType.isNull(),
+              ))
+            .get();
+    final paymentsByBookingUuid = <String, List<Payment>>{};
+    final legacyPaymentsByBookingId = <int, List<Payment>>{};
+    for (final payment in paymentRows) {
+      final uuid = BookingPaymentMatcher.normalizeUuid(
+        payment.bookingUuidCache,
+      );
+      if (uuid.isNotEmpty) {
+        paymentsByBookingUuid.putIfAbsent(uuid, () => []).add(payment);
+      } else if (payment.bookingLocalId != null) {
+        legacyPaymentsByBookingId
+            .putIfAbsent(payment.bookingLocalId!, () => [])
+            .add(payment);
+      }
+    }
+    final existingNights = await db.select(db.bookingNights).get();
+    final nightUuidByBookingDay = <String, String>{
+      for (final night in existingNights)
+        if (night.localUuid.isNotEmpty)
+          '${night.bookingLocalId}|${night.hotelDayKey}': night.localUuid,
+    };
+
     return _RebuildContext(
       bookings: bookings,
       rooms: rooms,
       roomsByNumber: roomsByNumber,
       totalRooms: totalRooms,
       restoreMoment: restoreMoment,
+      paymentsByBookingUuid: paymentsByBookingUuid,
+      legacyPaymentsByBookingId: legacyPaymentsByBookingId,
+      nightUuidByBookingDay: nightUuidByBookingDay,
     );
   }
 
@@ -756,6 +800,7 @@ class RestoreFixService {
         room: room,
         restoreMoment: context.restoreMoment,
         ledger: ledger,
+        context: context,
       );
 
       nightRows.addAll(bookingResult.nightRows);
@@ -768,11 +813,7 @@ class RestoreFixService {
     }
 
     if (nightRows.isNotEmpty) {
-      await db.batch((batch) {
-        for (final row in nightRows) {
-          batch.insert(db.bookingNights, row);
-        }
-      });
+      await _insertNightRows(nightRows);
     }
 
     await _processExpenses(context, ledger);
@@ -787,11 +828,68 @@ class RestoreFixService {
     );
   }
 
+  /// إدراج الليالي المعاد بناؤها بصفوف متعددة في عبارة واحدة —
+  /// batch drift صف-بصف كان يكلف ~1.8s لكل 42 ألف ليلة. 40 صفاً ×
+  /// 23 عموداً = 920 متغيراً، دون حد SQLite (999).
+  Future<void> _insertNightRows(List<BookingNightsCompanion> rows) async {
+    const columns =
+        'local_uuid, created_at, updated_at, last_modified, '
+        'created_at_iso, updated_at_iso, created_at_epoch, '
+        'last_modified_epoch, version, origin, booking_local_id, '
+        'booking_uuid_cache, hotel_day_key, night_start, night_end, '
+        'nightly_rate, base_rate, adjustment, final_rate, '
+        'applied_adjustment_uuid, applied_adjustments_json, sequence, '
+        'is_processed_by_auto_fix';
+    const rowPlaceholders = '(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)';
+    const chunkSize = 40;
+    for (var i = 0; i < rows.length; i += chunkSize) {
+      final chunk = rows.sublist(
+        i,
+        i + chunkSize < rows.length ? i + chunkSize : rows.length,
+      );
+      final variables = <Object?>[];
+      for (final row in chunk) {
+        variables.addAll([
+          row.localUuid.value,
+          row.createdAt.value,
+          row.updatedAt.value,
+          row.lastModified.value,
+          row.createdAtIso.value,
+          row.updatedAtIso.value,
+          row.createdAtEpoch.value,
+          row.lastModifiedEpoch.value,
+          row.version.value,
+          row.origin.value,
+          row.bookingLocalId.value,
+          row.bookingUuidCache.value,
+          row.hotelDayKey.value,
+          row.nightStart.value,
+          row.nightEnd.value,
+          row.nightlyRate.value,
+          row.baseRate.value,
+          row.adjustment.value,
+          row.finalRate.value,
+          row.appliedAdjustmentUuid.value,
+          row.appliedAdjustmentsJson.value,
+          row.sequence.value,
+          // ignore: prefer_if_elements_to_conditional_expressions
+          row.isProcessedByAutoFix.value ? 1 : 0,
+        ]);
+      }
+      await db.customStatement(
+        'INSERT INTO booking_nights ($columns) VALUES '
+        '${List.filled(chunk.length, rowPlaceholders).join(',')}',
+        variables,
+      );
+    }
+  }
+
   Future<_BookingProcessingResult> _processBookingForNights({
     required Booking booking,
     required Room room,
     required DateTime restoreMoment,
     required Map<String, _LedgerAccumulator> ledger,
+    required _RebuildContext context,
   }) async {
     final calcService = EnhancedBookingCalculationService(db);
     final calculation = await calcService.calculateForBooking(
@@ -802,11 +900,12 @@ class RestoreFixService {
 
     final List<BookingNightsCompanion> nightRows = [];
     int sequence = 0;
+    // طابع واحد للحجز كله — كان يُولَّد لكل ليلة (آلاف النداءات).
+    final int rowEpoch = Time.nowEpoch();
+    final String rowIso = DateTime.now().toUtc().toIso8601String();
 
     for (final night in breakdown) {
       sequence++;
-      final int rowEpoch = Time.nowEpoch();
-      final String rowIso = DateTime.now().toUtc().toIso8601String();
       final appliedJson = night.appliedAdjustments.isEmpty
           ? null
           : jsonEncode(
@@ -819,10 +918,14 @@ class RestoreFixService {
       nightRows.add(
         BookingNightsCompanion(
           localUuid: Value(
-            IdGen.bookingNightUuid(
-              bookingUuid: booking.localUuid,
-              hotelDayKey: night.hotelDayKey,
-            ),
+            // ✅ حفظ هوية الليلة القائمة لنفس (الحجز، اليوم)؛ الحتمي
+            // فقط لليلة جديدة فعلاً.
+            context.nightUuidByBookingDay['${booking.id}|'
+                    '${night.hotelDayKey}'] ??
+                IdGen.bookingNightUuid(
+                  bookingUuid: booking.localUuid,
+                  hotelDayKey: night.hotelDayKey,
+                ),
           ),
           createdAt: Value(rowEpoch),
           updatedAt: Value(rowEpoch),
@@ -863,27 +966,12 @@ class RestoreFixService {
     final int totalNights = math.max(breakdown.length, 1);
     final double totalDue = calculation.financialSummary.totalDue.toDouble();
 
-    final rawPaymentRows =
-        await (db.select(db.payments)
-              ..where(
-                (p) =>
-                    (p.bookingLocalId.equals(booking.id) |
-                    p.bookingUuidCache.isIn(
-                      BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                    )),
-              )
-              ..where((p) => p.deletedAt.isNull())
-              ..where((p) => p.isPendingBalance.equals(false))
-              ..where(
-                (p) =>
-                    p.revenueType.equals('room') |
-                    p.revenueType.equals('') |
-                    p.revenueType.isNull(),
-              ))
-            .get();
-    final paymentRows = rawPaymentRows.where(
-      (payment) => BookingPaymentMatcher.matches(payment, booking),
-    );
+    final paymentRows = <Payment>[
+      ...?context.paymentsByBookingUuid[BookingPaymentMatcher.normalizeUuid(
+        booking.localUuid,
+      )],
+      ...?context.legacyPaymentsByBookingId[booking.id],
+    ];
     double totalPaid = 0;
     for (final payment in paymentRows) {
       totalPaid += payment.amount;
@@ -937,9 +1025,9 @@ class RestoreFixService {
         hotelDayCheckin: Value(calculation.hotelDayCheckin),
         hotelDayCheckout: Value(calculation.hotelDayCheckout),
         updatedAt: Value(stamp),
-        lastModified: Value(stamp),
+        // ✅ حقول مشتقة فقط — لا lastModified (كان يرتفع ثانية فيبدو
+        // الحجز معدّلاً من المستخدم ويُرفع صدىً لبقية الأجهزة).
         updatedAtIso: Value(stampIso),
-        lastModifiedEpoch: Value(stamp),
       ),
     );
 
@@ -1044,9 +1132,8 @@ class RestoreFixService {
           RoomsCompanion(
             lastOccupiedHotelDay: Value(hotelDayKey),
             updatedAt: Value(stamp),
-            lastModified: Value(stamp),
+            // مشتق — بلا lastModified.
             updatedAtIso: Value(stampIso),
-            lastModifiedEpoch: Value(stamp),
           ),
           where: (tbl) => tbl.id.equals(roomId),
         );
@@ -1425,6 +1512,9 @@ class _RebuildContext {
     required this.roomsByNumber,
     required this.totalRooms,
     required this.restoreMoment,
+    required this.paymentsByBookingUuid,
+    required this.legacyPaymentsByBookingId,
+    required this.nightUuidByBookingDay,
   });
 
   final List<Booking> bookings;
@@ -1432,6 +1522,9 @@ class _RebuildContext {
   final Map<String, Room> roomsByNumber;
   final int totalRooms;
   final DateTime restoreMoment;
+  final Map<String, List<Payment>> paymentsByBookingUuid;
+  final Map<int, List<Payment>> legacyPaymentsByBookingId;
+  final Map<String, String> nightUuidByBookingDay;
 }
 
 class _NightsRebuildResult {

@@ -132,16 +132,22 @@ class AutoOutboxSyncWatcher {
     }
 
     if (_pushing) {
-      dlog('⏭️ AutoSync: push already in progress');
+      dlog('⏭️ AutoSync: push already in progress — retry scheduled');
+      _schedulePush(force: force);
       return;
     }
 
     // ✅ Wave 5: ownership-safe tryAcquire (with token).
     final token = SyncGuard.tryAcquire(label: 'auto_outbox_push');
     if (token == null) {
+      // ✅ لا يضيع الدفع المجدول: كان يعود صامتاً فلا يُرفع المعلّق
+      // حتى تغيير outbox لاحق أو عودة اتصال. إعادة جدولة بنفس نافذة
+      // debounce حتى يتحرر القفل (الصفوف تبقى pending فلا فقد).
       dlog(
-        '⏸️ AutoSync skipped — another sync active (${SyncGuard.activeLabel})',
+        '⏸️ AutoSync deferred — another sync active '
+        '(${SyncGuard.activeLabel}); retry scheduled',
       );
+      _schedulePush(force: force);
       return;
     }
 

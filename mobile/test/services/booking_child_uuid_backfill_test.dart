@@ -84,7 +84,7 @@ void main() {
   Future<List<OutboxData>> outboxFor(String entity) =>
       (db.select(db.outbox)..where((o) => o.entity.equals(entity))).get();
 
-  test('يملأ UUID الحجز للّيالي القديمة ويضعها في طابور الرفع', () async {
+  test('يملأ UUID الحجز للّيالي القديمة دون outbox (ليالي مشتقة)', () async {
     final lastModifiedBefore = (await db.select(db.bookingNights).get())
         .map((n) => n.lastModified)
         .toList();
@@ -97,14 +97,13 @@ void main() {
       everyElement('booking-legacy-001'),
     );
     expect(nights.map((n) => n.lastModified).toList(), lastModifiedBefore);
-    final queued = await outboxFor('booking_nights');
-    expect(queued.map((o) => o.localUuid).toSet(), {
-      'night-2026-01-01',
-      'night-2026-01-02',
-    });
+    // قرار المالك: الليالي مشتقة محلياً على كل جهاز — لا outbox لها
+    // (OutboxDao يرفض booking_nights أصلاً). الختم المحلي يكفي كي
+    // تُحلّ الليلة عند أي إعادة ربط لاحقة.
+    expect(await outboxFor('booking_nights'), isEmpty);
 
     expect(await service.backfillNights(db), 0);
-    expect(await outboxFor('booking_nights'), hasLength(2));
+    expect(await outboxFor('booking_nights'), isEmpty);
   });
 
   test('يعيد رفع الملاحظات مرة واحدة فقط', () async {

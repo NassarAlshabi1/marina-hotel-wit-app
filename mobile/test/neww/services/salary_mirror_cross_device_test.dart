@@ -35,7 +35,16 @@ void main() {
 
   String padded(int n) => n.toString().padLeft(2, '0');
 
-  /// موظف براتب 1000 وتعيين منذ 12 شهراً بالضبط → استحقاق 12000 حتمي.
+  /// ذكرى التعيين (أول الشهر الحالي): 12 شهراً كاملة وتناسب جزئي صفر،
+  /// فيثبت الاستحقاق عند 12000 مهما كان يوم تشغيل الاختبار. تُمرَّر
+  /// now: في كل استدعاء calculateEmployeeEntitlement.
+  DateTime anniversaryNow() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month);
+  }
+
+  /// موظف براتب 1000 وتعيين منذ 12 شهراً بالضبط → عند ذكرى التعيين
+  /// استحقاق 12000 حتمي (بعدها يضيف تناسب الشهر الجزئي حصة أيام).
   Future<int> createEmployee() async {
     final now = DateTime.now();
     final hire = DateTime(now.year - 1, now.month);
@@ -131,7 +140,10 @@ void main() {
           originReason: 'exp_962',
         );
 
-        final ent = await service.calculateEmployeeEntitlement(emp);
+        final ent = await service.calculateEmployeeEntitlement(
+          emp,
+          now: anniversaryNow(),
+        );
         // بدون الإصلاح: السحبة تُعَد مرتين → totalWithdrawals = 10000
         expect(
           ent.totalWithdrawals,
@@ -168,7 +180,10 @@ void main() {
         );
       }
 
-      final ent = await service.calculateEmployeeEntitlement(emp);
+      final ent = await service.calculateEmployeeEntitlement(
+        emp,
+        now: anniversaryNow(),
+      );
       expect(ent.totalWithdrawals, 65000, reason: 'مرة واحدة لكل مرآة');
       expect(ent.netEntitlement, 12000 - 65000);
     });
@@ -199,7 +214,10 @@ void main() {
         originReason: 'exp_1148',
       );
 
-      final ent = await service.calculateEmployeeEntitlement(emp);
+      final ent = await service.calculateEmployeeEntitlement(
+        emp,
+        now: anniversaryNow(),
+      );
       // 25000 (المرآة) + 25000 (اليتيمة) = 50000 — اليتيمة لا تُختلس بالخطأ
       expect(ent.totalWithdrawals, 50000);
       expect(ent.netEntitlement, 12000 - 50000);
@@ -237,7 +255,10 @@ void main() {
               ),
             );
 
-        final ent = await service.calculateEmployeeEntitlement(emp);
+        final ent = await service.calculateEmployeeEntitlement(
+          emp,
+          now: anniversaryNow(),
+        );
         // السلفة (19000) ضمن totalAdvances + السحبة المباشرة (19000) ضمن
         // totalWithdrawals — كلٌّ مرة واحدة، ولا يُختلطان
         expect(ent.totalAdvances, 19000);

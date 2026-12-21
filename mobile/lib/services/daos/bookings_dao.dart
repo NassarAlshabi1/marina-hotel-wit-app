@@ -118,16 +118,22 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
     // عند rollback، ولمنع إطالة مدة الـ transaction.
     // الـ transaction يُنفّذ insert + outbox فقط (atomic)، ثم نُرسل FCM بعدها.
     final id = await db.transaction(() async {
-      final insertedId = await into(bookings).insert(comp);
+      // ✅ insertReturning: الصف الكامل (بالافتراضيات) من نفس
+      // عبارة الإدراج — حمولة outbox بلا SELECT إعادة قراءة.
+      final insertedRow = await into(bookings).insertReturning(comp);
       if (!originIsServer) {
         await _mergeOutbox(
           op: 'create',
           localUuid: uu,
           serverId: comp.serverId.present ? comp.serverId.value : null,
           clientTs: now,
+          payloadOverride: adapters.bookings.toJsonForSource(
+            insertedRow,
+            src: Source.appwrite,
+          ),
         );
       }
-      return insertedId;
+      return insertedRow.id;
     });
 
     // ✅ FCM: إشعار الأجهزة الأخرى بإنشاء حجز جديد (fire-and-forget)
@@ -389,8 +395,11 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
     required int clientTs,
     int? serverId,
     Map<String, dynamic>? basePayload,
+    Map<String, dynamic>? payloadOverride,
   }) async {
-    final payload = await payloadForLocalUuid(localUuid);
+    // ✅ أداء: حمولة جاهزة من صف insertReturning تغني عن إعادة
+    // قراءة الصف الذي أُدخل للتو (SELECT لكل insertOne).
+    final payload = payloadOverride ?? await payloadForLocalUuid(localUuid);
     if (payload == null) {
       return;
     }

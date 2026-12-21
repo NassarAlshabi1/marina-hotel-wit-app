@@ -15,6 +15,7 @@ class IdResolver {
   Map<String, int>? _bookingNormalizedIndex;
   Map<String, int>? _bookingStrippedIndex;
   Map<int, int>? _bookingServerIdIndex;
+  Map<int, String>? _bookingUuidByIdIndex;
 
   /// هل الفهرس مبني حالياً؟ (تشخيص/اختبارات)
   bool get hasBookingIndex => _bookingExactIndex != null;
@@ -32,11 +33,13 @@ class IdResolver {
     final normalized = <String, int>{};
     final stripped = <String, int>{};
     final byServerId = <int, int>{};
+    final uuidById = <int, String>{};
     for (final row in rows) {
       final uuid = row.read(db.bookings.localUuid) ?? '';
       final id = row.read(db.bookings.id)!;
       if (uuid.isEmpty) continue;
       exact[uuid] = id;
+      uuidById[id] = uuid;
       normalized.putIfAbsent(normalizeUuid(uuid), () => id);
       final strip = stripDashes(uuid);
       if (strip.length == 32) {
@@ -51,7 +54,17 @@ class IdResolver {
     _bookingNormalizedIndex = normalized;
     _bookingStrippedIndex = stripped;
     _bookingServerIdIndex = byServerId;
+    _bookingUuidByIdIndex = uuidById;
   }
+
+  /// UUID الحجز من الفهرس (بلا SQL) — null إذا لم يُبنَ الفهرس أو
+  /// لم يحتوِ الـ id. يستخدمه NightsAdapter بدل SELECT لكل ليلة
+  /// للتحقق من تطابق UUID بعد حلّ المرجع.
+  String? bookingUuidForId(int id) => _bookingUuidByIdIndex?[id];
+
+  /// هل فهرس الحجوزات مبني ويحتوي هذا الـ id؟
+  bool bookingIndexContainsId(int id) =>
+      _bookingUuidByIdIndex?.containsKey(id) ?? false;
 
   /// يمسح الفهرس (يُستدعى في finally بعد انتهاء الدفعة — يحرر الذاكرة).
   void clearBookingIndex() {
@@ -59,6 +72,7 @@ class IdResolver {
     _bookingNormalizedIndex = null;
     _bookingStrippedIndex = null;
     _bookingServerIdIndex = null;
+    _bookingUuidByIdIndex = null;
   }
 
   final AppDatabase db;
@@ -108,9 +122,13 @@ class IdResolver {
       }
       // localId من جهاز بعيد ممنوع (نفس قرار المسار الأصلي أدناه).
       if (localId != null && !fromRemote) {
-        if (_bookingExactIndex!.values.contains(localId)) return localId;
+        if (bookingIndexContainsId(localId)) return localId;
       }
-      return null;
+      // ✅ إخفاق الفهرس لا يعني الغياب: الفهرس لقطة من بداية الدفعة،
+      // وحجز أُدخل أثناءها (أو عبر مسار آخر) لن يظهر فيه. نرجع لمسار
+      // SQL الأصلي عند الإخفاق فقط — الإصابات (الحالة الغالبة في
+      // سحب الليالي) تبقى O(1) بلا استعلام، والسلوك مطابق تماماً
+      // لما قبل الفهرس عند الغياب الحقيقي أو الإدخال المتزامن.
     }
 
     if (uuid != null && uuid.isNotEmpty) {

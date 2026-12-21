@@ -4237,15 +4237,19 @@ mixin CloudflareLegacyDocumentSync {
     // ── المرحلة 5: إشعارات مجمّعة (كتابة disk واحدة) ──────────────────────
     if (appliedNotifications.isNotEmpty) {
       try {
-        for (final n in appliedNotifications) {
-          await RemoteChangeNotificationService.instance.onRemoteRecordApplied(
-            entity: n.entity,
-            localUuid: n.localUuid,
-            remoteDeviceId: n.remoteDeviceId,
-            currentDeviceId: n.currentDeviceId,
-            lastModified: n.lastModified,
-          );
-        }
+        // ✅ دفعة واحدة: dedup/عدّ بكتابة prefs واحدة بدل حلقة
+        // لكل ليلة (آلاف كتابات SharedPreferences في السحب الأول).
+        await RemoteChangeNotificationService.instance
+            .onRemoteRecordsAppliedBatch([
+              for (final n in appliedNotifications)
+                RemoteRecordApplied(
+                  entity: n.entity,
+                  localUuid: n.localUuid,
+                  remoteDeviceId: n.remoteDeviceId,
+                  currentDeviceId: n.currentDeviceId,
+                  lastModified: n.lastModified,
+                ),
+            ]);
       } catch (e) {
         _logger.warning(
           '⚠️ batched remote change notification failed (non-critical): $e',

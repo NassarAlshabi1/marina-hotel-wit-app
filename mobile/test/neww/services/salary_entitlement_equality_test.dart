@@ -42,7 +42,8 @@ void main() {
   String padded(int n) => n.toString().padLeft(2, '0');
 
   /// موظف براتب 1000 وتعيين منذ 12 شهراً بالضبط (اليوم 1 من الشهر)
-  /// → إجمالي الاستحقاق = 12 × 1000 = 12000 بشكل حتمي.
+  /// → عند ذكرى التعيين إجمالي الاستحقاق = 12 × 1000 = 12000 حتمياً
+  /// (بعد الذكرى يضيف تناسب الشهر الجزئي الجاري حصة أيام منقضية).
   Future<int> createEmployee() async {
     final now = DateTime.now();
     final hire = DateTime(now.year - 1, now.month);
@@ -135,6 +136,19 @@ void main() {
     return '${now.year}-${padded(now.month)}-${padded(now.day)}';
   }
 
+  /// ذكرى التعيين (أول الشهر الحالي): 12 شهراً كاملة وتناسب جزئي صفر،
+  /// فيثبت الاستحقاق عند 12000 مهما كان يوم تشغيل الاختبار. تُمرَّر
+  /// now: في كل استدعاء calculateEmployeeEntitlement.
+  DateTime anniversaryNow() {
+    final now = DateTime.now();
+    return DateTime(now.year, now.month);
+  }
+
+  String anniversaryDate() {
+    final a = anniversaryNow();
+    return '${a.year}-${padded(a.month)}-01';
+  }
+
   // ═══════════════════════════════════════════════════════════════════════
   // الاختبارات
   // ═══════════════════════════════════════════════════════════════════════
@@ -147,10 +161,9 @@ void main() {
       )..where((e) => e.id.equals(empId))).getSingle();
 
       // عند ذكرى الشهر بالضبط: 12 شهراً وتناسب جزئي صفر.
-      final now = DateTime.now();
       final ent = await service.calculateEmployeeEntitlement(
         emp,
-        now: DateTime(now.year, now.month),
+        now: anniversaryNow(),
       );
       expect(ent.totalEntitlement, 12000);
       expect(ent.totalWithdrawals, 0);
@@ -166,13 +179,17 @@ void main() {
         )..where((e) => e.id.equals(empId))).getSingle();
 
         // سحب مباشر من شاشة الموظفين: salary_withdrawals فقط
+        // (بتاريخ الذكرى حتى لا يكون مستقبلياً نسبةً إلى now المثبّت)
         await createDirectWithdrawal(
           employeeId: empId,
           amount: 4000,
-          date: today(),
+          date: anniversaryDate(),
         );
 
-        final ent = await service.calculateEmployeeEntitlement(emp);
+        final ent = await service.calculateEmployeeEntitlement(
+          emp,
+          now: anniversaryNow(),
+        );
         expect(ent.totalWithdrawals, 4000);
         expect(
           ent.netEntitlement,
@@ -203,7 +220,10 @@ void main() {
         );
         await linkWithdrawalToExpense(swId, expenseId);
 
-        final ent = await service.calculateEmployeeEntitlement(emp);
+        final ent = await service.calculateEmployeeEntitlement(
+          emp,
+          now: anniversaryNow(),
+        );
         expect(ent.totalWithdrawals, 2500); // ليس 5000
         expect(ent.netEntitlement, 9500);
       },
@@ -230,7 +250,10 @@ void main() {
           withdrawalType: null,
         );
 
-        final ent = await service.calculateEmployeeEntitlement(emp);
+        final ent = await service.calculateEmployeeEntitlement(
+          emp,
+          now: anniversaryNow(),
+        );
         expect(ent.totalWithdrawals, 1500); // ليس 3000
       },
     );
@@ -267,7 +290,10 @@ void main() {
           description: 'قسط سلفة #$advanceExpId (1/3)',
         );
 
-        final ent = await service.calculateEmployeeEntitlement(emp);
+        final ent = await service.calculateEmployeeEntitlement(
+          emp,
+          now: anniversaryNow(),
+        );
         expect(ent.totalAdvances, 1000);
         expect(ent.installmentsPaid, 300);
         expect(ent.totalDeductions, 0);
@@ -303,7 +329,10 @@ void main() {
         // خصم غياب آخر
         await createExpense(employeeId: empId, type: 'غياب', amount: 200);
 
-        final ent = await service.calculateEmployeeEntitlement(emp);
+        final ent = await service.calculateEmployeeEntitlement(
+          emp,
+          now: anniversaryNow(),
+        );
         expect(ent.totalDeductions, 700);
         expect(ent.totalWithdrawals, 0); // المراية السالبة ليست نقداً
         expect(ent.netEntitlement, 11300); // 12000 - 700
@@ -332,7 +361,12 @@ void main() {
 
       final cycle = await service.calculateCurrentCycle(emp);
       expect(cycle.totalWithdrawals, 300); // القديم خارج الدورة الحالية
-      expect(cycle.availableToWithdraw, 700); // 1000 - 300
+      // الترحيل موقّع بقصد (SalaryCycleCalculator): 12 دورة مكتملة بلا
+      // سحب — القديم 2020 قبل التعيين فخارج كل الدورات — فائضها
+      // 12×1000 يرحل سالباً ويزيد المتاح، فلا يختفي حق الموظف:
+      // المتاح = 12000 فائض مرحّل + 1000 راتب الدورة − 300 سحبها.
+      expect(cycle.carriedOverFromPrevious, -12000);
+      expect(cycle.availableToWithdraw, 12700);
     });
   });
 

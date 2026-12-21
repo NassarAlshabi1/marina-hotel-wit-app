@@ -92,23 +92,29 @@ void main() {
   }
 
   test(
-    'status and planned checkout never stop accrual without actualCheckout',
+    'completed stay stops at planned checkout; active accrues to now; '
+    'computed days match the night engine',
     () async {
+      // عقد المحرك الموحد (_resolveDateRange، مطابقة 2026-11-29):
+      // مكتمل بلا مغادرة فعلية يقف عند المخططة، والنشط يحاسب حتى
+      // اللحظة. كان مسار العرض يحاسب المكتمل إلى الأبد (4 ليالٍ)
+      // بينما المحرك يقف عند المخططة (ليلتان) — الآن يتطابقان.
       final booking = await createBooking(
         roomNumber: '101',
         status: 'مكتمل',
       );
       final fixedNow = now.add(const Duration(hours: 2));
       final service = BookingComputedStreamService(db, clock: () => fixedNow);
+      final planned = DateTime.parse(booking.checkoutDate!);
 
       final computed = await service.buildBookingWithPayments(booking.id);
       expect(computed, isNotNull);
-      expect(computed!.computedCheckOut, fixedNow);
+      expect(computed!.computedCheckOut, planned);
       expect(
         computed.days,
         Time.nightsWithCutoff(
           DateTime.parse(booking.checkinDate),
-          checkout: fixedNow,
+          checkout: planned,
         ),
       );
 
@@ -116,6 +122,21 @@ void main() {
         db,
       ).calculateNightlyBreakdown(booking, now: fixedNow);
       expect(breakdown.length, computed.days);
+
+      // النشط بلا مغادرة فعلية يستمر في الاحتساب حتى اللحظة.
+      final active = await createBooking(
+        roomNumber: '102',
+        status: 'نشط',
+      );
+      final activeComputed = await service.buildBookingWithPayments(active.id);
+      expect(activeComputed!.computedCheckOut, fixedNow);
+      expect(
+        activeComputed.days,
+        Time.nightsWithCutoff(
+          DateTime.parse(active.checkinDate),
+          checkout: fixedNow,
+        ),
+      );
     },
   );
 

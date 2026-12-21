@@ -4,7 +4,6 @@ import 'package:drift/drift.dart' as d;
 
 import '../utils/booking_payment_matcher.dart';
 import '../utils/status_utils.dart';
-import '../utils/time.dart';
 import 'hotel_time_engine.dart';
 import 'local_db.dart';
 
@@ -214,10 +213,19 @@ class BookingComputedStreamService {
     final isActive =
         actualCheckOut == null && StatusUtils.isBookingActive(booking);
 
-    final effectiveCheckOut = Time.effectiveStayEnd(
-      actualCheckout: actualCheckOut,
-      now: now,
-    );
+    // ✅ نفس عقد المحرك الموحد (_resolveDateRange): مغادرة فعلية
+    // مسجلة توقف الاحتساب، النشط يحاسب حتى اللحظة، وغير النشط
+    // (مكتمل/ملغى) يقف عند المغادرة المخططة إن كانت في الماضي.
+    // كان effectiveStayEnd يحاسب المكتمل بلا مغادرة فعلية إلى الأبد
+    // فيختلف عدد الأيام والمستحق هنا عن محرك الليالي (4 مقابل 2).
+    final plannedCheckOut = _parseDate(booking.checkoutDate);
+    final effectiveCheckOut = actualCheckOut != null
+        ? (actualCheckOut.isBefore(now) ? actualCheckOut : now)
+        : isActive
+        ? now
+        : (plannedCheckOut != null && plannedCheckOut.isBefore(now)
+              ? plannedCheckOut
+              : now);
 
     final days = HotelTimeEngine.calculateDays(
       checkIn,
@@ -326,10 +334,19 @@ class BookingComputedStreamService {
     final isActive =
         actualCheckOut == null && StatusUtils.isBookingActive(booking);
 
-    final effectiveCheckOut = Time.effectiveStayEnd(
-      actualCheckout: actualCheckOut,
-      now: now,
-    );
+    // ✅ نفس عقد المحرك الموحد (_resolveDateRange): مغادرة فعلية
+    // مسجلة توقف الاحتساب، النشط يحاسب حتى اللحظة، وغير النشط
+    // (مكتمل/ملغى) يقف عند المغادرة المخططة إن كانت في الماضي.
+    // كان effectiveStayEnd يحاسب المكتمل بلا مغادرة فعلية إلى الأبد
+    // فيختلف عدد الأيام والمستحق هنا عن محرك الليالي (4 مقابل 2).
+    final plannedCheckOut = _parseDate(booking.checkoutDate);
+    final effectiveCheckOut = actualCheckOut != null
+        ? (actualCheckOut.isBefore(now) ? actualCheckOut : now)
+        : isActive
+        ? now
+        : (plannedCheckOut != null && plannedCheckOut.isBefore(now)
+              ? plannedCheckOut
+              : now);
 
     final days = HotelTimeEngine.calculateDays(
       checkIn,

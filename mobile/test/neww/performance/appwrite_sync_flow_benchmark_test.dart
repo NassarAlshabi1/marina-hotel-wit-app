@@ -80,6 +80,43 @@ void main() {
     await db.close();
   });
 
+  // ✅ منهجية قياس حتمية: إحماء JIT على قاعدة مؤقتة قبل أي قياس.
+  // flutter test يعمل بـ JIT، فأول استدعاء لمسار drift/outbox يدفع
+  // كلفة ترجمة لا وجود لها في الإنتاج (AOT). بلا إحماء يقيس الاختبار
+  // حرارة المترجم لا سرعة الكود، ويتقلب مع حمل CI. العتبات لم تتغير.
+  setUpAll(() async {
+    final warmDb = AppDatabase.forTesting(NativeDatabase.memory());
+    final warmOutbox = OutboxDao(warmDb);
+    final warmRooms = RoomsDao(warmDb, warmOutbox);
+    final warmBookings = BookingsDao(warmDb, warmOutbox);
+    await warmRooms.insertOne(
+      const RoomsCompanion(
+        roomNumber: d.Value('100'),
+        type: d.Value('عادية'),
+        price: d.Value(100.0),
+        status: d.Value('شاغرة'),
+        localUuid: d.Value('warmup-room'),
+      ),
+    );
+    await warmDb.transaction(() async {
+      for (var i = 0; i < 30; i++) {
+        await warmBookings.insertOne(
+          BookingsCompanion(
+            roomNumber: const d.Value('100'),
+            guestName: d.Value('Warmup $i'),
+            guestPhone: const d.Value('050'),
+            guestNationality: const d.Value('يمني'),
+            checkinDate: d.Value(DateTime.now().toIso8601String()),
+            status: const d.Value('نشط'),
+            localUuid: d.Value('warmup-booking-$i'),
+          ),
+          originIsServer: true,
+        );
+      }
+    });
+    await warmDb.close();
+  });
+
   // ═══════════════════════════════════════════════════════════════════════════
   //  1. Push Flow — محاكاة رفع 100 سجل
   // ═══════════════════════════════════════════════════════════════════════════
@@ -155,6 +192,9 @@ void main() {
       phase1.stop();
 
       // Phase 2: insertOne × 100 في transaction
+      // ✅ originIsServer: محاكاة تطبيق سجلات بعيدة مسحوبة — بلا
+      // outbox/FCM كما يفعل مسار pull الفعلي؛ بدونه كان القياس
+      // يقيس إنشاءً محلياً (outbox merge لكل سجل) لا سحباً.
       final phase2 = Stopwatch()..start();
       await db.transaction(() async {
         for (var i = 0; i < 100; i++) {
@@ -168,6 +208,7 @@ void main() {
               status: const d.Value('نشط'),
               localUuid: d.Value('pull-uuid-$i'),
             ),
+            originIsServer: true,
           );
         }
       });
@@ -233,6 +274,7 @@ void main() {
               status: const d.Value('نشط'),
               localUuid: d.Value('cycle-pull-$i'),
             ),
+            originIsServer: true,
           );
         }
       });
@@ -358,6 +400,7 @@ void main() {
               status: const d.Value('نشط'),
               localUuid: d.Value('latency-pull-$i'),
             ),
+            originIsServer: true,
           );
         }
       });

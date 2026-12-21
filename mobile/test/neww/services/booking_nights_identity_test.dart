@@ -141,7 +141,7 @@ void main() {
   });
 
   test(
-    '③ تقصير الإقامة ⇒ حذف ناعم + قبر مُزامَن في outbox (لا حذف جذري)',
+    '③ تقصير الإقامة ⇒ حذف ناعم محلي بلا outbox (ليالي مشتقة)',
     () async {
       final id = await seedActiveBooking();
       final now = day(0, 10);
@@ -175,20 +175,16 @@ void main() {
         containsAll(before.skip(2).map((n) => n.localUuid).toList()),
       );
 
-      // قبر مُزامَن: outbox يحمل op=delete لكل ليلة مدفونة
-      final tombstones =
-          await (db.select(db.outbox)
-                ..where((o) => o.entity.equals('booking_nights'))
-                ..where((o) => o.op.equals('delete')))
-              .get();
+      // قرار المالك: الليالي مشتقة بلا outbox — الحذف الناعم محلي،
+      // وكل جهاز يعيد اشتقاق لياليه من الحجز نفسه فيتقارب بلا قبور
+      // مُزامَنة. لا صفوف booking_nights في outbox إطلاقاً.
+      final tombstones = await (db.select(
+        db.outbox,
+      )..where((o) => o.entity.equals('booking_nights'))).get();
       expect(
-        tombstones.length,
-        2,
-        reason: 'آلية tombstone القائمة (Wave 5) تتسلم القبور',
-      );
-      expect(
-        tombstones.map((o) => o.localUuid).toList(),
-        containsAll(buried.map((n) => n.localUuid).toList()),
+        tombstones,
+        isEmpty,
+        reason: 'ليالي مشتقة: لا tombstone في outbox',
       );
     },
   );

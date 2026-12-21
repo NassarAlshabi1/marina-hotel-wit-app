@@ -44,6 +44,8 @@ void main() {
         voidReason: 'تصحيح إدخال مكرر',
         voidedBy: 'manager-1',
         approvedBy: 'owner-1',
+        // الإلغاء لليوم الفندقي الحالي فقط — لحظة داخل يوم الدفعة نفسه.
+        now: DateTime(2026, 8, 13, 15),
       );
 
       expect(completed, isTrue);
@@ -111,6 +113,8 @@ void main() {
         paymentUuid: 'legacy-payment-void-uuid',
         voidReason: 'اختبار اليوم الفندقي',
         voidedBy: 'manager-1',
+        // 14:00:59 ما زالت داخل اليوم الفندقي 2026-08-13.
+        now: DateTime(2026, 8, 14, 14, 0, 59),
       );
 
       expect(completed, isTrue);
@@ -125,7 +129,7 @@ void main() {
   );
 
   test(
-    'rejects fractional amount instead of silently rounding the void',
+    'legacy fractional amount is truncated to whole riyals in the void',
     () async {
       await database
           .into(database.payments)
@@ -143,19 +147,27 @@ void main() {
             ),
           );
 
+      // مبالغ صحيحة بلا كسور: 12.5 تُقطع نحو الصفر إلى 12 في سجل
+      // الإلغاء ولا تمنع الإلغاء (قرار المالك: لصق 100.5 يعطي 100).
       expect(
         await service.voidPayment(
           paymentUuid: 'fractional-payment-void-uuid',
           voidReason: 'precision guard',
           voidedBy: 'manager-1',
+          now: DateTime(2026, 8, 13, 15),
         ),
-        isFalse,
+        isTrue,
       );
-      expect(await database.select(database.paymentVoids).get(), isEmpty);
-      expect(await database.select(database.auditLogs).get(), isEmpty);
+      final voidRecord =
+          (await database.select(database.paymentVoids).get()).single;
+      expect(voidRecord.voidedAmount, 12);
+      expect(
+        (await database.select(database.auditLogs).get()).single.amountImpact,
+        12,
+      );
       expect(
         (await database.select(database.payments).get()).single.isVoided,
-        isFalse,
+        isTrue,
       );
     },
   );

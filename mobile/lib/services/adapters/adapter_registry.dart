@@ -27,84 +27,90 @@ import 'shift_notes_adapter.dart';
 /// ✅ Singleton AdapterRegistry - يضمن وجود instance واحد فقط
 /// يُستخدم عبر Provider في repository_providers.dart
 class AdapterRegistry {
-  AdapterRegistry._(this.db)
-    : resolver = IdResolver(db),
-      bookings = BaseRepository<Booking, BookingsCompanion>(
+  // ✅ أداء/صحة: Resolver واحد مشترك بين السجل وكل الـ adapters.
+  // سابقاً كان لكل adapter نسخة IdResolver خاصة، ففهرس الحجوزات
+  // (buildBookingIndex على resolver السجل) لم يصل أبداً إلى
+  // NightsAdapter — وبقي resolveBooking يستعلم SQL لكل ليلة
+  // (N+1: ‏14280 SELECT لسحب 7000 ليلة بدل ~280).
+  AdapterRegistry._(AppDatabase db) : this._withResolver(db, IdResolver(db));
+
+  AdapterRegistry._withResolver(this.db, this.resolver)
+    : bookings = BaseRepository<Booking, BookingsCompanion>(
         db: db,
         table: db.bookings,
-        adapter: BookingsAdapter(IdResolver(db)),
+        adapter: BookingsAdapter(resolver),
       ),
       payments = BaseRepository<Payment, PaymentsCompanion>(
         db: db,
         table: db.payments,
-        adapter: PaymentsAdapter(IdResolver(db)),
+        adapter: PaymentsAdapter(resolver),
       ),
       expenses = BaseRepository<Expense, ExpensesCompanion>(
         db: db,
         table: db.expenses,
-        adapter: ExpensesAdapter(IdResolver(db)),
+        adapter: ExpensesAdapter(resolver),
       ),
       debts = BaseRepository<Debt, DebtsCompanion>(
         db: db,
         table: db.debts,
-        adapter: DebtsAdapter(IdResolver(db)),
+        adapter: DebtsAdapter(resolver),
       ),
       rooms = BaseRepository<Room, RoomsCompanion>(
         db: db,
         table: db.rooms,
-        adapter: RoomsAdapter(IdResolver(db)),
+        adapter: RoomsAdapter(resolver),
       ),
       nights = BaseRepository<BookingNight, BookingNightsCompanion>(
         db: db,
         table: db.bookingNights,
-        adapter: NightsAdapter(IdResolver(db)),
+        adapter: NightsAdapter(resolver),
       ),
       employees = BaseRepository<Employee, EmployeesCompanion>(
         db: db,
         table: db.employees,
-        adapter: EmployeesAdapter(IdResolver(db)),
+        adapter: EmployeesAdapter(resolver),
       ),
       salaryCycles = BaseRepository<SalaryCycle, SalaryCyclesCompanion>(
         db: db,
         table: db.salaryCycles,
-        adapter: SalaryCyclesAdapter(IdResolver(db)),
+        adapter: SalaryCyclesAdapter(resolver),
       ),
       salaryPayments = BaseRepository<SalaryPayment, SalaryPaymentsCompanion>(
         db: db,
         table: db.salaryPayments,
-        adapter: SalaryPaymentsAdapter(IdResolver(db)),
+        adapter: SalaryPaymentsAdapter(resolver),
       ),
       bookingNotes = BaseRepository<BookingNote, BookingNotesCompanion>(
         db: db,
         table: db.bookingNotes,
-        adapter: BookingNotesAdapter(IdResolver(db)),
+        adapter: BookingNotesAdapter(resolver),
       ),
       cashTransactions =
           BaseRepository<CashTransaction, CashTransactionsCompanion>(
             db: db,
             table: db.cashTransactions,
-            adapter: CashTransactionsAdapter(IdResolver(db)),
+            adapter: CashTransactionsAdapter(resolver),
           ),
       shiftNotes = BaseRepository<ShiftNote, ShiftNotesCompanion>(
         db: db,
         table: db.shiftNotes,
-        adapter: ShiftNotesAdapter(IdResolver(db)),
+        adapter: ShiftNotesAdapter(resolver),
       ),
       priceAdjustments =
           BaseRepository<PriceAdjustment, PriceAdjustmentsCompanion>(
             db: db,
             table: db.priceAdjustments,
-            adapter: PriceAdjustmentsAdapter(IdResolver(db)),
+            adapter: PriceAdjustmentsAdapter(resolver),
           ),
       auditLogs = BaseRepository<AuditLog, AuditLogsCompanion>(
         db: db,
         table: db.auditLogs,
-        adapter: AuditLogsAdapter(IdResolver(db)),
+        adapter: AuditLogsAdapter(resolver),
       ),
       paymentVoids = BaseRepository<PaymentVoid, PaymentVoidsCompanion>(
         db: db,
         table: db.paymentVoids,
-        adapter: PaymentVoidsAdapter(IdResolver(db)),
+        adapter: PaymentVoidsAdapter(resolver),
       ),
       bookingPriceAdjustments =
           BaseRepository<
@@ -113,35 +119,35 @@ class AdapterRegistry {
           >(
             db: db,
             table: db.bookingPriceAdjustments,
-            adapter: BookingPriceAdjustmentsAdapter(IdResolver(db)),
+            adapter: BookingPriceAdjustmentsAdapter(resolver),
           ),
       guestInfos = BaseRepository<GuestInfo, GuestInfosCompanion>(
         db: db,
         table: db.guestInfos,
-        adapter: GuestInfosAdapter(IdResolver(db)),
+        adapter: GuestInfosAdapter(resolver),
       ),
       salaryWithdrawals =
           BaseRepository<SalaryWithdrawal, SalaryWithdrawalsCompanion>(
             db: db,
             table: db.salaryWithdrawals,
-            adapter: SalaryWithdrawalsAdapter(IdResolver(db)),
+            adapter: SalaryWithdrawalsAdapter(resolver),
           ),
       salaryCarryOverLogs =
           BaseRepository<SalaryCarryOverLog, SalaryCarryOverLogsCompanion>(
             db: db,
             table: db.salaryCarryOverLogs,
-            adapter: SalaryCarryOverLogsAdapter(IdResolver(db)),
+            adapter: SalaryCarryOverLogsAdapter(resolver),
           ),
       inventoryItems = BaseRepository<InventoryItem, InventoryItemsCompanion>(
         db: db,
         table: db.inventoryItems,
-        adapter: InventoryItemsAdapter(IdResolver(db)),
+        adapter: InventoryItemsAdapter(resolver),
       ),
       inventoryTransactions =
           BaseRepository<InventoryTransaction, InventoryTransactionsCompanion>(
             db: db,
             table: db.inventoryTransactions,
-            adapter: InventoryTransactionsAdapter(IdResolver(db)),
+            adapter: InventoryTransactionsAdapter(resolver),
           );
 
   static AdapterRegistry? _instance;

@@ -34,8 +34,11 @@ const _runRemoteSync = bool.fromEnvironment(
   'RUN_CLOUDFLARE_SYNC_STRESS',
 );
 
-String _isoForCycle(int cycle) =>
-    DateTime.utc(2026, 8, 20, 10, cycle).toIso8601String();
+// ✅ تاريخ اليوم الفعلي لا تاريخ ثابت في الماضي: إلغاء الدفعة
+// (paymentsRepository.delete) مسموح لليوم الفندقي الحالي فقط بقرار
+// المالك، فتاريخ ثابت قديم يجعل delete يعيد 0 دائماً ويفشل
+// الاختبار وظيفياً لا أدائياً كلما تقدم التقويم عنه.
+String _isoForCycle(int cycle) => DateTime.now().toIso8601String();
 
 void main() {
   test('five CRUD + Outbox/Appwrite sync cycles remain bounded', () async {

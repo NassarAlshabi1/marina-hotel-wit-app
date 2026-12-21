@@ -17,17 +17,36 @@ class PdfUtils {
   /// الخطان من نسخة Google Noto الرسمية (full — تشمل الحروف اللاتينية
   /// والأرقام) لضمان عرض النصوص العربية والأرقام والبريد الإلكتروني
   /// داخل التقارير دون مربعات فارغة.
+  /// ✅ تخزين مؤقت لبيانات الخطين: كل تقرير كان يعيد تحميل ~600KB
+  /// من الأصول. نخزّن الـ Future نفسه (طلبات متزامنة تتشارك تحميلاً
+  /// واحداً) ونبني pw.Font جديداً لكل استدعاء — Font يحمل حالة
+  /// مرتبطة بالمستند (_pdfFont) فلا يُشارك بين مستندات متزامنة.
+  /// عند الفشل يُمسح التخزين لتتاح إعادة المحاولة.
+  static Future<(ByteData, ByteData)>? _fontDataFuture;
+
   static Future<ArabicPdfFonts> loadArabicFonts() async {
-    final baseData = await rootBundle.load(
-      'assets/fonts/NotoNaskhArabic-Regular.ttf',
-    );
-    final boldData = await rootBundle.load(
-      'assets/fonts/NotoNaskhArabic-Bold.ttf',
-    );
+    final (baseData, boldData) = await _loadFontData();
     return ArabicPdfFonts(
       base: pw.Font.ttf(baseData),
       bold: pw.Font.ttf(boldData),
     );
+  }
+
+  static Future<(ByteData, ByteData)> _loadFontData() async {
+    try {
+      return await (_fontDataFuture ??= () async {
+        final regular = await rootBundle.load(
+          'assets/fonts/NotoNaskhArabic-Regular.ttf',
+        );
+        final bold = await rootBundle.load(
+          'assets/fonts/NotoNaskhArabic-Bold.ttf',
+        );
+        return (regular, bold);
+      }());
+    } catch (_) {
+      _fontDataFuture = null;
+      rethrow;
+    }
   }
 
   static Future<pw.ImageProvider?> loadLogoImage() async {

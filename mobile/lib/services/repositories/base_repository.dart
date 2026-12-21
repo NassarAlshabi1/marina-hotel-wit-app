@@ -99,6 +99,7 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
       return -1; // إشارة إلى أن السجل تم تخطيه
     }
 
+    await _remapBookingNightIdentity(json, refs.bookingLocalId);
     final comp = adapter.fromJson(json, src: src, refs: refs);
     final targets = await _resolveConflictTargets();
     Object? lastError;
@@ -154,6 +155,41 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
       'upsertFromJson exhausted all conflict targets for ${table.actualTableName} — '
       'refusing silent overwrite via insertOnConflictUpdate',
     );
+  }
+
+  /// ✅ ليلة واردة بمعرّف بديل لنفس (الحجز، اليوم الفندقي): الهوية
+  /// المحلية المستقرة تفوز. بدون هذا يصطدم الإدراج بقيد
+  /// UNIQUE(booking_local_id, hotel_day_key) لأن هدف التعارض الوحيد
+  /// هو local_uuid البديل غير الموجود محلياً — فيفشل السحب كله بدل
+  /// تحديث الصف القائم. نعيد كتابة هوية الوارد إلى هوية الصف القائم
+  /// فيمرّ عبر ON CONFLICT(local_uuid) تحديثاً في المكان.
+  Future<void> _remapBookingNightIdentity(
+    Map<String, dynamic> json,
+    int? bookingLocalId,
+  ) async {
+    if (table.actualTableName != 'booking_nights' || bookingLocalId == null) {
+      return;
+    }
+    final hotelDayKey = (json['hotelDayKey'] ?? json['hotel_day_key'])
+        ?.toString();
+    if (hotelDayKey == null || hotelDayKey.isEmpty) return;
+    final existing = await db
+        .customSelect(
+          'SELECT id, local_uuid FROM booking_nights '
+          'WHERE booking_local_id = ? AND hotel_day_key = ? LIMIT 1',
+          variables: [
+            Variable.withInt(bookingLocalId),
+            Variable.withString(hotelDayKey),
+          ],
+          readsFrom: {table},
+        )
+        .getSingleOrNull();
+    if (existing == null) return;
+    final existingUuid = existing.data['local_uuid'] as String?;
+    if (existingUuid == null || existingUuid.isEmpty) return;
+    json['localUuid'] = existingUuid;
+    json['local_uuid'] = existingUuid;
+    json['id'] = existing.data['id'];
   }
 
   Map<String, dynamic> toJsonForSource(D row, {required Source src}) {
@@ -428,6 +464,7 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
           continue;
         }
 
+        await _remapBookingNightIdentity(jsonCopy, refs.bookingLocalId);
         final comp = adapter.fromJson(jsonCopy, src: src, refs: refs);
         companions.add(comp);
       } catch (e, st) {

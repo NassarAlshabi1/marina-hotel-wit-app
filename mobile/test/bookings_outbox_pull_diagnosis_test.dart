@@ -27,8 +27,10 @@
 //  outbox رغم ذلك عند تحقق: حجز «مؤقت» نشط + الوقت بعد 14:01.
 //
 //  السيناريوهات المُثبتة:
-//   T6 سحب دلتا يحمل حجزاً «مؤقتاً» قبل 14:01: صفر outbox والليالي
-//      تُبنى — السحب نفسه نظيف.
+//   T6 سحب دلتا يحمل حجزاً «مؤقتاً» عبر السحب الحقيقي: الحالة وعدّاد
+//      outbox يطابقان موضع ساعة الفندق (Asia/Aden) من حدّ 14:01
+//      (قبل الحدّ: مؤقت/صفر — السحب نفسه نظيف؛ بعده: محجوزة/واحد
+//      من ترقية W3) والليالي تُبنى في الحالين.
 //   T7 نفس استدعاء السحب (refreshAllActiveBookings، enqueueOutbox:false)
 //      مع now بعد 14:01: يظهر سجل outbox واحد bookings/update —
 //      التثبيت المحلي للحجز المؤقت (ترقية حالة حقيقية تُبث للأجهزة).
@@ -249,20 +251,31 @@ void main() {
 
   group('تشخيص outbox الخاص بـ bookings حول سحب الدلتا', () {
     test(
-      'T6: سحب حجز «مؤقت» قبل حدّ 14:01 → صفر outbox والليالي تُبنى',
+      'T6: سحب حجز «مؤقت» → الحالة/outbox يطابقان ساعة الفندق من '
+      'حدّ 14:01 والليالي تُبنى',
       () async {
         worker.seedServerBooking('bk-pull-001', 'مؤقت', 1750000100);
         await seedLocalRoom('101'); // الأب قبل الابن — ترتيب السحب الإنتاجي
         final manager = await makeManager();
 
-        // لقطة الساعة قبل السحب: المدير يستدعي المشتق بعد السحب بساعة
-        // الحائط الحقيقية (refreshAllActiveBookings بلا now) — فسلوك
-        // الترقية W3 يتحدد بساعة التشغيل نفسها، ولذلك يفرع توقع الحالة
-        // والعدّاد معاً على هذه اللقطة (كان السطران متناقضين سابقاً:
-        // العدّاد يتفرع والحالة لا — فانفجر الاختبار بعد 14:01).
-        final afterCutoff = HotelTimeEngine.isAfterCutoff(DateTime.now());
+        // لقطة ساعة الفندق قبل السحب: المدير يستدعي المشتق بعد السحب
+        // بلا now، فيلتقط refreshAllActiveBookings لحظته من
+        // HotelTimeEngine.calculationMoment() = HotelTimezone.now()
+        // (Asia/Aden) — فسلوك الترقية W3 يتحدد بساعة الفندق لا بساعة
+        // الجهاز. ⚠️ لا تستبدل هذا بـ isAfterCutoff(DateTime.now()):
+        // القيمة المحلية غير UTC تُعامل كساعة حائط فندقية كما هي،
+        // فعلى جهاز/VM بتوقيت UTC الساعة 21:xx مساءً (= 00:xx في عدن،
+        // قبل الحدّ) كان التوقع «محجوزة» بينما الإنتاج يبقي «مؤقت».
+        // isNowAfterCutoff يقرأ المصدر نفسه الذي يقرأه الإنتاج.
+        final afterCutoffBefore = HotelTimeEngine.isNowAfterCutoff();
 
         await manager.sync(push: false); // سحب دلتا فقط — عزل أثر السحب
+
+        // عبور الحدّ أثناء السحب نفسه (دقيقة 14:01 بالضبط) يجعل أياً
+        // من النتيجتين المتسقتين صحيحاً؛ خارج تلك الدقيقة التوقع دقيق.
+        final afterCutoffAfter = HotelTimeEngine.isNowAfterCutoff();
+        final crossedCutoff = afterCutoffBefore != afterCutoffAfter;
+        final afterCutoff = afterCutoffBefore;
 
         // الحجز وصل محلياً (يحرس ضد نجاح زيف بسبب فشل تطبيق صامت)
         final local = await db
@@ -271,14 +284,22 @@ void main() {
             )
             .getSingleOrNull();
         expect(local, isNotNull, reason: 'الحجز المسحوب يجب أن يُطبَّق محلياً');
-        expect(
-          local!.data['status'],
-          afterCutoff ? 'محجوزة' : 'مؤقت',
-          reason: afterCutoff
-              ? 'بعد 14:01: المشتق بعد السحب (ساعة حقيقية) يرقّى المؤقت '
-                    '→ محجوزة — نفس مصدر فرع العدّاد أدناه (W3)'
-              : 'قبل 14:01: لا ترقية → الحالة تبقى مؤقت',
-        );
+        if (crossedCutoff) {
+          expect(
+            local!.data['status'],
+            anyOf('مؤقت', 'محجوزة'),
+            reason: 'عُبر حدّ 14:01 أثناء السحب — أي نتيجة متسقة صحيحة',
+          );
+        } else {
+          expect(
+            local!.data['status'],
+            afterCutoff ? 'محجوزة' : 'مؤقت',
+            reason: afterCutoff
+                ? 'بعد 14:01 بتوقيت الفندق: المشتق بعد السحب يرقّى المؤقت '
+                      '→ محجوزة — نفس مصدر فرع العدّاد أدناه (W3)'
+                : 'قبل 14:01 بتوقيت الفندق: لا ترقية → الحالة تبقى مؤقت',
+          );
+        }
 
         // إثبات أن إعادة البناء المشتق بعد السحب اشتغلت فعلاً (الأسلاك
         // بين السحب و _refreshDerivedAfterPull تعمل): الليالي بُنيت
@@ -297,15 +318,23 @@ void main() {
         final count = await outboxCount(db);
         // ignore: avoid_print
         print(
-          '── T6 وقت التشغيل المحلي: ${DateTime.now()} '
-          '(بعد الحدّ: $afterCutoff) ──',
+          '── T6 ساعة الفندق: ${HotelTimeEngine.calculationMoment()} '
+          '(بعد الحدّ قبل/بعد السحب: '
+          '$afterCutoffBefore/$afterCutoffAfter) ──',
         );
         for (final r in await outboxRows(db)) {
           // ignore: avoid_print
           print('── T6 outbox: ${r['entity']}/${r['op']}');
         }
 
-        if (!afterCutoff) {
+        if (crossedCutoff) {
+          // الاتساق هو الثابت هنا: ترقية ⇔ سجل outbox واحد بالضبط.
+          expect(
+            count,
+            local.data['status'] == 'محجوزة' ? 1 : 0,
+            reason: 'عُبر الحدّ أثناء السحب: الحالة والعدّاد متسقان معاً',
+          );
+        } else if (!afterCutoff) {
           expect(
             count,
             0,

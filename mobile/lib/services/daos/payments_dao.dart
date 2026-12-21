@@ -390,16 +390,22 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
 
     // ✅ إصلاح PR review: إخراج FCM خارج transaction
     final id = await db.transaction(() async {
-      final insertedId = await into(payments).insert(comp);
+      // ✅ insertReturning: الصف الكامل (بالافتراضيات) من نفس
+      // عبارة الإدراج — حمولة outbox بلا SELECT إعادة قراءة.
+      final insertedRow = await into(payments).insertReturning(comp);
       if (!originIsServer) {
         await _mergeOutbox(
           op: 'create',
           localUuid: uu,
           serverId: comp.serverId.present ? comp.serverId.value : null,
           clientTs: now,
+          payloadOverride: adapters.payments.toJsonForSource(
+            insertedRow,
+            src: Source.appwrite,
+          ),
         );
       }
-      return insertedId;
+      return insertedRow.id;
     });
 
     // ✅ FCM: إشعار الأجهزة الأخرى بدفعة جديدة (fire-and-forget)
@@ -529,8 +535,11 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     required String localUuid,
     required int clientTs,
     int? serverId,
+    Map<String, dynamic>? payloadOverride,
   }) async {
-    final payload = await _payloadForLocalUuid(localUuid);
+    // ✅ أداء: انظر bookings_dao — حمولة insertReturning بلا إعادة قراءة.
+    final payload =
+        payloadOverride ?? await _payloadForLocalUuid(localUuid);
     if (payload == null) {
       return;
     }
