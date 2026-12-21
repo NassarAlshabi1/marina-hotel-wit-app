@@ -363,7 +363,7 @@ class AutoSyncEngine @Inject constructor(
             pushDeferredWhileBackgrounded = true
             return
         }
-        val pushed = recover { syncManager.pushOnly() }
+        val pushed = recover { syncManager.pushOnly(silent = true) }
         val stillPending = recover { outboxRepository.pendingCount().first() } ?: 0
         if (stillPending > 0) {
             // ✅ P1: backoff + jitter بدل 30s ثابتة أبدية — نفس retry_strategy

@@ -24,22 +24,22 @@ class DashboardDirectionalSyncTest {
         override fun pendingCount() = flowOf(0) // stale/insufficient pending-only badge
         override fun undeliveredCount() = flowOf(undelivered)
         override fun deadLetterCount() = flowOf(deadLetters)
-        override suspend fun pushOnly(): Int { pushes++; return result }
-        override suspend fun pullOnly(): Int { pulls++; return result }
-        override suspend fun pushOnlyOutcome(onAccepted: () -> Unit): PushOutcome {
+        override suspend fun pushOnly(silent: Boolean): Int { pushes++; return result }
+        override suspend fun pullOnly(silent: Boolean): Int { pulls++; return result }
+        override suspend fun pushOnlyOutcome(onAccepted: () -> Unit, silent: Boolean): PushOutcome {
             pushes++
             val outcome = pushOutcome ?: PushOutcome(appliedCount = result)
             if (!outcome.busy) onAccepted()
             return outcome
         }
-        override suspend fun pullOnlyOutcome(onAccepted: () -> Unit): PullOutcome {
+        override suspend fun pullOnlyOutcome(onAccepted: () -> Unit, silent: Boolean): PullOutcome {
             pulls++
             val outcome = pullOutcome ?: PullOutcome(pulledCount = result)
             if (!outcome.busy) onAccepted()
             return outcome
         }
         override suspend fun fullPull(): Int = error("Must not reset the pull cursor")
-        override suspend fun syncNow(): SyncUiState = error("Must not combine directions")
+        override suspend fun syncNow(silent: Boolean): SyncUiState = error("Must not combine directions")
     }
 
     @Test fun localUndeliveredRowsBlockPullEvenWhenPendingBadgeIsZero() = runTest {

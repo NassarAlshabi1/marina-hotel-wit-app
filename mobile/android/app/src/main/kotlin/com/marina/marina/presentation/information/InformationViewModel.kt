@@ -182,7 +182,7 @@ class InformationViewModel @Inject constructor(
     private fun pushToCloud() {
         viewModelScope.launch {
             try {
-                val outcome = syncRepository.pushOnlyOutcome()
+                val outcome = syncRepository.pushOnlyOutcome(silent = true)
                 // المؤشر لا ينطفئ إلا بتسليم فعلي وفراغ غير المسلَّم:
                 // رفع فاشل/جزئي/مشغول كان يعرض «لا تغييرات» كاذباً.
                 val undelivered = syncRepository.undeliveredCount().first()

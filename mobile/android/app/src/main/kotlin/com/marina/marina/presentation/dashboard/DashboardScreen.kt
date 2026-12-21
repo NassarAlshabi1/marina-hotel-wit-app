@@ -79,7 +79,6 @@ import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaRoomTile
 import com.marina.marina.ui.components.roomTileContentColor
-import com.marina.marina.ui.components.SyncProgressBanner
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.ui.components.MarinaSnackbarType
 import com.marina.marina.ui.components.MarinaSnackbarVisuals
@@ -172,12 +171,9 @@ fun DashboardScreen(
 
     Scaffold(
         containerColor = DashboardColors.Background,
-        snackbarHost = {
-            Column {
-                MarinaSnackbarHost(snackbarHostState)
-                SyncProgressBanner(viewModel.syncState)
-            }
-        }
+        // بلا شريط تقدم مزامنة: الرفع التلقائي صامت لا يزاحم التخطيط
+        // (كان ظهوره واختفاؤه يهز الشاشة)، ونتيجة اليدوي في بطاقة الرأس.
+        snackbarHost = { MarinaSnackbarHost(snackbarHostState) }
     ) { insets ->
         Column(modifier = Modifier.fillMaxSize().padding(insets)) {
             Column(
@@ -333,14 +329,7 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel, onNavigate: (Stri
                 onClick = viewModel::pushChanges, modifier = Modifier.weight(1f)
             )
         }
-        if (syncState.isSyncing && manualPushing == null) {
-            // الزرّان معطّلان لسبب ظاهر لا تعطلاً مظنوناً (#10).
-            Text(
-                text = "مزامنة تلقائية جارية…",
-                style = MaterialTheme.typography.bodySmall,
-                color = DashboardColors.TextSecondary
-            )
-        }
+        // الرفع التلقائي صامت: لا نص ولا تعطيل أزرار يزاحم التخطيط.
         if (!cloudflareSyncEnabled) {
             Text(
                 text = "مزامنة Cloudflare معطّلة من الإعدادات — لن تُرفع التغييرات حتى تفعيلها",

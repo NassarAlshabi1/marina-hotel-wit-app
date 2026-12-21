@@ -2095,6 +2095,56 @@ class SyncIngestorRegistryTest {
     }
 
     @Test
+    fun silentBackgroundSyncNeverPublishesUiState() = runBlocking {
+        // الرفع/السحب التلقائي صامت: لا isSyncing ولا رسالة تصل الواجهة
+        // أثناء الدورة ولا بعدها (كان ظهورها يهز الشاشة)، بينما النتيجة
+        // تعود للمستدعي كما هي. اليدوي وحده ينشر.
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = SyncPreferences(EncryptedSharedPreferencesManager(context))
+        prefs.saveAuthToken("test-worker-token")
+        prefs.saveLastPullCursor(0L)
+        prefs.saveSyncEpoch("stable")
+        prefs.setFullReplayPending(false)
+        prefs.setTombstoneSweepDone(true)
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val api = Proxy.newProxyInstance(
+            CloudflareWorkerApi::class.java.classLoader, arrayOf(CloudflareWorkerApi::class.java)
+        ) { _, method, _ ->
+            check(method.name == "pull") { "Silent pull must not push: ${method.name}" }
+            Proxy.newProxyInstance(Call::class.java.classLoader, arrayOf(Call::class.java)) { _, callMethod, _ ->
+                check(callMethod.name == "execute")
+                started.countDown()
+                check(release.await(15, TimeUnit.SECONDS)) { "Test did not release pull" }
+                Response.success(WorkerPullResponse(
+                    changes = emptyList(), cursor = "123", epoch = "stable", hasMore = false,
+                    remaining = null, errors = emptyList(), serverTime = null
+                ))
+            } as Call<*>
+        } as CloudflareWorkerApi
+        val service = CloudflareSyncService(api, CloudflareConfig(context), prefs)
+        val manager = SyncManager(OutboxRepository(db.outboxDao(), service, prefs, registry, db.syncConflictsDao()),
+            service, prefs, registry, SyncOperationRunner(CoroutineScope(SupervisorJob() + Dispatchers.IO), Dispatchers.Unconfined), derivedRefresh())
+        val before = manager.syncState.value
+        val running = launch { assertEquals(0, manager.pullOnly(silent = true)) }
+        try {
+            assertTrue("Pull reached network", started.await(15, TimeUnit.SECONDS))
+            assertEquals(before, manager.syncState.value)
+            assertFalse(manager.syncState.value.isSyncing)
+        } finally {
+            release.countDown()
+            running.join()
+        }
+        assertEquals(before, manager.syncState.value)
+        // رفع صامت بطابور فارغ: نتيجة صفر وحالة واجهة كما هي.
+        assertEquals(0, manager.pushOnly(silent = true))
+        assertEquals(before, manager.syncState.value)
+        // اليدوي ينشر كالمعتاد.
+        assertEquals(0, manager.pushOnly())
+        assertTrue(manager.syncState.value.lastMessage.contains("لا تغييرات"))
+    }
+
+    @Test
     fun acceptedPullFinishesAfterScreenCancellationWithoutAllowingOverlap() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = SyncPreferences(EncryptedSharedPreferencesManager(context))

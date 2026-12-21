@@ -495,7 +495,7 @@ class GuestsViewModel @Inject constructor(
     private fun pushToCloud() {
         viewModelScope.launch {
             try {
-                syncRepository.pushOnlyOutcome()
+                syncRepository.pushOnlyOutcome(silent = true)
             } catch (_: Exception) {
                 // الرفع الفاشل يبقى في outbox للمحاولة التلقائية التالية.
             }

@@ -15,18 +15,19 @@ interface SyncRepository {
     fun deadLetterCount(): Flow<Int> = flowOf(0)
     /** مفتاح مزامنة Cloudflare الرئيسي — الواجهة تُظهر التعطيل صراحة. */
     fun isCloudflareSyncEnabled(): Boolean = true
-    suspend fun syncNow(): SyncUiState
+    /** [silent]: دورة خلفية تلقائية لا تنشر حالة واجهة أبداً (لا اهتزاز شاشة). */
+    suspend fun syncNow(silent: Boolean = false): SyncUiState
     /** Incremental pull from the saved cursor, without push or a manual cursor reset.
      * Initial bootstrap / pending replay / epoch recovery remain manager-owned safeguards. */
-    suspend fun pullOnly(): Int
+    suspend fun pullOnly(silent: Boolean = false): Int
 
     /**
      * سحب بنتيجة مهيكلة. [onAccepted] يُستدعى لحظة قبول قفل
      * المزامنة فعلاً — لا قبلها — كي لا يعرض الزر سبينر اتجاهي
      * بينما الجاري مزامنة تلقائية سبقته (مراجعة 2026-12-18 #6).
      */
-    suspend fun pullOnlyOutcome(onAccepted: () -> Unit = {}): PullOutcome {
-        val count = pullOnly()
+    suspend fun pullOnlyOutcome(onAccepted: () -> Unit = {}, silent: Boolean = false): PullOutcome {
+        val count = pullOnly(silent)
         return if (count < 0) {
             PullOutcome(
                 failureMessage = syncState.value.lastMessage
@@ -38,14 +39,14 @@ interface SyncRepository {
     }
 
     /** ✅ رفع فقط بدون سحب — يفرّغ outbox إلى السيرفر (نظير sync(push:true, pull:false) في Dart). */
-    suspend fun pushOnly(): Int
+    suspend fun pushOnly(silent: Boolean = false): Int
 
     /**
      * رفع بنتيجة مهيكلة صادقة: مطبَّق مقابل متجاوز/مكرر، وفشل
      * شبكة كامل مميَّز عن «رُفع 0». [onAccepted] عند قبول القفل فقط.
      */
-    suspend fun pushOnlyOutcome(onAccepted: () -> Unit = {}): PushOutcome {
-        val count = pushOnly()
+    suspend fun pushOnlyOutcome(onAccepted: () -> Unit = {}, silent: Boolean = false): PushOutcome {
+        val count = pushOnly(silent)
         return if (count < 0) {
             PushOutcome(
                 failureMessage = syncState.value.lastMessage

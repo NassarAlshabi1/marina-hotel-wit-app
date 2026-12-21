@@ -36,6 +36,17 @@ interface DebtsDao {
     )
     suspend fun getByBookingOrUuidOnce(bookingId: Long, bookingUuid: String?): List<DebtEntity>
 
+    /** نسخة متدفقة باتحاد الربطين من معرّف الحجز وحده — شاشة المدفوعات
+     *  لا تراقب جدول الديون كله فلا تعيد التركيب عند دين نزيل آخر. */
+    @Query(
+        "SELECT * FROM debts WHERE deleted_at IS NULL AND " +
+            "(booking_local_id = :bookingId OR booking_uuid_cache = " +
+            "(SELECT local_uuid FROM bookings WHERE id = :bookingId " +
+            "AND local_uuid IS NOT NULL AND local_uuid <> '')) " +
+            "ORDER BY date_recorded ASC"
+    )
+    fun watchByBooking(bookingId: Long): Flow<List<DebtEntity>>
+
     @Query("SELECT * FROM debts WHERE id = :id")
     suspend fun getById(id: Long): DebtEntity?
 

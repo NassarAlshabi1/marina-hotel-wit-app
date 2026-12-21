@@ -16,7 +16,6 @@ import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
-import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
@@ -26,18 +25,20 @@ import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * إقتراح التمديد التلقائي المعروض على المستخدم للتأكيد
@@ -145,6 +146,26 @@ data class BookingPaymentUiState(
         }
 }
 
+/**
+ * مساواة عرض الحجز: طوابع المزامنة (serverId/updatedAt/version) تتغير
+ * عند اعتماد نسخة الخادم أثناء الرفع دون أي تغيير مرئي — تجاهلها
+ * يمنع إعادة حساب/تركيب شاشة المدفوعات عند كل دورة مزامنة.
+ */
+internal fun bookingDisplayEquals(old: Booking?, new: Booking?): Boolean {
+    if (old == null || new == null) return old == new
+    return old.copy(serverId = null, serverBookingId = null, updatedAt = 0L, version = 0) ==
+        new.copy(serverId = null, serverBookingId = null, updatedAt = 0L, version = 0)
+}
+
+/** مساواة عرض المدفوعات: نفس تجاهل طوابع المزامنة وحدها. */
+internal fun paymentsDisplayEquals(old: List<Payment>, new: List<Payment>): Boolean {
+    if (old.size != new.size) return false
+    return old.zip(new).all { (a, b) ->
+        a.copy(serverId = null, updatedAt = 0L, version = 0) ==
+            b.copy(serverId = null, updatedAt = 0L, version = 0)
+    }
+}
+
 @HiltViewModel
 class BookingPaymentViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -153,7 +174,6 @@ class BookingPaymentViewModel @Inject constructor(
     private val roomsRepository: RoomsRepository,
     private val nightsRepository: BookingNightsRepository,
     private val debtsRepository: DebtsRepository,
-    private val syncRepository: SyncRepository,
     private val userSessionManager: UserSessionManager,
     private val derivedRefresh: BookingDerivedRefreshService,
     private val financeOperations: BookingFinanceOperations,
@@ -165,8 +185,6 @@ class BookingPaymentViewModel @Inject constructor(
     private val _state = MutableStateFlow(BookingPaymentUiState(isLoading = true))
     val state: StateFlow<BookingPaymentUiState> = _state.asStateFlow()
 
-    val syncState = syncRepository.syncState
-
     /** UUID الحجز المفتوح في هذه الشاشة — هوية الربط الوحيدة للنبضات. */
     private var openBookingUuid: String? = null
 
@@ -177,19 +195,33 @@ class BookingPaymentViewModel @Inject constructor(
     private val operationGuard = SingleFlightGuard()
 
     init {
+        // التحميل المحلي لا ينتظر الرفع أبداً: أول انبعاث من Room يعرض
+        // الشاشة فوراً، وانبعاثات المزامنة المتلاحقة تُدمج (conflate)
+        // وتُعالج خارج الخيط الرئيسي، وتغيّر طوابع المزامنة وحده
+        // (serverId/updatedAt/version عند اعتماد نسخة الخادم) لا يعيد
+        // حساب الشاشة ولا تركيبها — كان ذلك اهتزازها وحجبها حتى
+        // انتهاء الرفع عند التنقل لمدفوعات نزيل آخر.
         combine(
-            bookingsRepository.watchById(bookingId).distinctUntilChanged(),
+            bookingsRepository.watchById(bookingId)
+                .distinctUntilChanged { old, new -> bookingDisplayEquals(old, new) },
             // ✅ (2026-12-13) توجيه المالك: الدفعة الملغاة (is_voided) لا تُعرض
             // ولا تُحتسب في شاشة معالجة المدفوعات — تُصفّى هنا مرة واحدة فلا تصل
             // إلى قسم سجل المدفوعات ولا كشوف الحساب (PDF/واتساب) ولا عدّاداتها.
             // الإجماليات كانت تستثنيها أصلاً داخل BookingFinancials.calculate.
             paymentsRepository.getByBooking(bookingId)
                 .map { list -> list.filterNot { it.isVoided } }
-                .distinctUntilChanged(),
-            debtsRepository.getAll().distinctUntilChanged()
-        ) { booking, payments, debts ->
-            Triple(booking, payments, debts)
-        }.onEach { (booking, payments, debts) ->
+                .distinctUntilChanged { old, new -> paymentsDisplayEquals(old, new) },
+            // ديون هذا الحجز فقط بمجموعها المتبقي — لا جدول الديون كله،
+            // فدين نزيل آخر أو مزامنته لا يعيد تركيب هذه الشاشة.
+            debtsRepository.watchByBooking(bookingId)
+                .map { debts ->
+                    debts.filter { !it.isSettled && it.remainingAmount > 0 }
+                        .sumOf { BookingFinancials.wholeAmount(it.remainingAmount) }
+                }
+                .distinctUntilChanged()
+        ) { booking, payments, debtRemaining ->
+            Triple(booking, payments, debtRemaining)
+        }.conflate().onEach { (booking, payments, debtRemaining) ->
             if (booking == null) {
                 _state.value = _state.value.copy(isLoading = false, booking = null)
                 return@onEach
@@ -212,16 +244,7 @@ class BookingPaymentViewModel @Inject constructor(
             } else {
                 emptyList()
             }
-            // Dart `_checkForDebts` (l.190-210): ديون غير مسددة مرتبطة بالحجز.
-            // اتحاد الربطين: دين مسحوب بـbooking_uuid_cache فقط يُحتسب.
-            val debtRemaining = debts
-                .filter {
-                    (it.bookingLocalId == booking.id ||
-                        (!booking.localUuid.isBlank() && it.bookingUuidCache == booking.localUuid)) &&
-                        !it.isSettled && it.remainingAmount > 0
-                }
-                .sumOf { BookingFinancials.wholeAmount(it.remainingAmount) }
-
+            // debtRemaining محسوب في التدفق أعلاه باتحاد الربطين.
             // Derived-fields refresh (Dart refreshForBookingId with
             // enqueueOutbox:false) — display-only, لا ينشئ Outbox.
             val summary = withContext(Dispatchers.Default) {
@@ -250,7 +273,7 @@ class BookingPaymentViewModel @Inject constructor(
             if (refreshed != booking) {
                 bookingsRepository.updateComputedFields(refreshed)
             }
-            _state.value = _state.value.copy(
+            val next = _state.value.copy(
                 isLoading = false,
                 booking = refreshed,
                 payments = payments,
@@ -260,9 +283,11 @@ class BookingPaymentViewModel @Inject constructor(
                 debtRemaining = debtRemaining,
                 error = null
             )
+            // حالة مطابقة لا تُنشر: لا إعادة تركيب بلا تغيير مرئي.
+            if (next != _state.value) _state.value = next
         }.catch { error ->
             _state.value = _state.value.copy(isLoading = false, error = "تعذر تحميل بيانات الدفع: ${error.message}")
-        }.launchIn(viewModelScope)
+        }.flowOn(Dispatchers.Default).launchIn(viewModelScope)
 
         // نبضة حدّ اليوم الفندقي 14:01 (HotelDayTicker — نظير
         // hotelDayTickerProvider): إعادة عرض/حساب الحجز المفتوح فقط عند

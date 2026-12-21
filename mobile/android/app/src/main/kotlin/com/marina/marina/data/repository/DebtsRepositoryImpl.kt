@@ -33,6 +33,9 @@ class DebtsRepositoryImpl @Inject constructor(
     override fun getByBooking(bookingId: Long): Flow<List<Debt>> =
         debtsDao.getByBooking(bookingId).map { rows -> rows.map { it.toDomain() } }
 
+    override fun watchByBooking(bookingId: Long): Flow<List<Debt>> =
+        debtsDao.watchByBooking(bookingId).map { rows -> rows.map { it.toDomain() } }
+
     override suspend fun getById(id: Long): Debt? =
         debtsDao.getById(id)?.toDomain()
 

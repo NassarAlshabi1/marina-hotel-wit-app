@@ -467,7 +467,7 @@ class DebtsViewModel @Inject constructor(
     private fun pushLocalChanges() {
         viewModelScope.launch {
             try {
-                syncRepository.pushOnly()
+                syncRepository.pushOnly(silent = true)
             } catch (_: Exception) {
             }
         }

@@ -52,7 +52,7 @@ class OutboxPushWorker(
         if (entry.outboxRepository().pendingCount().first() <= 0) {
             return Result.success()
         }
-        val outcome = entry.syncManager().pushOnlyOutcome()
+        val outcome = entry.syncManager().pushOnlyOutcome(silent = true)
         val stillPending = entry.outboxRepository().pendingCount().first()
         return when {
             stillPending <= 0 -> Result.success()

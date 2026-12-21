@@ -381,7 +381,7 @@ class BookingEditViewModel @Inject constructor(
                 }
 
                 // ✅ رفع فوري (push-only) — Dart l.799-807 pushLocalChanges.
-                launch { runCatching { syncRepository.pushOnly() } }
+                launch { runCatching { syncRepository.pushOnly(silent = true) } }
 
                 // ✅ تحديث إشغال الغرف بعد الحفظ — نظير Dart حرفياً
                 // (`booking_edit.dart` l.1131: `await roomsRepo.refreshAllRoomOccupancy()`).
@@ -444,7 +444,7 @@ class BookingEditViewModel @Inject constructor(
                 // أوفلاين أولاً: الحفظ المحلي اكتمل، فلا انتظار شبكة
                 // قبل الإغلاق — المزامنة خلفية صامتة ومراقب outbox
                 // وWorkManager يرفعان عند عودة الإنترنت.
-                launch { runCatching { syncRepository.syncNow() } }
+                launch { runCatching { syncRepository.syncNow(silent = true) } }
                 _state.value = _state.value.copy(isSaving = false, saved = true)
             } catch (e: IllegalStateException) {
                 // خطأ منطقي (مثل: حجز مزدوج لنفس الغرفة) — Dart StateError l.849-858.

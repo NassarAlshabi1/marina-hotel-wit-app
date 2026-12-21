@@ -14,6 +14,7 @@ import com.marina.marina.domain.model.PullOutcome
 import com.marina.marina.domain.model.PushOutcome
 import com.marina.marina.domain.model.SyncUiState
 import com.marina.marina.domain.repository.SyncRepository
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -22,7 +23,6 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 /**
  * Unified sync orchestrator — the Kotlin counterpart of the Flutter app's
@@ -57,6 +57,24 @@ class SyncManager @Inject constructor(
     private val _syncState = MutableStateFlow(SyncUiState())
     override val syncState: StateFlow<SyncUiState> = _syncState.asStateFlow()
 
+    /**
+     * آخر حالة عملية (يدوية أو صامتة) — نتيجة الدالة للمستدعي. النشر
+     * للواجهة منفصل: الدورات الخلفية الصامتة (رفع تلقائي بعد كل
+     * إنشاء/تعديل/حذف، سحب دوري/Realtime، WorkManager) لا تلمس
+     * [syncState] إطلاقاً، فلا شريط تقدم يظهر ويختفي ولا أزرار
+     * تُعطَّل وتُفعَّل ولا نص «مزامنة جارية» يزاحم التخطيط — كان
+     * ذلك اهتزاز الشاشة عند كل مزامنة تلقائية. العمليات مسلسلة
+     * بقفل SyncOperationRunner فعدّاد الصمت لا يتداخل بين دورتين.
+     */
+    @Volatile private var lastOperationState = SyncUiState()
+    private val silentOperations = AtomicInteger(0)
+
+    private fun publishState(transform: (SyncUiState) -> SyncUiState) {
+        val next = transform(lastOperationState)
+        lastOperationState = next
+        if (silentOperations.get() == 0) _syncState.value = next
+    }
+
 
     /**
      * بوابة السحب الموحدة: قبل عدّ الصفوف الحاجبة يُسترد `processing`
@@ -68,29 +86,30 @@ class SyncManager @Inject constructor(
         return outboxRepository.pullProtectionCount().firstOrNull() ?: 0
     }
 
-    override suspend fun syncNow(): SyncUiState = runOwned(
+    override suspend fun syncNow(silent: Boolean): SyncUiState = runOwned(
+        silent = silent,
         onBusy = {
-            _syncState.value.copy(isSyncing = true, isError = true, lastMessage = "توجد مزامنة جارية حالياً")
+            lastOperationState.copy(isSyncing = true, isError = true, lastMessage = "توجد مزامنة جارية حالياً")
         },
-        onFailure = { _syncState.value }
+        onFailure = { lastOperationState }
     ) { performSyncNow() }
 
-    override suspend fun pullOnly(): Int =
-        pullOnlyOutcome().let { if (it.isFailure) -1 else it.pulledCount }
+    override suspend fun pullOnly(silent: Boolean): Int =
+        pullOnlyOutcome(silent = silent).let { if (it.isFailure) -1 else it.pulledCount }
 
-    override suspend fun pullOnlyOutcome(onAccepted: () -> Unit): PullOutcome =
-        runOwned(onBusy = { PullOutcome(busy = true) }, onAccepted = onAccepted) {
+    override suspend fun pullOnlyOutcome(onAccepted: () -> Unit, silent: Boolean): PullOutcome =
+        runOwned(silent = silent, onBusy = { PullOutcome(busy = true) }, onAccepted = onAccepted) {
             // ✅ P0-17: Outbox pull gate for manual pull too
             val unacknowledged = pullGateBlockCount()
             if (unacknowledged > 0) {
                 val message = "سحب يدوي معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم — ارفع التغييرات أولاً"
-                _syncState.update { it.copy(lastMessage = message) }
+                publishState { it.copy(lastMessage = message) }
                 return@runOwned PullOutcome(failureMessage = message)
             }
             val pulled = performPullOnly()
             if (pulled < 0) {
                 PullOutcome(
-                    failureMessage = _syncState.value.lastMessage
+                    failureMessage = lastOperationState.lastMessage
                         .ifBlank { "تعذر السحب؛ أعد المحاولة" }
                 )
             } else {
@@ -99,17 +118,17 @@ class SyncManager @Inject constructor(
         }
 
     /** Recheck under the shared operation lock, including after a concurrent manual pull. */
-    suspend fun pullAutomaticallyIfDue(): Int = runOwned(onBusy = { -1 }) {
+    suspend fun pullAutomaticallyIfDue(): Int = runOwned(silent = true, onBusy = { -1 }) {
         if (!preferences.getCloudflareSyncEnabled() || !preferences.getAutoSyncEnabled() ||
             !com.marina.marina.data.sync.automaticPullDue(System.currentTimeMillis(), preferences.getLastPullTs())) {
-            _syncState.update { it.copy(lastMessage = "لا حاجة إلى سحب تلقائي الآن") }
+            publishState { it.copy(lastMessage = "لا حاجة إلى سحب تلقائي الآن") }
             0
         } else {
             // ✅ P0-17: Outbox pull gate - don't pull if local edits waiting to push
             // Mirrors Flutter OutboxPullPolicy (sync/outbox_pull_policy.dart:6)
             val unacknowledged = pullGateBlockCount()
             if (unacknowledged > 0) {
-                _syncState.update { it.copy(lastMessage = "سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
+                publishState { it.copy(lastMessage = "سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
                 return@runOwned -1
             }
             val pulled = performPullOnly()
@@ -119,11 +138,11 @@ class SyncManager @Inject constructor(
         }
     }
 
-    override suspend fun pushOnly(): Int =
-        pushOnlyOutcome().let { if (it.isFailure) -1 else it.deliveredCount }
+    override suspend fun pushOnly(silent: Boolean): Int =
+        pushOnlyOutcome(silent = silent).let { if (it.isFailure) -1 else it.deliveredCount }
 
-    override suspend fun pushOnlyOutcome(onAccepted: () -> Unit): PushOutcome =
-        runOwned(onBusy = { PushOutcome(busy = true) }, onAccepted = onAccepted) {
+    override suspend fun pushOnlyOutcome(onAccepted: () -> Unit, silent: Boolean): PushOutcome =
+        runOwned(silent = silent, onBusy = { PushOutcome(busy = true) }, onAccepted = onAccepted) {
             performPushOnly()
         }
 
@@ -166,14 +185,14 @@ class SyncManager @Inject constructor(
      *   الانشغال أو الفشل — عقد `RemoteChangePull` نفسه في Dart.
      */
     suspend fun pullOnRealtimeEvent(): Boolean {
-        if (_syncState.value.isSyncing) return false
+        if (lastOperationState.isSyncing) return false
         // ✅ P0-17: Outbox pull gate for realtime pulls too
         val unacknowledged = pullGateBlockCount()
         if (unacknowledged > 0) {
-            _syncState.update { it.copy(lastMessage = "Realtime سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
+            publishState { it.copy(lastMessage = "Realtime سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
             return false
         }
-        val pulled = runCatching { pullOnly() }.getOrNull() ?: -1
+        val pulled = runCatching { pullOnly(silent = true) }.getOrNull() ?: -1
         return pulled >= 0
     }
 
@@ -195,13 +214,14 @@ class SyncManager @Inject constructor(
                 deviceId = preferences.getDeviceId()
             )
         }
-        _syncState.update {
+        publishState {
             it.copy(lastMessage = "مؤشر السحب المحفوظ كان مسمّماً — أُعيد الضبط لسحب كامل نظيف")
         }
         return true
     }
 
     private suspend fun <T> runOwned(
+        silent: Boolean = false,
         onBusy: () -> T,
         onFailure: () -> T = onBusy,
         onAccepted: () -> Unit = {},
@@ -210,23 +230,37 @@ class SyncManager @Inject constructor(
         operationRunner.runIfIdle(
             onBusy = onBusy,
             onAccepted = {
-                _syncState.update {
-                    it.copy(isSyncing = true, isError = false, lastMessage = "جارٍ بدء المزامنة...",
-                        pushedCount = 0, pulledCount = 0)
+                if (!silent) {
+                    publishState {
+                        it.copy(isSyncing = true, isError = false, lastMessage = "جارٍ بدء المزامنة...",
+                            pushedCount = 0, pulledCount = 0)
+                    }
                 }
                 // بعد قبول القفل فقط — سبينر الاتجاه لا يسبق القبول (#6).
                 onAccepted()
             },
             onFinished = { cause ->
-                _syncState.update {
-                    if (cause != null && !it.isError) {
-                        it.copy(isSyncing = false, isError = true, lastMessage = "توقفت المزامنة قبل اكتمالها")
-                    } else {
-                        it.copy(isSyncing = false)
+                if (!silent) {
+                    publishState {
+                        if (cause != null && !it.isError) {
+                            it.copy(isSyncing = false, isError = true, lastMessage = "توقفت المزامنة قبل اكتمالها")
+                        } else {
+                            it.copy(isSyncing = false)
+                        }
                     }
+                } else {
+                    // الصامت يحدّث نتيجة العملية فقط، بلا نشر واجهة.
+                    lastOperationState = lastOperationState.copy(isSyncing = false)
                 }
             },
-            operation = operation
+            operation = {
+                if (silent) silentOperations.incrementAndGet()
+                try {
+                    operation()
+                } finally {
+                    if (silent) silentOperations.decrementAndGet()
+                }
+            }
         )
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -246,16 +280,16 @@ class SyncManager @Inject constructor(
      * atomically by SyncOperationRunner, independent of the caller lifecycle.
      */
     private suspend fun performSyncNow(): SyncUiState {
-        _syncState.value = _syncState.value.copy(isSyncing = true, isError = false, lastMessage = "جارٍ الدخول...")
+        publishState { it.copy(isSyncing = true, isError = false, lastMessage = "جارٍ الدخول...") }
 
         // ---- Phase 0: lazy login (admin/admin default — auto-login) ----
         if (!syncService.ensureLoggedIn()) {
             finishWithError("فشل تسجيل الدخول إلى الخادم — تحقق من الشبكة", operation = "login")
-            return _syncState.value
+            return lastOperationState
         }
 
         // ---- Phase 1: push -------------------------------------------------
-        _syncState.value = _syncState.value.copy(lastMessage = "جارٍ الدفع...")
+        publishState { it.copy(lastMessage = "جارٍ الدفع...") }
         val outcome = try {
             drainOutboxWithAdoption()
         } catch (cancelled: CancellationException) {
@@ -264,7 +298,7 @@ class SyncManager @Inject constructor(
 
         } catch (e: Exception) {
             finishWithError("فشل الدفع: ${e.message}", operation = "push")
-            return _syncState.value
+            return lastOperationState
         }
         if (outcome.isFailure) {
             // فشل شبكة كامل يُسمّى فشلاً ولا يُحفظ وقت «آخر رفع» (#1).
@@ -272,7 +306,7 @@ class SyncManager @Inject constructor(
                 "فشل الرفع: ${outcome.failureReason ?: "تعذر الاتصال بالخادم"} — بقيت التغييرات معلّقة وستُرفع تلقائياً عند عودة الإنترنت",
                 operation = "push"
             )
-            return _syncState.value
+            return lastOperationState
         }
         val pushed = outcome.deliveredCount
         preferences.saveLastPushTs(System.currentTimeMillis())
@@ -280,7 +314,7 @@ class SyncManager @Inject constructor(
         // ---- Phase 2: pull -------------------------------------------------
         val unacknowledged = pullGateBlockCount()
         if (unacknowledged > 0) {
-            _syncState.update {
+            publishState {
                 it.copy(
                     isSyncing = false,
                     isError = false,
@@ -288,9 +322,9 @@ class SyncManager @Inject constructor(
                     lastMessage = "تم الدفع؛ أُجّل السحب لحماية ${unacknowledged} عملية محلية لم يؤكدها الخادم"
                 )
             }
-            return _syncState.value
+            return lastOperationState
         }
-        _syncState.value = _syncState.value.copy(lastMessage = "جارٍ السحب...", pushedCount = pushed)
+        publishState { it.copy(lastMessage = "جارٍ السحب...", pushedCount = pushed) }
         val pulled = try {
             pullDelta()
         } catch (cancelled: CancellationException) {
@@ -299,21 +333,21 @@ class SyncManager @Inject constructor(
 
         } catch (e: Exception) {
             finishWithError("فشل السحب: ${e.message}", operation = "pull_delta")
-            return _syncState.value
+            return lastOperationState
         }
         if (pulled < 0) {
             finishWithError("فشل السحب: جداول فاشلة على الخادم — لم يتقدم المؤشر", operation = "pull_delta")
-            return _syncState.value
+            return lastOperationState
         }
         preferences.saveLastPullTs(System.currentTimeMillis())
 
-        _syncState.value = _syncState.value.copy(
+        publishState { it.copy(
             isSyncing = false,
             lastSyncAt = System.currentTimeMillis(),
             lastMessage = "تمت المزامنة: دُفع $pushed، سُحب $pulled",
             pulledCount = pulled
-        )
-        return _syncState.value
+        ) }
+        return lastOperationState
     }
 
     /**
@@ -328,10 +362,10 @@ class SyncManager @Inject constructor(
         // ✅ P0-17: Outbox pull gate - final safety net
         val unacknowledged = pullGateBlockCount()
         if (unacknowledged > 0) {
-            _syncState.update { it.copy(lastMessage = "سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم — ارفع التغييرات أولاً") }
+            publishState { it.copy(lastMessage = "سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم — ارفع التغييرات أولاً") }
             return -1
         }
-        _syncState.value = _syncState.value.copy(isSyncing = true, isError = false, lastMessage = "جارٍ السحب...")
+        publishState { it.copy(isSyncing = true, isError = false, lastMessage = "جارٍ السحب...") }
         if (!syncService.ensureLoggedIn()) {
             finishWithError("فشل تسجيل الدخول إلى الخادم", operation = "login")
             return -1
@@ -354,12 +388,12 @@ class SyncManager @Inject constructor(
             return -1
         }
         preferences.saveLastPullTs(System.currentTimeMillis())
-        _syncState.value = _syncState.value.copy(
+        publishState { it.copy(
             isSyncing = false,
             lastSyncAt = System.currentTimeMillis(),
             lastMessage = "تم سحب $pulled سجل",
             pulledCount = pulled
-        )
+        ) }
         return pulled
     }
 
@@ -375,7 +409,7 @@ class SyncManager @Inject constructor(
         // رسالة صريحة بلا أي شبكة.
         if (!preferences.getCloudflareSyncEnabled()) {
             val message = "مزامنة Cloudflare معطّلة — فعّلها من الإعدادات قبل الرفع"
-            _syncState.update {
+            publishState {
                 it.copy(isSyncing = false, isError = true, lastMessage = message)
             }
             return PushOutcome(failureMessage = message)
@@ -387,7 +421,7 @@ class SyncManager @Inject constructor(
         val outstanding = outboxRepository.undeliveredCount()
             .firstOrNull() ?: 0
         if (outstanding == 0) {
-            _syncState.update {
+            publishState {
                 it.copy(
                     isSyncing = false, isError = false, pushedCount = 0,
                     lastMessage = "لا تغييرات معلّقة للرفع"
@@ -395,7 +429,7 @@ class SyncManager @Inject constructor(
             }
             return PushOutcome()
         }
-        _syncState.value = _syncState.value.copy(isSyncing = true, isError = false, lastMessage = "جارٍ الرفع...")
+        publishState { it.copy(isSyncing = true, isError = false, lastMessage = "جارٍ الرفع...") }
         if (!syncService.ensureLoggedIn()) {
             val message = "فشل الرفع: تعذر تسجيل الدخول إلى الخادم — تحقق من الشبكة"
             finishWithError(message, operation = "login")
@@ -417,7 +451,7 @@ class SyncManager @Inject constructor(
             return outcome.copy(failureMessage = message)
         }
         preferences.saveLastPushTs(System.currentTimeMillis())
-        _syncState.value = _syncState.value.copy(
+        publishState { it.copy(
             isSyncing = false,
             isError = false,
             lastSyncAt = System.currentTimeMillis(),
@@ -431,7 +465,7 @@ class SyncManager @Inject constructor(
                 }
             },
             pushedCount = outcome.deliveredCount
-        )
+        ) }
         return outcome
     }
 
@@ -451,14 +485,14 @@ class SyncManager @Inject constructor(
      * @return عدد السجلات المسحوبة، أو -1 عند الفشل.
      */
     private suspend fun performFullPull(): Int {
-        _syncState.value = _syncState.value.copy(isSyncing = true, isError = false, lastMessage = "جارٍ السحب الكامل...")
+        publishState { it.copy(isSyncing = true, isError = false, lastMessage = "جارٍ السحب الكامل...") }
         // Local-first: like manual/automatic delta pulls, do not apply any
         // server page while local mutations are waiting in the outbox.
         // Check before resetting the cursor/replay flags so a deferred full
         // pull leaves the user's current checkpoint untouched.
         val unacknowledged = pullGateBlockCount()
         if (unacknowledged > 0) {
-            _syncState.update {
+            publishState {
                 it.copy(lastMessage = "سحب كامل معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم")
             }
             return -1
@@ -485,13 +519,13 @@ class SyncManager @Inject constructor(
             return -1
         }
         preferences.saveLastPullTs(System.currentTimeMillis())
-        _syncState.value = _syncState.value.copy(
+        publishState { it.copy(
             isSyncing = false,
             lastSyncAt = System.currentTimeMillis(),
             lastMessage = if (preferences.isFullReplayPending()) "سُحب $pulled سجل؛ ستُستكمل بقية الصفحات في الدورة القادمة"
                 else "اكتمل السحب الكامل: $pulled سجل (بدون رفع)",
             pulledCount = pulled
-        )
+        ) }
         return pulled
     }
 
@@ -635,9 +669,9 @@ class SyncManager @Inject constructor(
                 preferences.setFullSyncComplete(false)
                 ingestorRegistry.clearPendingLinksForEpochReset()
                 epochReset = true
-                _syncState.value = _syncState.value.copy(
+                publishState { it.copy(
                     lastMessage = "تغير جيل بيانات الخادم — إعادة السحب من البداية..."
-                )
+                ) }
                 break
             }
 
@@ -730,9 +764,9 @@ class SyncManager @Inject constructor(
 
             // تقدم حي — pulled تراكمي + remaining خادمي عند توفره.
             val remainingText = response.remaining?.let { " • المتبقي ${it.toLong()}" } ?: ""
-            _syncState.value = _syncState.value.copy(
+            publishState { it.copy(
                 lastMessage = "جارٍ السحب... $ingested$remainingText (صفحة $pagesDone)"
-            )
+            ) }
 
             if (!hasMore) {
                 reachedEnd = true
@@ -791,7 +825,7 @@ class SyncManager @Inject constructor(
             val quarantinedNow = pageFailures
                 .distinctBy { it.entity to (it.record["local_uuid"] as? String ?: "") }
                 .size
-            _syncState.update {
+            publishState {
                 it.copy(
                     lastMessage = it.lastMessage +
                         " • عُزل $quarantinedNow سجلاً غير قابل للتطبيق ويُعاد حلّها من حمولتها"
@@ -814,7 +848,7 @@ class SyncManager @Inject constructor(
                     deviceId = preferences.getDeviceId()
                 )
             }
-            _syncState.update {
+            publishState {
                 it.copy(lastMessage = "رُفض تثبيت مؤشر مسموم — ستُعاد المزامنة الكاملة نظيفة")
             }
             refreshDerivedAfterCycle(affectedBookingUuids)
@@ -911,7 +945,7 @@ class SyncManager @Inject constructor(
         preferences.setTombstoneSweepDone(true)
         preferences.clearTombstoneSweepCursor()
         if (outcome.handled > 0) {
-            _syncState.update {
+            publishState {
                 it.copy(lastMessage = "اكتمل مسح الحذفيات التاريخية: ${outcome.handled} سجلاً")
             }
         }
@@ -996,11 +1030,11 @@ class SyncManager @Inject constructor(
                 deviceId = preferences.getDeviceId()
             )
         }
-        _syncState.value = _syncState.value.copy(
+        publishState { it.copy(
             isSyncing = false,
             isError = true,
             lastMessage = message,
             lastSyncAt = System.currentTimeMillis()
-        )
+        ) }
     }
 }

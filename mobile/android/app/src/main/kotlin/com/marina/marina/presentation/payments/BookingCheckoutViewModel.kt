@@ -262,7 +262,7 @@ class BookingCheckoutViewModel @Inject constructor(
                         notes = notes?.takeIf { it.isNotBlank() }
                     )
                 )
-                viewModelScope.launch { runCatching { syncRepository.syncNow() } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
+                viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
                 _state.value = _state.value.copy(
                     isProcessing = false,
                     message = "تم إضافة الدفعة بنجاح"
@@ -327,7 +327,7 @@ class BookingCheckoutViewModel @Inject constructor(
                 } catch (_: Exception) {
                     // Dart: dlog فقط — أخطاء الإشغال لا تُعطّل إتمام المغادرة.
                 }
-                viewModelScope.launch { runCatching { syncRepository.syncNow() } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
+                viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
                 _state.value = _state.value.copy(
                     isProcessing = false,
                     checkedOut = true,

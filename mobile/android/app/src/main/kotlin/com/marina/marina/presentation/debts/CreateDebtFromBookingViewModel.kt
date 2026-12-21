@@ -275,7 +275,7 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                 )
                 // رفع خلفي صامت: الدين حُفظ محلياً ولا انتظار شبكة.
                 viewModelScope.launch {
-                    runCatching { syncRepository.pushOnly() }
+                    runCatching { syncRepository.pushOnly(silent = true) }
                 }
                 _state.value = _state.value.copy(isProcessing = false, saved = true)
             } catch (e: Exception) {

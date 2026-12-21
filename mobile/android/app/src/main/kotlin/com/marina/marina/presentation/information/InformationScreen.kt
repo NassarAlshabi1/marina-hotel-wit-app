@@ -467,7 +467,8 @@ private data class InfoColumn(val title: String, val width: Dp)
 
 /**
  * جدول بنفس تصميم PDF في Dart (_handleExport): رأس blue800 ‏(#1565C0)
- * بنص أبيض عريض 12sp، خلايا 11sp موسّطة (كُبّرت بأمر المالك)، حدود grey400 ‏(#BDBDBD)،
+ * بنص أبيض عريض 13sp، خلايا وأرقام 12sp عريضة موسّطة (بأمر المالك)،
+ * أعمدة موسّعة بما يناسب الخط فلا ينقص النص، حدود grey400 ‏(#BDBDBD)،
  * وعمود تاريخ الدخول أخيرًا كما في ترتيب PDF البصري. نصوص الخلايا
  * TextPrimary فتبقى بيضاء ناصعة في الوضع الليلي.
  */
@@ -478,18 +479,18 @@ private fun InformationTable(
     onDelete: (GuestInfo) -> Unit
 ) {
     val columns = listOf(
-        InfoColumn("#", 52.dp),
-        InfoColumn("", 64.dp),
-        InfoColumn("الغرفة", 88.dp),
-        InfoColumn("اسم النزيل", 164.dp),
-        InfoColumn("الجنسية", 116.dp),
-        InfoColumn("رقم الهوية", 140.dp),
-        InfoColumn("نوع الهوية", 140.dp),
-        InfoColumn("تاريخ الإصدار", 128.dp),
-        InfoColumn("مكان الإصدار", 140.dp),
-        InfoColumn("المحافظة", 128.dp),
-        InfoColumn("الملاحظات", 196.dp),
-        InfoColumn("تاريخ الدخول", 128.dp)
+        InfoColumn("#", 56.dp),
+        InfoColumn("", 68.dp),
+        InfoColumn("الغرفة", 96.dp),
+        InfoColumn("اسم النزيل", 180.dp),
+        InfoColumn("الجنسية", 128.dp),
+        InfoColumn("رقم الهوية", 154.dp),
+        InfoColumn("نوع الهوية", 154.dp),
+        InfoColumn("تاريخ الإصدار", 140.dp),
+        InfoColumn("مكان الإصدار", 154.dp),
+        InfoColumn("المحافظة", 140.dp),
+        InfoColumn("الملاحظات", 216.dp),
+        InfoColumn("تاريخ الدخول", 140.dp)
     )
     val headerBg = Color(0xFF1565C0)
     val borderColor = Color(0xFFBDBDBD)
@@ -509,7 +510,7 @@ private fun InformationTable(
                             Text(
                                 column.title,
                                 color = Color.White,
-                                fontSize = 12.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
                             )
@@ -584,7 +585,7 @@ private fun InformationTable(
                                     }
                                     Text(
                                         value,
-                                        fontSize = 11.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = AppColors.TextPrimary,
                                         textAlign = TextAlign.Center

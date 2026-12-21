@@ -77,7 +77,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.marina.marina.ui.components.SyncProgressBanner
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -342,12 +341,8 @@ fun BookingPaymentScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = {
-                Column {
-                    PaymentSnackbarHost(snackbarHostState, snackbarTone)
-                    SyncProgressBanner(viewModel.syncState)
-                }
-            },
+            // بلا شريط تقدم مزامنة: الرفع التلقائي صامت لا يهز الشاشة.
+            snackbarHost = { PaymentSnackbarHost(snackbarHostState, snackbarTone) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("معالجة المدفوعات", style = AppTypography.titleLarge) },

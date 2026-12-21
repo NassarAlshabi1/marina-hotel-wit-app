@@ -9,6 +9,8 @@ interface DebtsRepository {
     fun getAll(): Flow<List<Debt>>
     fun getByBooking(bookingId: Long): Flow<List<Debt>> =
         getAll().map { rows -> rows.filter { it.bookingLocalId == bookingId } }
+    /** ديون حجز باتحاد الربطين متدفقة — لا مراقبة للجدول كله. */
+    fun watchByBooking(bookingId: Long): Flow<List<Debt>> = getByBooking(bookingId)
     suspend fun getById(id: Long): Debt?
     suspend fun insert(debt: Debt): Long
 
