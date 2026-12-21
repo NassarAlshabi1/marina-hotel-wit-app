@@ -34,7 +34,10 @@ object StatusUtils {
     private val activeEmployeeStatuses = setOf("نشط", "active").map(::normalize).toSet()
 
     private val terminatedEmployeeStatuses = setOf(
-        "مفصول", "terminated", "استقالة", "resigned", "استغناء", "laid_off"
+        // «فصل» هو نوع الإنهاء في حوار شاشة الموظفين نفسه؛ غيابه كان
+        // يجعل canonicalEmployeeStatus يحوّله إلى inactive فلا يظهر
+        // الموظف المفصول في فلتر «منتهية خدمتهم».
+        "فصل", "مفصول", "terminated", "استقالة", "resigned", "استغناء", "laid_off"
     ).map(::normalize).toSet()
 
     fun isRoomAvailable(status: String): Boolean = availableRoomStatuses.contains(normalize(status))
@@ -68,7 +71,8 @@ object StatusUtils {
     /** Dart canonicalEmployeeStatus (status_utils.dart l.147-166). */
     fun canonicalEmployeeStatus(status: String): String = when {
         isEmployeeActive(status) -> "active"
-        normalize(status) == normalize("مفصول") || normalize(status) == "terminated" -> "terminated"
+        normalize(status) == normalize("فصل") || normalize(status) == normalize("مفصول") ||
+            normalize(status) == "terminated" -> "terminated"
         normalize(status) == normalize("استقالة") || normalize(status) == "resigned" -> "resigned"
         normalize(status) == normalize("استغناء") || normalize(status) == "laid_off" -> "laid_off"
         normalize(status) == normalize("مجمد") || normalize(status) == "frozen" -> "frozen"
@@ -78,7 +82,8 @@ object StatusUtils {
     /** Dart employeeStatusLabel (status_utils.dart l.126-144) — Arabic display. */
     fun employeeStatusLabel(status: String): String = when {
         isEmployeeActive(status) -> "نشط"
-        normalize(status) == normalize("مفصول") || normalize(status) == "terminated" -> "مفصول"
+        normalize(status) == normalize("فصل") || normalize(status) == normalize("مفصول") ||
+            normalize(status) == "terminated" -> "مفصول"
         normalize(status) == normalize("استقالة") || normalize(status) == "resigned" -> "استقالة"
         normalize(status) == normalize("استغناء") || normalize(status) == "laid_off" -> "استغناء"
         normalize(status) == normalize("مجمد") || normalize(status) == "frozen" -> "مجمد"

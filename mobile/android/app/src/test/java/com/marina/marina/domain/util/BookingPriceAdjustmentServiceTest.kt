@@ -65,6 +65,8 @@ class BookingPriceAdjustmentServiceTest {
             return stored.id
         }
         override suspend fun deactivateAdjustment(id: Long) = Unit
+        override suspend fun updateAdjustmentAmount(localUuid: String, amount: Double) = 0L
+        override suspend fun deactivateAdjustmentByUuid(localUuid: String, cancelledBy: String?) = 0L
         override fun watchLedger(): Flow<List<HotelDayLedger>> = flowOf(emptyList())
         override suspend fun upsertLedger(entry: HotelDayLedger) = Unit
     }

@@ -95,7 +95,7 @@ fun EmployeesListScreen(
                     value = state.searchQuery,
                     onValueChange = viewModel::setSearchQuery,
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("بحث بالاسم أو المنصب...") },
+                    placeholder = { Text("بحث بالاسم أو المنصب أو الهاتف...") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
                 )
@@ -133,7 +133,9 @@ fun EmployeesListScreen(
 
                 when {
                     state.isLoading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    state.error != null -> Text(
+                    // خطأ عملية (حفظ/حذف) يظهر Snackbar ولا يُخفي
+                    // القائمة؛ نص الخطأ الكامل لفشل التحميل فقط.
+                    state.error != null && state.employees.isEmpty() -> Text(
                         "تعذر تحميل الموظفين: ${state.error}",
                         style = AppTypography.bodyMedium,
                         color = AppColors.DangerColor,
@@ -202,6 +204,7 @@ fun EmployeesListScreen(
         var date by remember {
             mutableStateOf(com.marina.marina.domain.util.HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10))
         }
+        var dateError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
             onDismissRequest = { terminateEmployee = null },
             title = { Text("إنهاء خدمة الموظف") },
@@ -219,8 +222,10 @@ fun EmployeesListScreen(
                     }
                     OutlinedTextField(
                         value = date,
-                        onValueChange = { date = CurrencyFormatter.normalizeDigits(it) },
+                        onValueChange = { date = CurrencyFormatter.normalizeDigits(it); dateError = null },
                         label = { Text("تاريخ الإنهاء (yyyy-MM-dd)") },
+                        isError = dateError != null,
+                        supportingText = dateError?.let { { Text(it) } },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true
                     )
@@ -239,7 +244,21 @@ fun EmployeesListScreen(
             },
             confirmButton = {
                 TextButton(onClick = {
-                    viewModel.terminateEmployee(employee, selectedType, date, reason.ifBlank { null })
+                    // تاريخ مشوّه كان يُحفظ كما هو ويُزامَن؛ يُرفض هنا
+                    // ولا يُغلق الحوار حتى يصحّح بصيغة yyyy-MM-dd حقيقية.
+                    val parsed = Regex("""^(\d{4})-(\d{2})-(\d{2})$""").matchEntire(date.trim())
+                    val valid = parsed != null && runCatching {
+                        java.time.LocalDate.of(
+                            parsed.groupValues[1].toInt(),
+                            parsed.groupValues[2].toInt(),
+                            parsed.groupValues[3].toInt()
+                        )
+                    }.isSuccess
+                    if (!valid) {
+                        dateError = "أدخل تاريخًا صحيحًا بصيغة yyyy-MM-dd"
+                        return@TextButton
+                    }
+                    viewModel.terminateEmployee(employee, selectedType, date.trim(), reason.ifBlank { null })
                     terminateEmployee = null
                 }) { Text("إنهاء الخدمة", color = AppColors.DangerColor) }
             },
@@ -314,7 +333,12 @@ private fun EmployeeCard(
                     Text(employee.position, style = AppTypography.bodySmall, color = AppColors.TextSecondary)
                 }
                 MarinaStatusChip(
-                    text = if (isActive) "نشط" else "منتهي",
+                    // التسمية الدقيقة (مفصول/استقالة/استغناء/مجمد)
+                    // لا «منتهي» واحدة للكل؛ والإرثي inactive بتاريخ
+                    // إنهاء يظهر «منتهي» لا «غير نشط».
+                    text = if (!isActive && !employee.terminationDate.isNullOrBlank() &&
+                        StatusUtils.employeeStatusLabel(employee.status) == "غير نشط"
+                    ) "منتهي" else StatusUtils.employeeStatusLabel(employee.status),
                     tone = if (isActive) MarinaTone.Success else MarinaTone.Neutral
                 )
             }
@@ -335,7 +359,9 @@ private fun EmployeeCard(
             HorizontalDivider(color = AppColors.DividerColor)
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (canWithdraw) {
+                // السلفة/السحب للنشط فقط — المنتهية خدمته لا زر له،
+                // والحارس نفسه في EmployeesViewModel.addWithdrawal.
+                if (canWithdraw && isActive) {
                     OutlinedButton(onClick = onWithdraw, modifier = Modifier.weight(1f)) {
                         Text("سلفة / سحب", fontSize = 12.sp)
                     }

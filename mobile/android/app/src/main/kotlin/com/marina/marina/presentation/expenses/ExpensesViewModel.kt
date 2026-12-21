@@ -9,6 +9,7 @@ import com.marina.marina.domain.repository.EmployeesRepository
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.presentation.reports.ReportDateRange
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -59,9 +60,16 @@ data class ExpensesUiState(
      * amounts also appear as خصم installments, so showing it duplicates
      * rows). Kotlin parity: the default catalog union with every type
      * already present in data (the legacy/custom-type protection).
+     *
+     * «سحب راتب» ملغاة من القائمة المنسدلة بقرار المالك: هي نوع التخزين
+     * التاريخي لعملية «سحب من الراتب» داخل «رواتب»، فلا تظهر خيارًا
+     * مستقلًا في قائمة النوع/الفلتر. المصروفات التاريخية بهذا النوع
+     * تبقى في القائمة والإجمالي كما هي، وتعديلها يفتحها «رواتب» +
+     * «سحب من الراتب» عبر isSalaryAction/mapExpenseTypeToSalaryAction.
      */
     val typeOptions: List<String>
         get() = (kDefaultExpenseTypes.filter { it != SALARY_ADVANCE_ACTION } + expenses.map { it.expenseType })
+            .filter { it.trim() != "سحب راتب" }
             .distinct()
 
     /**
@@ -73,13 +81,18 @@ data class ExpensesUiState(
         get() {
             val seenUuids = HashSet<String>()
             val seenNames = HashSet<String>()
-            return employees.filter { employee ->
-                val uuid = employee.localUuid.trim()
-                if (uuid.isNotEmpty() && !seenUuids.add(uuid)) return@filter false
-                val nameKey = employee.name.trim()
-                if (nameKey.isNotEmpty() && !seenNames.add(nameKey)) return@filter false
-                true
-            }
+            // قائمة «اسم الموظف» في مصروفات الرواتب للنشطين فقط —
+            // المنتهية خدمتهم لا يظهرون فيها (قرار المالك). التصفية
+            // قبل إزالة التكرار حتى لا يحجب منتهٍ بنفس الاسم نشطًا.
+            return employees
+                .filter { it.deletedAt == null && StatusUtils.isEmployeeActive(it.status) }
+                .filter { employee ->
+                    val uuid = employee.localUuid.trim()
+                    if (uuid.isNotEmpty() && !seenUuids.add(uuid)) return@filter false
+                    val nameKey = employee.name.trim()
+                    if (nameKey.isNotEmpty() && !seenNames.add(nameKey)) return@filter false
+                    true
+                }
         }
 
     /** Dart filteredTotal/filteredCount (l.151-155) — computed from the queried list. */
@@ -231,6 +244,18 @@ class ExpensesViewModel @Inject constructor(
         ) {
             _state.value = _state.value.copy(
                 message = "ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام"
+            )
+            return
+        }
+        // المنتهية خدمته لا يُنشأ له مصروف رواتب جديد ولا يُبدَّل إليه
+        // عند التعديل؛ يبقى فقط إن كان هو المرتبط أصلًا بالمصروف
+        // التاريخي الجاري تعديله حتى لا ينكسر حفظه.
+        if (selectedType == SALARY_TYPE && employee != null &&
+            !StatusUtils.isEmployeeActive(employee.status) &&
+            existing?.relatedId != employee.id
+        ) {
+            _state.value = _state.value.copy(
+                message = "الموظف منتهية خدمته — لا يمكن تسجيل راتب أو سلفة له"
             )
             return
         }

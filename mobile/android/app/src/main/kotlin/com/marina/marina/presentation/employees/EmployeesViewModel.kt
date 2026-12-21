@@ -9,6 +9,7 @@ import com.marina.marina.domain.repository.EmployeesRepository
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.ArabicQuery
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
@@ -41,14 +42,23 @@ data class EmployeesUiState(
             var list = employees
             when (statusFilter) {
                 "active" -> list = list.filter { StatusUtils.isEmployeeActive(it.employee.status) }
-                "terminated" -> list = list.filter { StatusUtils.isEmployeeTerminated(it.employee.status) }
+                // كل غير نشط يظهر هنا (مفصول/استقالة/استغناء/مجمد/
+                // inactive الإرثية من «فصل» قبل إصلاح التحويل) حتى
+                // لا يختفي موظف من الفلترين معًا؛ التسمية الدقيقة
+                // على البطاقة من employeeStatusLabel.
+                "terminated" -> list = list.filter { !StatusUtils.isEmployeeActive(it.employee.status) }
             }
             val q = searchQuery.trim()
             if (q.isNotBlank()) {
+                // بحث عربي مطبَّع: «احمد» تجد «أحمد» و«فاطمه» تجد
+                // «فاطمة»، والهاتف بأرقام إنجليزية أياً كان إدخاله.
+                val normalizedQuery = ArabicQuery.normalizeArabicForSearch(q)
+                val digitQuery = CurrencyFormatter.normalizeDigits(q)
                 list = list.filter {
-                    it.employee.name.contains(q, ignoreCase = true) ||
-                        it.employee.position.contains(q, ignoreCase = true) ||
-                        it.employee.phone.contains(q)
+                    ArabicQuery.normalizeArabicForSearch(it.employee.name).contains(normalizedQuery) ||
+                        ArabicQuery.normalizeArabicForSearch(it.employee.position).contains(normalizedQuery) ||
+                        (digitQuery.isNotBlank() &&
+                            CurrencyFormatter.normalizeDigits(it.employee.phone).contains(digitQuery))
                 }
             }
             return list
@@ -72,7 +82,18 @@ class EmployeesViewModel @Inject constructor(
     init {
         combine(employeesRepository.getAll(), salaryWithdrawalsRepository.getAll()) { employees, withdrawals ->
             employees.map { employee ->
-                val own = withdrawals.filter { it.employeeId == employee.id }
+                // الربط بالـUUID أولًا (مبدأ المالك): سحب متزامن من
+                // جهاز آخر يحمل employeeId محليًا مختلفًا فكان يختفي
+                // من بطاقة الموظف؛ الرقمي احتياطي للإرثي بلا UUID فقط.
+                val own = withdrawals.filter { withdrawal ->
+                    val withdrawalUuid = withdrawal.employeeUuid?.trim().orEmpty()
+                    if (withdrawalUuid.isNotEmpty()) {
+                        employee.localUuid.isNotBlank() &&
+                            withdrawalUuid.equals(employee.localUuid.trim(), ignoreCase = true)
+                    } else {
+                        withdrawal.employeeId == employee.id
+                    }
+                }
                 EmployeeWithWithdrawals(
                     employee = employee,
                     withdrawals = own,
@@ -93,7 +114,9 @@ class EmployeesViewModel @Inject constructor(
     }
 
     fun consumeMessage() {
-        _state.value = _state.value.copy(message = null)
+        // الخطأ أيضًا يُستهلك بعد عرضه Snackbar؛ بقاؤه كان يُخفي
+        // قائمة الموظفين كلها خلف نص الخطأ حتى تغيير بيانات لاحق.
+        _state.value = _state.value.copy(message = null, error = null)
     }
 
     fun saveEmployee(employee: Employee) {
@@ -165,6 +188,14 @@ class EmployeesViewModel @Inject constructor(
         if (userSessionManager.currentUser.value?.canWithdrawEmployee != true) {
             _state.value = _state.value.copy(
                 error = "ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام"
+            )
+            return
+        }
+        // إنهاء الخدمة يوقف السلف والرواتب (تحذير حوار الإنهاء نفسه)
+        // — حارس منطق لا إخفاء زر فقط.
+        if (!StatusUtils.isEmployeeActive(employee.status)) {
+            _state.value = _state.value.copy(
+                error = "الموظف منتهية خدمته — لا يمكن تسجيل سلفة أو سحب له"
             )
             return
         }

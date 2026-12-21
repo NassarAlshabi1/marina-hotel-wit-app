@@ -68,9 +68,12 @@ fun ExpensesListScreen(
         }
     }
 
-    LaunchedEffect(editingExpense?.id, state.employees.size) {
+    LaunchedEffect(editingExpense?.id, state.availableEmployees) {
         val linkedId = editingExpense?.relatedId
-        archivedEmployee = if (linkedId != null && state.employees.none { it.id == linkedId }) {
+        // المرتبط تاريخيًا قد يكون منتهية خدمته أو محذوفًا ناعميًا،
+        // فلا يظهر في قائمة النشطين؛ يُحلّ منفردًا بعلامته حتى يبقى
+        // تعديل المصروف القديم ممكنًا دون إعادة المنتهين للقائمة.
+        archivedEmployee = if (linkedId != null && state.availableEmployees.none { it.id == linkedId }) {
             viewModel.getArchivedEmployee(linkedId)
         } else {
             null
@@ -574,7 +577,7 @@ private fun ExpenseDialog(
                 if (selectedType == SALARY_TYPE) {
                     // Dart l.1044-1102 — the salary branch.
                     if (availableEmployees.isEmpty() && archivedEmployee == null) {
-                        Text("لا يوجد موظفين مسجلين حالياً.", style = AppTypography.bodyMedium)
+                        Text("لا يوجد موظفين نشطين حالياً.", style = AppTypography.bodyMedium)
                     } else {
                         EmployeeDropdown(
                             label = "اسم الموظف",
@@ -697,8 +700,15 @@ private fun EmployeeDropdown(
     onSelect: (Long?) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
+    // علامة المرتبط تاريخيًا بحسب حالته الفعلية لا «مؤرشف» للكل.
+    fun archivedLabel(emp: Employee): String = when {
+        emp.deletedAt != null -> "${emp.name} (مؤرشف)"
+        !com.marina.marina.domain.util.StatusUtils.isEmployeeActive(emp.status) ->
+            "${emp.name} (منتهية خدمته)"
+        else -> emp.name
+    }
     val selectedLabel = employees.find { it.id == selectedId }?.name
-        ?: archived?.takeIf { it.id == selectedId }?.let { "${it.name} (مؤرشف)" }
+        ?: archived?.takeIf { it.id == selectedId }?.let { archivedLabel(it) }
         ?: ""
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
         OutlinedTextField(
@@ -714,7 +724,7 @@ private fun EmployeeDropdown(
         ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
             archived?.let { emp ->
                 DropdownMenuItem(
-                    text = { Text("${emp.name} (مؤرشف)") },
+                    text = { Text(archivedLabel(emp)) },
                     onClick = {
                         onSelect(emp.id)
                         expanded = false

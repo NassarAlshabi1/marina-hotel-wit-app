@@ -221,6 +221,68 @@ class BookingNightsRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun updateAdjustmentAmount(localUuid: String, amount: Double): Long {
+        val whole = com.marina.marina.domain.util.CurrencyFormatter.truncate(amount)
+        require(whole > 0) { "مبلغ تعديل السعر يجب أن يكون أكبر من صفر" }
+        return db.withTransaction {
+            val current = adjustmentsDao.getByLocalUuid(localUuid.trim())
+                ?: throw IllegalStateException("تعديل السعر غير موجود")
+            check(current.isActive && current.deletedAt == null) {
+                "تعديل السعر غير نشط"
+            }
+            val now = SyncEpochs.nowSeconds()
+            val updated = current.copy(
+                amount = whole,
+                updatedAt = now,
+                lastModified = now,
+                lastModifiedEpoch = now,
+                version = nextVersion(current.version),
+                origin = "local"
+            )
+            adjustmentsDao.update(updated)
+            outboxRepository.enqueueObject(
+                "booking_price_adjustments", "update", updated.localUuid,
+                updated.toDomain(), baseObject = current.toDomain()
+            )
+            updated.bookingLocalId ?: bookingsDao.getByLocalUuid(
+                updated.bookingUuid ?: updated.bookingLocalUuid
+            )?.id ?: throw IllegalStateException("حجز تعديل السعر غير موجود")
+        }
+    }
+
+    override suspend fun deactivateAdjustmentByUuid(
+        localUuid: String,
+        cancelledBy: String?
+    ): Long {
+        return db.withTransaction {
+            val current = adjustmentsDao.getByLocalUuid(localUuid.trim())
+                ?: throw IllegalStateException("تعديل السعر غير موجود")
+            check(current.isActive && current.deletedAt == null) {
+                "تعديل السعر غير نشط"
+            }
+            val now = SyncEpochs.nowSeconds()
+            val updated = current.copy(
+                isActive = false,
+                cancelledAt = com.marina.marina.domain.util.HotelTimeEngine
+                    .formatIso(now * 1000),
+                cancelledBy = cancelledBy,
+                updatedAt = now,
+                lastModified = now,
+                lastModifiedEpoch = now,
+                version = nextVersion(current.version),
+                origin = "local"
+            )
+            adjustmentsDao.update(updated)
+            outboxRepository.enqueueObject(
+                "booking_price_adjustments", "update", updated.localUuid,
+                updated.toDomain(), baseObject = current.toDomain()
+            )
+            updated.bookingLocalId ?: bookingsDao.getByLocalUuid(
+                updated.bookingUuid ?: updated.bookingLocalUuid
+            )?.id ?: throw IllegalStateException("حجز تعديل السعر غير موجود")
+        }
+    }
+
     override fun watchLedger(): Flow<List<HotelDayLedger>> =
         ledgerDao.getAll().map { list -> list.map { it.toDomain() } }
 

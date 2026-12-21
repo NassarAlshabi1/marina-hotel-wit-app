@@ -16,6 +16,7 @@ import com.marina.marina.di.DatabaseModule
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.model.BookingNight
+import com.marina.marina.domain.model.BookingPriceAdjustment
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.model.PaymentVoid
 import com.marina.marina.domain.session.UserSessionManager
@@ -517,5 +518,71 @@ class PaymentsAndNightsGapsTest {
         // الإنشاء لا تُمحى بحمولة التحديث الجزئية.
         assertTrue(pending.single().payload.contains("\"notes\":null"))
         assertTrue(pending.single().payload.contains("room_number"))
+    }
+
+    @Test
+    fun editAndCancelPriceAdjustmentByUuidEnqueueOutbox() = runBlocking {
+        val bookingId = seedBooking()
+        val repo = nightsRepository()
+        val adjId = repo.upsertAdjustment(
+            BookingPriceAdjustment(
+                bookingLocalUuid = "booking-uuid-1",
+                bookingLocalId = bookingId,
+                bookingUuid = "booking-uuid-1",
+                roomNumber = "101",
+                amount = 1000.0,
+                effectiveHotelDay = "2026-09-01",
+                adjustmentType = 1,
+                adjustmentMode = "per_night",
+                reason = "زيادة تفاوضية",
+                localUuid = "adj-uuid-1"
+            )
+        )
+        assertTrue(adjId > 0)
+
+        // تعديل المبلغ: ريالات كاملة بلا كسور، وإعادة معرّف الحجز.
+        assertEquals(bookingId, repo.updateAdjustmentAmount("adj-uuid-1", 1500.9))
+        var row = db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-uuid-1")!!
+        assertEquals(1500.0, row.amount, 0.0)
+        assertTrue(row.isActive)
+
+        // الإلغاء بتعطيل مع ختم الإلغاء.
+        assertEquals(
+            bookingId,
+            repo.deactivateAdjustmentByUuid("adj-uuid-1", "المدير")
+        )
+        row = db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-uuid-1")!!
+        assertEquals(false, row.isActive)
+        assertEquals("المدير", row.cancelledBy)
+        assertTrue(!row.cancelledAt.isNullOrBlank())
+
+        // كل خطوة في outbox بهوية UUID نفسها.
+        val pending = db.outboxDao().getPendingPrimary().first()
+            .filter { it.entity == "booking_price_adjustments" }
+        assertTrue(pending.isNotEmpty())
+        assertTrue(pending.all { it.localUuid == "adj-uuid-1" })
+    }
+
+    @Test
+    fun editPriceAdjustmentRejectsZeroAmount() = runBlocking {
+        seedBooking()
+        val repo = nightsRepository()
+        repo.upsertAdjustment(
+            BookingPriceAdjustment(
+                bookingLocalUuid = "booking-uuid-1",
+                bookingUuid = "booking-uuid-1",
+                amount = 500.0,
+                effectiveHotelDay = "2026-09-01",
+                adjustmentType = 0,
+                localUuid = "adj-uuid-2"
+            )
+        )
+        var rejected = false
+        try {
+            repo.updateAdjustmentAmount("adj-uuid-2", 0.0)
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+        assertTrue(rejected)
     }
 }

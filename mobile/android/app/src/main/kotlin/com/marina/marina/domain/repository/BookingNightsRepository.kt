@@ -11,6 +11,10 @@ interface BookingNightsRepository {
     suspend fun getActiveAdjustments(bookingUuid: String): List<BookingPriceAdjustment>
     suspend fun upsertAdjustment(adjustment: BookingPriceAdjustment): Long
     suspend fun deactivateAdjustment(id: Long)
+    /** تعديل مبلغ تعديل نشط بهويته UUID؛ يعيد معرّف الحجز لإعادة الحساب. */
+    suspend fun updateAdjustmentAmount(localUuid: String, amount: Double): Long
+    /** إلغاء تعديل نشط بتعطيله بهويته UUID؛ يعيد معرّف الحجز. */
+    suspend fun deactivateAdjustmentByUuid(localUuid: String, cancelledBy: String?): Long
     fun watchLedger(): Flow<List<HotelDayLedger>>
     suspend fun upsertLedger(entry: HotelDayLedger)
 }

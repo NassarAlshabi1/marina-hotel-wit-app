@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -117,6 +118,7 @@ fun GuestsScreen(
     val currentUser = rememberCurrentUser()
     val canUpdate = currentUser?.canPerform("bookings", "update") == true
     val canDelete = currentUser?.canPerform("bookings", "delete") == true
+    val canDiscount = currentUser?.canDiscountPayments == true
 
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(state.snackbar) {
@@ -150,6 +152,12 @@ fun GuestsScreen(
                 viewModel.saveGuestEdit(guest, fields, edits, onDone)
             },
             onError = { viewModel.showMessage(it, isError = true) },
+            adjustmentsByBooking = state.adjustmentsByBooking,
+            canDiscountPayments = canDiscount,
+            onEditAdjustment = { adj, amount ->
+                viewModel.editAdjustmentAmount(adj, amount)
+            },
+            onCancelAdjustment = { adj -> viewModel.cancelAdjustment(adj) },
             snackbarHostState = snackbarHostState
         )
         return
@@ -668,21 +676,27 @@ private fun GuestCard(
 
             Spacer(Modifier.height(12.dp))
 
+            // صف واحد بأربعة أزرار متناسقة كما طلب المالك: أيقونة
+            // فوق النص وحشوة صغيرة وخط 11sp بسطر واحد، فلا ينكسر
+            // النص عموديًا حرفًا حرفًا كما في لقطته.
+            val guestActionPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
             Row {
                 OutlinedButton(
                     onClick = onHistory,
                     enabled = enabled,
+                    contentPadding = guestActionPadding,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 32.dp)
+                        .heightIn(min = 52.dp)
                 ) {
-                    Icon(
-                        Icons.Filled.History,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("السجل", fontSize = 11.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            Icons.Filled.History,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text("السجل", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    }
                 }
                 Spacer(Modifier.width(6.dp))
                 Button(
@@ -692,33 +706,37 @@ private fun GuestCard(
                         containerColor = AppColors.SuccessColor,
                         contentColor = Color.White
                     ),
+                    contentPadding = guestActionPadding,
                     modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 32.dp)
+                        .weight(1.4f)
+                        .heightIn(min = 52.dp)
                 ) {
-                    Icon(
-                        Icons.Filled.Login,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("تاريخ الدخول", fontSize = 10.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            Icons.Filled.Login,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text("تاريخ الدخول", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    }
                 }
                 Spacer(Modifier.width(6.dp))
                 Button(
                     onClick = onEdit,
                     enabled = enabled,
+                    contentPadding = guestActionPadding,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 32.dp)
+                        .heightIn(min = 52.dp)
                 ) {
-                    Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("تعديل", fontSize = 11.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            Icons.Filled.Edit,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text("تعديل", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    }
                 }
                 Spacer(Modifier.width(6.dp))
                 OutlinedButton(
@@ -731,18 +749,20 @@ private fun GuestCard(
                         1.dp,
                         AppColors.DangerActionColor
                     ),
+                    contentPadding = guestActionPadding,
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 32.dp)
+                        .heightIn(min = 52.dp)
                 ) {
-                    Icon(
-                        Icons.Outlined.DeleteOutline,
-                        contentDescription = null,
-                        tint = AppColors.DangerActionColor,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text("حذف", fontSize = 11.sp)
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            Icons.Outlined.DeleteOutline,
+                            contentDescription = null,
+                            tint = AppColors.DangerActionColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Text("حذف", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
         }

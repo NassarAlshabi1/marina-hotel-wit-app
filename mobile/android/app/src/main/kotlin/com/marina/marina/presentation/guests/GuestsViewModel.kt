@@ -5,10 +5,15 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.BookingNotesDao
+import com.marina.marina.data.local.dao.BookingPriceAdjustmentsDao
+import com.marina.marina.data.mapper.toDomain
+import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.data.sync.SyncEpochs
 import com.marina.marina.domain.model.Booking
+import com.marina.marina.domain.model.BookingPriceAdjustment
 import com.marina.marina.domain.model.Room
+import com.marina.marina.domain.repository.BookingNightsRepository
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
@@ -39,7 +44,9 @@ data class GuestsUiState(
     val rooms: List<Room> = emptyList(),
     val loadError: String? = null,
     val isBusy: Boolean = false,
-    val snackbar: AppSnackbar? = null
+    val snackbar: AppSnackbar? = null,
+    /** تعديلات السعر النشطة لكل حجز بمعرّفه المحلي. */
+    val adjustmentsByBooking: Map<Long, List<BookingPriceAdjustment>> = emptyMap()
 ) {
     /** أسعار الغرف برقمها — نظير `roomPrices` في Dart l.76. */
     val roomPrices: Map<String, Double>
@@ -100,6 +107,9 @@ class GuestsViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val debtsRepository: DebtsRepository,
     private val bookingNotesDao: BookingNotesDao,
+    private val adjustmentsDao: BookingPriceAdjustmentsDao,
+    private val nightsRepository: BookingNightsRepository,
+    private val derivedRefresh: BookingDerivedRefreshService,
     private val outboxRepository: OutboxRepository,
     private val syncRepository: SyncRepository,
     private val sessionManager: UserSessionManager
@@ -118,14 +128,25 @@ class GuestsViewModel @Inject constructor(
         observeJob?.cancel()
         observeJob = combine(
             bookingsRepository.watchActive(),
-            roomsRepository.getAll()
-        ) { bookings, rooms ->
-            GuestGrouping.group(bookings) to rooms
-        }.onEach { (guests, rooms) ->
+            roomsRepository.getAll(),
+            adjustmentsDao.getAll()
+        ) { bookings, rooms, adjustments ->
+            val active = adjustments.filter { it.isActive && it.deletedAt == null }
+            val byBooking = bookings.associate { booking ->
+                val uuid = booking.localUuid.ifBlank { null }
+                booking.id to active.filter { adj ->
+                    adj.bookingLocalId == booking.id ||
+                        (uuid != null &&
+                            (adj.bookingLocalUuid == uuid || adj.bookingUuid == uuid))
+                }.map { it.toDomain() }
+            }
+            Triple(GuestGrouping.group(bookings), rooms, byBooking)
+        }.onEach { (guests, rooms, byBooking) ->
             _state.value = _state.value.copy(
                 isLoading = false,
                 guests = guests,
                 rooms = rooms,
+                adjustmentsByBooking = byBooking,
                 loadError = null
             )
         }.catch { e ->
@@ -166,6 +187,47 @@ class GuestsViewModel @Inject constructor(
             )
         }
         return allowed
+    }
+
+    /** تعديل مبلغ تعديل سعر نشط — بصلاحية payments.discount حصراً. */
+    fun editAdjustmentAmount(adjustment: BookingPriceAdjustment, amount: Double) {
+        if (sessionManager.currentUser.value?.canDiscountPayments != true) {
+            showMessage("ليست لديك صلاحية تعديل الخصم أو الزيادة", isError = true)
+            return
+        }
+        runBusy(
+            success = "تم تعديل مبلغ تعديل السعر وإعادة حساب الحجز",
+            successColor = SnackColors.green,
+            failurePrefix = "فشل تعديل مبلغ تعديل السعر"
+        ) {
+            db.withTransaction {
+                val bookingId = nightsRepository.updateAdjustmentAmount(
+                    adjustment.localUuid, amount
+                )
+                derivedRefresh.refreshForBookingId(bookingId, enqueueOutbox = false)
+            }
+        }
+    }
+
+    /** إلغاء تعديل سعر نشط بتعطيله — بصلاحية payments.discount حصراً. */
+    fun cancelAdjustment(adjustment: BookingPriceAdjustment) {
+        if (sessionManager.currentUser.value?.canDiscountPayments != true) {
+            showMessage("ليست لديك صلاحية إلغاء الخصم أو الزيادة", isError = true)
+            return
+        }
+        runBusy(
+            success = "تم إلغاء تعديل السعر وإعادة حساب الحجز",
+            successColor = SnackColors.green,
+            failurePrefix = "فشل إلغاء تعديل السعر"
+        ) {
+            db.withTransaction {
+                val bookingId = nightsRepository.deactivateAdjustmentByUuid(
+                    adjustment.localUuid,
+                    sessionManager.currentUser.value?.name
+                )
+                derivedRefresh.refreshForBookingId(bookingId, enqueueOutbox = false)
+            }
+        }
     }
 
     /** حذف حجز فردي من السجل — نظير `_deleteBooking` (l.714-808). */

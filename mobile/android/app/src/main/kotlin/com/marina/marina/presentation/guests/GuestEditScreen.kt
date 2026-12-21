@@ -67,6 +67,7 @@ import com.marina.marina.components.MarinaToolbarActionButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.domain.model.Booking
+import com.marina.marina.domain.model.BookingPriceAdjustment
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.StatusUtils
@@ -88,9 +89,8 @@ private val ID_TYPES = listOf(
  * وحوار تغييرات غير محفوظة عند المغادرة. الحفظ يحدّث كل حجوزات
  * الضيف عبر [GuestsViewModel.saveGuestEdit].
  *
- * قسم «تعديل سعر جديد» (تخفيض/زيادة فورية) في Dart غير منقول هنا:
- * خدمته في Kotlin لا تحمل applyTemporaryAdjustment أصلاً، ومساره
- * الحي شاشة دفع الحجز — لا يُخترع مسار مالي ثانٍ من هذه الشاشة.
+ * قسم «تعديلات السعر» يعرض التعديلات النشطة (خصم/زيادة) مع
+ * تعديل المبلغ والإلغاء بتعطيل، بصلاحية payments.discount.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,6 +101,10 @@ fun GuestEditScreen(
     onBack: () -> Unit,
     onSave: (GuestEditFields, List<GuestBookingEdit>, (Boolean) -> Unit) -> Unit,
     onError: (String) -> Unit,
+    adjustmentsByBooking: Map<Long, List<BookingPriceAdjustment>> = emptyMap(),
+    canDiscountPayments: Boolean = false,
+    onEditAdjustment: (BookingPriceAdjustment, Double) -> Unit = { _, _ -> },
+    onCancelAdjustment: (BookingPriceAdjustment) -> Unit = {},
     snackbarHostState: androidx.compose.material3.SnackbarHostState =
         androidx.compose.runtime.remember {
             androidx.compose.material3.SnackbarHostState()
@@ -498,7 +502,11 @@ fun GuestEditScreen(
                         },
                         onPickDiscountStart = {
                             dateTarget = "discountStart:${booking.id}"
-                        }
+                        },
+                        adjustments = adjustmentsByBooking[booking.id].orEmpty(),
+                        canDiscountPayments = canDiscountPayments,
+                        onEditAdjustment = onEditAdjustment,
+                        onCancelAdjustment = onCancelAdjustment
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -758,7 +766,11 @@ private fun BookingRoomCard(
     onPickCheckin: () -> Unit,
     onDiscountChange: (String) -> Unit,
     onDiscountTypeSelect: (String) -> Unit,
-    onPickDiscountStart: () -> Unit
+    onPickDiscountStart: () -> Unit,
+    adjustments: List<BookingPriceAdjustment> = emptyList(),
+    canDiscountPayments: Boolean = false,
+    onEditAdjustment: (BookingPriceAdjustment, Double) -> Unit = { _, _ -> },
+    onCancelAdjustment: (BookingPriceAdjustment) -> Unit = {}
 ) {
     val availableRooms = rooms
         .filter { StatusUtils.isRoomAvailable(it.status) }
@@ -915,7 +927,132 @@ private fun BookingRoomCard(
                 },
                 modifier = Modifier.fillMaxWidth()
             )
+            Spacer(Modifier.height(16.dp))
+            PriceAdjustmentsSection(
+                adjustments = adjustments,
+                canDiscountPayments = canDiscountPayments && enabled,
+                onEditAdjustment = onEditAdjustment,
+                onCancelAdjustment = onCancelAdjustment
+            )
         }
+    }
+}
+
+@Composable
+private fun PriceAdjustmentsSection(
+    adjustments: List<BookingPriceAdjustment>,
+    canDiscountPayments: Boolean,
+    onEditAdjustment: (BookingPriceAdjustment, Double) -> Unit,
+    onCancelAdjustment: (BookingPriceAdjustment) -> Unit
+) {
+    var editTarget by remember { mutableStateOf<BookingPriceAdjustment?>(null) }
+    var editText by remember { mutableStateOf("") }
+    var cancelTarget by remember { mutableStateOf<BookingPriceAdjustment?>(null) }
+    Text(
+        "تعديلات السعر",
+        fontWeight = FontWeight.Bold,
+        color = AppColors.TextPrimary
+    )
+    Spacer(Modifier.height(8.dp))
+    if (adjustments.isEmpty()) {
+        Text(
+            "لا تعديلات سعر نشطة",
+            fontSize = 12.sp,
+            color = AppColors.TextSecondary
+        )
+    }
+    for (adj in adjustments) {
+        val isSurcharge = adj.adjustmentType == 1
+        val typeLabel = if (isSurcharge) "زيادة" else "خصم"
+        val modeLabel = if (adj.adjustmentMode == "total") {
+            "على الإجمالي"
+        } else {
+            "لكل ليلة"
+        }
+        val range = if (adj.endHotelDay.isNullOrBlank()) {
+            "من ${adj.effectiveHotelDay}"
+        } else {
+            "من ${adj.effectiveHotelDay} إلى ${adj.endHotelDay}"
+        }
+        Column(modifier = Modifier.padding(vertical = 6.dp)) {
+            Text(
+                "$typeLabel ${CurrencyFormatter.formatAmount(adj.amount)} ريال • $modeLabel",
+                fontWeight = FontWeight.Bold,
+                color = AppColors.TextPrimary
+            )
+            Text(
+                range + (adj.reason?.takeIf { it.isNotBlank() }
+                    ?.let { " • $it" } ?: ""),
+                fontSize = 12.sp,
+                color = AppColors.TextSecondary
+            )
+            if (canDiscountPayments) {
+                Row {
+                    TextButton(onClick = {
+                        editTarget = adj
+                        editText = CurrencyFormatter.truncate(adj.amount)
+                            .toLong().toString()
+                    }) { Text("تعديل المبلغ") }
+                    TextButton(onClick = { cancelTarget = adj }) {
+                        Text("إلغاء التعديل", color = AppColors.DangerActionColor)
+                    }
+                }
+            }
+        }
+    }
+    editTarget?.let { adj ->
+        AlertDialog(
+            onDismissRequest = { editTarget = null },
+            title = { Text("تعديل مبلغ تعديل السعر", color = AppColors.TextPrimary) },
+            text = {
+                OutlinedTextField(
+                    value = editText,
+                    onValueChange = {
+                        editText = CurrencyFormatter.normalizeAmountInput(it)
+                    },
+                    label = { Text("المبلغ بالريال") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            },
+            confirmButton = {
+                val amount = CurrencyFormatter.parseWholeAmount(editText)
+                Button(
+                    enabled = amount != null && amount > 0,
+                    onClick = {
+                        if (amount != null) onEditAdjustment(adj, amount)
+                        editTarget = null
+                    }
+                ) { Text("حفظ") }
+            },
+            dismissButton = {
+                TextButton(onClick = { editTarget = null }) { Text("إلغاء") }
+            }
+        )
+    }
+    cancelTarget?.let { adj ->
+        AlertDialog(
+            onDismissRequest = { cancelTarget = null },
+            title = { Text("إلغاء تعديل السعر", color = AppColors.TextPrimary) },
+            text = {
+                Text(
+                    "سيُعطَّل هذا التعديل ويُعاد حساب الحجز. هل تريد المتابعة؟",
+                    color = AppColors.TextPrimary
+                )
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onCancelAdjustment(adj)
+                    cancelTarget = null
+                }) { Text("إلغاء التعديل") }
+            },
+            dismissButton = {
+                TextButton(onClick = { cancelTarget = null }) { Text("تراجع") }
+            }
+        )
     }
 }
 
