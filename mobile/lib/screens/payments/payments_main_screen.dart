@@ -166,81 +166,26 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
   }
 
   Widget _buildQuickStats(List<db.Payment> payments) {
-    final today = DateTime.now();
     final hotelDay = HotelTimeEngine.getHotelDayKey();
-    // ✅ (محاذاة refactor) الشهر الفندقي: يُشتق من مفتاح اليوم الفندقي لا
-    // من توقيت جهاز القارئ — وتُستبعد الملغاة والمعلّقة من كل الإجماليات.
-    final hotelDayDate = DateTime.tryParse(hotelDay) ?? today;
-    final hotelMonthPrefix =
-        '${hotelDayDate.year.toString().padLeft(4, '0')}-'
-        '${hotelDayDate.month.toString().padLeft(2, '0')}';
 
-    // الرصيد الفعلي: الدفعات غير الملغاة وغير المعلّقة فقط
-    final activePayments = payments
+    // بطاقة إدارة المدفوعات تعرض مبالغ اليوم الفندقي الحالي فقط —
+    // لا إجمالي كل المدفوعات ولا مجموع الشهر. الملغاة والمعلّقة مستبعدة.
+    final todayAmount = payments
         .where((p) => !p.isVoided && !p.isPendingBalance)
-        .toList();
-
-    // حساب المبالغ
-    final totalAmount = activePayments.fold<double>(
-      0,
-      (sum, p) => sum + p.amount,
-    );
-
-    // مدفوعات اليوم الفندقي الحالي — من الدفعات الفعلية فقط
-    final todayPayments = activePayments.where((p) {
-      return HotelTimeEngine.paymentBelongsToHotelDay(
-        storedHotelDayKey: p.hotelDayKey,
-        paymentDate: p.paymentDate,
-        hotelDayKey: hotelDay,
-      );
-    }).toList();
-    final todayAmount = todayPayments.fold<double>(
-      0,
-      (sum, p) => sum + p.amount,
-    );
-
-    // مدفوعات الشهر الفندقي الحالي — بمفتاح اليوم الفندقي لا بساعة الجهاز
-    final monthlyPayments = activePayments.where((p) {
-      final paymentHotelDay = HotelTimeEngine.resolvePaymentHotelDayKey(
-        storedHotelDayKey: p.hotelDayKey,
-        paymentDate: p.paymentDate,
-      );
-      return paymentHotelDay?.startsWith(hotelMonthPrefix) ?? false;
-    }).toList();
-    final monthlyAmount = monthlyPayments.fold<double>(
-      0,
-      (sum, p) => sum + p.amount,
-    );
-
-    return Row(
-      children: [
-        Expanded(
-          child: _buildStatCard(
-            'اليوم الفندقي',
-            CurrencyFormatter.formatAmount(todayAmount),
-            Icons.today,
-            Colors.amber.shade700,
+        .where(
+          (p) => HotelTimeEngine.paymentBelongsToHotelDay(
+            storedHotelDayKey: p.hotelDayKey,
+            paymentDate: p.paymentDate,
+            hotelDayKey: hotelDay,
           ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _buildStatCard(
-            'الإجمالي',
-            CurrencyFormatter.formatAmount(totalAmount),
-            Icons.account_balance_wallet,
-            Colors.green,
-          ),
-        ),
-        const SizedBox(width: 8),
-        Expanded(
-          child: _buildStatCard(
-            'هذا الشهر',
-            CurrencyFormatter.formatAmount(monthlyAmount),
-            Icons.calendar_month,
-            Colors.blue,
-          ),
-        ),
-      ],
+        )
+        .fold<double>(0, (sum, p) => sum + p.amount);
+
+    return _buildStatCard(
+      'اليوم الفندقي',
+      CurrencyFormatter.formatAmount(todayAmount),
+      Icons.today,
+      Colors.amber.shade700,
     );
   }
 
