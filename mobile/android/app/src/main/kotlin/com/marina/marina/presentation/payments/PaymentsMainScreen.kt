@@ -91,22 +91,10 @@ import com.marina.marina.components.MarinaTopAppBar
 import kotlin.math.roundToInt
 
 // ─── Theme-aware semantic shades (filled actions use separate strong tones). ───
-private val GreenPrimary: Color
-    @Composable get() = AppColors.SuccessColor
-private val Green800: Color
-    @Composable get() = AppColors.SuccessColor
-private val Grey600: Color
-    @Composable get() = AppColors.TextSecondary
 private val Grey: Color
     @Composable get() = AppColors.TextSecondary
-private val OrangePrimary: Color
-    @Composable get() = AppColors.WarningColor
-private val Orange700: Color
-    @Composable get() = AppColors.WarningColor
 private val Orange100: Color
     @Composable get() = AppColors.WarningContainerColor
-private val Red700: Color
-    @Composable get() = AppColors.DangerColor
 private val Red100: Color
     @Composable get() = AppColors.DangerContainerColor
 
