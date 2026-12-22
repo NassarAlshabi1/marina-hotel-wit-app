@@ -166,10 +166,9 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
   }
 
   Widget _buildQuickStats(List<db.Payment> payments) {
-    final hotelDay = HotelTimeEngine.getHotelDayKey();
-
     // بطاقة إدارة المدفوعات تعرض مبالغ اليوم الفندقي الحالي فقط —
     // لا إجمالي كل المدفوعات ولا مجموع الشهر. الملغاة والمعلّقة مستبعدة.
+    final hotelDay = HotelTimeEngine.getHotelDayKey();
     final todayAmount = payments
         .where((p) => !p.isVoided && !p.isPendingBalance)
         .where(
