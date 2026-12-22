@@ -18,6 +18,7 @@ import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_timezone.dart';
 import '../../utils/time.dart';
 import 'create_debt_from_booking.dart';
+import '../../utils/responsive.dart';
 
 class DebtsListScreen extends ConsumerStatefulWidget {
   const DebtsListScreen({super.key});
@@ -751,7 +752,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
   void _showQuickAddMenu(BuildContext context) {
     unawaited(
-      showModalBottomSheet<void>(
+      showAppModalBottomSheet<void>(
         context: context,
         builder: (context) => Container(
           padding: const EdgeInsets.all(20),

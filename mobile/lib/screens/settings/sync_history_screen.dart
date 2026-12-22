@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/daos/sync_log_dao.dart';
 import '../../utils/performance_monitor.dart';
+import '../../utils/responsive.dart';
 
 /// Provider لسجل المزامنة
 final syncHistoryProvider =
@@ -286,7 +287,7 @@ class _SyncHistoryScreenState extends ConsumerState<SyncHistoryScreen> {
 
   void _showLogDetails(SyncLogEntry log) {
     unawaited(
-      showModalBottomSheet<void>(
+      showAppModalBottomSheet<void>(
         context: context,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(20)),

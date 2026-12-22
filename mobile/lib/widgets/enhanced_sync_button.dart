@@ -10,6 +10,7 @@ import '../screens/settings/error_tracker_screen.dart'
 import '../services/connectivity_service.dart';
 import '../services/sync_orchestrator.dart';
 import '../utils/debug_log.dart';
+import '../utils/responsive.dart';
 
 class EnhancedSyncButton extends ConsumerStatefulWidget {
   const EnhancedSyncButton({
@@ -222,7 +223,7 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
 
   void _showSyncOptions() {
     unawaited(
-      showModalBottomSheet<void>(
+      showAppModalBottomSheet<void>(
         context: context,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
@@ -611,6 +612,7 @@ class _EnhancedSyncButtonState extends ConsumerState<EnhancedSyncButton>
                   borderRadius: BorderRadius.circular(12),
                   onTap: _isSyncing || !_isOnline ? null : _triggerSync,
                   onLongPress: _isOnline ? _showSyncOptions : null,
+                  onSecondaryTap: _isOnline ? _showSyncOptions : null,
                   child: Padding(
                     padding: EdgeInsets.symmetric(
                       horizontal: widget.compact ? 12 : 16,

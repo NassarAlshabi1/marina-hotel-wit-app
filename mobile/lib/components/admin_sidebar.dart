@@ -313,6 +313,12 @@ class AdminSidebar extends ConsumerWidget {
         },
         contentPadding: const EdgeInsets.symmetric(horizontal: 16),
         dense: true,
+        hoverColor: Colors.white.withValues(alpha: 0.08),
+        focusColor: Colors.white.withValues(alpha: 0.14),
+        mouseCursor: SystemMouseCursors.click,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(8),
+        ),
       ),
     );
   }

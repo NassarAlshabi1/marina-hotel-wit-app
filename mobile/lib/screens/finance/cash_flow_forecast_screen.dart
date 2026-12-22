@@ -8,6 +8,7 @@ import '../../components/app_scaffold.dart';
 import '../../providers/finance_kpi_providers.dart';
 import '../../src/finance/finance_models.dart';
 import '../../utils/currency_formatter.dart';
+import '../../utils/responsive.dart';
 
 /// شاشة نموذج التدفقات النقدية لـ13 أسبوعاً.
 ///
@@ -166,7 +167,7 @@ class _CashFlowForecastScreenState
     List<ScenarioParams> scenarios,
   ) async {
     final controller = ref.read(scenarioSettingsProvider.notifier);
-    await showModalBottomSheet<void>(
+    await showAppModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (ctx) => Padding(

@@ -1,4 +1,6 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 /// نقاط الانقطاع الاستجابية للتطبيق.
 ///
@@ -38,10 +40,20 @@ extension ResponsiveContext on BuildContext {
     required int mobile,
     double itemMinWidth = 220,
     int max = 8,
+    double? availableWidth,
   }) {
     if (!isWide) {
       return mobile;
     }
+    // العرض الفعلي للحاوية (بعد السايدبار والحشوات) هو المرجع على
+    // سطح المكتب؛ عرض الشاشة وحده يضخّم الأعمدة فتصغر البطاقات عن
+    // itemMinWidth المقصود.
+    final width =
+        (availableWidth != null &&
+            availableWidth.isFinite &&
+            availableWidth > 0)
+        ? availableWidth
+        : screenWidth;
     // ✅ (مطابقة بيانات المزامنة 2026-11-29 — فرع الأداء)
     // حامي القيم الغير صالحة: عرض عنصر 0 يجعل
     // القسمة لا نهاية (∞) فيرمي floor استثناءً
@@ -49,7 +61,7 @@ extension ResponsiveContext on BuildContext {
     if (!itemMinWidth.isFinite || itemMinWidth <= 0 || max <= 0) {
       return mobile;
     }
-    final cols = (screenWidth / itemMinWidth).floor();
+    final cols = (width / itemMinWidth).floor();
     return cols < mobile ? mobile : (cols > max ? max : cols);
   }
 }
@@ -68,17 +80,79 @@ class ResponsiveContent extends StatelessWidget {
     if (!context.isWide) {
       return child;
     }
-    return Align(
-      alignment: Alignment.topCenter,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: maxWidth ?? AppBreakpoints.contentMaxWidth,
+    // خلفية ممتدة لكامل النافذة حتى لا تطفو منطقة المحتوى المحدودة
+    // فوق لون مختلف في الوضع الليلي/الشاشات فائقة العرض.
+    return ColoredBox(
+      color: Theme.of(context).scaffoldBackgroundColor,
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 24),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxWidth: maxWidth ?? AppBreakpoints.contentMaxWidth,
+            ),
+            child: child,
           ),
-          child: child,
         ),
       ),
     );
   }
+}
+
+/// سلوك تمرير سطح المكتب: سحب بالفأرة ولوحة اللمس إضافة للمس،
+/// مع إبقاء فيزياء المنصة الافتراضية.
+class AppScrollBehavior extends MaterialScrollBehavior {
+  const AppScrollBehavior();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => const {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+  };
+}
+
+/// اختصار بحث سطح المكتب Ctrl+K / Cmd+K حول الهيكل الرئيسي.
+class DesktopSearchShortcuts extends StatelessWidget {
+  const DesktopSearchShortcuts({
+    required this.onSearch,
+    required this.child,
+    super.key,
+  });
+
+  final VoidCallback onSearch;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyK, control: true): onSearch,
+        const SingleActivator(LogicalKeyboardKey.keyK, meta: true): onSearch,
+      },
+      child: Focus(autofocus: true, child: child),
+    );
+  }
+}
+
+/// Bottom sheet بعرض مقروء على النوافذ الواسعة؛ ثيم Material2 لا
+/// يطبّق قيود العرض، فالقيود تمر صراحة هنا. الهاتف كما هو.
+Future<T?> showAppModalBottomSheet<T>({
+  required BuildContext context,
+  required WidgetBuilder builder,
+  bool isScrollControlled = false,
+  Color? backgroundColor,
+  ShapeBorder? shape,
+}) {
+  return showModalBottomSheet<T>(
+    context: context,
+    builder: builder,
+    isScrollControlled: isScrollControlled,
+    backgroundColor: backgroundColor,
+    shape: shape,
+    constraints: context.isWide ? const BoxConstraints(maxWidth: 760) : null,
+  );
 }

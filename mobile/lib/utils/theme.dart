@@ -110,6 +110,7 @@ ThemeData buildTheme() {
         foregroundColor: Colors.white,
         elevation: 0,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        minimumSize: const Size(64, 44),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
@@ -124,6 +125,7 @@ ThemeData buildTheme() {
         foregroundColor: AppColors.primaryColor,
         side: const BorderSide(color: AppColors.primaryColor),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        minimumSize: const Size(64, 44),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
@@ -181,6 +183,52 @@ ThemeData buildTheme() {
 
     // Divider color — MarketKy border
     dividerColor: AppColors.dividerColor,
+
+    // سطح المكتب: حوارات وSheets بعرض مقروء لا تتمدد على كامل
+    // نافذة Windows، وأزرار نصية/ممتلئة بنفس حد اللمس والمؤشر.
+    dialogTheme: const DialogThemeData(
+      constraints: BoxConstraints(maxWidth: 640),
+      insetPadding: EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(16)),
+      ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      constraints: BoxConstraints(maxWidth: 760),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+    ),
+    scrollbarTheme: const ScrollbarThemeData(
+      interactive: true,
+      thickness: WidgetStatePropertyAll(10),
+      radius: Radius.circular(8),
+      mainAxisMargin: 4,
+      crossAxisMargin: 4,
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(64, 44),
+        textStyle: const TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+          fontFamily: 'Tajawal',
+        ),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 44),
+        textStyle: const TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+          fontFamily: 'Tajawal',
+        ),
+      ),
+    ),
+    iconButtonTheme: const IconButtonThemeData(
+      style: ButtonStyle(),
+    ),
 
     visualDensity: VisualDensity.adaptivePlatformDensity,
   );
@@ -248,6 +296,7 @@ ThemeData buildDarkTheme() {
         foregroundColor: Colors.white,
         elevation: 0,
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        minimumSize: const Size(64, 44),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
@@ -263,6 +312,7 @@ ThemeData buildDarkTheme() {
         foregroundColor: darkPrimary,
         side: const BorderSide(color: darkPrimary),
         padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        minimumSize: const Size(64, 44),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
@@ -319,6 +369,52 @@ ThemeData buildDarkTheme() {
 
     // Dark divider
     dividerColor: darkInputBorder,
+
+    // سطح المكتب: حوارات وSheets بعرض مقروء لا تتمدد على كامل
+    // نافذة Windows، وأزرار نصية/ممتلئة بنفس حد اللمس والمؤشر.
+    dialogTheme: const DialogThemeData(
+      constraints: BoxConstraints(maxWidth: 640),
+      insetPadding: EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.all(Radius.circular(16)),
+      ),
+    ),
+    bottomSheetTheme: const BottomSheetThemeData(
+      constraints: BoxConstraints(maxWidth: 760),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+    ),
+    scrollbarTheme: const ScrollbarThemeData(
+      interactive: true,
+      thickness: WidgetStatePropertyAll(10),
+      radius: Radius.circular(8),
+      mainAxisMargin: 4,
+      crossAxisMargin: 4,
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(
+        minimumSize: const Size(64, 44),
+        textStyle: const TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+          fontFamily: 'Tajawal',
+        ),
+      ),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(64, 44),
+        textStyle: const TextStyle(
+          fontWeight: FontWeight.w700,
+          fontSize: 14,
+          fontFamily: 'Tajawal',
+        ),
+      ),
+    ),
+    iconButtonTheme: const IconButtonThemeData(
+      style: ButtonStyle(),
+    ),
 
     visualDensity: VisualDensity.adaptivePlatformDensity,
   );

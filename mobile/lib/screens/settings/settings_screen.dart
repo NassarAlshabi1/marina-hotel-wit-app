@@ -549,6 +549,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           mobile: 3,
           itemMinWidth: 240,
           max: 6,
+          availableWidth: constraints.maxWidth,
         );
         return GridView.builder(
           shrinkWrap: true,

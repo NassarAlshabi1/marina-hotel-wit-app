@@ -196,38 +196,41 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
               children: [
                 Padding(
                   padding: const EdgeInsets.all(12),
-                  child: GridView.builder(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: MediaQuery.of(context).size.width > 600
-                          ? context.adaptiveColumns(
-                              mobile: 5,
-                              itemMinWidth: 150,
-                              max: 9,
-                            )
-                          : 3,
-                      childAspectRatio: 0.85,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                    ),
-                    itemCount: floorRooms.length,
-                    addAutomaticKeepAlives: false,
-                    addRepaintBoundaries: false,
-                    itemBuilder: (context, i) {
-                      final roomData = floorRooms[i];
-                      return RepaintBoundary(
-                        child: _RoomGridCard(
-                          roomData: roomData,
-                          onTap: () => _showRoomActions(
-                            context,
-                            ref,
-                            roomData.room,
-                            canEdit,
+                  child: LayoutBuilder(
+                    builder: (context, constraints) => GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: MediaQuery.of(context).size.width > 600
+                            ? context.adaptiveColumns(
+                                mobile: 5,
+                                itemMinWidth: 150,
+                                max: 9,
+                                availableWidth: constraints.maxWidth,
+                              )
+                            : 3,
+                        childAspectRatio: 0.85,
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                      ),
+                      itemCount: floorRooms.length,
+                      addAutomaticKeepAlives: false,
+                      addRepaintBoundaries: false,
+                      itemBuilder: (context, i) {
+                        final roomData = floorRooms[i];
+                        return RepaintBoundary(
+                          child: _RoomGridCard(
+                            roomData: roomData,
+                            onTap: () => _showRoomActions(
+                              context,
+                              ref,
+                              roomData.room,
+                              canEdit,
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
               ],
@@ -276,7 +279,7 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
     final isAvailable = StatusUtils.isRoomAvailable(room.status);
 
     unawaited(
-      showModalBottomSheet<void>(
+      showAppModalBottomSheet<void>(
         context: context,
         backgroundColor: Colors.transparent,
         builder: (ctx) => Directionality(

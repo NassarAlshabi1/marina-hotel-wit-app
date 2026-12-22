@@ -317,6 +317,7 @@ class _AppwriteLogsScreenState extends ConsumerState<CloudflareLogsScreen> {
       child: InkWell(
         onTap: () => _showLogDetails(log),
         onLongPress: () => _copyLog(log),
+        onSecondaryTap: () => _copyLog(log),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Column(

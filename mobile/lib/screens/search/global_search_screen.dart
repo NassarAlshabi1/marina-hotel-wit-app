@@ -12,6 +12,7 @@ import '../../services/local_db.dart';
 import '../../services/repositories/blacklist_repository.dart';
 import '../../services/search/global_search_service.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/responsive.dart';
 
 /// ✅ (2026-09-22) شاشة البحث الشامل — واجهة فوق [GlobalSearchService].
 ///
@@ -557,7 +558,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   // ─────────────────────────── لوحة التفصيل ───────────────────────────
 
   Future<void> _showHitDetails(GlobalSearchHit hit) async {
-    await showModalBottomSheet<void>(
+    await showAppModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       shape: const RoundedRectangleBorder(

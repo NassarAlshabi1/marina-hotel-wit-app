@@ -35,6 +35,7 @@ import 'screens/notes/notes_screen.dart';
 import 'screens/payments/payments_main_screen.dart';
 import 'screens/reports/reports_screen.dart';
 import 'screens/rooms/rooms_list.dart';
+import 'screens/search/global_search_screen.dart';
 import 'screens/security/blacklist_screen.dart';
 import 'screens/settings/settings_screen.dart';
 import 'services/alarm_backup.dart';
@@ -978,6 +979,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
             theme: buildTheme(),
             darkTheme: buildDarkTheme(),
             themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+            scrollBehavior: const AppScrollBehavior(),
             localizationsDelegates: const [
               GlobalMaterialLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
@@ -1142,11 +1144,14 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
     final actions = _buildGlobalActions(context);
 
-    return AdminLayout(
-      currentRoute: _currentRoute,
-      body: body,
-      actions: actions,
-      onRouteSelected: _navigateToRoute,
+    return DesktopSearchShortcuts(
+      onSearch: () => _openGlobalSearch(context),
+      child: AdminLayout(
+        currentRoute: _currentRoute,
+        body: body,
+        actions: actions,
+        onRouteSelected: _navigateToRoute,
+      ),
     );
   }
 
@@ -1208,6 +1213,12 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     );
   }
 
+  void _openGlobalSearch(BuildContext context) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(builder: (_) => const GlobalSearchScreen()),
+    );
+  }
+
   List<Widget> _buildGlobalActions(BuildContext context) {
     final unreadCountAsync = ref.watch(simpleNotesUnreadCountProvider);
     final unreadCount = unreadCountAsync.maybeWhen(
@@ -1217,6 +1228,11 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     final hasUnread = unreadCount > 0;
 
     return [
+      IconButton(
+        onPressed: () => _openGlobalSearch(context),
+        tooltip: 'بحث (Ctrl+K)',
+        icon: const Icon(Icons.search),
+      ),
       IconButton(
         onPressed: () {
           Navigator.of(context).push<void>(

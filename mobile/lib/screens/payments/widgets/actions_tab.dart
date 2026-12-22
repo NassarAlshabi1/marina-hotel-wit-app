@@ -246,18 +246,21 @@ class ActionsTab extends ConsumerWidget {
             ),
             const SizedBox(height: 6),
           ],
-          GridView.count(
-            crossAxisCount: context.adaptiveColumns(
-              mobile: 2,
-              itemMinWidth: 200,
-              max: 6,
+          LayoutBuilder(
+            builder: (context, constraints) => GridView.count(
+              crossAxisCount: context.adaptiveColumns(
+                mobile: 2,
+                itemMinWidth: 200,
+                max: 6,
+                availableWidth: constraints.maxWidth,
+              ),
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 1.6,
+              children: actions,
             ),
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 8,
-            crossAxisSpacing: 8,
-            childAspectRatio: 1.6,
-            children: actions,
           ),
           const SizedBox(height: 12),
           Card(

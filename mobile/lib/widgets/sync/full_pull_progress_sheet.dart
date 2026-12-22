@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../providers/appwrite_providers.dart';
 import '../../services/appwrite_sync_manager.dart' show SyncPullProgress;
+import '../../utils/responsive.dart';
 
 /// يفتح لوحة تقدم السحب الكامل — استدعِها من نقرة المؤشر أثناء السحب.
 ///
@@ -27,7 +28,7 @@ import '../../services/appwrite_sync_manager.dart' show SyncPullProgress;
 /// SyncGate لا علاقة له بهذا الـ route).
 void showFullPullProgressSheet(BuildContext context) {
   unawaited(
-    showModalBottomSheet<void>(
+    showAppModalBottomSheet<void>(
       context: context,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(16)),

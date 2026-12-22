@@ -638,26 +638,29 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GridView.builder(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: context.adaptiveColumns(
-                mobile: 4,
-                itemMinWidth: 170,
+          LayoutBuilder(
+            builder: (context, constraints) => GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: context.adaptiveColumns(
+                  mobile: 4,
+                  itemMinWidth: 170,
+                  availableWidth: constraints.maxWidth,
+                ),
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                childAspectRatio: 1.2,
               ),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.2,
+              itemCount: _dashboardRoomNumbers.length,
+              itemBuilder: (context, index) {
+                final roomNumber = _dashboardRoomNumbers[index];
+                final rws = roomsMap[roomNumber];
+                return RepaintBoundary(
+                  child: _buildRoomButton(context, roomNumber, rws),
+                );
+              },
             ),
-            itemCount: _dashboardRoomNumbers.length,
-            itemBuilder: (context, index) {
-              final roomNumber = _dashboardRoomNumbers[index];
-              final rws = roomsMap[roomNumber];
-              return RepaintBoundary(
-                child: _buildRoomButton(context, roomNumber, rws),
-              );
-            },
           ),
           const SizedBox(height: 12),
           _buildLatestRoomReceiptCard(),
@@ -839,6 +842,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           : tooltipText,
       child: GestureDetector(
         onLongPress: rws != null
+            ? () => _showRoomOptionsDialog(context, rws.room)
+            : null,
+        // سطح المكتب: النقر الأيمن بديل الضغط المطوّل لخيارات الغرفة.
+        onSecondaryTap: rws != null
             ? () => _showRoomOptionsDialog(context, rws.room)
             : null,
         child: Material(

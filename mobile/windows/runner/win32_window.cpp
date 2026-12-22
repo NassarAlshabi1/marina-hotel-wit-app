@@ -197,6 +197,16 @@ Win32Window::MessageHandler(HWND hwnd,
 
       return 0;
     }
+    case WM_GETMINMAXINFO: {
+      // حد أدنى منطقي 860x540 (مقيّس بـDPI) حتى لا تنهار شبكات
+      // سطح المكتب عند تصغير النافذة يدوياً.
+      auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+      const UINT dpi = GetDpiForWindow(hwnd);
+      const double scale = dpi == 0 ? 1.0 : dpi / 96.0;
+      info->ptMinTrackSize.x = static_cast<LONG>(860 * scale);
+      info->ptMinTrackSize.y = static_cast<LONG>(540 * scale);
+      return 0;
+    }
     case WM_SIZE: {
       RECT rect = GetClientArea();
       if (child_content_ != nullptr) {

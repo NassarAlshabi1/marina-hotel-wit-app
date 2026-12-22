@@ -24,6 +24,7 @@ import '../../utils/performance_config.dart';
 import '../../utils/salary_expense_classification.dart';
 import '../../utils/status_utils.dart';
 import '../../widgets/report_date_filter.dart';
+import '../../utils/responsive.dart';
 
 class IncomeExpenseReportScreen extends ConsumerStatefulWidget {
   const IncomeExpenseReportScreen({super.key});
@@ -431,7 +432,7 @@ class _IncomeExpenseReportScreenState
   // ===== نافذة خيارات التصدير =====
   void _showExportOptions() {
     unawaited(
-      showModalBottomSheet<void>(
+      showAppModalBottomSheet<void>(
         context: context,
         shape: const RoundedRectangleBorder(
           borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
