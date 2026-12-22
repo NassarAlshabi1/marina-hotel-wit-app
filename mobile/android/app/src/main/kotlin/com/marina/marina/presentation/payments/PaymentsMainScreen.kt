@@ -26,9 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddCard
-import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Hotel
@@ -105,7 +103,7 @@ private val Red100: Color
  *  • FAB «دفعة جديدة» بأيقونة add_card (أخضر) يفتح حوار الدفعة التراكمية.
  *  • تبويبات: نظرة عامة / المعاملات (PaymentHistoryScreen مضمّنة كاملة
  *    كما في Dart l.389) / الحجوزات النشطة.
- *  • نظرة عامة: 3 بطاقات إحصائية (اليوم الفندقي/الإجمالي/هذا الشهر) +
+ *  • نظرة عامة: بطاقة واحدة لمبالغ اليوم الفندقي الحالي فقط +
  *    مدفوعات اليوم الفندقي مع «عرض الكل» (ينتقل للتبويب الثاني).
  *  • الحجوزات النشطة: نوافذ التأخر 22:00 (تنبيه) و23:00-05:00 (متأخر)
  *    بألوان الحدود والشارات وزر الدفع المتحول للأحمر/البرتقالي.
@@ -251,34 +249,17 @@ private fun OverviewTab(state: PaymentsUiState, onShowAll: () -> Unit) {
     }
 }
 
-/** Dart `_buildQuickStats` (l.137-196) + `_buildStatCard` (l.198-274). */
+/** بطاقة إدارة المدفوعات: مبالغ اليوم الفندقي الحالي فقط —
+ *  لا إجمالي كل المدفوعات ولا مجموع الشهر. */
 @Composable
 private fun QuickStats(state: PaymentsUiState) {
-    Row(modifier = Modifier.fillMaxWidth()) {
-        MarinaStatCard(
-            label = "اليوم الفندقي",
-            value = CurrencyFormatter.formatAmount(state.todayTotal),
-            modifier = Modifier.weight(1f),
-            tone = MarinaTone.Warning,
-            icon = Icons.Filled.Today
-        )
-        Spacer(Modifier.width(8.dp))
-        MarinaStatCard(
-            label = "الإجمالي",
-            value = CurrencyFormatter.formatAmount(state.grandTotal),
-            modifier = Modifier.weight(1f),
-            tone = MarinaTone.Success,
-            icon = Icons.Filled.AccountBalanceWallet
-        )
-        Spacer(Modifier.width(8.dp))
-        MarinaStatCard(
-            label = "هذا الشهر",
-            value = CurrencyFormatter.formatAmount(state.monthTotal),
-            modifier = Modifier.weight(1f),
-            tone = MarinaTone.Primary,
-            icon = Icons.Filled.CalendarMonth
-        )
-    }
+    MarinaStatCard(
+        label = "اليوم الفندقي",
+        value = CurrencyFormatter.formatAmount(state.todayTotal),
+        modifier = Modifier.fillMaxWidth(),
+        tone = MarinaTone.Warning,
+        icon = Icons.Filled.Today
+    )
 }
 
 /** Dart `_buildRecentPayments` (l.327-384) — مدفوعات اليوم الفندقي (أول 10). */

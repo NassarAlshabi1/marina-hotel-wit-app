@@ -105,7 +105,8 @@ fun GuestEditScreen(
     onError: (String) -> Unit,
     adjustmentsByBooking: Map<Long, List<BookingPriceAdjustment>> = emptyMap(),
     canDiscountPayments: Boolean = false,
-    onEditAdjustment: (BookingPriceAdjustment, Double) -> Unit = { _, _ -> },
+    canViewPriceAdjustments: Boolean = false,
+    onEditAdjustment: (BookingPriceAdjustment, PriceAdjustmentEdit) -> Unit = { _, _ -> },
     onCancelAdjustment: (BookingPriceAdjustment) -> Unit = {},
     snackbarHostState: androidx.compose.material3.SnackbarHostState =
         androidx.compose.runtime.remember {
@@ -503,6 +504,7 @@ fun GuestEditScreen(
                         },
                         adjustments = adjustmentsByBooking[booking.id].orEmpty(),
                         canDiscountPayments = canDiscountPayments,
+                        canViewPriceAdjustments = canViewPriceAdjustments,
                         onEditAdjustment = onEditAdjustment,
                         onCancelAdjustment = onCancelAdjustment
                     )
@@ -767,7 +769,8 @@ private fun BookingRoomCard(
     onPickDiscountStart: () -> Unit,
     adjustments: List<BookingPriceAdjustment> = emptyList(),
     canDiscountPayments: Boolean = false,
-    onEditAdjustment: (BookingPriceAdjustment, Double) -> Unit = { _, _ -> },
+    canViewPriceAdjustments: Boolean = false,
+    onEditAdjustment: (BookingPriceAdjustment, PriceAdjustmentEdit) -> Unit = { _, _ -> },
     onCancelAdjustment: (BookingPriceAdjustment) -> Unit = {}
 ) {
     val availableRooms = rooms
@@ -882,70 +885,83 @@ private fun BookingRoomCard(
                     )
                 }
             }
-            Spacer(Modifier.height(12.dp))
-            GuestDropdown(
-                label = "نوع الخصم الإداري",
-                icon = null,
-                value = discountType,
-                options = listOf(
-                    "per_night" to "لكل ليلة",
-                    "total" to "على الإجمالي"
-                ),
-                enabled = enabled,
-                onSelect = onDiscountTypeSelect
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = discountText,
-                onValueChange = onDiscountChange,
-                enabled = enabled,
-                label = { Text("مبلغ الخصم الإداري") },
-                placeholder = { Text("0 = لا خصم") },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Number
-                ),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
-                value = discountStart,
-                onValueChange = {},
-                readOnly = true,
-                enabled = enabled,
-                label = { Text("ابتداءً من تاريخ (اختياري)") },
-                trailingIcon = {
-                    androidx.compose.material3.IconButton(
-                        onClick = onPickDiscountStart
-                    ) {
-                        Icon(
-                            Icons.Filled.CalendarToday,
-                            contentDescription = "اختيار التاريخ"
-                        )
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(16.dp))
-            PriceAdjustmentsSection(
-                adjustments = adjustments,
-                canDiscountPayments = canDiscountPayments && enabled,
-                onEditAdjustment = onEditAdjustment,
-                onCancelAdjustment = onCancelAdjustment
-            )
+            // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل:
+            // بلا صلاحية عرض لا تظهر الحقول ولا قسم التعديلات،
+            // والقيم الأصلية محفوظة كما هي عند الحفظ.
+            if (canViewPriceAdjustments) {
+                Spacer(Modifier.height(12.dp))
+                GuestDropdown(
+                    label = "نوع الخصم الإداري",
+                    icon = null,
+                    value = discountType,
+                    options = listOf(
+                        "per_night" to "لكل ليلة",
+                        "total" to "على الإجمالي"
+                    ),
+                    enabled = enabled && canDiscountPayments,
+                    onSelect = onDiscountTypeSelect
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = discountText,
+                    onValueChange = onDiscountChange,
+                    enabled = enabled && canDiscountPayments,
+                    label = { Text("مبلغ الخصم الإداري") },
+                    placeholder = { Text("0 = لا خصم") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = discountStart,
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = enabled && canDiscountPayments,
+                    label = { Text("ابتداءً من تاريخ (اختياري)") },
+                    trailingIcon = {
+                        androidx.compose.material3.IconButton(
+                            onClick = onPickDiscountStart
+                        ) {
+                            Icon(
+                                Icons.Filled.CalendarToday,
+                                contentDescription = "اختيار التاريخ"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(16.dp))
+                PriceAdjustmentsSection(
+                    legacyDiscountAmount = CurrencyFormatter
+                        .parseWholeAmount(discountText) ?: 0.0,
+                    adjustments = adjustments,
+                    canDiscountPayments = canDiscountPayments && enabled,
+                    onEditAdjustment = onEditAdjustment,
+                    onCancelAdjustment = onCancelAdjustment
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun PriceAdjustmentsSection(
+    legacyDiscountAmount: Double,
     adjustments: List<BookingPriceAdjustment>,
     canDiscountPayments: Boolean,
-    onEditAdjustment: (BookingPriceAdjustment, Double) -> Unit,
+    onEditAdjustment: (BookingPriceAdjustment, PriceAdjustmentEdit) -> Unit,
     onCancelAdjustment: (BookingPriceAdjustment) -> Unit
 ) {
     var editTarget by remember { mutableStateOf<BookingPriceAdjustment?>(null) }
     var editText by remember { mutableStateOf("") }
+    var editType by remember { mutableStateOf("0") }
+    var editMode by remember { mutableStateOf("per_night") }
+    var editStart by remember { mutableStateOf("") }
+    var editEnd by remember { mutableStateOf("") }
+    var editReason by remember { mutableStateOf("") }
     var cancelTarget by remember { mutableStateOf<BookingPriceAdjustment?>(null) }
     Text(
         "تعديلات السعر",
@@ -953,6 +969,24 @@ private fun PriceAdjustmentsSection(
         color = AppColors.TextPrimary
     )
     Spacer(Modifier.height(8.dp))
+    if (legacyDiscountAmount > 0 && adjustments.isNotEmpty()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                Icons.Filled.Warning,
+                contentDescription = null,
+                tint = AppColors.WarningColor,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                "تنبيه: الخصم الإداري وتعديلات السعر مطبقة معاً على هذا " +
+                    "الحجز وتُجمع في حساب كل ليلة — راجع المجموع قبل الحفظ.",
+                style = MaterialTheme.typography.bodySmall,
+                color = AppColors.TextPrimary
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+    }
     if (adjustments.isEmpty()) {
         Text(
             "لا تعديلات سعر نشطة",
@@ -991,7 +1025,12 @@ private fun PriceAdjustmentsSection(
                         editTarget = adj
                         editText = CurrencyFormatter.truncate(adj.amount)
                             .toLong().toString()
-                    }) { Text("تعديل المبلغ") }
+                        editType = (adj.adjustmentType ?: 0).toString()
+                        editMode = adj.adjustmentMode ?: "per_night"
+                        editStart = adj.effectiveHotelDay
+                        editEnd = adj.endHotelDay.orEmpty()
+                        editReason = adj.reason.orEmpty()
+                    }) { Text("تعديل") }
                     TextButton(onClick = { cancelTarget = adj }) {
                         Text("إلغاء التعديل", color = AppColors.DangerActionColor)
                     }
@@ -1000,29 +1039,105 @@ private fun PriceAdjustmentsSection(
         }
     }
     editTarget?.let { adj ->
+        val amount = CurrencyFormatter.parseWholeAmount(editText)
+        val startValid = editStart.trim().matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+        val endValid = editEnd.isBlank() ||
+            editEnd.trim().matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
+        val rangeValid = editEnd.isBlank() || editEnd.trim() >= editStart.trim()
         AlertDialog(
             onDismissRequest = { editTarget = null },
-            title = { Text("تعديل مبلغ تعديل السعر", color = AppColors.TextPrimary) },
+            title = { Text("تعديل تعديل السعر", color = AppColors.TextPrimary) },
             text = {
-                OutlinedTextField(
-                    value = editText,
-                    onValueChange = {
-                        editText = CurrencyFormatter.normalizeAmountInput(it)
-                    },
-                    label = { Text("المبلغ بالريال") },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number
-                    ),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
+                    OutlinedTextField(
+                        value = editText,
+                        onValueChange = {
+                            editText = CurrencyFormatter.normalizeAmountInput(it)
+                        },
+                        label = { Text("المبلغ بالريال") },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number
+                        ),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    GuestDropdown(
+                        label = "النوع",
+                        icon = null,
+                        value = editType,
+                        options = listOf("0" to "خصم", "1" to "زيادة"),
+                        enabled = true,
+                        onSelect = { editType = it }
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    GuestDropdown(
+                        label = "النمط",
+                        icon = null,
+                        value = editMode,
+                        options = listOf(
+                            "per_night" to "لكل ليلة",
+                            "total" to "على الإجمالي"
+                        ),
+                        enabled = true,
+                        onSelect = { editMode = it }
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = editStart,
+                        onValueChange = { editStart = it.trim() },
+                        label = { Text("من تاريخ (yyyy-MM-dd)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = editEnd,
+                        onValueChange = { editEnd = it.trim() },
+                        label = { Text("إلى تاريخ (اختياري، yyyy-MM-dd)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = editReason,
+                        onValueChange = { editReason = it },
+                        label = { Text("السبب") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    if (!rangeValid) {
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "تاريخ النهاية قبل البداية",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppColors.DangerActionColor
+                        )
+                    }
+                }
             },
             confirmButton = {
-                val amount = CurrencyFormatter.parseWholeAmount(editText)
                 Button(
-                    enabled = amount != null && amount > 0,
+                    enabled = amount != null && amount > 0 &&
+                        startValid && endValid && rangeValid,
                     onClick = {
-                        if (amount != null) onEditAdjustment(adj, amount)
+                        if (amount != null) {
+                            onEditAdjustment(
+                                adj,
+                                PriceAdjustmentEdit(
+                                    amount = amount,
+                                    effectiveHotelDay = editStart.trim(),
+                                    endHotelDay = editEnd.trim()
+                                        .takeIf { it.isNotEmpty() },
+                                    adjustmentType = editType.toIntOrNull() ?: 0,
+                                    adjustmentMode = editMode,
+                                    reason = editReason.trim()
+                                        .takeIf { it.isNotEmpty() }
+                                )
+                            )
+                        }
                         editTarget = null
                     }
                 ) { Text("حفظ") }

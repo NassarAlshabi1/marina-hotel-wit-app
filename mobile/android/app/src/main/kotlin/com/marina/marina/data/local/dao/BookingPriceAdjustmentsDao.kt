@@ -39,6 +39,16 @@ interface BookingPriceAdjustmentsDao {
     )
     suspend fun getActiveByBookingOrId(bookingId: Long, bookingUuid: String?): List<BookingPriceAdjustmentEntity>
 
+    /** كل التعديلات الحية (نشطة ومعطلة) لحجز — لحذفه الشامل بلا يتامى. */
+    @Query(
+        "SELECT * FROM booking_price_adjustments WHERE deleted_at IS NULL AND " +
+            "(booking_local_id = :bookingId OR " +
+            "(:bookingUuid IS NOT NULL AND :bookingUuid != '' AND " +
+            "(booking_local_uuid = :bookingUuid OR booking_uuid = :bookingUuid))) " +
+            "ORDER BY id ASC"
+    )
+    suspend fun getAllByBookingOrId(bookingId: Long, bookingUuid: String?): List<BookingPriceAdjustmentEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: BookingPriceAdjustmentEntity): Long
 

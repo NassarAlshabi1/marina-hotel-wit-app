@@ -42,10 +42,10 @@ class RoomsRepositoryImpl @Inject constructor(
                 createdAt = if (room.createdAt == 0L) now else room.createdAt,
                 updatedAt = now
             )
-            val id = roomsDao.insert(
-                prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now)
-            )
-            outboxRepository.enqueueObject("rooms", "insert", prepared.localUuid, prepared)
+            val entity = prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now)
+            val id = roomsDao.insert(entity)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+            outboxRepository.enqueueObject("rooms", "insert", entity.localUuid, entity.copy(id = id))
             return@databaseTransaction id
 
         }
@@ -60,7 +60,7 @@ class RoomsRepositoryImpl @Inject constructor(
             val now = SyncEpochs.nowSeconds()
             val existing = roomsDao.getById(room.id)
             val prepared = room.copy(updatedAt = now)
-            val updatedEntity = prepared.toEntity().copy(
+            val saved = prepared.toEntity().copy(
                 // الهوية تبقى ثابتة حتى لو جاء النموذج بلا uuid (نفس عقد Dart).
                 localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
                 createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
@@ -68,8 +68,9 @@ class RoomsRepositoryImpl @Inject constructor(
                 lastModifiedEpoch = now,
                 version = (existing?.version ?: prepared.version) + 1
             )
-            roomsDao.update(updatedEntity)
-            outboxRepository.enqueueObject("rooms", "update", updatedEntity.localUuid, updatedEntity, baseObject = existing)
+            roomsDao.update(saved)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+            outboxRepository.enqueueObject("rooms", "update", saved.localUuid, saved, baseObject = existing)
 
         }
     }
@@ -90,10 +91,11 @@ class RoomsRepositoryImpl @Inject constructor(
             // وعلى بقية الأجهزة (وهو من «الحذف لا ينتشر» في المزامنة).
             val now = SyncEpochs.nowSeconds()
             roomsDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
-            val prepared = room.toDomain().copy(deletedAt = now, updatedAt = now)
+            // الكيان كما حُفظ بالضبط (أعمدة SQL الثلاثة فوق الصف المقروء).
+            val saved = room.copy(deletedAt = now, updatedAt = now, lastModified = now)
             // فجوة #28: الحذف يُرسل op="delete" لا "update" (كان يعمل فقط لأن
             // الحمولة تحمل deleted_at — اختلاف عقدي هش).
-            outboxRepository.enqueueObject("rooms", "delete", prepared.localUuid, prepared)
+            outboxRepository.enqueueObject("rooms", "delete", saved.localUuid, saved)
 
         }
     }
@@ -112,10 +114,11 @@ class RoomsRepositoryImpl @Inject constructor(
      *    - `!shouldBeOccupied && !isRoomAvailable` ⇒ «شاغرة»
      *    - غير ذلك: تُترك كما هي (لا كتابة بلا داعٍ).
      *
-     * **المقايضة الموثّقة (نفس سلوك Dart بالحرف)**: الغرفة التي حالتها «صيانة»
-     * ليست «مشغولة» ولا «متاحة»، فتُعاد إلى «شاغرة» عند عدم وجود حجز نشط —
-     * هذه بالضبط سلوك الدالة في المرجع، ونُقلت كما هي بدل «تحسينها» محلياً
-     * حتى لا يفترق الطرفان (انظر `docs/android-pull-parity-flutter.md`).
+     * **انحراف مقصود عن Dart (قرار إصلاح 2026-12-22)**: الغرفة «صيانة»
+     * تُحفظ كما هي ولا تُعاد إلى «شاغرة»/«محجوزة» بهذا المسح — الصيانة
+     * حالة تشغيلية يضعها الموظف يدوياً، وإلغاؤها ضمنياً عند كل مغادرة/
+     * حفظ حجز كان يُدخل غرفة معطّلة للبيع. لا تُرفع الصيانة إلا بتغيير
+     * حالة صريح من شاشة الغرف.
      *
      * الفرق البنيوي الوحيد: Dart يُحدّث بـ`updateByRoomNumber` لكل غرفة على حدة
      * (معاملة مستقلة لكل غرفة)، ونحن نُعيد استخدام [update] نفسه — نفس الطوابع
@@ -125,6 +128,9 @@ class RoomsRepositoryImpl @Inject constructor(
         val occupiedRoomNumbers = bookingsDao.listActivelyOccupiedRoomNumbers().toSet()
         val rooms = roomsDao.getAllOnce()
         for (room in rooms) {
+            // الصيانة تُحفظ: لا كتابة ولا outbox لغرفة تحت الصيانة مهما
+            // كانت حجوزاتها — رفعها قرار يدوي صريح لا أثر جانبي لمسح.
+            if (StatusUtils.isRoomUnderMaintenance(room.status)) continue
             val shouldBeOccupied = occupiedRoomNumbers.contains(room.roomNumber)
             val isCurrentlyOccupied = StatusUtils.isRoomOccupied(room.status)
             val isCurrentlyAvailable = StatusUtils.isRoomAvailable(room.status)
@@ -157,25 +163,35 @@ class RoomsRepositoryImpl @Inject constructor(
     ) {
         databaseTransaction {
                 val now = SyncEpochs.nowSeconds()
+                // إعادة قراءة داخل المعاملة: قائمة المسح قديمة، والكتابة
+                // الكاملة فوقها كانت ستمحو تعديلاً متزامناً على أعمدة أخرى،
+                // وصيانة وُضعت بعد قراءة القائمة لا يلغيها هذا المسح.
+                val fresh = roomsDao.getById(room.id) ?: return@databaseTransaction
+                if (StatusUtils.isRoomUnderMaintenance(fresh.status)) {
+                    return@databaseTransaction
+                }
                 if (originIsServer) {
                     roomsDao.update(
-                        room.copy(
+                        fresh.copy(
                             status = status,
                             updatedAt = now,
                             lastModified = now,
                             lastModifiedEpoch = now,
-                            version = room.version + 1
+                            version = fresh.version + 1
                         )
                     )
                     return@databaseTransaction
                 }
-                val domain = room.toDomain().copy(
+                val saved = fresh.copy(
                     status = status,
                     updatedAt = now,
-                    localUuid = room.localUuid.ifBlank { UUID.randomUUID().toString() }
+                    lastModified = now,
+                    version = fresh.version + 1,
+                    localUuid = fresh.localUuid.ifBlank { UUID.randomUUID().toString() }
                 )
-                roomsDao.updateStatus(room.id, status, updatedAt = now, lastModified = now)
-                outboxRepository.enqueueObject("rooms", "update", domain.localUuid, domain, baseObject = room)
+                roomsDao.update(saved)
+                // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+                outboxRepository.enqueueObject("rooms", "update", saved.localUuid, saved, baseObject = fresh)
         }
     }
 
@@ -185,16 +201,17 @@ class RoomsRepositoryImpl @Inject constructor(
             // شاشة الغرف تُقفل استقبال تحديثات الخادم لذلك الصف إلى الأبد).
             val now = SyncEpochs.nowSeconds()
             val room = roomsDao.getById(id) ?: return@databaseTransaction
-            val prepared = room.toDomain().let { domain ->
-                domain.copy(
-                    status = newStatus,
-                    updatedAt = now,
-                    // Keep localUuid stable: the entity row is updated in place.
-                    localUuid = domain.localUuid.ifBlank { java.util.UUID.randomUUID().toString() }
-                )
-            }
-            roomsDao.updateStatus(id, newStatus, updatedAt = now, lastModified = now)
-            outboxRepository.enqueueObject("rooms", "update", prepared.localUuid, prepared, baseObject = room)
+            val saved = room.copy(
+                status = newStatus,
+                updatedAt = now,
+                lastModified = now,
+                version = room.version + 1,
+                // Keep localUuid stable: the entity row is updated in place.
+                localUuid = room.localUuid.ifBlank { java.util.UUID.randomUUID().toString() }
+            )
+            roomsDao.update(saved)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+            outboxRepository.enqueueObject("rooms", "update", saved.localUuid, saved, baseObject = room)
 
         }
     }

@@ -15,6 +15,7 @@ import com.marina.marina.domain.repository.BookingNightsRepository
 import com.marina.marina.data.local.entity.HotelDayLedgerEntity
 import com.marina.marina.data.sync.SyncEpochs
 import com.marina.marina.domain.util.IdGen
+import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -76,11 +77,13 @@ class BookingNightsRepositoryImpl @Inject constructor(
                     origin = "local"
                 )
                 nightsDao.update(deleted)
+                // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
                 outboxRepository.enqueueObject(
                     "booking_nights",
                     "delete",
                     deleted.localUuid,
-                    deleted.toDomain()
+                    deleted,
+                    baseObject = current
                 )
             }
 
@@ -146,16 +149,19 @@ class BookingNightsRepositoryImpl @Inject constructor(
                     )
                 }
 
-                if (existing == null) {
-                    nightsDao.insert(entity)
+                val saved = if (existing == null) {
+                    entity.copy(id = nightsDao.insert(entity))
                 } else {
                     nightsDao.update(entity)
+                    entity
                 }
+                // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
                 outboxRepository.enqueueObject(
                     "booking_nights",
                     if (existing == null) "insert" else "update",
-                    entity.localUuid,
-                    entity.toDomain()
+                    saved.localUuid,
+                    saved,
+                    baseObject = existing
                 )
             }
         }
@@ -186,6 +192,11 @@ class BookingNightsRepositoryImpl @Inject constructor(
                 bookingLocalUuid = parentUuid,
                 bookingLocalId = adjustment.bookingLocalId ?: parent.id,
                 bookingUuid = parentUuid,
+                // عقد applied_at ثوانٍ (#22): قيمة ميلي من أي منادٍ
+                // تُطبَّع هنا قبل الحفظ والرفع، نظير الـWorker.
+                appliedAt = adjustment.appliedAt?.let { value ->
+                    if (value > 4_102_444_800L) value / 1_000L else value
+                },
                 localUuid = adjustment.localUuid.ifBlank { UUID.randomUUID().toString() }
             )
             // نموذج المجال لا يحمل createdAt/updatedAt (لا مقابل لهما فيه) فتُختم
@@ -197,7 +208,10 @@ class BookingNightsRepositoryImpl @Inject constructor(
                 lastModifiedEpoch = now
             )
             val id = adjustmentsDao.insert(entity)
-            outboxRepository.enqueueObject("booking_price_adjustments", "insert", entity.localUuid, entity)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+            outboxRepository.enqueueObject(
+                "booking_price_adjustments", "insert", entity.localUuid, entity.copy(id = id)
+            )
             return@withTransaction id
 
         }
@@ -215,7 +229,11 @@ class BookingNightsRepositoryImpl @Inject constructor(
                 version = current.version + 1
             )
             adjustmentsDao.update(updated)
-            outboxRepository.enqueueObject("booking_price_adjustments", "update", updated.localUuid, updated.toDomain())
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+            outboxRepository.enqueueObject(
+                "booking_price_adjustments", "update", updated.localUuid, updated,
+                baseObject = current
+            )
 
         }
     }
@@ -239,9 +257,10 @@ class BookingNightsRepositoryImpl @Inject constructor(
                 origin = "local"
             )
             adjustmentsDao.update(updated)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
             outboxRepository.enqueueObject(
                 "booking_price_adjustments", "update", updated.localUuid,
-                updated.toDomain(), baseObject = current.toDomain()
+                updated, baseObject = current
             )
             updated.bookingLocalId ?: bookingsDao.getByLocalUuid(
                 updated.bookingUuid ?: updated.bookingLocalUuid
@@ -272,13 +291,135 @@ class BookingNightsRepositoryImpl @Inject constructor(
                 origin = "local"
             )
             adjustmentsDao.update(updated)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
             outboxRepository.enqueueObject(
                 "booking_price_adjustments", "update", updated.localUuid,
-                updated.toDomain(), baseObject = current.toDomain()
+                updated, baseObject = current
             )
             updated.bookingLocalId ?: bookingsDao.getByLocalUuid(
                 updated.bookingUuid ?: updated.bookingLocalUuid
             )?.id ?: throw IllegalStateException("حجز تعديل السعر غير موجود")
+        }
+    }
+
+    override suspend fun updateAdjustment(
+        localUuid: String,
+        amount: Double,
+        effectiveHotelDay: String,
+        endHotelDay: String?,
+        adjustmentType: Int,
+        adjustmentMode: String,
+        reason: String?
+    ): Long {
+        val whole = com.marina.marina.domain.util.CurrencyFormatter.truncate(amount)
+        require(whole > 0) { "مبلغ تعديل السعر يجب أن يكون أكبر من صفر" }
+        require(adjustmentType == 0 || adjustmentType == 1) {
+            "نوع تعديل السعر يجب أن يكون خصماً أو زيادة"
+        }
+        require(adjustmentMode == "per_night" || adjustmentMode == "total") {
+            "نمط تعديل السعر يجب أن يكون لكل ليلة أو على الإجمالي"
+        }
+        val start = runCatching { LocalDate.parse(effectiveHotelDay.trim().take(10)) }
+            .getOrNull() ?: throw IllegalArgumentException("تاريخ بداية تعديل السعر غير صالح")
+        val endText = endHotelDay?.trim()?.takeIf { it.isNotEmpty() }
+        val end = endText?.let {
+            runCatching { LocalDate.parse(it.take(10)) }.getOrNull()
+                ?: throw IllegalArgumentException("تاريخ نهاية تعديل السعر غير صالح")
+        }
+        require(end == null || !end.isBefore(start)) {
+            "تاريخ نهاية تعديل السعر قبل بدايته"
+        }
+        return db.withTransaction {
+            val current = adjustmentsDao.getByLocalUuid(localUuid.trim())
+                ?: throw IllegalStateException("تعديل السعر غير موجود")
+            check(current.isActive && current.deletedAt == null) {
+                "تعديل السعر غير نشط"
+            }
+            val now = SyncEpochs.nowSeconds()
+            val updated = current.copy(
+                amount = whole,
+                effectiveHotelDay = start.toString(),
+                endHotelDay = end?.toString(),
+                adjustmentType = adjustmentType,
+                adjustmentMode = adjustmentMode,
+                reason = reason?.trim()?.takeIf { it.isNotEmpty() },
+                updatedAt = now,
+                lastModified = now,
+                lastModifiedEpoch = now,
+                version = nextVersion(current.version),
+                origin = "local"
+            )
+            adjustmentsDao.update(updated)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+            outboxRepository.enqueueObject(
+                "booking_price_adjustments", "update", updated.localUuid,
+                updated, baseObject = current
+            )
+            updated.bookingLocalId ?: bookingsDao.getByLocalUuid(
+                updated.bookingUuid ?: updated.bookingLocalUuid
+            )?.id ?: throw IllegalStateException("حجز تعديل السعر غير موجود")
+        }
+    }
+
+    override suspend fun softDeleteAdjustmentsAndNightsForBooking(
+        bookingId: Long,
+        bookingUuid: String?
+    ) {
+        db.withTransaction {
+            val now = SyncEpochs.nowSeconds()
+            val uuid = bookingUuid?.trim()?.takeIf { it.isNotEmpty() }
+            // التعديلات أولاً ثم الليالي، داخل معاملة حذف الحجز نفسها
+            // (المعاملة المتداخلة تنضم للخارجية): إما يُحذف الكل أو لا شيء.
+            for (current in adjustmentsDao.getAllByBookingOrId(bookingId, uuid)) {
+                val rowUuid = current.localUuid.ifBlank { UUID.randomUUID().toString() }
+                val deleted = current.copy(
+                    localUuid = rowUuid,
+                    isActive = false,
+                    deletedAt = now,
+                    deletedAtIso = com.marina.marina.domain.util.HotelTimeEngine
+                        .formatIso(now * 1000),
+                    updatedAt = now,
+                    lastModified = now,
+                    lastModifiedEpoch = now,
+                    version = nextVersion(current.version),
+                    origin = "local"
+                )
+                adjustmentsDao.update(deleted)
+                // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+                outboxRepository.enqueueObject(
+                    "booking_price_adjustments", "delete", rowUuid,
+                    deleted, baseObject = current
+                )
+            }
+            val nights = nightsDao.getAllByBookingOrUuidIncludingDeleted(bookingId, uuid)
+                .filter { it.deletedAt == null }
+            for (current in nights) {
+                val rowUuid = current.localUuid.ifBlank {
+                    if (uuid != null) {
+                        IdGen.bookingNightUuid(uuid, current.hotelDayKey)
+                    } else {
+                        UUID.randomUUID().toString()
+                    }
+                }
+                val deleted = current.copy(
+                    localUuid = rowUuid,
+                    bookingUuidCache = current.bookingUuidCache?.ifBlank { uuid } ?: uuid,
+                    deletedAt = now,
+                    deletedAtIso = com.marina.marina.domain.util.HotelTimeEngine
+                        .formatIso(now * 1000),
+                    updatedAt = now,
+                    lastModified = now,
+                    lastModifiedEpoch = now,
+                    version = nextVersion(current.version),
+                    origin = "local"
+                )
+                nightsDao.update(deleted)
+                // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+                outboxRepository.enqueueObject(
+                    "booking_nights", "delete", rowUuid,
+                    deleted, baseObject = current
+                )
+            }
         }
     }
 

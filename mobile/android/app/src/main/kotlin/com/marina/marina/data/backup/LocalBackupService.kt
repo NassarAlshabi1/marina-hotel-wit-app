@@ -59,7 +59,16 @@ class LocalBackupService @Inject constructor(
         const val PREFS_LOCAL_BACKUP_PATH_KEY = "local_backup_path"
         const val PREFS_BACKUP_FORMAT_KEY = "local_backup_format"
 
-        /** مفاتيح مغلف النسخة JSON — نفس ترتيب Dart buildBackupDataMap. */
+        /**
+         * مفاتيح مغلف النسخة JSON — نفس ترتيب Dart buildBackupDataMap،
+         * وapp_users/custom_list_items في الذيل: كانا خارج النسخة
+         * فتضيع حسابات المستخدمين وصلاحياتهم والقوائم المخصصة عند
+         * الاستعادة على جهاز جديد رغم بقية البيانات. إلحاقهما آخراً
+         * يبقي ترتيب مفاتيح النسخ القديمة كما هو لبصمتها القديمة،
+         * وغيابهما من نسخة قديمة يُعلن جزئية ولا يمسّ جدوليها
+         * الحاليين. devices خارج النسخة عمداً بقرار المالك (لا سحب
+         * devices)، والنسخة غير مشفرة بقراره أيضاً.
+         */
         val BACKUP_TABLE_KEYS = listOf(
             "rooms", "bookings", "booking_notes", "booking_nights",
             "hotel_day_ledger", "shift_notes", "employees", "expenses",
@@ -207,7 +216,7 @@ class LocalBackupService @Inject constructor(
 
         /** الجداول الداخلية المستبعدة من قائمة جداول المستخدم. */
         private val INTERNAL_TABLES = setOf(
-            "android_metadata", "room_master_table", "outbox",
+            "android_metadata", "room_master_table", "outbox", "devices",
             "sync_remote_meta", "sync_state", "sync_log", "sync_queue",
             "sync_conflicts", "ancestor_cache", "app_sessions", "sync_quarantine",
             "integrity_violations", "auto_fix_runs", "restore_fix_log"

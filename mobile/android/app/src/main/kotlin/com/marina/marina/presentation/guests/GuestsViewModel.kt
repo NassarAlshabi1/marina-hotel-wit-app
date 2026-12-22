@@ -3,9 +3,12 @@ package com.marina.marina.presentation.guests
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
+import com.google.gson.Gson
 import com.marina.marina.data.local.AppDatabase
+import com.marina.marina.data.local.dao.AuditLogsDao
 import com.marina.marina.data.local.dao.BookingNotesDao
 import com.marina.marina.data.local.dao.BookingPriceAdjustmentsDao
+import com.marina.marina.data.local.entity.AuditLogEntity
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.data.repository.OutboxRepository
@@ -76,6 +79,16 @@ data class GuestBookingEdit(
     val legacyDiscount: LegacyDiscountEdit?
 )
 
+/** تعديل كامل لتعديل سعر نشط من إدارة الضيوف. */
+data class PriceAdjustmentEdit(
+    val amount: Double,
+    val effectiveHotelDay: String,
+    val endHotelDay: String?,
+    val adjustmentType: Int,
+    val adjustmentMode: String,
+    val reason: String?
+)
+
 data class LegacyDiscountEdit(
     val amount: Double,
     val type: String,
@@ -107,6 +120,7 @@ class GuestsViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val debtsRepository: DebtsRepository,
     private val bookingNotesDao: BookingNotesDao,
+    private val auditLogsDao: AuditLogsDao,
     private val adjustmentsDao: BookingPriceAdjustmentsDao,
     private val nightsRepository: BookingNightsRepository,
     private val derivedRefresh: BookingDerivedRefreshService,
@@ -189,22 +203,53 @@ class GuestsViewModel @Inject constructor(
         return allowed
     }
 
-    /** تعديل مبلغ تعديل سعر نشط — بصلاحية payments.discount حصراً. */
-    fun editAdjustmentAmount(adjustment: BookingPriceAdjustment, amount: Double) {
+    /** تعديل كامل لتعديل سعر نشط — بصلاحية payments.discount حصراً. */
+    fun editAdjustment(adjustment: BookingPriceAdjustment, edit: PriceAdjustmentEdit) {
         if (sessionManager.currentUser.value?.canDiscountPayments != true) {
             showMessage("ليست لديك صلاحية تعديل الخصم أو الزيادة", isError = true)
             return
         }
         runBusy(
-            success = "تم تعديل مبلغ تعديل السعر وإعادة حساب الحجز",
+            success = "تم تعديل تعديل السعر وإعادة حساب الحجز",
             successColor = AppColors.SuccessActionColor,
-            failurePrefix = "فشل تعديل مبلغ تعديل السعر"
+            failurePrefix = "فشل تعديل تعديل السعر"
         ) {
             db.withTransaction {
-                val bookingId = nightsRepository.updateAdjustmentAmount(
-                    adjustment.localUuid, amount
+                val bookingId = nightsRepository.updateAdjustment(
+                    localUuid = adjustment.localUuid,
+                    amount = edit.amount,
+                    effectiveHotelDay = edit.effectiveHotelDay,
+                    endHotelDay = edit.endHotelDay,
+                    adjustmentType = edit.adjustmentType,
+                    adjustmentMode = edit.adjustmentMode,
+                    reason = edit.reason
                 )
-                derivedRefresh.refreshForBookingId(bookingId, enqueueOutbox = false)
+                // قرار المالك: عند تعديل السعر تُرفع الليالي المعاد
+                // بناؤها وإجماليات الحجز مع التعديل؛ المزامنة العادية
+                // والتوليد التلقائي بلا رفع ليالٍ.
+                derivedRefresh.refreshForBookingId(
+                    bookingId, enqueueOutbox = true, uploadBookingTotals = true
+                )
+                writeAdjustmentAudit(
+                    operationType = "price_adjustment_edit",
+                    adjustment = adjustment,
+                    previous = adjustmentAuditState(adjustment),
+                    newState = adjustmentAuditState(
+                        adjustment.copy(
+                            amount = edit.amount,
+                            effectiveHotelDay = edit.effectiveHotelDay,
+                            endHotelDay = edit.endHotelDay,
+                            adjustmentType = edit.adjustmentType,
+                            adjustmentMode = edit.adjustmentMode,
+                            reason = edit.reason
+                        )
+                    ),
+                    amountImpact = signedAdjustmentAmount(
+                        edit.adjustmentType, edit.amount
+                    ) - signedAdjustmentAmount(
+                        adjustment.adjustmentType ?: 0, adjustment.amount
+                    )
+                )
             }
         }
     }
@@ -225,9 +270,74 @@ class GuestsViewModel @Inject constructor(
                     adjustment.localUuid,
                     sessionManager.currentUser.value?.name
                 )
-                derivedRefresh.refreshForBookingId(bookingId, enqueueOutbox = false)
+                derivedRefresh.refreshForBookingId(
+                    bookingId, enqueueOutbox = true, uploadBookingTotals = true
+                )
+                writeAdjustmentAudit(
+                    operationType = "price_adjustment_cancel",
+                    adjustment = adjustment,
+                    previous = adjustmentAuditState(adjustment),
+                    newState = adjustmentAuditState(adjustment.copy(isActive = false)),
+                    amountImpact = -signedAdjustmentAmount(
+                        adjustment.adjustmentType ?: 0, adjustment.amount
+                    )
+                )
             }
         }
+    }
+
+    private fun signedAdjustmentAmount(type: Int, amount: Double): Long =
+        (if (type == 1) amount else -amount).toLong()
+
+    private fun adjustmentAuditState(adj: BookingPriceAdjustment): Map<String, Any?> =
+        mapOf(
+            "amount" to adj.amount,
+            "effective_hotel_day" to adj.effectiveHotelDay,
+            "end_hotel_day" to adj.endHotelDay,
+            "adjustment_type" to adj.adjustmentType,
+            "adjustment_mode" to adj.adjustmentMode,
+            "reason" to adj.reason,
+            "is_active" to adj.isActive,
+            "booking_uuid" to (adj.bookingUuid ?: adj.bookingLocalUuid)
+        )
+
+    /** سجل تدقيق مزامَن داخل معاملة التعديل نفسها: من عدّل ومتى وقبل/بعد. */
+    private suspend fun writeAdjustmentAudit(
+        operationType: String,
+        adjustment: BookingPriceAdjustment,
+        previous: Map<String, Any?>,
+        newState: Map<String, Any?>,
+        amountImpact: Long
+    ) {
+        val nowMillis = System.currentTimeMillis()
+        val now = SyncEpochs.nowSeconds()
+        val uuid = UUID.randomUUID().toString()
+        val entity = AuditLogEntity(
+            operationType = operationType,
+            action = operationType,
+            entityType = "booking_price_adjustments",
+            entityUuid = adjustment.localUuid,
+            entityId = null,
+            previousState = Gson().toJson(previous),
+            newState = Gson().toJson(newState),
+            changedFields = Gson().toJson(
+                previous.keys.filter { previous[it] != newState[it] }
+            ),
+            performedBy = sessionManager.currentUser.value?.name
+                ?.takeIf { it.isNotBlank() } ?: "unknown",
+            hotelDayKey = HotelTimeEngine.currentHotelDayKey(),
+            timestamp = now,
+            timestampIso = HotelTimeEngine.formatIso(nowMillis),
+            isFinancial = true,
+            amountImpact = amountImpact,
+            localUuid = uuid,
+            createdAt = now,
+            updatedAt = now,
+            lastModified = now,
+            lastModifiedEpoch = now
+        )
+        auditLogsDao.insert(entity)
+        outboxRepository.enqueueObject("audit_logs", "insert", uuid, entity)
     }
 
     /** حذف حجز فردي من السجل — نظير `_deleteBooking` (l.714-808). */
@@ -353,6 +463,11 @@ class GuestsViewModel @Inject constructor(
             debtsRepository.softDelete(debt.id)
         }
 
+        // أولاً إلغاء التعديلات النشطة بهويتها مع توثيق من ألغاها
+        // (cancelledBy/cancelledAt يبقيان في صف القبر التالي)، ثم
+        // الحذف الشامل: تعديلات السعر والليالي حذف ناعم + tombstone
+        // لكل صف حي — بما فيه المعطّل للتو وبلا UUID والمرتبط
+        // بالمعرّف المحلي فقط — داخل المعاملة نفسها، بلا يتامى.
         if (bookingUuid != null) {
             val activeAdjustments = nightsRepository.getActiveAdjustments(bookingUuid)
             val cancelledBy = sessionManager.currentUser.value?.name
@@ -362,6 +477,9 @@ class GuestsViewModel @Inject constructor(
                 }
             }
         }
+        nightsRepository.softDeleteAdjustmentsAndNightsForBooking(
+            booking.id, bookingUuid
+        )
 
         bookingsRepository.softDelete(booking.id)
     }
@@ -377,6 +495,7 @@ class GuestsViewModel @Inject constructor(
             if (_state.value.isBusy) return@launch
             _state.value = _state.value.copy(isBusy = true)
             try {
+                // ذرّية على مستوى الضيف: فشل حجز ثانٍ يتراجع بالأول.
                 var hasChanges = false
                 db.withTransaction {
                     for (booking in guest.bookings) {

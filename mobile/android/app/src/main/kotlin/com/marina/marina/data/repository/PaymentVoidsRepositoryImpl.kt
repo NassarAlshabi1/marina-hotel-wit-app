@@ -48,7 +48,8 @@ class PaymentVoidsRepositoryImpl @Inject constructor(
                 lastModifiedEpoch = now
             )
             val id = dao.insert(entity)
-            outboxRepository.enqueueObject("payment_voids", "insert", entity.localUuid, entity)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+            outboxRepository.enqueueObject("payment_voids", "insert", entity.localUuid, entity.copy(id = id))
             id
         }
     }

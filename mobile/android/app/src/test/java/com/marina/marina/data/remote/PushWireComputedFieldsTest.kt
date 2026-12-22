@@ -54,6 +54,28 @@ class PushWireComputedFieldsTest {
     }
 
     @Test
+    fun priceAdjustmentMarkerLetsTotalsTravelAndIsConsumed() {
+        // قرار المالك: إجماليات الحجز تسافر فقط في عملية تعديل سعر
+        // تحمل العلامة المحجوزة، والعلامة نفسها لا تصل السلك.
+        val payload = """
+            {
+              "local_uuid": "booking-1",
+              "__upload_booking_totals": 1,
+              "calculated_nights": 3,
+              "total_due_cached": 250.0,
+              "total_paid_cached": 100.0,
+              "remaining_balance_cached": 150.0,
+              "is_fully_paid": 0
+            }
+        """.trimIndent()
+        val operation = PushWireContract.buildOperation(bookingRow(payload), "device-A")
+        assertFalse(operation.data.containsKey("__upload_booking_totals"))
+        assertEquals(3L, (operation.data["calculated_nights"] as Number).toLong())
+        assertEquals(250.0, (operation.data["total_due_cached"] as Number).toDouble(), 0.0)
+        assertEquals(150.0, (operation.data["remaining_balance_cached"] as Number).toDouble(), 0.0)
+    }
+
+    @Test
     fun nonBookingEntitiesKeepSameNamedFields() {
         // القيود على الحجوزات فقط — لا جدول آخر يحمل هذه الأسماء أصلاً،
         // والفلتر لا يمس حمولاتها لو ظهرت لأي سبب.

@@ -199,6 +199,8 @@ class PaymentsCalculationTest {
         // 10000 due - 11000 paid = -1000 credit for the guest (Flutter parity).
         assertEquals(-1000.0, summary.remainingAmount, 0.001)
         assertEquals(1000.0, summary.creditAmount, 0.001)
+        // العرض لا ينزل عن صفر؛ الزيادة رصيد دائن لا متبقي سالب.
+        assertEquals(0.0, summary.displayRemainingAmount, 0.001)
         assertTrue(summary.isFullyPaid)
     }
 

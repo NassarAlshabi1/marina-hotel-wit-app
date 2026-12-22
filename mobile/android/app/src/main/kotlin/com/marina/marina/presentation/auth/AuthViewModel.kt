@@ -8,6 +8,7 @@ import com.marina.marina.domain.usecase.auth.LoginUseCase
 import com.marina.marina.domain.usecase.auth.LogoutUseCase
 import com.marina.marina.domain.repository.AppUsersRepository
 import com.marina.marina.domain.session.AppUserSessionGuard
+import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.usecase.auth.RestoreSessionUseCase
 import dagger.Lazy
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -26,7 +27,7 @@ class AuthViewModel @Inject constructor(
     private val syncPreferences: SyncPreferences,
     // كسول: مراقبة حساب الجلسة تبدأ بعد دخول app_users فقط.
     private val appUsersRepositoryProvider: Lazy<AppUsersRepository>,
-    private val userSessionManager: com.marina.marina.domain.session.UserSessionManager
+    private val sessionManager: UserSessionManager
 ) : ViewModel() {
 
     private val _authState = MutableStateFlow(AuthState(isAuthenticated = false, isRestoring = true))
@@ -60,8 +61,17 @@ class AuthViewModel @Inject constructor(
                 )) {
                     is AppUserSessionGuard.Decision.Keep -> {
                         if (decision.user != current) {
-                            userSessionManager.startSession(decision.user)
                             _authState.value = _authState.value.copy(currentUser = decision.user)
+                            // الشاشات وبوابات الصلاحيات تقرأ
+                            // UserSessionManager لا هذه الحالة — بدونه
+                            // لا تسري الصلاحيات المتغيرة حية. التحديث
+                            // الحي لا يعيد بدء جلسة الدفع (هويتها ووقت
+                            // بدئها ثابتان)؛ وإن غابت الجلسة أصلاً تُبدأ.
+                            if (sessionManager.currentUser.value == null) {
+                                sessionManager.startSession(decision.user)
+                            } else {
+                                sessionManager.refreshCurrentUser(decision.user)
+                            }
                         }
                     }
                     AppUserSessionGuard.Decision.Cut -> logout()

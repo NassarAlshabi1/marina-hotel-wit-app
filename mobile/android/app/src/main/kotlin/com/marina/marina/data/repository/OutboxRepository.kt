@@ -291,7 +291,8 @@ class OutboxRepository @Inject constructor(
         // متزامنان يدمجان فوق اللقطة نفسها فيضيع حقل أحدهما.
         return outboxDao.coalesceOrInsert(
             canonicalEntity, localUuid, op, outbox.clientTs, outbox,
-            PushWireContract.BASE_PAYLOAD_KEY
+            PushWireContract.BASE_PAYLOAD_KEY,
+            PushWireContract.UPLOAD_BOOKING_TOTALS_KEY
         )
     }
 

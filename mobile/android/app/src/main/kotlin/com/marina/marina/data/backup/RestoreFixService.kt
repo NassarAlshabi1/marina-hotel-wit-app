@@ -6,6 +6,10 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.entity.AutoFixRunEntity
+import com.marina.marina.data.sync.SyncEpochs
+import com.marina.marina.domain.model.BookingNight
+import com.marina.marina.domain.model.BookingPriceAdjustment
+import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import java.text.SimpleDateFormat
@@ -76,12 +80,14 @@ class RestoreFixService @Inject constructor(
             val calculatedNights: Int,
             val expectedNights: Int,
             val discount: Double,
-            val discountType: String
+            val discountType: String,
+            val discountStartDate: String?
         )
         val bookings = mutableListOf<BookingRow>()
         sq.query(
             "SELECT id, local_uuid, room_number, status, checkin_date, checkout_date, " +
-                "actual_checkout, calculated_nights, expected_nights, discount, discount_type " +
+                "actual_checkout, calculated_nights, expected_nights, discount, discount_type, " +
+                "discount_start_date " +
                 "FROM bookings WHERE deleted_at IS NULL AND actual_checkout IS NULL " +
                 "AND checkin_date IS NOT NULL AND checkin_date != ''"
         ).use { c ->
@@ -100,14 +106,15 @@ class RestoreFixService @Inject constructor(
                         calculatedNights = c.getInt(7),
                         expectedNights = c.getInt(8),
                         discount = c.getDouble(9),
-                        discountType = c.getString(10) ?: "per_night"
+                        discountType = c.getString(10) ?: "per_night",
+                        discountStartDate = c.getString(11)
                     )
                 )
             }
         }
 
         val nowMillis = System.currentTimeMillis()
-        val nowSeconds = com.marina.marina.data.sync.SyncEpochs.nowSeconds()
+        val nowSeconds = SyncEpochs.nowSeconds()
         for (b in bookings) {
             currentCoroutineContext().ensureActive()
             // ── إعادة حساب الليالي بقاعدة 14:00 ──
@@ -127,10 +134,15 @@ class RestoreFixService @Inject constructor(
                     "إعادة حساب الليالي بناءً على تاريخ الدخول والخروج مع قاعدة 14:00",
                     "nights_recalc"
                 )
+                // طوابع المزامنة بالثواني (SyncEpochs): كتابة الميلي
+                // هنا كانت تختم الحجز بطابع مستقبلي مسموم يفوز في
+                // LWW على كل تعديل لاحق ويتجاوز عتبة الـWorker.
+                val nowIso = java.time.Instant.ofEpochSecond(nowSeconds).toString()
                 sq.execSQL(
                     "UPDATE bookings SET calculated_nights = ?, expected_nights = ?, " +
-                        "updated_at = ?, last_modified = ?, last_modified_epoch = ? WHERE id = ?",
-                    arrayOf(nights, nights, nowSeconds, nowSeconds, nowSeconds, b.id)
+                        "updated_at = ?, updated_at_iso = ?, last_modified = ?, " +
+                        "last_modified_epoch = ? WHERE id = ?",
+                    arrayOf(nights, nights, nowSeconds, nowIso, nowSeconds, nowSeconds, b.id)
                 )
                 bookingsFixed++
             }
@@ -146,21 +158,31 @@ class RestoreFixService @Inject constructor(
                 arrayOf(b.id, b.localUuid, b.localUuid)
             ).use { c -> if (c.moveToFirst()) totalPaid = CurrencyFormatter.truncate(c.getDouble(0)) }
 
-            val nightsTotal = queryNightsTotal(b.id, b.localUuid)?.let { CurrencyFormatter.truncate(it) }
-            val expectedTotal: Double? = if (nightsTotal != null) {
-                nightsTotal
-            } else {
-                val roomPrice = queryRoomPrice(b.roomNumber)
-                if (roomPrice == null) {
-                    null
-                } else if (b.discountType == "total") {
-                    val raw = roomPrice * nights - b.discount
-                    raw.coerceIn(0.0, roomPrice * nights)
-                } else if (b.discount > 0) {
-                    val discountedRate = (roomPrice - b.discount).coerceIn(0.0, roomPrice)
-                    discountedRate * nights
+            // أسعار الليالي الفعلية من الدفتر (final_rate مع صفر
+            // حقيقي لخصم 100%) باتحاد الربطين؛ وبلا دفتر تُبنى
+            // الليالي من سعر الغرفة + تعديلات السعر المجدولة النشطة
+            // + الخصم القديم لكل ليلة — نظير EnhancedBooking-
+            // CalculationService، لا سعر غرفة خام يتجاهل التعديلات.
+            val nightRates: List<Double>? = queryNightRates(b.id, b.localUuid)
+                ?: fallbackNightRates(
+                    bookingId = b.id, bookingUuid = b.localUuid,
+                    roomNumber = b.roomNumber, discount = b.discount,
+                    discountType = b.discountType,
+                    discountStartDate = b.discountStartDate,
+                    checkinMillis = checkin, nights = nights
+                )
+            val expectedTotal: Double? = nightRates?.let { rates ->
+                val subtotal = CurrencyFormatter.truncate(rates.sum())
+                if (b.discount > 0 && b.discountType == "total") {
+                    // الخصم الكلي يُطرح مرة واحدة في المسارين (كان
+                    // يُتجاهل مع وجود دفتر) ولا يصنع ليالٍ مجانية:
+                    // حدّ ريال لكل ليلة موجبة كما في الحساب الكنوني.
+                    val floor = BookingFinancials.minNetTotal(rates)
+                        .coerceAtMost(subtotal)
+                    (subtotal - CurrencyFormatter.truncate(b.discount))
+                        .coerceIn(floor, subtotal)
                 } else {
-                    roomPrice * nights
+                    subtotal
                 }
             }
             if (expectedTotal != null) {
@@ -181,9 +203,14 @@ class RestoreFixService @Inject constructor(
 
         // ── تحديث حالات الغرف من الحجوزات النشطة (نظير _updateRoomStatusesFromBookings) ──
         val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMillis))
+        // مقارنة بالتاريخ فقط: checkin_date يحمل وقتاً
+        // ("2026-12-22T09:00") فمقارنته نصياً بيوم مجرد كانت
+        // تستبعد دخول اليوم نفسه وتحرّر غرفة مشغولة، وخروج فارغ
+        // ('') كان يفشل شرط > فيحرّرها أيضاً.
         val activeCondition = "SELECT room_number FROM bookings WHERE deleted_at IS NULL " +
             "AND actual_checkout IS NULL AND substr(checkin_date, 1, 10) <= ? " +
-            "AND (checkout_date IS NULL OR checkout_date = '' OR substr(checkout_date, 1, 10) > ?) " +
+            "AND (checkout_date IS NULL OR TRIM(checkout_date) = '' " +
+            "OR substr(checkout_date, 1, 10) > ?) " +
             "AND status IN ('محجوزة','محجوز','نشط','active','confirmed','قيد الحجز','in_progress','مؤقت','provisional')"
         val updated = updateCount(
             "UPDATE rooms SET status = 'محجوزة' WHERE status NOT IN ('صيانة','maintenance','under_maintenance','under maintenance') " +
@@ -238,19 +265,131 @@ class RestoreFixService @Inject constructor(
     private fun isActiveBooking(status: String): Boolean =
         com.marina.marina.domain.util.StatusUtils.isBookingActive(status)
 
-    private fun queryNightsTotal(bookingId: Long, bookingUuid: String): Double? {
+    /**
+     * أسعار ليالي الدفتر الفعلية، أو null بلا دفتر حي. الربط باتحاد
+     * (booking_local_id | booking_uuid_cache) كنظيره في
+     * BookingNightsDao.getByBookingOrUuid: ليلة مستعادة/مسحوبة قد
+     * تحمل UUID الحجز فقط ورقماً محلياً آخر/صفراً، فالقراءة بالرقمي
+     * وحده كانت تُسقطها وتعيد التسعير بسعر الغرفة. والسعر هو
+     * الفعّال (final_rate، وصفر حقيقي لخصم 100% يُجمع صفراً) لا
+     * nightly_rate الخام الذي يتجاهل تعديلات السعر المنعكسة في
+     * النهائي؛ ودفتر كله أصفار حقيقية مجموعُه صفر مشروع لا غياب
+     * دفتر يسقط للاحتياطي.
+     */
+    private fun queryNightRates(bookingId: Long, bookingUuid: String): List<Double>? {
+        val rates = mutableListOf<Double>()
         db.openHelper.writableDatabase.query(
-            "SELECT COALESCE(SUM(CASE WHEN final_rate > 0 THEN final_rate ELSE nightly_rate END), 0) " +
-                "FROM booking_nights WHERE deleted_at IS NULL " +
-                "AND (booking_local_id = ? OR (? <> '' AND booking_uuid_cache = ?))",
+            "SELECT nightly_rate, base_rate, adjustment, final_rate " +
+                "FROM booking_nights WHERE deleted_at IS NULL AND " +
+                "(booking_local_id = ? OR (? <> '' AND booking_uuid_cache = ?))",
             arrayOf(bookingId, bookingUuid, bookingUuid)
         ).use { c ->
-            if (c.moveToFirst()) {
-                val v = c.getDouble(0)
-                return if (v > 0) v else null
+            while (c.moveToNext()) {
+                rates.add(
+                    BookingFinancials.effectiveNightRate(
+                        BookingNight(
+                            nightlyRate = c.getDouble(0),
+                            baseRate = c.getDouble(1),
+                            adjustment = c.getDouble(2),
+                            finalRate = c.getDouble(3)
+                        )
+                    )
+                )
             }
         }
-        return null
+        return rates.ifEmpty { null }
+    }
+
+    /**
+     * ليالي بلا دفتر: سعر الغرفة لكل يوم فندقي + نصيبه من تعديلات
+     * السعر المجدولة النشطة + الخصم القديم لكل ليلة من يوم بدايته،
+     * مقيداً [0, الأساس×100] كما في التفكيك الكنوني. غرفة مجهولة
+     * السعر ← null فلا يُكتب مستحق مخترع.
+     */
+    private fun fallbackNightRates(
+        bookingId: Long,
+        bookingUuid: String,
+        roomNumber: String,
+        discount: Double,
+        discountType: String,
+        discountStartDate: String?,
+        checkinMillis: Long,
+        nights: Int
+    ): List<Double>? {
+        val roomPrice = queryRoomPrice(roomNumber) ?: return null
+        val base = CurrencyFormatter.truncate(roomPrice).coerceAtLeast(0.0)
+        val adjustments = queryActiveAdjustments(
+            bookingId, bookingUuid, roomNumber, discount
+        )
+        val firstDay = java.time.LocalDate.parse(
+            HotelTimeEngine.hotelDayKey(checkinMillis)
+        )
+        val discountStartDay = discountStartDate?.trim()?.take(10)
+            ?.takeIf { it.length == 10 }
+        val legacyPerNight = if (discount > 0 && discountType != "total") {
+            CurrencyFormatter.truncate(discount)
+        } else {
+            0.0
+        }
+        return (0 until nights.coerceAtLeast(0)).map { index ->
+            val day = firstDay.plusDays(index.toLong())
+            var adjustment = BookingFinancials.scheduledAdjustmentForDay(
+                adjustments, day
+            )
+            if (legacyPerNight > 0 &&
+                (discountStartDay == null || day.toString() >= discountStartDay)
+            ) {
+                adjustment -= legacyPerNight
+            }
+            CurrencyFormatter.truncate(base + adjustment)
+                .coerceIn(0.0, base * 100.0)
+        }
+    }
+
+    /**
+     * تعديلات السعر النشطة باتحاد روابط الأب (نظير
+     * getActiveByBookingOrId) وبحمايات التفكيك الكنوني: مطابقة
+     * رقم الغرفة غير الفارغ، واستبعاد legacy_discount (مساره خصم
+     * الحجز نفسه)، وحارس التخفيض اليتيم بلا سبب وحجز بلا خصم.
+     */
+    private fun queryActiveAdjustments(
+        bookingId: Long,
+        bookingUuid: String,
+        roomNumber: String,
+        bookingDiscount: Double
+    ): List<BookingPriceAdjustment> {
+        val result = mutableListOf<BookingPriceAdjustment>()
+        db.openHelper.writableDatabase.query(
+            "SELECT amount, effective_hotel_day, end_hotel_day, reason, " +
+                "adjustment_type, adjustment_mode, room_number " +
+                "FROM booking_price_adjustments WHERE deleted_at IS NULL " +
+                "AND is_active = 1 AND (booking_local_id = ? OR " +
+                "(? <> '' AND (booking_local_uuid = ? OR booking_uuid = ?)))",
+            arrayOf(bookingId, bookingUuid, bookingUuid, bookingUuid)
+        ).use { c ->
+            while (c.moveToNext()) {
+                val reason = c.getString(3)
+                val type = c.getInt(4)
+                val adjRoom = c.getString(6)?.trim().orEmpty()
+                if (reason == "legacy_discount") continue
+                if (adjRoom.isEmpty() || adjRoom != roomNumber.trim()) continue
+                if (bookingDiscount <= 0.0 && type == 0 && reason.isNullOrBlank()) {
+                    continue
+                }
+                result.add(
+                    BookingPriceAdjustment(
+                        amount = c.getDouble(0),
+                        effectiveHotelDay = c.getString(1) ?: "",
+                        endHotelDay = c.getString(2),
+                        isActive = true,
+                        reason = reason,
+                        adjustmentType = type,
+                        adjustmentMode = c.getString(5)
+                    )
+                )
+            }
+        }
+        return result
     }
 
     private fun queryRoomPrice(roomNumber: String): Double? {

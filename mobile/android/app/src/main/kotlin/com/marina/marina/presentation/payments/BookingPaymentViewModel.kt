@@ -880,7 +880,7 @@ class BookingPaymentViewModel @Inject constructor(
         }
         if (amount > summary.remainingAmount) {
             _state.value = _state.value.copy(
-                message = "⚠️ مبلغ الخصم يتجاوز المتبقي (${CurrencyFormatter.formatAmount(summary.remainingAmount)})",
+                message = "⚠️ مبلغ الخصم يتجاوز المتبقي (${CurrencyFormatter.formatAmount(summary.displayRemainingAmount)})",
                 tone = MsgTone.ERROR
             )
             return
@@ -941,12 +941,24 @@ class BookingPaymentViewModel @Inject constructor(
         sb.append("المغادرة: $checkoutText\n")
         sb.append("━━━━━━━━━━━\n")
         sb.append("الإجمالي: ${CurrencyFormatter.formatAmount(summary.totalAmount)} ريال\n")
-        if (booking.discount > 0) {
-            val unit = if (booking.discountType == "per_night") "/ليلة" else ""
-            sb.append("الخصم: -${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(booking.discount))} ريال$unit\n")
+        // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
+        if (userSessionManager.currentUser.value?.canViewPriceAdjustments == true) {
+            if (booking.discount > 0) {
+                val unit = if (booking.discountType == "per_night") "/ليلة" else ""
+                sb.append("الخصم: -${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(booking.discount))} ريال$unit\n")
+            }
+            if (summary.totalDiscount > 0) {
+                sb.append("إجمالي التخفيض: -${CurrencyFormatter.formatAmount(summary.totalDiscount)} ريال\n")
+            }
+            if (summary.totalSurcharge > 0) {
+                sb.append("إجمالي الزيادة: +${CurrencyFormatter.formatAmount(summary.totalSurcharge)} ريال\n")
+            }
         }
         sb.append("المدفوع: ${CurrencyFormatter.formatAmount(summary.paidAmount)} ريال\n")
-        sb.append("المتبقي: ${CurrencyFormatter.formatAmount(summary.remainingAmount)} ريال\n")
+        sb.append("المتبقي: ${CurrencyFormatter.formatAmount(summary.displayRemainingAmount)} ريال\n")
+        if (summary.creditAmount > 0) {
+            sb.append("رصيد دائن للنزيل: ${CurrencyFormatter.formatAmount(summary.creditAmount)} ريال\n")
+        }
         sb.append("الحالة: ${if (summary.isFullyPaid) "مكتمل ✓" else "دفع جزئي"}\n")
         sb.append("━━━━━━━━━━━\n")
         val sorted = _state.value.payments.sortedBy { it.paymentDate }

@@ -1,5 +1,8 @@
 package com.marina.marina.domain.util
 
+import androidx.room.withTransaction
+import com.marina.marina.data.local.AppDatabase
+import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
 import com.marina.marina.domain.model.BookingPriceAdjustment
@@ -33,15 +36,23 @@ import javax.inject.Singleton
 class BookingPriceAdjustmentService @Inject constructor(
     private val bookingsRepository: BookingsRepository,
     private val roomsRepository: RoomsRepository,
-    private val nightsRepository: BookingNightsRepository
+    private val nightsRepository: BookingNightsRepository,
+    // إنتاجياً يحقنهما Hilt: معاملة واحدة + إعادة بناء كنونية.
+    // اختيارية أخيرة لاختبارات الوحدة القائمة بمستودعات وهمية؛
+    // عند غيابهما يسقط المسار لبناء الليالي اليدوي القديم.
+    private val db: AppDatabase? = null,
+    private val derivedRefresh: BookingDerivedRefreshService? = null
 ) {
+    private suspend fun <T> inTransaction(block: suspend () -> T): T =
+        db?.withTransaction { block() } ?: block()
+
 
     /** نظير Dart `applyNegotiatedRateIncrease`، تُستدعى من شاشة الدفع فقط. */
     suspend fun applyNegotiatedRateIncrease(
         bookingId: Long,
         amount: Int,
         appliedBy: String?
-    ): BookingPriceAdjustment {
+    ): BookingPriceAdjustment = inTransaction {
         require(amount in 1..MAX_NEGOTIATED_PER_NIGHT_INCREASE) {
             "الزيادة التفاوضية يجب أن تكون بين 1 و$MAX_NEGOTIATED_PER_NIGHT_INCREASE ريال لكل ليلة"
         }
@@ -58,15 +69,12 @@ class BookingPriceAdjustmentService @Inject constructor(
         // نافذة منع التكرار — ضغطة مكررة/استدعاء متزامن يُعامَل كطلب واحد
         // ويعيد السجل الموجود دون تسجيل مكرر (Dart l.238-249).
         active.firstOrNull { adj ->
-            val appliedMillis = adj.appliedAt?.let {
-                if (it in 1L..99_999_999_999L) it * 1_000L else it
-            } ?: 0L
             adj.adjustmentType == ADJUSTMENT_TYPE_SURCHARGE &&
                 adj.adjustmentMode == ADJUSTMENT_MODE_PER_NIGHT &&
                 adj.amount == amount.toDouble() &&
                 adj.reason == NEGOTIATED_RATE_REASON &&
-                appliedMillis >= now - NEGOTIATION_DEDUPE_WINDOW_MS
-        }?.let { return it }
+                appliedAtMillis(adj.appliedAt) >= now - NEGOTIATION_DEDUPE_WINDOW_MS
+        }?.let { return@inTransaction it }
 
         // سقف السعر الكلّي: الزيادات النشطة + المُدخلة ≤ 5000 فوق السعر
         // الأصلي للّيلة (Dart l.251-262).
@@ -99,16 +107,32 @@ class BookingPriceAdjustmentService @Inject constructor(
                 adjustmentType = ADJUSTMENT_TYPE_SURCHARGE,
                 adjustmentMode = ADJUSTMENT_MODE_PER_NIGHT,
                 appliedBy = appliedBy,
-                appliedAt = now
+                // عقد السلك (#22): applied_at ثوانٍ epoch — الميلي كان
+                // يُطبَّع خادمياً ثم يعود بالسحب ثوانٍ فينكسر منع التكرار.
+                appliedAt = now / 1_000L
             )
         )
 
-        // المصدر الكنوني للسعر هو دفتر الليالي — BookingFinancials يقرأ
-        // منه مباشرة (nights.isNotEmpty()) فيصمد أمام أي قراءة لاحقة
-        // دون الحاجة لتمرير التعديلات صريحاً إلى حساب الإجماليات.
-        applySurchargeToNights(booking, amount.toDouble())
+        // إعادة بناء كنونية داخل المعاملة نفسها: سجل التعديل ودفتر
+        // الليالي وإجماليات الحجز إما تُكتب كلها أو لا شيء، وقرار
+        // المالك أن تُرفع الليالي والإجماليات عند هذا التعديل فقط
+        // (لا بعد كل مزامنة/توليد). غرفة مجهولة بلا دفتر:
+        // لا تُبنى ليالٍ بقاعدة صفر؛ التعديل محفوظ ويُطبَّق عند إعادة
+        // البناء بسعر معروف.
+        val refresh = derivedRefresh
+        if (refresh != null) {
+            val hasNights = nightsRepository.getByBooking(booking.id).isNotEmpty()
+            val roomRate = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
+            if (hasNights || roomRate > 0) {
+                refresh.refreshForBookingId(
+                    booking.id, enqueueOutbox = true, uploadBookingTotals = true
+                )
+            }
+        } else {
+            applySurchargeToNights(booking, amount.toDouble())
+        }
 
-        return nightsRepository.getActiveAdjustments(bookingUuid).first { it.id == id }
+        nightsRepository.getActiveAdjustments(bookingUuid).first { it.id == id }
     }
 
     /**
@@ -162,6 +186,19 @@ class BookingPriceAdjustmentService @Inject constructor(
     }
 
     companion object {
+        /**
+         * applied_at المخزّن إلى ميلي للمقارنة: ثوانٍ هي العقد (#22)،
+         * وقيم ميلي إرثية محلية (قبل الإصلاح/من عميل قديم لم تُطبَّع
+         * بعد) تُقرأ كما هي. العتبة نفسها عند الـWorker
+         * (`normalizeAppliedAtSeconds`: فوق 2100 بالثواني = ميلي).
+         */
+        internal fun appliedAtMillis(appliedAt: Long?): Long {
+            val value = appliedAt ?: return 0L
+            return if (value > APPLIED_AT_MILLIS_THRESHOLD) value else value * 1_000L
+        }
+
+        private const val APPLIED_AT_MILLIS_THRESHOLD: Long = 4_102_444_800L
+
         /** نظير Dart l.144: أقصى زيادة فوق سعر الليلة الأصلي، لكل ليلة. */
         const val MAX_NEGOTIATED_PER_NIGHT_INCREASE: Int = 5000
 

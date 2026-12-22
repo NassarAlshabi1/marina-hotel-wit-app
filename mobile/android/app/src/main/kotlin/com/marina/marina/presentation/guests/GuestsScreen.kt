@@ -155,8 +155,9 @@ fun GuestsScreen(
             onError = { viewModel.showMessage(it, isError = true) },
             adjustmentsByBooking = state.adjustmentsByBooking,
             canDiscountPayments = canDiscount,
-            onEditAdjustment = { adj, amount ->
-                viewModel.editAdjustmentAmount(adj, amount)
+            canViewPriceAdjustments = currentUser?.canViewPriceAdjustments == true,
+            onEditAdjustment = { adj, edit ->
+                viewModel.editAdjustment(adj, edit)
             },
             onCancelAdjustment = { adj -> viewModel.cancelAdjustment(adj) },
             snackbarHostState = snackbarHostState

@@ -2,6 +2,7 @@ package com.marina.marina.presentation.payments
 
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
+import com.marina.marina.domain.model.BookingPriceAdjustment
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.HotelTimeEngine
 import org.junit.Assert.assertEquals
@@ -44,6 +45,44 @@ class BookingCheckoutStateTest {
         // رصيد دائن للنزيل: سالب، لا صفر مقصوص.
         assertEquals(-2000.0, state.remaining, 0.001)
         assertEquals(2, state.nightsCount)
+    }
+
+    @Test
+    fun `fallback applies active price adjustments per night`() {
+        // بلا دفتر نظيف: زيادة تفاوض 500/ليلة من يوم الدخول تسري على
+        // الليلتين — تجاهل booking_price_adjustments كان ينقص المستحق.
+        val state = CheckoutUiState(
+            booking = booking(),
+            nights = emptyList(),
+            adjustments = listOf(
+                BookingPriceAdjustment(
+                    bookingLocalUuid = "checkout-state-1", amount = 500.0,
+                    effectiveHotelDay = "2026-09-01", adjustmentType = 1,
+                    adjustmentMode = "per_night"
+                )
+            ),
+            roomPrice = 5000.0
+        )
+        assertEquals(11000.0, state.nightTotal, 0.001)
+        assertEquals(11000.0, state.totalDue, 0.001)
+    }
+
+    @Test
+    fun `fallback applies scheduled discount adjustment only on its day`() {
+        val state = CheckoutUiState(
+            booking = booking(),
+            nights = emptyList(),
+            adjustments = listOf(
+                BookingPriceAdjustment(
+                    bookingLocalUuid = "checkout-state-1", amount = 1000.0,
+                    effectiveHotelDay = "2026-09-02", endHotelDay = "2026-09-02",
+                    adjustmentType = 0, adjustmentMode = "per_night"
+                )
+            ),
+            roomPrice = 5000.0
+        )
+        // ليلة كاملة 5000 + ليلة مخصومة 4000.
+        assertEquals(9000.0, state.nightTotal, 0.001)
     }
 
     @Test

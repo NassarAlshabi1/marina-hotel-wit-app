@@ -7,6 +7,7 @@ import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.data.repository.BookingFinanceOperations
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
+import com.marina.marina.domain.model.BookingPriceAdjustment
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.repository.BookingNightsRepository
 import com.marina.marina.domain.repository.BookingsRepository
@@ -40,6 +41,8 @@ data class CheckoutUiState(
     val isLoading: Boolean = true,
     val booking: Booking? = null,
     val nights: List<BookingNight> = emptyList(),
+    /** تعديلات السعر النشطة (booking_price_adjustments) — للاحتياطي عند غياب دفتر نظيف. */
+    val adjustments: List<BookingPriceAdjustment> = emptyList(),
     val payments: List<Payment> = emptyList(),
     val roomPrice: Double = 0.0,
     val isProcessing: Boolean = false,
@@ -85,12 +88,25 @@ data class CheckoutUiState(
                 val missing = if (actualNights > nights.size) {
                     BookingFinancials.nightCostsTotal(
                         booking, roomPrice, nights, nights.size,
-                        actualNights - nights.size
+                        actualNights - nights.size, adjustments
                     )
                 } else {
                     0.0
                 }
                 return BookingFinancials.wholeAmount(stored + missing)
+            }
+            // احتياطي بلا دفتر نظيف مع تعديلات سعر نشطة: تُسعَّر كل
+            // ليلة بسعرها الحدي (غرفة + تعديل مجدول لذلك اليوم −
+            // خصم ليلي سارٍ) — تجاهلها كان يحذف زيادة/خصم إدارة
+            // الضيوف والتفاوض من مستحق المغادرة وردّ الرصيد الدائن.
+            if (adjustments.isNotEmpty()) {
+                return BookingFinancials.wholeAmount(
+                    (0 until actualNights).sumOf { index ->
+                        BookingFinancials.nightRateAtIndex(
+                            booking, roomPrice, emptyList(), index, adjustments
+                        )
+                    }
+                )
             }
             val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
             val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
@@ -113,7 +129,7 @@ data class CheckoutUiState(
             val booking = booking ?: return 0.0
             val due = if (booking.discount > 0 && booking.discountType == "total") {
                 val rates = (0 until maxOf(actualNights, nightsCount)).map { index ->
-                    BookingFinancials.nightRateAtIndex(booking, roomPrice, nights, index)
+                    BookingFinancials.nightRateAtIndex(booking, roomPrice, nights, index, adjustments)
                 }
                 val floor = BookingFinancials.minNetTotal(rates).coerceAtMost(nightTotal)
                 (nightTotal - BookingFinancials.wholeAmount(booking.discount))
@@ -186,12 +202,18 @@ class BookingCheckoutViewModel @Inject constructor(
                 refreshOpenBooking(booking.localUuid)
             }
             val nights = nightsRepository.getByBooking(booking.id)
+            val adjustments = if (booking.localUuid.isNotBlank()) {
+                nightsRepository.getActiveAdjustments(booking.localUuid)
+            } else {
+                emptyList()
+            }
             val price = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
             _state.value = _state.value.copy(
                 isLoading = false,
                 booking = booking,
                 payments = payments,
                 nights = nights,
+                adjustments = adjustments,
                 roomPrice = price,
                 error = null
             )

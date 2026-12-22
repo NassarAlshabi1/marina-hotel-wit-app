@@ -188,6 +188,7 @@ fun BookingPaymentScreen(
     isAdmin: Boolean = false,
     canVoidPayments: Boolean = false,
     canDiscountPayments: Boolean = false,
+    canViewPriceAdjustments: Boolean = false,
     canCreatePayment: Boolean = false,
     canCheckoutBookings: Boolean = false,
     canCreateDebt: Boolean = false,
@@ -362,6 +363,7 @@ fun BookingPaymentScreen(
                     Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                         PaymentSummaryCard(
                             state = state,
+                            canViewPriceAdjustments = canViewPriceAdjustments,
                             onAddBalancePayment = {
                                 if (canCreatePayment) {
                                     payRequest = PayDialogRequest(
@@ -761,6 +763,7 @@ fun BookingPaymentScreen(
     if (showStatement) {
         StatementDialog(
             state = state,
+            canViewPriceAdjustments = canViewPriceAdjustments,
             onBuildStatement = { viewModel.buildAccountStatement() },
             onShareText = { message ->
                 val phone = BookingFinancials.cleanAndFormatPhone(state.booking?.guestPhone ?: "")
@@ -771,7 +774,7 @@ fun BookingPaymentScreen(
                 scope.launch {
                     try {
                         val file = withContext(Dispatchers.IO) {
-                            buildGuestStatementFile(context, state)
+                            buildGuestStatementFile(context, state, canViewPriceAdjustments)
                         }
                         PdfExporter.sharePdf(
                             context, file,
@@ -810,7 +813,11 @@ fun BookingPaymentScreen(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment: () -> Unit) {
+private fun PaymentSummaryCard(
+    state: BookingPaymentUiState,
+    canViewPriceAdjustments: Boolean = false,
+    onAddBalancePayment: () -> Unit
+) {
     val booking = state.booking ?: return
     val summary = state.summary ?: return
     val fullyPaid = summary.isFullyPaid
@@ -906,20 +913,21 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                         icon = Icons.Filled.Warning
                     )
                 }
-                if (booking.discount > 0) {
+                // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
+                if (canViewPriceAdjustments && booking.discount > 0) {
                     SummaryDetailChip(Icons.Filled.Discount, "التخفيض", CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(booking.discount)), PurplePrimary)
                 }
                 if (summary.normalNights > 0) {
                     SummaryDetailChip(Icons.Filled.NightsStay, "ليالي عادية", "${summary.normalNights}", BlueGrey)
                 }
-                if (summary.discountedNights > 0) {
+                if (canViewPriceAdjustments && summary.discountedNights > 0) {
                     SummaryDetailChip(
                         Icons.AutoMirrored.Filled.TrendingDown, "ليالي مخفضة",
                         "${summary.discountedNights} (-${CurrencyFormatter.formatAmount(summary.totalDiscount)})",
                         PurplePrimary
                     )
                 }
-                if (summary.surchargeNights > 0) {
+                if (canViewPriceAdjustments && summary.surchargeNights > 0) {
                     SummaryDetailChip(
                         Icons.AutoMirrored.Filled.TrendingUp, "ليالي مزادة",
                         "${summary.surchargeNights} (+${CurrencyFormatter.formatAmount(summary.totalSurcharge)})",
@@ -956,9 +964,40 @@ private fun PaymentSummaryCard(state: BookingPaymentUiState, onAddBalancePayment
                 Spacer(Modifier.width(6.dp))
                 SummaryAmountChip("المدفوع", summary.paidAmount, GreenPrimary, Modifier.weight(1f))
                 Spacer(Modifier.width(6.dp))
-                SummaryAmountChip("المتبقي", summary.remainingAmount, RedPrimary, Modifier.weight(1f))
+                SummaryAmountChip(
+                    "المتبقي", summary.displayRemainingAmount,
+                    if (summary.remainingAmount > 0) RedPrimary else GreenPrimary,
+                    Modifier.weight(1f)
+                )
                 Spacer(Modifier.width(6.dp))
                 SummaryAmountChip("مدفوع اليوم", summary.todayPaidAmount, IndigoPrimary, Modifier.weight(1f))
+            }
+
+            // الرصيد الدائن: الزيادة عن الإجمالي تظهر كاملة العرض برقمها
+            // الكامل، لا متبقياً سالباً مقصوصاً داخل رقاقة ضيقة. يُرد
+            // نقداً عند المغادرة (قرار المالك) ولا يُلغى من الحساب.
+            if (summary.creditAmount > 0) {
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(GreenPrimary.copy(alpha = 0.15f), RoundedCornerShape(10.dp))
+                        .border(1.dp, GreenPrimary.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        "رصيد دائن للنزيل",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold, color = GreenPrimary, maxLines = 1
+                    )
+                    Text(
+                        CurrencyFormatter.formatAmount(summary.creditAmount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold, color = GreenPrimary, maxLines = 1
+                    )
+                }
             }
 
             Spacer(Modifier.height(8.dp))
@@ -1011,7 +1050,19 @@ private fun SummaryAmountChip(label: String, amount: Double, color: Color, modif
         ) {
             Text(label, style = MaterialTheme.typography.labelSmall, lineHeight = 15.sp, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
             Spacer(Modifier.height(2.dp))
-            Text(CurrencyFormatter.formatAmount(amount), style = MaterialTheme.typography.labelSmall, lineHeight = 14.sp, color = color, fontWeight = FontWeight.Bold, maxLines = 1)
+            // رقم طويل يُصغَّر خطه بدل قصّ أرقامه عند حافة الرقاقة.
+            val amountText = CurrencyFormatter.formatAmount(amount)
+            Text(
+                amountText,
+                style = MaterialTheme.typography.labelSmall,
+                fontSize = when {
+                    amountText.length <= 7 -> 11.sp
+                    amountText.length <= 9 -> 10.sp
+                    else -> 9.sp
+                },
+                lineHeight = 14.sp, color = color, fontWeight = FontWeight.Bold,
+                maxLines = 1, softWrap = false
+            )
         }
     }
 }

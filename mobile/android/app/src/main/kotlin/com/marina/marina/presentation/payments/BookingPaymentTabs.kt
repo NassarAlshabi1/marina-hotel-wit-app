@@ -227,9 +227,9 @@ internal fun ActionsTab(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         if (hasUnsettledDebt) {
-                            "دين سابق: ${CurrencyFormatter.formatAmount(summary.debtAmount)} • متبقي: ${CurrencyFormatter.formatAmount(summary.remainingAmount)}"
+                            "دين سابق: ${CurrencyFormatter.formatAmount(summary.debtAmount)} • متبقي: ${CurrencyFormatter.formatAmount(summary.displayRemainingAmount)}"
                         } else {
-                            "متبقي: ${CurrencyFormatter.formatAmount(summary.remainingAmount)}"
+                            "متبقي: ${CurrencyFormatter.formatAmount(summary.displayRemainingAmount)}"
                         },
                         style = MaterialTheme.typography.labelSmall, lineHeight = 15.sp, fontWeight = FontWeight.Bold,
                         color = if (hasUnsettledDebt) Red900 else AppColors.WarningColor

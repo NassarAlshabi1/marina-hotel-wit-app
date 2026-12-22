@@ -69,6 +69,23 @@ class AuthUserPermissionGatesTest {
     }
 
     @Test
+    fun `price adjustments shown by permission and manager sees full`() {
+        // المدير عرض كامل ولو بلا مفتاح الخصم — عرض فقط لا تعديل.
+        val manager = user("manager", "payments.view")
+        assertTrue(manager.canViewPriceAdjustments)
+        assertFalse(manager.canDiscountPayments)
+        // صاحب مفتاح الخصم يرى بأي دور.
+        assertTrue(user("accountant", "payments.discount").canViewPriceAdjustments)
+        assertTrue(user("admin").canViewPriceAdjustments)
+        assertTrue(user("employee", "all").canViewPriceAdjustments)
+        // بلا مفتاح: موظف/مشرف/مفتاح وحدة قديم لا يرون التخفيض أو الزيادة.
+        assertFalse(user("employee", "payments.view").canViewPriceAdjustments)
+        assertFalse(user("supervisor", "payments.view").canViewPriceAdjustments)
+        assertFalse(user("employee", "payments").canViewPriceAdjustments)
+        assertFalse(user("employee").canViewPriceAdjustments)
+    }
+
+    @Test
     fun `legacy payments module key and delete imply neither void nor discount`() {
         val legacyModule = user("employee", "payments")
         assertFalse(legacyModule.canVoidPayments)

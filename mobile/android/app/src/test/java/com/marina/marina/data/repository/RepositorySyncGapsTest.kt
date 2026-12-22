@@ -218,6 +218,39 @@ class RepositorySyncGapsTest {
     }
 
     @Test
+    fun enqueuePayloadIsFullSavedEntityAndInventoryMovementCarriesBase() = runBlocking {
+        // حمولة نموذج المجال كانت تفقد last_modified/version/id المحفوظة.
+        val rooms = RoomsRepositoryImpl(db.roomsDao(), db.bookingsDao(), outbox, db)
+        rooms.insert(
+            RoomModel(roomNumber = "401", type = "double", price = 100.0, status = "vacant")
+        )
+        val roomPayload = pending("rooms").single().payload
+        assertTrue(roomPayload, roomPayload.contains("\"last_modified\""))
+        assertTrue(roomPayload, roomPayload.contains("\"version\""))
+
+        // حركة مخزون: حمولة الصنف كيان كامل + __base بصورة ما قبل الحركة.
+        val itemId = db.inventoryDao().insertItem(
+            com.marina.marina.data.local.entity.InventoryItemEntity(
+                name = "منشفة", currentQuantity = 10.0, localUuid = "inv-item-1",
+                createdAt = 1_700_000_000L, updatedAt = 1_700_000_000L,
+                lastModified = 1_700_000_000L
+            )
+        )
+        val inventory = InventoryRepositoryImpl(db.inventoryDao(), outbox, db)
+        val result = inventory.recordMovement(itemId, "out", 3.0, null)
+        assertTrue(result.isSuccess)
+        val itemPayload = pending("inventory_items").single().payload
+        assertTrue(itemPayload, itemPayload.contains("\"last_modified\""))
+        assertTrue(itemPayload, itemPayload.contains("\"__base\""))
+        // الأساس يحمل الكمية قبل الحركة (10) والحمولة بعدها (7).
+        val baseJson = itemPayload.substringAfter("\"__base\"")
+        assertTrue(baseJson, baseJson.contains("\"quantity\":10"))
+        assertTrue(itemPayload, itemPayload.contains("\"quantity\":7"))
+        val txPayload = pending("inventory_transactions").single().payload
+        assertTrue(txPayload, txPayload.contains("\"last_modified\""))
+    }
+
+    @Test
     fun ownerDefaultsMatchD1() {
         assertEquals("موظف", EmployeeEntity(name = "أ", basicSalary = 0.0, status = "active").position)
         val adjustment = BookingPriceAdjustmentEntity(

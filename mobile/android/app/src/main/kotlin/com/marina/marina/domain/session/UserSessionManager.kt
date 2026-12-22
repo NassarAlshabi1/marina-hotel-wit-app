@@ -39,6 +39,24 @@ class UserSessionManager @Inject constructor() {
         )
     }
 
+    /**
+     * تحديث مستخدم الجلسة الحي عند تغيّر صلاحياته/نوعه/اسمه أثناء
+     * التشغيل (حارس `AppUserSessionGuard` بعد سحب أو تعديل محلي):
+     * كل الشاشات تقرأ [currentUser] هنا لا لقطة الدخول، فبدون هذا
+     * التحديث لا تسري الصلاحيات الجديدة إلا بدخول جديد. لا يُعاد بدء
+     * جلسة الدفع (uuid/وقت البدء ثابتان — ليست جلسة جديدة)، ويُرفض
+     * التحديث إن لم يطابق هوية الجلسة الحالية فلا تُستبدل جلسة بأخرى.
+     */
+    fun refreshCurrentUser(user: AuthUser) {
+        val current = _currentUser.value ?: return
+        val currentUuid = current.cloudUserId?.trim()?.takeIf { it.isNotEmpty() }
+        val userUuid = user.cloudUserId?.trim()?.takeIf { it.isNotEmpty() }
+        if (currentUuid == null || currentUuid != userUuid) return
+        if (current == user) return
+        _currentUser.value = user
+        PaymentSessionContext.updateUserName(user.name)
+    }
+
     fun endSession() {
         _currentUser.value = null
         PaymentSessionContext.clear()

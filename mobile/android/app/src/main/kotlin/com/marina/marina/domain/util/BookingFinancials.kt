@@ -91,6 +91,12 @@ object BookingFinancials {
         val isFullyPaid: Boolean get() = remainingAmount <= 0
         /** Positive when the guest overpaid (credit in the guest's favour). */
         val creditAmount: Double get() = if (remainingAmount < 0) -remainingAmount else 0.0
+        /**
+         * المتبقي كما يُعرض: لا ينزل عن صفر أبداً. القيمة الموقّعة
+         * [remainingAmount] تبقى داخلية (سالبها رصيد دائن يُرد عند
+         * المغادرة)، والزيادة تُعرض عبر [creditAmount] لا رقماً سالباً.
+         */
+        val displayRemainingAmount: Double get() = remainingAmount.coerceAtLeast(0.0)
         /** نسبة صحيحة بلا كسور: مدفوع 1 من 3 ← 33% لا 33.3%. */
         val paidPercentage: Double get() = wholePercentValue(paidAmount, totalAmount)
     }

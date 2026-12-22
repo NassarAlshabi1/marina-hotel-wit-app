@@ -573,6 +573,168 @@ class RestoreFixServiceTest {
         }
     }
 
+    // ─── final_rate / booking_uuid_cache / تعديلات / طوابع / checkin ───
+
+    @Test
+    fun nightsTotalUsesFinalRateViaUuidCacheAndGenuineZero() = runBlocking {
+        // ليالٍ مرتبطة بـUUID الحجز فقط (رقم محلي غريب): nightly=100
+        // لكن النهائي بعد التعديل 90 و90 وصفر حقيقي لخصم 100%.
+        val rates = listOf(
+            Triple(100.0, -10.0, 90.0),
+            Triple(100.0, -10.0, 90.0),
+            Triple(100.0, -100.0, 0.0)
+        )
+        rates.forEachIndexed { index, (base, adjustment, final) ->
+            db.bookingNightsDao().insert(
+                com.marina.marina.data.local.entity.BookingNightEntity(
+                    bookingLocalId = 999_999L,
+                    hotelDayKey = "2020-01-0${index + 1}",
+                    nightStart = "2020-01-0${index + 1}T14:01:00",
+                    nightEnd = "2020-01-0${index + 2}T14:01:00",
+                    nightlyRate = 100.0, sequence = index + 1,
+                    baseRate = base, adjustment = adjustment, finalRate = final,
+                    bookingUuidCache = "test-booking",
+                    localUuid = "restore-night-$index"
+                )
+            )
+        }
+        RestoreFixService(db).runAutoFixAfterRestore().requireSuccess()
+        val booking = db.bookingsDao().getById(bookingId)!!
+        assertEquals(180.0, booking.totalDueCached, 0.001)
+        assertEquals(180.0, booking.remainingBalanceCached, 0.001)
+    }
+
+    @Test
+    fun fallbackTotalAppliesActivePriceAdjustmentsOnly() = runBlocking {
+        fun adjustment(
+            uuid: String, amount: Double, active: Boolean, reason: String
+        ) = com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity(
+            bookingLocalUuid = "test-booking", bookingUuid = "test-booking",
+            roomNumber = "101", amount = amount,
+            effectiveHotelDay = "2020-01-01", endHotelDay = null,
+            isActive = active, reason = reason,
+            adjustmentType = 1, adjustmentMode = "per_night",
+            localUuid = uuid
+        )
+        // زيادة نشطة +20/ليلة تسري؛ المعطلة وlegacy_discount لا.
+        db.bookingPriceAdjustmentsDao().insert(
+            adjustment("adj-active", 20.0, active = true, reason = "زيادة متفق عليها")
+        )
+        db.bookingPriceAdjustmentsDao().insert(
+            adjustment("adj-inactive", 50.0, active = false, reason = "ملغاة")
+        )
+        db.bookingPriceAdjustmentsDao().insert(
+            adjustment("adj-legacy", 30.0, active = true, reason = "legacy_discount")
+        )
+        RestoreFixService(db).runAutoFixAfterRestore().requireSuccess()
+        // بلا دفتر: (100 + 20) × 3 ليالٍ.
+        assertEquals(360.0, db.bookingsDao().getById(bookingId)!!.totalDueCached, 0.001)
+    }
+
+    @Test
+    fun totalDiscountNeverCreatesFreeNights() = runBlocking {
+        db.bookingsDao().update(
+            originalBooking.copy(discount = 10_000.0, discountType = "total")
+        )
+        RestoreFixService(db).runAutoFixAfterRestore().requireSuccess()
+        // 3 × 100 وخصم كلي ضخم: حدّ ريال لكل ليلة موجبة = 3 لا صفر.
+        assertEquals(3.0, db.bookingsDao().getById(bookingId)!!.totalDueCached, 0.001)
+    }
+
+    @Test
+    fun nightsRepairStampsSecondsNotMillis() = runBlocking {
+        val before = System.currentTimeMillis() / 1000L
+        RestoreFixService(db).runAutoFixAfterRestore().requireSuccess()
+        val after = System.currentTimeMillis() / 1000L
+        val booking = db.bookingsDao().getById(bookingId)!!
+        assertTrue(booking.updatedAt in before..after)
+        assertTrue(booking.lastModified in before..after)
+        assertEquals(booking.updatedAt, booking.lastModifiedEpoch)
+        assertFalse(booking.updatedAtIso.isNullOrBlank())
+    }
+
+    @Test
+    fun roomStatusCountsTodayCheckinWithTimeAndEmptyCheckout() = runBlocking {
+        val today = java.time.LocalDate.now()
+        suspend fun occupiedRoom(number: String, checkin: String, checkout: String?) {
+            db.roomsDao().insert(RoomEntity(
+                roomNumber = number, type = "test", price = 100.0,
+                status = "شاغرة", localUuid = "room-$number"
+            ))
+            db.bookingsDao().insert(BookingEntity(
+                roomNumber = number, guestName = "نزيل $number", guestPhone = "",
+                guestNationality = "يمني", checkinDate = checkin,
+                checkoutDate = checkout, status = "نشط",
+                localUuid = "booking-$number",
+                calculatedNights = 1, expectedNights = 1
+            ))
+        }
+        // دخول اليوم بوقت وخروج مستقبلي، ودخول أمس بخروج فارغ.
+        occupiedRoom("102", "${today}T09:00:00", "${today.plusDays(3)}T14:01:00")
+        occupiedRoom("103", "${today.minusDays(1)}T15:00:00", "")
+        RestoreFixService(db).runAutoFixAfterRestore().requireSuccess()
+        assertEquals("محجوزة", db.roomsDao().getByNumber("102")!!.status)
+        assertEquals("محجوزة", db.roomsDao().getByNumber("103")!!.status)
+    }
+
+    @Test
+    fun backupRoundTripsAppUsersAndCustomListItemsWithoutDevices() = runBlocking {
+        val userId = db.appUsersDao().insert(
+            com.marina.marina.data.local.entity.AppUserEntity(
+                username = "backup-user", password = "stored-hash-placeholder",
+                fullName = "مستخدم النسخة", userType = "employee",
+                permissions = "[\"payments.view\"]", active = true,
+                role = "employee", localUuid = "backup-user-uuid"
+            )
+        )
+        val itemId = db.customListsDao().insert(
+            com.marina.marina.data.local.entity.CustomListItemEntity(
+                listKey = "expense_type", name = "بند نسخة احتياطية",
+                sortOrder = 7, localUuid = "backup-list-item-uuid"
+            )
+        )
+        val service = localBackupService()
+        val backup = File(service.createLocalBackup(BackupFormat.JSON))
+        try {
+            val json = java.util.zip.GZIPInputStream(backup.inputStream())
+                .use { it.bufferedReader().readText() }
+            val tree = com.google.gson.JsonParser.parseString(json).asJsonObject
+            assertTrue(tree.has("app_users"))
+            assertTrue(tree.has("custom_list_items"))
+            assertFalse("devices خارج النسخة بقرار المالك", tree.has("devices"))
+
+            // تغيير بعد النسخ ثم استعادة: يعود الأصلان كما كانا.
+            val user = db.appUsersDao().getById(userId)!!
+            db.appUsersDao().update(user.copy(fullName = "اسم مغيّر", active = false))
+            db.customListsDao().deleteById(itemId)
+            val outcome = service.restoreFromLocalBackup(backup.absolutePath)
+            assertTrue(outcome.hashVerified)
+            assertFalse(outcome.isPartial)
+            assertEquals(user, db.appUsersDao().getById(userId))
+            assertEquals(
+                "بند نسخة احتياطية",
+                db.customListsDao().getByLocalUuid("backup-list-item-uuid")!!.name
+            )
+
+            // نسخة قديمة بلا المفتاحين: جزئية معلنة وجدولاها لا يُمسان.
+            val partial = File(context.cacheDir, "partial-users.json")
+                .apply { writeText("""{"rooms":[]}""") }
+            try {
+                val partialOutcome = service.restoreFromLocalBackup(partial.absolutePath)
+                assertTrue("app_users" in partialOutcome.missingKeys)
+                assertTrue("custom_list_items" in partialOutcome.missingKeys)
+                assertEquals(user, db.appUsersDao().getById(userId))
+                assertNotNull(
+                    db.customListsDao().getByLocalUuid("backup-list-item-uuid")
+                )
+            } finally {
+                partial.delete()
+            }
+        } finally {
+            backup.delete()
+        }
+    }
+
     private fun rejectRoomUpdate() {
         db.openHelper.writableDatabase.execSQL(
             "CREATE TRIGGER reject_room BEFORE UPDATE ON rooms " +

@@ -53,6 +53,8 @@ class FinanceHighItemsRepositoryTest {
     private lateinit var nights: BookingNightsRepositoryImpl
     private lateinit var enhanced: EnhancedBookingCalculationService
     private lateinit var operations: BookingFinanceOperations
+    private lateinit var derived: BookingDerivedRefreshService
+    private lateinit var priceAdjustments: BookingPriceAdjustmentService
 
     @Before
     fun openInMemoryDatabase() {
@@ -98,7 +100,7 @@ class FinanceHighItemsRepositoryTest {
             db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(),
             db.paymentsDao(), db.bookingPriceAdjustmentsDao(), outbox, db
         )
-        val derived = BookingDerivedRefreshService(
+        derived = BookingDerivedRefreshService(
             db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(),
             db.bookingNightsDao(), enhanced, outbox
         )
@@ -112,9 +114,11 @@ class FinanceHighItemsRepositoryTest {
             db, db.bookingsDao(), db.bookingNightsDao(),
             db.bookingPriceAdjustmentsDao(), db.hotelDayLedgerDao(), outbox
         )
+        priceAdjustments = BookingPriceAdjustmentService(
+            bookings, rooms, nights, db, derived
+        )
         operations = BookingFinanceOperations(
-            db, bookings, payments, rooms,
-            BookingPriceAdjustmentService(bookings, rooms, nights)
+            db, bookings, payments, rooms, priceAdjustments
         )
     }
 
@@ -739,5 +743,145 @@ class FinanceHighItemsRepositoryTest {
         // الصافي -7,000 مقابل مستحق 30,000 ← متبقٍّ 37,000 ظاهر.
         assertEquals(-7_000.0, net, 0.0)
         assertEquals(37_000.0, 30_000.0 - net, 0.0)
+    }
+
+    // ── تقرير الوكيل الخارجي 2026-12-22: تفاوض/حذف/تعديل ──────────
+
+    @Test
+    fun negotiatedIncreaseRebuildsCanonicallyInOneTransaction() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        val bookingId = seedBooking(
+            uuid = "b-negotiated", roomNumber = "101",
+            status = "مكتمل", actualCheckout = "2026-09-03 12:00"
+        )
+        val seeded = db.bookingsDao().getById(bookingId)!!
+        db.bookingsDao().update(
+            seeded.copy(discount = 1_000.0, discountType = "per_night")
+        )
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "b-negotiated", bookingLocalId = bookingId,
+                bookingUuid = "b-negotiated", roomNumber = "101",
+                amount = 1_000.0, effectiveHotelDay = "2026-09-01",
+                adjustmentType = 0, reason = "خصم", localUuid = "adj-neg-discount"
+            )
+        )
+        // دفتر قديم متراكم خطأً: إعادة البناء الكنونية لا تجمع فوقه.
+        for ((index, day) in listOf("2026-09-01", "2026-09-02").withIndex()) {
+            db.bookingNightsDao().insert(
+                BookingNightEntity(
+                    bookingLocalId = bookingId, hotelDayKey = day,
+                    nightStart = "${day}T14:01:00", nightEnd = "${day}T14:01:00",
+                    nightlyRate = 19_999.0, sequence = index + 1,
+                    baseRate = 10_000.0, adjustment = 9_999.0,
+                    finalRate = 19_999.0, bookingUuidCache = "b-negotiated",
+                    localUuid = "night-neg-$index"
+                )
+            )
+        }
+
+        priceAdjustments.applyNegotiatedRateIncrease(bookingId, 500, "مدير")
+
+        val nightsAfter = db.bookingNightsDao()
+            .getByBookingOrUuid(bookingId, "b-negotiated")
+        // 10,000 − خصم إداري 1,000 − تعديل خصم 1,000 + زيادة 500.
+        assertEquals(listOf(8_500.0, 8_500.0), nightsAfter.map { it.finalRate })
+        assertEquals(17_000.0, db.bookingsDao().getById(bookingId)?.totalDueCached ?: -1.0, 0.0)
+        val pending = db.outboxDao().getPendingPrimary().first()
+        assertTrue(pending.any { it.entity == "booking_price_adjustments" && it.op == "insert" })
+        // قرار المالك: الليالي المعاد بناؤها وإجماليات الحجز تُرفع عند
+        // تعديل السعر نفسه (لا بعد كل مزامنة).
+        assertEquals(
+            setOf("night-neg-0", "night-neg-1"),
+            pending.filter { it.entity == "booking_nights" && it.op == "update" }
+                .map { it.localUuid }.toSet()
+        )
+        val totals = pending.single { it.entity == "bookings" && it.op == "update" }
+        assertTrue(totals.payload.contains("__upload_booking_totals"))
+        assertTrue(totals.payload.contains("17000"))
+    }
+
+    @Test
+    fun softDeleteAdjustmentsAndNightsLeavesNoOrphans() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        val bookingId = seedBooking(uuid = "b-delete-cascade", roomNumber = "101")
+        for ((uuid, active) in listOf("adj-del-active" to true, "adj-del-inactive" to false)) {
+            db.bookingPriceAdjustmentsDao().insert(
+                BookingPriceAdjustmentEntity(
+                    bookingLocalUuid = "b-delete-cascade", bookingLocalId = bookingId,
+                    bookingUuid = "b-delete-cascade", roomNumber = "101",
+                    amount = 500.0, effectiveHotelDay = "2026-09-01",
+                    isActive = active, adjustmentType = 1, reason = "زيادة",
+                    localUuid = uuid
+                )
+            )
+        }
+        db.bookingNightsDao().insert(
+            BookingNightEntity(
+                bookingLocalId = bookingId, hotelDayKey = "2026-09-01",
+                nightStart = "2026-09-01T14:01:00", nightEnd = "2026-09-02T14:01:00",
+                nightlyRate = 10_500.0, sequence = 1, baseRate = 10_000.0,
+                adjustment = 500.0, finalRate = 10_500.0,
+                bookingUuidCache = "b-delete-cascade", localUuid = "night-del"
+            )
+        )
+
+        nights.softDeleteAdjustmentsAndNightsForBooking(bookingId, "b-delete-cascade")
+
+        for (uuid in listOf("adj-del-active", "adj-del-inactive")) {
+            val row = db.bookingPriceAdjustmentsDao().getByLocalUuid(uuid)!!
+            assertTrue(row.deletedAt != null && !row.isActive)
+        }
+        val night = db.bookingNightsDao().getByLocalUuid("night-del")!!
+        assertTrue(night.deletedAt != null)
+        val pending = db.outboxDao().getPendingPrimary().first()
+        assertEquals(
+            setOf("adj-del-active", "adj-del-inactive"),
+            pending.filter { it.entity == "booking_price_adjustments" && it.op == "delete" }
+                .map { it.localUuid }.toSet()
+        )
+        assertTrue(
+            pending.any {
+                it.entity == "booking_nights" && it.op == "delete" &&
+                    it.localUuid == "night-del"
+            }
+        )
+    }
+
+    @Test
+    fun updateAdjustmentEditsAllFieldsAndRejectsBadRange() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        val bookingId = seedBooking(uuid = "b-edit-adjustment", roomNumber = "101")
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "b-edit-adjustment", bookingLocalId = bookingId,
+                bookingUuid = "b-edit-adjustment", roomNumber = "101",
+                amount = 500.0, effectiveHotelDay = "2026-09-01",
+                adjustmentType = 0, adjustmentMode = "per_night",
+                reason = "قديم", localUuid = "adj-edit-full"
+            )
+        )
+
+        val bad = runCatching {
+            nights.updateAdjustment(
+                "adj-edit-full", 700.0, "2026-09-05", "2026-09-01",
+                1, "total", "جديد"
+            )
+        }.exceptionOrNull()
+        assertTrue(bad is IllegalArgumentException)
+        assertEquals(500.0, db.bookingPriceAdjustmentsDao()
+            .getByLocalUuid("adj-edit-full")?.amount ?: -1.0, 0.0)
+
+        nights.updateAdjustment(
+            "adj-edit-full", 700.0, "2026-09-02", "2026-09-04",
+            1, "total", "جديد"
+        )
+        val row = db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-edit-full")!!
+        assertEquals(700.0, row.amount, 0.0)
+        assertEquals("2026-09-02", row.effectiveHotelDay)
+        assertEquals("2026-09-04", row.endHotelDay)
+        assertEquals(1, row.adjustmentType)
+        assertEquals("total", row.adjustmentMode)
+        assertEquals("جديد", row.reason)
     }
 }

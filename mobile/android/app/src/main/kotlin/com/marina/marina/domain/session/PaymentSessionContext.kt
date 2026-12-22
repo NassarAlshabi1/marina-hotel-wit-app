@@ -45,6 +45,11 @@ object PaymentSessionContext {
         this.startedAt = startedAt ?: System.currentTimeMillis()
     }
 
+    /** اسم محدّث حياً دون مسّ هوية الجلسة أو وقت بدئها. */
+    fun updateUserName(name: String) {
+        if (isActive) userName = name
+    }
+
     fun clear() {
         userId = null
         userName = null

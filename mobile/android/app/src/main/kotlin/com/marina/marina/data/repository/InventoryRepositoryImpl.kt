@@ -37,8 +37,10 @@ class InventoryRepositoryImpl @Inject constructor(
                 createdAt = if (item.createdAt == 0L) now else item.createdAt,
                 updatedAt = now
             )
-            val id = inventoryDao.insertItem(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
-            outboxRepository.enqueueObject("inventory_items", "insert", prepared.localUuid, prepared)
+            val entity = prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now)
+            val id = inventoryDao.insertItem(entity)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+            outboxRepository.enqueueObject("inventory_items", "insert", entity.localUuid, entity.copy(id = id))
             return@databaseTransaction id
 
         }
@@ -49,15 +51,16 @@ class InventoryRepositoryImpl @Inject constructor(
             val now = SyncEpochs.nowSeconds()
             val existing = inventoryDao.getItemById(item.id)
             val prepared = item.copy(updatedAt = now)
-            val updatedEntity = prepared.toEntity().copy(
+            val saved = prepared.toEntity().copy(
                 localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
                 createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
                 lastModified = now,
                 lastModifiedEpoch = now,
                 version = (existing?.version ?: prepared.version) + 1
             )
-            inventoryDao.updateItem(updatedEntity)
-            outboxRepository.enqueueObject("inventory_items", "update", updatedEntity.localUuid, updatedEntity, baseObject = existing)
+            inventoryDao.updateItem(saved)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+            outboxRepository.enqueueObject("inventory_items", "update", saved.localUuid, saved, baseObject = existing)
 
         }
     }
@@ -67,8 +70,9 @@ class InventoryRepositoryImpl @Inject constructor(
             val now = SyncEpochs.nowSeconds()
             val entity = inventoryDao.getItemById(id) ?: return@databaseTransaction
             inventoryDao.softDeleteItem(id, deletedAt = now, updatedAt = now, lastModified = now)
-            val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
-            outboxRepository.enqueueObject("inventory_items", "delete", deleted.localUuid, deleted)
+            // الكيان كما حُفظ بالضبط (getItemById يستبعد المحذوف فلا إعادة قراءة).
+            val saved = entity.copy(deletedAt = now, updatedAt = now, lastModified = now)
+            outboxRepository.enqueueObject("inventory_items", "delete", saved.localUuid, saved)
 
         }
     }
@@ -110,11 +114,18 @@ class InventoryRepositoryImpl @Inject constructor(
                         lastModifiedEpoch = now
                     )
                     inventoryDao.insertTransactionAndUpdateBalance(tx, newQuantity)
-                    outboxRepository.enqueueObject("inventory_transactions", "insert", txUuid, tx)
+                    val savedTx = inventoryDao.getTransactionByLocalUuid(txUuid) ?: tx
+                    outboxRepository.enqueueObject("inventory_transactions", "insert", txUuid, savedTx)
 
                     val updatedItem = inventoryDao.getItemById(itemId)
                         ?: throw IllegalStateException("تعذر تحديث الصنف")
-                    outboxRepository.enqueueObject("inventory_items", "update", updatedItem.localUuid, updatedItem, baseObject = item)
+                    // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+                    // baseObject = الصنف قبل الحركة: الدمج الثلاثي يحتاج
+                    // صورة ما قبل تعديل الرصيد، لا الحمولة وحدها.
+                    outboxRepository.enqueueObject(
+                        "inventory_items", "update", updatedItem.localUuid, updatedItem,
+                        baseObject = item
+                    )
                     Result.success(updatedItem.toDomain())
         }
         } catch (e: Exception) {

@@ -144,7 +144,16 @@ class BookingsRepositoryImpl @Inject constructor(
             // الإقامة كاملة ولا يُعتمد الإجمالي المحلي المخزن القديم.
             val isFirstCheckout = existing?.actualCheckout.isNullOrBlank() &&
                 !prepared.actualCheckout.isNullOrBlank()
-            derivedRefresh.refreshForBookingId(prepared.id, forceRebuild = isFirstCheckout)
+            // الخصم الإداري تعديل سعر: إجمالياته تُرفع مع الليالي عند
+            // تغيّره وحده، لا مع كل تحديث حجز/مزامنة.
+            val discountChanged = existing != null &&
+                (existing.discount != prepared.discount ||
+                    existing.discountType != prepared.discountType ||
+                    existing.discountStartDate != prepared.discountStartDate)
+            derivedRefresh.refreshForBookingId(
+                prepared.id, forceRebuild = isFirstCheckout,
+                uploadBookingTotals = discountChanged
+            )
         }
     }
 

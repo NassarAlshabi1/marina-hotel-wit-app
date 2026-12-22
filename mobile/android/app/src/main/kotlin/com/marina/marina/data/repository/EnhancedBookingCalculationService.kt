@@ -365,8 +365,10 @@ class EnhancedBookingCalculationService @Inject constructor(
             )
             nightsDao.update(deleted)
             if (enqueueOutbox) {
+                // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
                 outboxRepository.enqueueObject(
-                    "booking_nights", "delete", deleted.localUuid, deleted.toDomain()
+                    "booking_nights", "delete", deleted.localUuid, deleted,
+                    baseObject = current
                 )
             }
         }
@@ -460,11 +462,13 @@ class EnhancedBookingCalculationService @Inject constructor(
             // المكتوب تواً في مكانه فلا يبقى صفان حيان لليوم نفسه.
             existingByDay[night.hotelDayKey] = updated.copy(id = writtenId)
             if (enqueueOutbox) {
+                // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
                 outboxRepository.enqueueObject(
                     "booking_nights",
                     if (current == null) "insert" else "update",
                     updated.localUuid,
-                    updated.toDomain()
+                    updated.copy(id = writtenId),
+                    baseObject = current
                 )
             }
         }
@@ -546,9 +550,10 @@ class EnhancedBookingCalculationService @Inject constructor(
                 )
                 nightsDao.update(written)
                 if (enqueueOutbox) {
-                    // الحمولة هي الصف المكتوب نفسه — لا قيم ما قبل إعادة التسعير.
+                    // الحمولة هي الصف المكتوب نفسه كاملاً — لا قيم ما قبل إعادة التسعير.
                     outboxRepository.enqueueObject(
-                        "booking_nights", "update", written.localUuid, written.toDomain()
+                        "booking_nights", "update", written.localUuid, written,
+                        baseObject = entity
                     )
                 }
             }

@@ -47,7 +47,10 @@ fun BookingCheckoutScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     // إتمام الحجز (مغادرة) ببوابة bookings.checkout/bookings.update —
     // نفس شاشة مدفوعات الحجز؛ الحارس في BookingCheckoutViewModel.
-    val canCheckoutBookings = rememberCurrentUser()?.canCheckoutBookings == true
+    val currentUser = rememberCurrentUser()
+    val canCheckoutBookings = currentUser?.canCheckoutBookings == true
+    // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
+    val canViewPriceAdjustments = currentUser?.canViewPriceAdjustments == true
     var showAddPayment by remember { mutableStateOf(false) }
     var showCompleteConfirm by remember { mutableStateOf(false) }
 
@@ -171,7 +174,7 @@ fun BookingCheckoutScreen(
                                     )
                                 }
                                 CheckoutDetailRow("سعر الليلة", CurrencyFormatter.formatAmount(state.roomPrice))
-                                if (booking.discount > 0) {
+                                if (canViewPriceAdjustments && booking.discount > 0) {
                                     CheckoutDetailRow("التخفيض", CurrencyFormatter.formatAmount(booking.discount), AppColors.PrimaryColor)
                                 }
                                 CheckoutDetailRow("المبلغ المستحق", CurrencyFormatter.formatAmount(state.totalDue), AppColors.PrimaryColor)

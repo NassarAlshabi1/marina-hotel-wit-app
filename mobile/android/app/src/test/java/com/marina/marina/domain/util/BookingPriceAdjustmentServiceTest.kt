@@ -67,6 +67,14 @@ class BookingPriceAdjustmentServiceTest {
         override suspend fun deactivateAdjustment(id: Long) = Unit
         override suspend fun updateAdjustmentAmount(localUuid: String, amount: Double) = 0L
         override suspend fun deactivateAdjustmentByUuid(localUuid: String, cancelledBy: String?) = 0L
+        override suspend fun updateAdjustment(
+            localUuid: String, amount: Double, effectiveHotelDay: String,
+            endHotelDay: String?, adjustmentType: Int, adjustmentMode: String,
+            reason: String?
+        ) = 0L
+        override suspend fun softDeleteAdjustmentsAndNightsForBooking(
+            bookingId: Long, bookingUuid: String?
+        ) = Unit
         override fun watchLedger(): Flow<List<HotelDayLedger>> = flowOf(emptyList())
         override suspend fun upsertLedger(entry: HotelDayLedger) = Unit
     }
@@ -140,6 +148,23 @@ class BookingPriceAdjustmentServiceTest {
         assertEquals(1, nights.adjustments.size)
         assertEquals(0, nights.replaceCalls)
         assertEquals(5500.0, nights.nights.single().finalRate, 0.001)
+    }
+
+    @Test
+    fun duplicateWithinWindowWhenAppliedAtStoredInSeconds() = runBlocking {
+        // تعديل وصل بالسحب: applied_at ثوانٍ (عقد #22) — مقارنة الميلي
+        // الخام كانت تفشل فيُسجَّل التفاوض مرتين.
+        val nights = FakeNights()
+        nights.adjustments += surcharge(
+            amount = 500.0, appliedAt = System.currentTimeMillis() / 1_000L
+        )
+        val (service, _, _) = service(nights = nights)
+
+        val result = service.applyNegotiatedRateIncrease(7L, 500, "مدير")
+
+        assertEquals(55L, result.id)
+        assertEquals(1, nights.adjustments.size)
+        assertEquals(0, nights.replaceCalls)
     }
 
     @Test
@@ -228,6 +253,11 @@ class BookingPriceAdjustmentServiceTest {
         assertEquals("مدير الوردية", result.appliedBy)
         assertEquals(1, result.adjustmentType)
         assertEquals("per_night", result.adjustmentMode)
+        // عقد #22: applied_at ثوانٍ epoch لا ميلي.
+        assertTrue(
+            "appliedAt=${result.appliedAt}",
+            result.appliedAt!! in 1_000_000_000L..4_102_444_800L
+        )
     }
 
     @Test

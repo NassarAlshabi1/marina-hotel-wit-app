@@ -36,9 +36,9 @@ import org.robolectric.annotation.Config
  * (`booking_checkout_screen.dart` l.702-711).
  *
  * كان عندنا «تقريب موضعي» يحدّث غرفتين فقط؛ هذا الاختبار يقفل نقل الدالة
- * بحرفها — بما فيها سلوكها المحرج المعلن: **الغرفة تحت الصيانة تُعاد إلى
- * «شاغرة»** عند عدم وجود حجز نشط (لأنها ليست «مشغولة» ولا «متاحة»)، وهو سلوك
- * Dart نفسه، ونُقل بدل «تحسينه» حتى لا يفترق الطرفان.
+ * — مع انحراف مقصود واحد (إصلاح 2026-12-22): **الغرفة تحت الصيانة تُحفظ**
+ * ولا تُعاد إلى «شاغرة»/«محجوزة» بالمسح كما في Dart، فرفع الصيانة قرار
+ * يدوي صريح لا أثر جانبي لمغادرة/حفظ حجز آخر.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -172,15 +172,23 @@ class RoomOccupancySweepParityTest {
     }
 
     @Test
-    fun maintenanceRoomIsResetToAvailableExactlyLikeDart() = runBlocking {
-        // سلوك Dart الحرفي: «صيانة» ليست مشغولة ولا متاحة ⇒ تُعاد إلى «شاغرة».
-        // هذا هو «الفرق المقصود» الذي كان يحتاج قراراً؛ نُقل كما هو (تكافؤ).
+    fun maintenanceRoomIsPreservedBySweep() = runBlocking {
+        // إصلاح 2026-12-22: الصيانة حالة يدوية لا يلغيها المسح — بلا
+        // حجز نشط تبقى «صيانة»، وبحجز نشط تبقى «صيانة» أيضاً، وبلا
+        // كتابة ولا outbox في الحالين.
         seedRoom("S-4", "صيانة")
+        seedRoom("S-4B", "صيانة")
+        seedBooking("S-4B", "محجوزة", "booking-s4b")
 
         rooms.refreshAllRoomOccupancy()
 
-        val room = requireNotNull(db.roomsDao().getByNumber("S-4"))
-        assertEquals("شاغرة", room.status)
+        val idle = requireNotNull(db.roomsDao().getByNumber("S-4"))
+        assertEquals("صيانة", idle.status)
+        assertEquals(1, idle.version)
+        val booked = requireNotNull(db.roomsDao().getByNumber("S-4B"))
+        assertEquals("صيانة", booked.status)
+        assertEquals(1, booked.version)
+        assertEquals(0, db.outboxDao().getPendingPrimary().first().size)
     }
 
     @Test

@@ -37,20 +37,21 @@ class PaymentSummaryStateTest {
     }
 
     @Test
-    fun `payments overview excludes voided rows from daily monthly and grand totals`() {
+    fun `payments overview card shows current hotel day amounts only`() {
         val now = HotelTimeEngine.formatIso(System.currentTimeMillis())
         val todayKey = HotelTimeEngine.currentHotelDayKey()
+        val previousKey = HotelTimeEngine.shiftCalendarDateKey(todayKey, -1)!!
         val state = PaymentsUiState(
             payments = listOf(
                 Payment(id = 1, amount = 750.0, paymentDate = now, hotelDayKey = todayKey),
-                Payment(id = 2, amount = 5000.0, paymentDate = now, hotelDayKey = todayKey, isVoided = true)
+                Payment(id = 2, amount = 5000.0, paymentDate = now, hotelDayKey = todayKey, isVoided = true),
+                // دفعة يوم فندقي سابق لا تدخل بطاقة اليوم الحالي مهما كبرت.
+                Payment(id = 3, amount = 9000.0, paymentDate = now, hotelDayKey = previousKey)
             )
         )
 
         assertEquals(1, state.todayPayments.size)
         assertEquals(750.0, state.todayTotal, 0.001)
-        assertEquals(750.0, state.monthTotal, 0.001)
-        assertEquals(750.0, state.grandTotal, 0.001)
     }
 
     @Test
@@ -71,8 +72,6 @@ class PaymentSummaryStateTest {
         val overview = PaymentsUiState(payments = rows)
         assertEquals(1, overview.todayPayments.size)
         assertEquals(750.0, overview.todayTotal, 0.001)
-        assertEquals(750.0, overview.monthTotal, 0.001)
-        assertEquals(750.0, overview.grandTotal, 0.001)
     }
 
     @Test

@@ -15,6 +15,24 @@ interface BookingNightsRepository {
     suspend fun updateAdjustmentAmount(localUuid: String, amount: Double): Long
     /** إلغاء تعديل نشط بتعطيله بهويته UUID؛ يعيد معرّف الحجز. */
     suspend fun deactivateAdjustmentByUuid(localUuid: String, cancelledBy: String?): Long
+    /** تعديل كامل لتعديل سعر نشط: مبلغ/نطاق/نوع/نمط/سبب؛ يعيد معرّف الحجز. */
+    suspend fun updateAdjustment(
+        localUuid: String,
+        amount: Double,
+        effectiveHotelDay: String,
+        endHotelDay: String?,
+        adjustmentType: Int,
+        adjustmentMode: String,
+        reason: String?
+    ): Long
+    /**
+     * حذف ناعم شامل لتعديلات سعر وليالي حجز محذوف، مع tombstone
+     * outbox لكل صف حي — لا بيانات يتيمة نشطة بعد حذف الحجز.
+     */
+    suspend fun softDeleteAdjustmentsAndNightsForBooking(
+        bookingId: Long,
+        bookingUuid: String?
+    )
     fun watchLedger(): Flow<List<HotelDayLedger>>
     suspend fun upsertLedger(entry: HotelDayLedger)
 }

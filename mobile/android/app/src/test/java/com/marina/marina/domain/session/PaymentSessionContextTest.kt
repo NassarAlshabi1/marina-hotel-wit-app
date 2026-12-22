@@ -82,4 +82,44 @@ class PaymentSessionContextTest {
         assertFalse(manager.isSessionActive)
         assertNull(manager.currentUser.value)
     }
+
+    @Test
+    fun `refresh current user updates permissions without restarting session`() {
+        val manager = UserSessionManager()
+        val user = com.marina.marina.domain.model.AuthUser(
+            username = "reception", fullName = "استقبال", userType = "employee",
+            cloudUserId = "uuid-1", permissions = listOf("bookings.view"),
+            credentialsVersion = 3
+        )
+        manager.startSession(user)
+        val sessionUuid = PaymentSessionContext.sessionUuid
+        val startedAt = PaymentSessionContext.startedAt
+
+        // صلاحيات تغيّرت حية (سحب/تعديل): تسري فوراً على قارئي
+        // UserSessionManager دون جلسة دفع جديدة.
+        manager.refreshCurrentUser(
+            user.copy(permissions = listOf("bookings.view", "payments.create"))
+        )
+        assertEquals(
+            listOf("bookings.view", "payments.create"),
+            manager.currentUser.value!!.permissions
+        )
+        assertEquals(sessionUuid, PaymentSessionContext.sessionUuid)
+        assertEquals(startedAt, PaymentSessionContext.startedAt)
+
+        // هوية مختلفة لا تستبدل الجلسة الحالية.
+        manager.refreshCurrentUser(
+            user.copy(cloudUserId = "uuid-2", permissions = listOf("all"))
+        )
+        assertEquals("uuid-1", manager.currentUser.value!!.cloudUserId)
+        assertEquals(
+            listOf("bookings.view", "payments.create"),
+            manager.currentUser.value!!.permissions
+        )
+        manager.endSession()
+
+        // بلا جلسة: لا شيء يُبعث.
+        manager.refreshCurrentUser(user)
+        assertNull(manager.currentUser.value)
+    }
 }

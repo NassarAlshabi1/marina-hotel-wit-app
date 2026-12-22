@@ -8,6 +8,7 @@ import com.marina.marina.data.local.dao.BookingsDao
 import com.marina.marina.data.local.dao.PaymentsDao
 import com.marina.marina.data.local.dao.RoomsDao
 import com.marina.marina.data.mapper.toDomain
+import com.marina.marina.data.remote.PushWireContract
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.HotelTimeEngine
@@ -31,10 +32,11 @@ import kotlinx.coroutines.CancellationException
  * آخر دون إعادة حساب يترك هذا الجهاز بأرقام قديمة (شاشة الدفعات وقائمة
  * الحجوزات والبحث الشامل تقرأ المخزَّن).
  *
- * **بلا رفع:** الحقول المشتقة لا تُرفع ولا تُسجَّل في الـoutbox —
- * وإلا حلقة سحب/رفع لا نهائية (نظير `enqueueOutbox: false` في Dart). الكتابة
- * هنا عبر [BookingsDao.updateFinancialCache] التي لا تمس بيانات المزامنة
- * (`last_modified` / `updated_at`) ولا تدرج في الـoutbox.
+ * **بلا رفع عادةً:** إعادة الاشتقاق بعد السحب/التوليد التلقائي لا
+ * تُسجَّل في الـoutbox — وإلا حلقة سحب/رفع لا نهائية (نظير
+ * `enqueueOutbox: false` في Dart). الاستثناء بقرار المالك: إنشاء/
+ * تعديل/إلغاء تعديل سعر أو تفاوض يرفع الليالي المعاد بناؤها
+ * وإجماليات الحجز في حدث التعديل نفسه فقط.
  *
  * **المتأثرون فقط (بند 9):** بعد السحب لا يُمسح كل النشطين؛
  * SyncIngestorRegistry يجمع UUIDs الحجوزات التي لمستها الصفوف المطبَّقة
@@ -249,12 +251,17 @@ class BookingDerivedRefreshService @Inject constructor(
      * @param enqueueOutbox نظير `enqueueOutbox` في Dart: مسار التعديل
      *   المحلي يرفع (الافتراضي، سلوك المستدعين الحاليين)، ومسار العرض
      *   (فتح شاشة المدفوعات/نبضة 14:01) يمرّر false فلا يُنشأ Outbox.
+     * @param uploadBookingTotals قرار المالك: عند إنشاء/تعديل/إلغاء
+     *   تعديل سعر أو تفاوض فقط تُرفع إجماليات الحجز المعاد بناؤها مع
+     *   الليالي؛ التوليد التلقائي والمزامنة العادية يبقيانه false
+     *   فتُشطب المحسوبة عند الدفع كالمعتاد.
      * @return true إذا أُعيد البناء فعلاً (الحجز موجود وغير محذوف ناعمياً).
      */
     suspend fun refreshForBookingId(
         id: Long,
         forceRebuild: Boolean = false,
         enqueueOutbox: Boolean = true,
+        uploadBookingTotals: Boolean = false,
         nowMillis: Long? = null
     ): Boolean {
         val booking = bookingsDao.getById(id)?.toDomain() ?: return false
@@ -263,7 +270,11 @@ class BookingDerivedRefreshService @Inject constructor(
         // في Dart: تدفق إنهاء الحجز (أول خروج) يجبر إعادة البناء الكاملة.
         val frozen = !forceRebuild && isFrozenCompletedStay(booking, moment)
         db.withTransaction {
-            refreshInTransaction(booking, moment, frozen = frozen, enqueueOutbox = enqueueOutbox)
+            refreshInTransaction(
+                booking, moment, frozen = frozen,
+                enqueueOutbox = enqueueOutbox,
+                uploadBookingTotals = uploadBookingTotals
+            )
         }
         return true
     }
@@ -286,7 +297,8 @@ class BookingDerivedRefreshService @Inject constructor(
         booking: Booking,
         moment: Long,
         frozen: Boolean = false,
-        enqueueOutbox: Boolean = false
+        enqueueOutbox: Boolean = false,
+        uploadBookingTotals: Boolean = false
     ) {
         // نظير Dart `totalPaymentsForBooking`: الدفعات المرتبطة بـ
         // (localId | booking_uuid_cache) — دفعة عبر جهاز آخر تحمل UUID فقط
@@ -333,6 +345,7 @@ class BookingDerivedRefreshService @Inject constructor(
                     needsCheckoutReview = summary.remainingBalance > 0
                 )
             }
+            if (uploadBookingTotals) enqueueBookingTotals(booking)
             return
         }
 
@@ -358,6 +371,7 @@ class BookingDerivedRefreshService @Inject constructor(
                     needsCheckoutReview = stored.remainingBalanceCached > 0
                 )
             }
+            if (uploadBookingTotals) enqueueBookingTotals(booking)
             return
         }
 
@@ -426,13 +440,38 @@ class BookingDerivedRefreshService @Inject constructor(
             isOverdue = isOverdue,
             needsCheckoutReview = needsReview
         )
-        // ملاحظة توافق Dart: `refreshForBookingId` في Dart يدمج outbox
-        // `bookings` بعد كتابة الحقول المشتقة — دمج Dart idempotent (صف واحد
-        // لكل entity+localUuid). نموذج الـoutbox في Kotlin هو append لكل
-        // عملية، والمستدعون (BookingsRepositoryImpl.update/insert) يسجّلون
-        // عملية bookings بأنفسهم في المعاملة نفسها قبل الاستدعاء — فالدمج
-        // هنا سيضيف صفاً مكرراً بلا قيمة (الحقول المحسوبة تُشرَط على الدفع
-        // أصلاً عبر stripComputed). التحوّل موثّق ومقصود.
+        // عملية bookings للإجماليات عند تعديلات السعر فقط (قرار
+        // المالك)؛ غيرها يسجّل المستدعون عمليتهم بأنفسهم والمحسوبة
+        // تُشطب عند الدفع فلا صف مكرراً بلا قيمة.
+        if (uploadBookingTotals) enqueueBookingTotals(booking)
+    }
+
+    /**
+     * يدرج عملية `bookings` update رقيقة بالإجماليات المحسوبة وحدها
+     * (بلا لقطة جوهرية قد تطمس تعديلاً متزامناً) مع علامة تعديل السعر
+     * التي تسمح لها بالسفر عند الدفع. تُقرأ القيم من الصف بعد كتابة
+     * الكاش داخل المعاملة نفسها فهي المعاد بناؤها فعلاً.
+     */
+    private suspend fun enqueueBookingTotals(booking: Booking) {
+        if (booking.localUuid.isBlank()) return
+        val stored = bookingsDao.getById(booking.id) ?: return
+        val payload = mutableMapOf<String, Any>(
+            PushWireContract.UPLOAD_BOOKING_TOTALS_KEY to 1,
+            "local_uuid" to booking.localUuid,
+            "calculated_nights" to stored.calculatedNights,
+            "total_nights_cached" to stored.totalNightsCached,
+            "is_overdue" to if (stored.isOverdue) 1 else 0,
+            "needs_checkout_review" to if (stored.needsCheckoutReview) 1 else 0,
+            "total_due_cached" to stored.totalDueCached,
+            "total_paid_cached" to stored.totalPaidCached,
+            "remaining_balance_cached" to stored.remainingBalanceCached,
+            "is_fully_paid" to if (stored.isFullyPaid) 1 else 0
+        )
+        stored.stayDurationIso?.let { payload["stay_duration_iso"] = it }
+        stored.lastNightEpoch?.let { payload["last_night_epoch"] = it }
+        stored.hotelDayCheckin?.let { payload["hotel_day_checkin"] = it }
+        stored.hotelDayCheckout?.let { payload["hotel_day_checkout"] = it }
+        outboxRepository.enqueue("bookings", "update", booking.localUuid, payload)
     }
 
     companion object {

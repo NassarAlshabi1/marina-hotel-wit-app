@@ -520,15 +520,17 @@ class PaymentsRepositoryImpl @Inject constructor(
             // نظير Dart (`payment_void_service.dart` l.132-152): سجل الإلغاء نفسه
             // يُختم `createdAt/updatedAt/lastModified = nowEpoch` — كان `toEntity()`
             // يكتبها أصفاراً (نموذج المجال بلا حقول مزامنة).
-            paymentVoidsDao.insert(
-                voidRecord.toEntity().copy(
-                    createdAt = now,
-                    updatedAt = now,
-                    lastModified = now,
-                    lastModifiedEpoch = now
-                )
+            val voidEntity = voidRecord.toEntity().copy(
+                createdAt = now,
+                updatedAt = now,
+                lastModified = now,
+                lastModifiedEpoch = now
             )
-            outboxRepository.enqueueObject("payment_voids", "insert", voidRecord.localUuid, voidRecord)
+            val voidId = paymentVoidsDao.insert(voidEntity)
+            // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
+            outboxRepository.enqueueObject(
+                "payment_voids", "insert", voidEntity.localUuid, voidEntity.copy(id = voidId)
+            )
             paymentsDao.voidPayment(id, voidedAt = now, voidedBy = voidedBy, voidReason = voidReason, updatedAt = now, lastModified = now)
             val voidedEntity = requireNotNull(paymentsDao.getById(id))
             val linkedEntity = withBookingUuid(voidedEntity)

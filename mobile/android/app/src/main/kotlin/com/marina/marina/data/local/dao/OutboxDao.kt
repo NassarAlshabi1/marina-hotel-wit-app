@@ -316,11 +316,14 @@ interface OutboxDao {
         op: String,
         clientTs: Long,
         newRow: OutboxEntity,
-        basePayloadKey: String
+        basePayloadKey: String,
+        uploadTotalsKey: String = ""
     ): Long {
         val existing = newestPending(entity, localUuid)
         if (existing != null) {
-            val mergedPayload = mergePayloads(existing.payload, newRow.payload, basePayloadKey)
+            val mergedPayload = mergePayloads(
+                existing.payload, newRow.payload, basePayloadKey, uploadTotalsKey
+            )
             if (mergedPayload != null) {
                 val updated = coalescePendingRow(entity, localUuid, op, mergedPayload, clientTs)
                 if (updated == 1) {
@@ -336,7 +339,8 @@ interface OutboxDao {
     private fun mergePayloads(
         existingPayload: String,
         newPayload: String,
-        basePayloadKey: String
+        basePayloadKey: String,
+        uploadTotalsKey: String = ""
     ): String? {
         val existing = runCatching {
             com.marina.marina.data.sync.SyncJsonValues.parseObjectStrict(existingPayload)
@@ -344,6 +348,19 @@ interface OutboxDao {
         val incoming = runCatching {
             com.marina.marina.data.sync.SyncJsonValues.parseObjectStrict(newPayload)
         }.getOrNull() ?: return null
+        // عملية إجماليات تعديل سعر معلّقة لا تُدمج مع تحديث لاحق بلا
+        // علامتها: حمولته تحمل محسوبة مصفّرة/مشطوبة فتطمس الإجماليات
+        // أو ترفعها قديمة. يُدرج اللاحق صفاً مستقلاً بعدها بالترتيب.
+        if (uploadTotalsKey.isNotEmpty()) {
+            fun marked(payload: Map<String, Any>): Boolean =
+                when (val v = payload[uploadTotalsKey]) {
+                    is Boolean -> v
+                    is Number -> v.toLong() != 0L
+                    is String -> v.trim() in setOf("1", "true")
+                    else -> false
+                }
+            if (marked(existing) && !marked(incoming)) return null
+        }
         val merged = existing.toMutableMap()
         val earliestBase = merged[basePayloadKey]
         merged.putAll(incoming)

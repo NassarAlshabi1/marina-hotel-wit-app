@@ -696,7 +696,10 @@ internal fun DiscountDialog(
                 Spacer(Modifier.height(8.dp))
                 DialogInfoRow("إجمالي الفاتورة", CurrencyFormatter.formatAmount(summary.totalAmount))
                 DialogInfoRow("المدفوع", CurrencyFormatter.formatAmount(summary.paidAmount))
-                DialogInfoRow("المتبقي", CurrencyFormatter.formatAmount(summary.remainingAmount))
+                DialogInfoRow("المتبقي", CurrencyFormatter.formatAmount(summary.displayRemainingAmount))
+                if (summary.creditAmount > 0) {
+                    DialogInfoRow("رصيد دائن للنزيل", CurrencyFormatter.formatAmount(summary.creditAmount))
+                }
                 if (booking.discount > 0) {
                     DialogInfoRow("خصم حالي", CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(booking.discount)))
                 }

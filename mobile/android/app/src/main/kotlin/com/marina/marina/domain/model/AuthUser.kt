@@ -55,6 +55,16 @@ data class AuthUser(
         get() = isAdmin || PermissionCatalog.PAYMENTS_DISCOUNT in permissions
 
     /**
+     * عرض التخفيض/الزيادة (قرار المالك 2026-12-22): بحسب الصلاحية —
+     * صاحب `payments.discount` يرى التفاصيل، وللمدير (`manager`)
+     * عرض كامل ولو بلا مفتاح الخصم، والمدير العام/`all` كذلك.
+     * العرض لا يمنح التعديل: التعديل/الإلغاء يبقيان بـ
+     * [canDiscountPayments] حصراً، فمدير بلا مفتاح يرى ولا يعدّل.
+     */
+    val canViewPriceAdjustments: Boolean
+        get() = canDiscountPayments || userType == "manager"
+
+    /**
      * سداد دين كامل/جزئي — قواعد المنح (2026-12-16):
      *  • المدير/`all` أو المفتاح الصريح `debts.settle`: دائماً (محصّل
      *    يُمنح السداد دون تعديل سجل الدين).

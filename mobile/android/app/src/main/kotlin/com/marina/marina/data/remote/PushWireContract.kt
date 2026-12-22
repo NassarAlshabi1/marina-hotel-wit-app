@@ -31,6 +31,14 @@ object PushWireContract {
     /** مفتاح محجوز داخل حمولة outbox يحمل لقطة ما قبل التعديل (base). */
     const val BASE_PAYLOAD_KEY = "__base"
 
+    /**
+     * مفتاح محجوز: عملية bookings هذه ناشئة عن إنشاء/تعديل/إلغاء تعديل
+     * سعر (أو تفاوض) فيُسمح لحقول الإجماليات المحسوبة بالسفر معها.
+     * يُستهلك هنا ولا يصل السلك أبداً؛ بدونه تُشطب المحسوبة كالمعتاد
+     * (توليد تلقائي/مزامنة عادية/تعديل حجز عادي).
+     */
+    const val UPLOAD_BOOKING_TOTALS_KEY = "__upload_booking_totals"
+
     fun buildOperation(row: OutboxEntity, deviceId: String): WorkerPushOperation {
         val entity = canonicalEntity(row.entity)
         val operation = mapOperation(row.op)
@@ -38,18 +46,25 @@ object PushWireContract {
         // تسافر داخل data أبداً — حقلها على السلك `base` في العملية،
         // وللتحديث فقط (الإنشاء/الحذف بلا أساس يقارن به الخادم).
         val rawPayload = decodePayload(row.payload).toMutableMap()
+        val uploadBookingTotals = entity == "bookings" &&
+            isTruthyMarker(rawPayload.remove(UPLOAD_BOOKING_TOTALS_KEY))
         val rawBase = rawPayload.remove(BASE_PAYLOAD_KEY) as? Map<*, *>
         val base = if (operation == "update" && rawBase != null) {
             normalizeBase(entity, rawBase)
         } else {
             null
         }
-        // ✅ P0-1 (PLAN_SYNC_FIELDS_CALCULATIONS.md §2.1): الحقول المحسوبة
-        // للحجز لا تُرفع إلى D1 — تُحذف من الحمولة بعد تطبيع السلك وقبل بناء
-        // العملية (نظير stripComputedFields في Flutter قبل Appwrite push).
+        // الحقول المحسوبة للحجز لا تُرفع إلى D1 عادةً — تُحذف من الحمولة
+        // بعد تطبيع السلك وقبل بناء العملية. الاستثناء الوحيد بقرار
+        // المالك: عملية تحمل علامة تعديل السعر أعلاه، فتسافر إجمالياتها
+        // المعاد بناؤها مع الليالي المرفوعة في الحدث نفسه.
         val data = normalizeForWire(rawPayload)
             .let { payload ->
-                if (entity == "bookings") com.marina.marina.domain.util.HotelTimeEngine.stripComputedFields(payload) else payload
+                if (entity == "bookings" && !uploadBookingTotals) {
+                    com.marina.marina.domain.util.HotelTimeEngine.stripComputedFields(payload)
+                } else {
+                    payload
+                }
             }
             .toMutableMap()
         normalizeEntityFieldAliases(entity, data)
@@ -138,7 +153,16 @@ object PushWireContract {
         normalized.remove("id")
         normalized.remove("server_id")
         normalized.remove(BASE_PAYLOAD_KEY)
+        normalized.remove(UPLOAD_BOOKING_TOTALS_KEY)
         return normalized.takeIf { it.isNotEmpty() }
+    }
+
+    /** قيمة علامة محجوزة كما قد تُخزَّن في JSON: 1 / true / "1". */
+    internal fun isTruthyMarker(value: Any?): Boolean = when (value) {
+        is Boolean -> value
+        is Number -> value.toLong() != 0L
+        is String -> value.trim() in setOf("1", "true")
+        else -> false
     }
 
     /** Worker contract uses `blacklist`; normalize old local outbox aliases. */

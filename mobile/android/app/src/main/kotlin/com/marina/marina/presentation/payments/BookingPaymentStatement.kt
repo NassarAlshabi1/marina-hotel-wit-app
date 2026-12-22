@@ -68,6 +68,7 @@ import java.util.Locale
 @Composable
 internal fun StatementDialog(
     state: BookingPaymentUiState,
+    canViewPriceAdjustments: Boolean = false,
     onBuildStatement: () -> String?,
     onShareText: (String) -> Unit,
     onSharePdf: () -> Unit,
@@ -104,6 +105,19 @@ internal fun StatementDialog(
                             "الإجمالي",
                             "${CurrencyFormatter.formatAmount(summary.totalAmount)} ريال"
                         )
+                        // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
+                        if (canViewPriceAdjustments && summary.totalDiscount > 0) {
+                            StatementPreviewRow(
+                                "إجمالي التخفيض",
+                                "-${CurrencyFormatter.formatAmount(summary.totalDiscount)} ريال"
+                            )
+                        }
+                        if (canViewPriceAdjustments && summary.totalSurcharge > 0) {
+                            StatementPreviewRow(
+                                "إجمالي الزيادة",
+                                "+${CurrencyFormatter.formatAmount(summary.totalSurcharge)} ريال"
+                            )
+                        }
                         StatementPreviewRow(
                             "المدفوع",
                             "${CurrencyFormatter.formatAmount(summary.paidAmount)} ريال",
@@ -111,9 +125,16 @@ internal fun StatementDialog(
                         )
                         StatementPreviewRow(
                             "المتبقي",
-                            "${CurrencyFormatter.formatAmount(summary.remainingAmount)} ريال",
+                            "${CurrencyFormatter.formatAmount(summary.displayRemainingAmount)} ريال",
                             if (summary.remainingAmount > 0) RedPrimary else GreenPrimary
                         )
+                        if (summary.creditAmount > 0) {
+                            StatementPreviewRow(
+                                "رصيد دائن للنزيل",
+                                "${CurrencyFormatter.formatAmount(summary.creditAmount)} ريال",
+                                GreenPrimary
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -430,7 +451,8 @@ internal fun buildReceiptFile(
  */
 internal fun buildGuestStatementFile(
     context: android.content.Context,
-    state: BookingPaymentUiState
+    state: BookingPaymentUiState,
+    canViewPriceAdjustments: Boolean = false
 ): java.io.File {
     val booking = requireNotNull(state.booking)
     val summary = requireNotNull(state.summary)
@@ -503,6 +525,29 @@ internal fun buildGuestStatementFile(
                     PdfExporter.InfoRow.KeyValue(
                         "إجمالي تكلفة الإقامة", fmt(summary.totalAmount)
                     ),
+                    // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
+                    *(
+                        if (canViewPriceAdjustments && summary.totalDiscount > 0) {
+                            arrayOf<PdfExporter.InfoRow>(
+                                PdfExporter.InfoRow.KeyValue(
+                                    "إجمالي التخفيض", "-${fmt(summary.totalDiscount)}"
+                                )
+                            )
+                        } else {
+                            emptyArray<PdfExporter.InfoRow>()
+                        }
+                        ),
+                    *(
+                        if (canViewPriceAdjustments && summary.totalSurcharge > 0) {
+                            arrayOf<PdfExporter.InfoRow>(
+                                PdfExporter.InfoRow.KeyValue(
+                                    "إجمالي الزيادة", "+${fmt(summary.totalSurcharge)}"
+                                )
+                            )
+                        } else {
+                            emptyArray<PdfExporter.InfoRow>()
+                        }
+                        ),
                     PdfExporter.InfoRow.Amount(
                         if (remaining < 0) "المتبقي له" else "المتبقي عليه",
                         fmt(kotlin.math.abs(remaining)),
