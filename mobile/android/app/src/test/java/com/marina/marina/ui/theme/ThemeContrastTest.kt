@@ -6,9 +6,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import androidx.compose.ui.text.font.FontWeight
+import com.marina.marina.presentation.dashboard.DomainRenewalReminder
+import com.marina.marina.presentation.dashboard.domainRenewalColor
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -100,4 +104,48 @@ class ThemeContrastTest {
         assertEquals(6.dp, ReferenceLayout.ReportPadding.calculateBottomPadding())
     }
 
+
+    @Test
+    fun domainRenewalColorsReadableInBothThemes() {
+        for (level in DomainRenewalReminder.Level.entries) {
+            assertTrue("$level light", contrast(domainRenewalColor(level, false), MarinaLightColorScheme.surface) >= 4.5)
+            assertTrue("$level dark", contrast(domainRenewalColor(level, true), MarinaDarkColorScheme.surface) >= 4.5)
+        }
+    }
+
+    @Test
+    fun typographyWeightsAreBundledTajawalWeights() {
+        val bundled = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.Bold)
+        with(AppTypography) {
+            listOf(displayLarge, displayMedium, displaySmall, headlineLarge, headlineMedium,
+                headlineSmall, titleLarge, titleMedium, titleSmall, bodyLarge, bodyMedium,
+                bodySmall, labelLarge, labelMedium, labelSmall).forEach {
+                assertTrue("unbundled weight ${it.fontWeight}", it.fontWeight in bundled)
+            }
+        }
+    }
+
+    @Test
+    fun typographyRolesKeepTheirDocumentedSizes() {
+        // Phase 3 replaced fixed .sp sizes with these roles where the size
+        // matched; pinning the sizes keeps that replacement size-neutral.
+        with(AppTypography) {
+            assertEquals(11.sp, labelSmall.fontSize)
+            assertEquals(12.sp, bodySmall.fontSize)
+            assertEquals(14.sp, bodyMedium.fontSize)
+            assertEquals(16.sp, bodyLarge.fontSize)
+            assertEquals(18.sp, titleLarge.fontSize)
+            assertEquals(24.sp, headlineSmall.fontSize)
+        }
+    }
+
+    @Test
+    fun wcagPaletteColorsMeetContrastOnWhite() {
+        assertTrue(contrast(Color.White, MarinaPalette.Success) >= 4.5)
+        assertTrue(contrast(MarinaPalette.Neutral, Color.White) >= 4.5)
+        assertTrue(contrast(MarinaLightColorScheme.outline, Color.White) >= 4.5)
+        // Filled guest action buttons use SuccessActionColor, not the pale
+        // dark tertiary, so white labels stay readable at night too.
+        assertTrue(contrast(Color.White, AppColors.SuccessActionColor) >= 4.5)
+    }
 }

@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.debts
 
+import com.marina.marina.ui.theme.AppTypography
+
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Login
@@ -60,9 +62,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -247,12 +248,7 @@ fun DebtsListScreen(
     Scaffold(
         containerColor = AppColors.BackgroundColor,
         snackbarHost = {
-            SnackbarHost(snackbarHostState) { data ->
-                Snackbar(
-                    containerColor = snackbarColor ?: MaterialTheme.colorScheme.inverseSurface,
-                    contentColor = if (snackbarColor != null) Color.White else MaterialTheme.colorScheme.inverseOnSurface
-                ) { Text(data.visuals.message) }
-            }
+            MarinaSnackbarHost(snackbarHostState, containerColor = snackbarColor)
         },
         topBar = {
             MarinaTopAppBar(
@@ -333,7 +329,7 @@ fun DebtsListScreen(
     if (showQuickAddMenu) {
         ModalBottomSheet(onDismissRequest = { showQuickAddMenu = false }) {
             Column(modifier = Modifier.padding(20.dp)) {
-                Text("إضافة دين جديد", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("إضافة دين جديد", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(16.dp))
                 ListItem(
                     headlineContent = { Text("دين من حجز موجود") },
@@ -530,7 +526,7 @@ private fun EmptyState(searchQuery: String, filterStatus: String) {
     ) {
         Icon(Icons.Outlined.AccountBalance, contentDescription = null, tint = Grey400, modifier = Modifier.size(64.dp))
         Spacer(Modifier.height(16.dp))
-        Text(emptyMessage, fontSize = 18.sp, color = FlutterGrey, fontWeight = FontWeight.Bold)
+        Text(emptyMessage, style = MaterialTheme.typography.titleLarge, color = FlutterGrey, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
         Text("اضغط على + لإضافة دين جديد", color = FlutterGrey, fontWeight = FontWeight.Bold)
     }
@@ -575,7 +571,7 @@ private fun DebtCard(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     debt.guestName,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f)
                 )
@@ -622,7 +618,7 @@ private fun DebtCard(
                     Spacer(Modifier.width(4.dp))
                     Text(
                         "رهن: ${debt.pledge}" + if (!debt.pledgeType.isNullOrEmpty()) " (${debt.pledgeType})" else "",
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         color = Blue700,
                         fontWeight = FontWeight.Bold
                     )
@@ -640,7 +636,7 @@ private fun DebtCard(
                         .border(1.dp, Grey200, RoundedCornerShape(4.dp))
                         .padding(horizontal = 6.dp, vertical = 4.dp)
                 ) {
-                    Text(freeNote, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    Text(freeNote, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -741,7 +737,7 @@ private fun StatusBadge(debt: Debt) {
             .border(1.dp, color, RoundedCornerShape(12.dp))
             .padding(horizontal = 8.dp, vertical = 4.dp)
     ) {
-        Text(text, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = color)
+        Text(text, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = color)
     }
 }
 
@@ -750,16 +746,16 @@ private fun InfoRow(icon: ImageVector, label: String, value: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, contentDescription = null, tint = Grey600, modifier = Modifier.size(14.dp))
         Spacer(Modifier.width(4.dp))
-        Text("$label: ", color = Grey600, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text("$label: ", color = Grey600, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun AmountColumn(label: String, value: String, valueColor: Color, modifier: Modifier = Modifier) {
     Column(modifier = modifier) {
-        Text(label, color = Grey600, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-        Text(value, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = valueColor)
+        Text(label, color = Grey600, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+        Text(value, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = valueColor)
     }
 }
 
@@ -781,7 +777,7 @@ private fun PaymentHistory(rawNote: String?) {
             Spacer(Modifier.width(4.dp))
             Text(
                 "سجل الدفعات (${payments.size})",
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = Blue900
             )
@@ -801,7 +797,7 @@ private fun PaymentHistory(rawNote: String?) {
                 )
                 Text(
                     "- ${CurrencyFormatter.formatAmount(amount)}",
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = Green700
                 )
@@ -883,7 +879,7 @@ private fun PartialPaymentDialog(
                     color = FlutterRed
                 )
                 HorizontalDivider()
-                Text("مبلغ الدفعة:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("مبلغ الدفعة:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 OutlinedTextField(
                     value = amount,
@@ -896,10 +892,10 @@ private fun PartialPaymentDialog(
                     suffix = { Text("ريال") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold)
                 )
                 Spacer(Modifier.height(8.dp))
-                Text("تاريخ الدفعة:", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Text("تاريخ الدفعة:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
                 Box(
                     modifier = Modifier
@@ -912,18 +908,18 @@ private fun PartialPaymentDialog(
                         readOnly = true,
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Filled.CalendarToday, contentDescription = null, modifier = Modifier.size(16.dp)) },
-                        textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold)
                     )
                 }
                 Spacer(Modifier.height(8.dp))
-                Text("ملاحظة (اختياري):", fontSize = 12.sp)
+                Text("ملاحظة (اختياري):", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
                     modifier = Modifier.fillMaxWidth(),
                     placeholder = { Text("مثلاً: دفعة أولى") },
                     singleLine = true,
-                    textStyle = TextStyle(fontSize = 12.sp)
+                    textStyle = AppTypography.bodySmall
                 )
             }
         },
@@ -1015,7 +1011,7 @@ private fun DebtFormDialog(
         title = {
             Text(
                 if (existing == null) "إضافة دين جديد" else "تعديل الدين",
-                fontSize = 14.sp, fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold
             )
         },
         text = {
@@ -1024,7 +1020,7 @@ private fun DebtFormDialog(
                     value = guestName,
                     onValueChange = { guestName = it },
                     label = { Text("اسم النزيل*", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
-                    textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -1037,7 +1033,7 @@ private fun DebtFormDialog(
                             readOnly = true,
                             enabled = false,
                             label = { Text("تاريخ الدخول", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
-                            textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary),
+                            textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold, color = AppColors.TextPrimary),
                             modifier = Modifier.fillMaxWidth(),
                             suffix = { Icon(Icons.Filled.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             singleLine = true,
@@ -1058,7 +1054,7 @@ private fun DebtFormDialog(
                             readOnly = true,
                             enabled = false,
                             label = { Text("تاريخ الخروج", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
-                            textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary),
+                            textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold, color = AppColors.TextPrimary),
                             modifier = Modifier.fillMaxWidth(),
                             suffix = { Icon(Icons.Filled.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp)) },
                             singleLine = true,
@@ -1077,7 +1073,7 @@ private fun DebtFormDialog(
                     value = debtReason,
                     onValueChange = { debtReason = it },
                     label = { Text("سبب الدين", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
-                    textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -1087,7 +1083,7 @@ private fun DebtFormDialog(
                         value = total,
                         onValueChange = { total = CurrencyFormatter.normalizeAmountInput(it) },
                         label = { Text("إجمالي المبلغ*", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
-                        textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -1097,7 +1093,7 @@ private fun DebtFormDialog(
                         value = paid,
                         onValueChange = { paid = CurrencyFormatter.normalizeAmountInput(it) },
                         label = { Text("المدفوع", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
-                        textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.weight(1f),
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
@@ -1109,7 +1105,7 @@ private fun DebtFormDialog(
                     onValueChange = {},
                     readOnly = true,
                     label = { Text("المتبقي", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
-                    textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true
                 )
@@ -1119,7 +1115,7 @@ private fun DebtFormDialog(
                         value = pledge,
                         onValueChange = { pledge = it },
                         label = { Text("الرهن", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
-                        textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.weight(1f),
                         singleLine = true
                     )
@@ -1128,7 +1124,7 @@ private fun DebtFormDialog(
                         value = pledgeType,
                         onValueChange = { pledgeType = it },
                         label = { Text("نوع الرهن", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
-                        textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                        textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.weight(1f),
                         singleLine = true
                     )
@@ -1138,7 +1134,7 @@ private fun DebtFormDialog(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("ملاحظة إضافية", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
-                    textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold),
+                    textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold),
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 2

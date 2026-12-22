@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.settings
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -115,7 +117,7 @@ fun BookingsReminderScreen(
                                     )
                                     Text(
                                         "متبقي: ${CurrencyFormatter.formatAmount(booking.remainingBalanceCached)} ريال",
-                                        fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.WarningColor
+                                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.WarningColor
                                     )
                                 }
                                 Button(
@@ -127,7 +129,7 @@ fun BookingsReminderScreen(
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
-                                    Text("تذكير", fontSize = 12.sp, color = Color.White)
+                                    Text("تذكير", style = MaterialTheme.typography.bodySmall, color = Color.White)
                                 }
                             }
                         }

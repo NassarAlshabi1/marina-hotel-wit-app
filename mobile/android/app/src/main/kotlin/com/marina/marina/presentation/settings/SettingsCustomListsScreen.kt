@@ -49,7 +49,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
-import com.marina.marina.ui.components.MarinaSnackbarHost as SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.ui.components.MarinaSnackbarType
 import com.marina.marina.ui.components.MarinaSnackbarVisuals
 import com.marina.marina.data.local.entity.CustomListItemEntity
@@ -98,7 +98,7 @@ fun SettingsCustomListsScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("إدارة القوائم المنسدلة", style = AppTypography.titleLarge) },

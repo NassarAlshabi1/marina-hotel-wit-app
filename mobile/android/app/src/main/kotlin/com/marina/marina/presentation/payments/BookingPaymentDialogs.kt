@@ -1,0 +1,774 @@
+package com.marina.marina.presentation.payments
+
+import androidx.compose.material3.MaterialTheme
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AttachMoney
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Discount
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.MoneyOff
+import androidx.compose.material.icons.filled.RemoveCircleOutline
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.CurrencyExchange
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.marina.marina.domain.util.BookingFinancials
+import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.theme.AppColors
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+
+@OptIn(ExperimentalMaterial3Api::class)
+
+@Composable
+internal fun PaymentDialog(
+    request: PayDialogRequest,
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: (amount: Double, notes: String?) -> Unit
+) {
+    var amount by remember { mutableStateOf(request.presetAmount?.let { BookingFinancials.wholeAmount(it).toLong().toString() } ?: "") }
+    var amountError by remember { mutableStateOf<String?>(null) }
+    var notes by remember { mutableStateOf(request.presetNotes ?: "") }
+    var reference by remember { mutableStateOf("") }
+    var cardDigits by remember { mutableStateOf("") }
+    var bank by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(request.method.icon, null, tint = request.method.colorForTheme())
+                Spacer(Modifier.width(8.dp))
+                Text("دفع ${request.method.label}")
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
+                    value = amount,
+                    onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it); amountError = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("المبلغ*", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) },
+                    isError = amountError != null,
+                    supportingText = amountError?.let { { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+                if (request.method == PayMethodUi.CARD) {
+                    OutlinedTextField(
+                        textStyle = PaymentInputTextStyle,
+                        value = cardDigits,
+                        onValueChange = { cardDigits = CurrencyFormatter.normalizeAmountInput(it).take(4) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("آخر 4 أرقام من البطاقة", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true
+                    )
+                }
+                if (request.method == PayMethodUi.TRANSFER) {
+                    OutlinedTextField(
+                        textStyle = PaymentInputTextStyle,
+                        value = bank,
+                        onValueChange = { bank = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("اسم البنك", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) },
+                        singleLine = true
+                    )
+                }
+                if (request.method == PayMethodUi.TRANSFER || request.method == PayMethodUi.CHECK) {
+                    OutlinedTextField(
+                        textStyle = PaymentInputTextStyle,
+                        value = reference,
+                        onValueChange = { reference = CurrencyFormatter.normalizeDigits(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("رقم المرجع/الشيك", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) },
+                        singleLine = true
+                    )
+                }
+                OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
+                    value = notes,
+                    onValueChange = { notes = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("ملاحظات (اختياري)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) },
+                    minLines = 2, maxLines = 2
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val parsed = CurrencyFormatter.parseAmount(amount)
+                    if (parsed == null || parsed <= 0) {
+                        amountError = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
+                        return@Button
+                    }
+                    onConfirm(parsed, notes.ifBlank { null })
+                },
+                enabled = !isSaving
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Text("تسجيل الدفعة")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+// ---------------------------------------------------------------------------
+// حوار التفاوض على سعر الغرفة — Dart `_promptNegotiatedRateIncrease`
+// (l.2259-2396): معاينة لحظية بالكامل في الذاكرة (لا استدعاء ViewModel عند
+// كل حرف) — نفس المعادلات الحسابية البحتة التي تُحدَّث عند كل تغيير.
+// ---------------------------------------------------------------------------
+
+private const val MAX_NEGOTIATED_PER_NIGHT_INCREASE = 5000
+
+@Composable
+internal fun NegotiatedRateDialog(
+    prompt: NegotiatedRatePrompt,
+    onDismiss: () -> Unit,
+    onConfirm: (increasePerNight: Int) -> Unit
+) {
+    var increaseText by remember { mutableStateOf("") }
+
+    val increase = CurrencyFormatter.parseWholeInt(increaseText)
+    val errorText = when {
+        increaseText.isBlank() -> null
+        increase == null -> "أدخل رقماً صحيحاً"
+        increase < 1 -> "أدخل زيادة أكبر من صفر"
+        increase > MAX_NEGOTIATED_PER_NIGHT_INCREASE ->
+            "الحد الأقصى للزيادة ${CurrencyFormatter.formatAmount(MAX_NEGOTIATED_PER_NIGHT_INCREASE.toDouble())} ريال لليلة"
+        else -> null
+    }
+    val valid = increase != null && errorText == null
+
+    // معاينة لحظية بحتة بالسعر الفعلي الصافي وريالات صحيحة،
+    // والرصيد بعد الدفعة موقّع: السالب رصيد دائن لا يُقصّ صفراً.
+    val preview = BookingFinancials.negotiatedRatePreview(
+        stayTotal = prompt.stayTotal,
+        nightsCount = prompt.nightsCount,
+        remaining = prompt.remaining,
+        amount = prompt.amount,
+        increasePerNight = if (valid) increase!! else 0
+    )
+    val newNightlyRate = preview.newEffectiveRate
+    val newStayTotal = preview.newStayTotal
+    val remainingAfter = preview.remainingAfter
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.AttachMoney, null, tint = IndigoPrimary)
+                Spacer(Modifier.width(8.dp))
+                Text("التفاوض على سعر الغرفة")
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("أدخل قيمة الزيادة المتفق عليها لكل ليلة:")
+                Spacer(Modifier.height(4.dp))
+                OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
+                    value = increaseText,
+                    onValueChange = { increaseText = CurrencyFormatter.normalizeAmountInput(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("الزيادة لكل ليلة (ريال)", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) },
+                    isError = errorText != null,
+                    supportingText = errorText?.let { { Text(it, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) } },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+                if (valid) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("سعر الليلة الفعلي الحالي: ${CurrencyFormatter.formatAmount(prompt.effectiveNightlyRate)}")
+                    Text("الزيادة: ${CurrencyFormatter.formatAmount(increase!!.toDouble())}")
+                    Text(
+                        "السعر الجديد لليلة: ${CurrencyFormatter.formatAmount(newNightlyRate)}",
+                        fontWeight = FontWeight.Bold, color = IndigoPrimary
+                    )
+                    Text("عدد الليالي: ${prompt.nightsCount}")
+                    Text(
+                        "إجمالي الإقامة بعد التعديل: ${CurrencyFormatter.formatAmount(newStayTotal)}",
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (remainingAfter < 0) {
+                        Text(
+                            "رصيد دائن للنزيل بعد هذه الدفعة: " +
+                                CurrencyFormatter.formatAmount(-remainingAfter),
+                            fontWeight = FontWeight.Bold, color = GreenPrimary
+                        )
+                    } else {
+                        Text("المتبقي بعد هذه الدفعة: ${CurrencyFormatter.formatAmount(remainingAfter)}")
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "التعديل مالي فقط — لا يتغير تاريخ المغادرة ولا عدد الليالي",
+                        color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { if (valid) onConfirm(increase!!) },
+                enabled = valid,
+                colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary, contentColor = Color.White)
+            ) {
+                Icon(Icons.Filled.CheckCircle, null)
+                Spacer(Modifier.width(4.dp))
+                Text("اعتماد السعر الجديد والدفع")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+/** إيصال نجاح الدفعة — Dart `_showReceiptDialog` (l.1832-1864). */
+@Composable
+internal fun ReceiptDialog(
+    receipt: PaymentReceiptUi,
+    onDismiss: () -> Unit,
+    onPrint: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("تم تسجيل الدفعة بنجاح") },
+        text = {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(64.dp), tint = GreenPrimary)
+                Spacer(Modifier.height(16.dp))
+                Text("المبلغ: ${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(receipt.amount))}")
+                Text("طريقة الدفع: ${receipt.methodLabel}")
+                if (receipt.remaining < 0) {
+                    Text(
+                        "رصيد دائن للنزيل: ${CurrencyFormatter.formatAmount(-receipt.remaining)}",
+                        fontWeight = FontWeight.Bold, color = GreenPrimary
+                    )
+                } else {
+                    Text("المتبقي: ${CurrencyFormatter.formatAmount(receipt.remaining)}")
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onPrint) { Text("طباعة إيصال") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إغلاق") }
+        }
+    )
+}
+
+// ---------------------------------------------------------------------------
+// حوار تأكيد المغادرة — Dart `_showCheckoutConfirmation` (l.1936-2039)
+// ---------------------------------------------------------------------------
+
+@Composable
+internal fun CheckoutConfirmDialog(
+    state: BookingPaymentUiState,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val summary = state.summary ?: return
+    // متبقي الملخص نفسه: يشمل الخصم الكلي والليلي والزيادة والصفر
+    // الحقيقي — لا مجموع دفتر خام يتجاهل الخصم الكلي فيحذّر خطأً.
+    val effectiveRemaining = summary.remainingAmount
+    val hasRemaining = effectiveRemaining > 0
+    // قرار المالك: الرصيد الدائن يُرد نقداً عند المغادرة بتأكيد صريح.
+    val creditRefund = summary.creditAmount
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    if (hasRemaining) Icons.Filled.Warning else Icons.Filled.CheckCircle,
+                    null,
+                    tint = if (hasRemaining) RedPrimary else GreenPrimary
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (hasRemaining) "تحذير!" else "تأكيد المغادرة",
+                    color = if (hasRemaining) RedPrimary else AppColors.TextPrimary
+                )
+            }
+        },
+        text = {
+            Column {
+                if (hasRemaining) {
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Cell,
+                        containerColor = Red50,
+                        borderColor = Red200
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.MoneyOff, null, tint = RedPrimary)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "المبلغ المتبقي: ${CurrencyFormatter.formatAmount(effectiveRemaining)}",
+                                    fontWeight = FontWeight.Bold, color = RedPrimary, style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                "⚠️ سيتم خصم المبلغ من راتبكم",
+                                fontWeight = FontWeight.Bold, color = RedPrimary, style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                if (creditRefund > 0) {
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Cell,
+                        containerColor = Green50,
+                        borderColor = Green300
+                    ) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.MoneyOff, null, tint = GreenPrimary)
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    "رصيد دائن يُرد نقداً: " +
+                                        CurrencyFormatter.formatAmount(creditRefund),
+                                    fontWeight = FontWeight.Bold,
+                                    color = GreenPrimary, style = MaterialTheme.typography.bodyLarge
+                                )
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "سيُسلَّم المبلغ للنزيل نقداً ويُسجَّل حركة سالبة " +
+                                    "مرتبطة بالحجز تخصم من مقبوضات الصندوق، " +
+                                    "فيصبح الرصيد صفراً.",
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                }
+                Text("هل تريد تسجيل مغادرة العميل وتحرير الغرفة؟")
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = if (hasRemaining) AppColors.DangerActionColor else AppColors.SuccessActionColor,
+                    contentColor = Color.White
+                )
+            ) {
+                Text(
+                    when {
+                        hasRemaining -> "متابعة رغم ذلك"
+                        creditRefund > 0 -> "تأكيد المغادرة والرد النقدي"
+                        else -> "تأكيد المغادرة"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+// ---------------------------------------------------------------------------
+// حوار المغادرة المبكرة — Dart `_showEarlyCheckoutDialog` (l.2041-2232)
+// ---------------------------------------------------------------------------
+
+@Composable
+internal fun EarlyCheckoutDialog(
+    state: BookingPaymentUiState,
+    onDismiss: () -> Unit,
+    onConfirmRefund: (refund: Double, unused: Int, actual: Int) -> Unit,
+    onCheckoutOnly: () -> Unit
+) {
+    val booking = state.booking ?: return
+    val summary = state.summary ?: return
+    val early = BookingFinancials.earlyCheckout(
+        booking, state.roomPrice, summary.paidAmount, state.nights,
+        adjustments = state.adjustments
+    ) ?: return
+    val dateFmt = remember { SimpleDateFormat("dd/MM/yyyy", Locale.US) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.CurrencyExchange, null, tint = Amber700)
+                Spacer(Modifier.width(8.dp))
+                Text("مغادرة مبكرة — حساب المردود")
+            }
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                RefundInfoRow("الوصول", dateFmt.format(Date(HotelTimeEngine.parseDate(booking.checkinDate) ?: 0L)))
+                HotelTimeEngine.parseDate(booking.checkoutDate)?.let {
+                    RefundInfoRow("المغادرة المخططة", dateFmt.format(Date(it)))
+                }
+                RefundInfoRow("تاريخ المغادرة الفعلي", dateFmt.format(Date(System.currentTimeMillis())))
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                RefundInfoRow("الليالي المدفوعة", "${early.plannedNights} ليلة")
+                RefundInfoRow("الليالي المستخدمة", "${early.actualNights} ليلة")
+                RefundInfoRow("الليالي غير المستخدمة", "${early.unusedNights} ليلة", Orange700)
+                HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
+                RefundInfoRow("إجمالي المدفوع", CurrencyFormatter.formatAmount(summary.paidAmount))
+                RefundInfoRow("تكلفة الليالي المستخدمة", CurrencyFormatter.formatAmount(early.actualNightsCost))
+                if (early.refundAmount > 0) {
+                    Spacer(Modifier.height(12.dp))
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Cell,
+                        containerColor = Green50,
+                        borderColor = Green300
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Filled.MoneyOff, null, tint = GreenPrimary)
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                "المبلغ المردود: ${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(early.refundAmount))}",
+                                fontWeight = FontWeight.Bold, color = GreenPrimary, style = MaterialTheme.typography.bodyLarge
+                            )
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.height(12.dp))
+                    MarinaCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        variant = MarinaCardVariant.Cell,
+                        containerColor = Orange50,
+                        borderColor = Orange300
+                    ) {
+                        Text(
+                            "لا يوجد مردود — المدفوع يساوي تكلفة الليالي المستخدمة",
+                            fontWeight = FontWeight.Bold, color = OrangePrimary, fontSize = 13.sp,
+                            modifier = Modifier.padding(12.dp)
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (early.refundAmount > 0) {
+                Button(
+                    onClick = {
+                        onConfirmRefund(
+                            BookingFinancials.wholeAmount(early.refundAmount),
+                            early.unusedNights,
+                            early.actualNights
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.SuccessActionColor, contentColor = Color.White)
+                ) {
+                    Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("تأكيد المغادرة والمردود")
+                }
+            } else {
+                Button(
+                    onClick = onCheckoutOnly,
+                    colors = ButtonDefaults.buttonColors(containerColor = AppColors.WarningActionColor, contentColor = Color.White)
+                ) {
+                    Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("تأكيد المغادرة فقط")
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+@Composable
+internal fun RefundInfoRow(label: String, value: String, valueColor: Color? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, color = Grey600, fontSize = 13.sp)
+        Text(value, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = valueColor ?: AppColors.TextPrimary)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// حوار إلغاء دفعة اليوم الفندقي — Dart l.2800-2965
+// ---------------------------------------------------------------------------
+
+@Composable
+internal fun CancelTodayDialog(
+    state: BookingPaymentUiState,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    val hotelDay = HotelTimeEngine.currentHotelDayKey()
+    // بمفتاح اليوم الفندقي المحلول لا ببادئة التاريخ التقويمي.
+    val todays = BookingFinancials.paymentsForHotelDay(state.payments, hotelDay)
+
+    if (todays.isEmpty()) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Filled.Info, null, tint = BluePrimary)
+                    Spacer(Modifier.width(8.dp))
+                    Text("لا توجد دفعات اليوم")
+                }
+            },
+            text = { Text("لا توجد مدفوعات مسجلة في اليوم الفندقي الحالي لإلغائها.") },
+            confirmButton = {
+                TextButton(onClick = onDismiss) { Text("إغلاق") }
+            }
+        )
+        return
+    }
+
+    val todayTotal = BookingFinancials.wholeAmount(todays.sumOf { BookingFinancials.wholeAmount(it.amount) })
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.RemoveCircleOutline, null, tint = RedPrimary)
+                Spacer(Modifier.width(8.dp))
+                Text("إلغاء دفعة اليوم الفندقي")
+            }
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                MarinaCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    variant = MarinaCardVariant.Cell,
+                    containerColor = Red50,
+                    borderColor = Red200
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Text("اليوم الفندقي: $hotelDay", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Spacer(Modifier.height(8.dp))
+                        Text("عدد المدفوعات المراد إلغاؤها: ${todays.size}", fontSize = 13.sp)
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "إجمالي المبلغ المراد إلغاؤه: ${CurrencyFormatter.formatAmount(todayTotal)}",
+                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = RedPrimary
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "⚠️ سيتم حذف دفعات اليوم الفندقي فقط. سجل خروج النزيل منفصل عبر زر \"تسجيل المغادرة\".",
+                    style = MaterialTheme.typography.bodySmall, color = Grey600
+                )
+                Spacer(Modifier.height(12.dp))
+                Text("تفاصيل المدفوعات المراد إلغاؤها:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(8.dp))
+                todays.forEach { p ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            p.notes ?: p.paymentMethod,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(p.amount)),
+                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.labelSmall, color = RedPrimary
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onConfirm,
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.DangerActionColor, contentColor = Color.White)
+            ) {
+                Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("تأكيد إلغاء الدفعات")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+// ---------------------------------------------------------------------------
+// حوار الخصم (صلاحية payments.discount أو المدير) — Dart `_showDiscountAmountDialog` (l.2521-2695)
+// ---------------------------------------------------------------------------
+
+@Composable
+internal fun DiscountDialog(
+    state: BookingPaymentUiState,
+    onDismiss: () -> Unit,
+    onApply: (Double) -> Unit
+) {
+    val booking = state.booking ?: return
+    val summary = state.summary ?: return
+    var amountText by remember { mutableStateOf("") }
+    // لا كسور: 100.5 (أو ١٠٠٫٥) تُرفض صراحة لا تُقتطع إلى 100 بصمت،
+    // والمشوّه يُرفض بنفس الرسالة بدل أن يصبح صفراً.
+    val parsedAmount = CurrencyFormatter.parseWholeAmount(amountText)
+    val hasFraction = amountText.isNotBlank() && parsedAmount == null
+    // قاعدة «لا ليالٍ مجانية»: سقف الخصم الإضافي يبقي ريالاً واحداً
+    // على الأقل لكل ليلة؛ فوقه خطأ فوري وزر معطّل (وViewModel يرفض
+    // دفاعياً أيضاً إن وصلته قيمة فوق السقف).
+    val maxDiscount = BookingFinancials.maxAdditionalAdminDiscount(summary, state.nights)
+    val exceedsCap = parsedAmount != null &&
+        BookingFinancials.isWholeAmount(parsedAmount) && parsedAmount > maxDiscount
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.Discount, null, tint = GreenPrimary)
+                Spacer(Modifier.width(8.dp))
+                Text("خصم مبلغ من الليالي الفعلية")
+            }
+        },
+        text = {
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                Text(
+                    "النزيل: ${booking.guestName} (غرفة ${booking.roomNumber})",
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                DialogInfoRow("إجمالي الفاتورة", CurrencyFormatter.formatAmount(summary.totalAmount))
+                DialogInfoRow("المدفوع", CurrencyFormatter.formatAmount(summary.paidAmount))
+                DialogInfoRow("المتبقي", CurrencyFormatter.formatAmount(summary.remainingAmount))
+                if (booking.discount > 0) {
+                    DialogInfoRow("خصم حالي", CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(booking.discount)))
+                }
+                DialogInfoRow(
+                    "أقصى خصم (لا ليالٍ مجانية)",
+                    CurrencyFormatter.formatAmount(maxDiscount)
+                )
+                HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+                Text("مبلغ الخصم الجديد:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(4.dp))
+                OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
+                    value = amountText,
+                    onValueChange = { amountText = CurrencyFormatter.normalizeAmountInput(it) },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("0", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) },
+                    suffix = { Text("ريال", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold) },
+                    leadingIcon = { Icon(Icons.Filled.AttachMoney, null, modifier = Modifier.size(18.dp)) },
+                    isError = hasFraction || exceedsCap,
+                    supportingText = when {
+                        hasFraction -> {
+                            { Text("مبلغ الخصم يجب أن يكون بدون كسور", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold) }
+                        }
+                        exceedsCap -> {
+                            {
+                                Text(
+                                    "لا ليالٍ مجانية: أقصى خصم ${CurrencyFormatter.formatAmount(maxDiscount)} ريال (ريال واحد على الأقل لكل ليلة)",
+                                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        else -> null
+                    },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    singleLine = true
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "سيتم إضافة هذا المبلغ إلى الخصم الحالي وتقليل المتبقي.",
+                    fontSize = 11.sp, color = Grey700
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    // قيمة خام بلا اقتطاع: الكسري لا يصل هنا أصلاً (معطّل)،
+                    // وViewModel يرفضه دفاعياً إن وصل.
+                    parsedAmount?.takeIf { BookingFinancials.isWholeAmount(it) }
+                        ?.let { onApply(it) }
+                },
+                enabled = parsedAmount != null && !hasFraction && !exceedsCap && parsedAmount > 0,
+                colors = ButtonDefaults.buttonColors(containerColor = AppColors.SuccessActionColor, contentColor = Color.White)
+            ) { Text("تطبيق الخصم") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("إلغاء") }
+        }
+    )
+}
+
+@Composable
+internal fun DialogInfoRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(label, style = MaterialTheme.typography.bodySmall)
+        Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// حوار كشف الحساب — Dart `_sendAccountStatement` (l.3007-3224)
+// ---------------------------------------------------------------------------

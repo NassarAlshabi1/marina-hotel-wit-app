@@ -34,6 +34,8 @@ class MarinaSnackbarVisuals(
     val icon: ImageVector? = null,
     val floating: Boolean = true,
     val timeoutOverrideMillis: Long? = null,
+    /** Explicit legacy container fill; wins over [type] when set. */
+    val containerColor: Color? = null,
 ) : SnackbarVisuals {
     init { require(timeoutOverrideMillis == null || timeoutOverrideMillis > 0L) }
 
@@ -67,7 +69,12 @@ fun CoroutineScope.showMarinaSnackbar(
 }
 
 @Composable
-fun MarinaSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifier) {
+fun MarinaSnackbarHost(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+    type: MarinaSnackbarType? = null,
+    containerColor: Color? = null
+) {
     val current = hostState.currentSnackbarData
     val accessibility = LocalAccessibilityManager.current
     LaunchedEffect(current, accessibility) {
@@ -86,9 +93,13 @@ fun MarinaSnackbarHost(hostState: SnackbarHostState, modifier: Modifier = Modifi
     SnackbarHost(hostState, modifier) { data ->
         val visuals = data.visuals
         val typed = visuals as? MarinaSnackbarVisuals
-        val container = typed?.type?.let(::snackbarContainer)
+        val effectiveType = type ?: typed?.type
+        val container = containerColor ?: typed?.containerColor
+            ?: effectiveType?.let(::snackbarContainer)
             ?: MaterialTheme.colorScheme.inverseSurface
-        val foreground = if (typed?.type != null) Color.White else MaterialTheme.colorScheme.inverseOnSurface
+        val foreground = if (containerColor != null || typed?.containerColor != null || effectiveType != null) {
+            Color.White
+        } else MaterialTheme.colorScheme.inverseOnSurface
         ProvideTextStyle(AppTypography.bodyMedium) {
             Snackbar(
                 modifier = Modifier.padding(if (typed?.floating == false) 0.dp else 16.dp),

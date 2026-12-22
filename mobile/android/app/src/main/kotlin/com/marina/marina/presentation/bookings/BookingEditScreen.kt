@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.bookings
 
+import androidx.compose.material3.MaterialTheme
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.provider.ContactsContract
@@ -51,7 +53,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
@@ -329,7 +331,7 @@ fun BookingEditScreen(
 
     Scaffold(
         containerColor = AppColors.BackgroundColor,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
         topBar = {
             MarinaTopAppBar(
                 title = {
@@ -759,7 +761,7 @@ fun BookingEditScreen(
 private fun SectionTitle(text: String) {
     Text(
         text,
-        fontSize = 12.sp,
+        style = MaterialTheme.typography.bodySmall,
         fontWeight = FontWeight.Bold,
         color = AppColors.TextPrimary,
         modifier = Modifier.padding(bottom = 4.dp)
@@ -985,13 +987,13 @@ private fun BlacklistConfirmationDialog(
                         Text(
                             "${match.level.label} — في القائمة: ${entry.name}",
                             color = AppColors.TextPrimary,
-                            fontWeight = FontWeight.W600,
-                            fontSize = 14.sp
+                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
                             "في الحجز: ${match.bookingName}",
                             color = AppColors.TextPrimary,
-                            fontSize = 14.sp
+                            style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
                             match.summary(),
@@ -1010,7 +1012,7 @@ private fun BlacklistConfirmationDialog(
                                         " ✗ مختلف"
                                     },
                                 color = AppColors.TextPrimary,
-                                fontSize = 12.sp
+                                style = MaterialTheme.typography.bodySmall
                             )
                         }
                         BlacklistPrivacy.maskNationalId(

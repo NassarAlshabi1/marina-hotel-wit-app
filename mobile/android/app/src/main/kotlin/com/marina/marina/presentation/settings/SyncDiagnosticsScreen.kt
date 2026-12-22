@@ -130,7 +130,7 @@ fun SyncDiagnosticsScreen(
                         Text(
                             "يحفظ التطبيق محلياً آخر 40 خطأ، كما يسجل تعارضات تعديلات الأجهزة المتزامنة بعد حسمها تلقائياً. " +
                                 "نسخ تفاصيل التعارض يتضمن حمولة السجل المحلي والبعيد؛ راجعها قبل مشاركتها. لا تُرسل البيانات تلقائياً.",
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = AppColors.TextSecondary
                         )
                     }
@@ -232,7 +232,7 @@ private fun SyncErrorCard(
                         operationLabel(entry.operation),
                         fontWeight = FontWeight.Bold,
                         color = AppColors.DangerColor,
-                        fontSize = 14.sp
+                        style = MaterialTheme.typography.bodyMedium
                     )
                     Text(
                         formatErrorTime(entry.occurredAtMillis),
@@ -267,7 +267,7 @@ private fun SyncErrorCard(
                 TextButton(onClick = onCopy) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("نسخ التفاصيل", fontSize = 12.sp)
+                    Text("نسخ التفاصيل", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -292,19 +292,19 @@ private fun SyncConflictCard(
                 text = "${entry.targetTable} · ${entry.resolution}",
                 fontWeight = FontWeight.Bold,
                 color = AppColors.WarningColor,
-                fontSize = 14.sp
+                style = MaterialTheme.typography.bodyMedium
             )
             SelectionContainer {
                 Text(
                     text = "UUID: ${entry.uuid}",
                     color = AppColors.TextPrimary,
-                    fontSize = 12.sp
+                    style = MaterialTheme.typography.bodySmall
                 )
             }
             Text(
                 text = "اُكتشف تعديلان متزامنان وحُسما تلقائياً. لنسخ اللقطتين المحلية والخادمية، انتبه إلى أن الحمولة قد تحتوي بيانات تشغيلية حساسة.",
                 color = AppColors.TextSecondary,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 lineHeight = 17.sp
             )
             Text(
@@ -321,7 +321,7 @@ private fun SyncConflictCard(
                 TextButton(onClick = onCopy) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("نسخ تفاصيل التعارض", fontSize = 12.sp)
+                    Text("نسخ تفاصيل التعارض", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

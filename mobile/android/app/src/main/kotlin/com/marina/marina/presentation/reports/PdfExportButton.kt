@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.reports
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -29,6 +31,7 @@ import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.marina.marina.ui.components.MarinaCard
 
 /**
  * زر تصدير PDF للتقارير: التوليد على IO (كان على الخيط الرئيسي
@@ -109,11 +112,10 @@ internal fun ReportErrorBanner(
     modifier: Modifier = Modifier
 ) {
     if (error == null) return
-    androidx.compose.material3.Card(
+    MarinaCard(
         modifier = modifier.fillMaxWidth(),
-        colors = androidx.compose.material3.CardDefaults.cardColors(
-            containerColor = AppColors.DangerContainerColor
-        )
+        containerColor = AppColors.DangerContainerColor,
+        borderColor = AppColors.DangerColor
     ) {
         Row(
             modifier = Modifier.padding(12.dp).fillMaxWidth(),
@@ -125,17 +127,17 @@ internal fun ReportErrorBanner(
                     error,
                     color = AppColors.DangerColor,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 12.sp
+                    style = MaterialTheme.typography.bodySmall
                 )
                 if (isStale) {
                     Text(
                         "البيانات المعروضة قديمة من نطاق سابق — التصدير معطّل حتى تنجح إعادة التحميل.",
                         color = AppColors.TextPrimary,
-                        fontSize = 12.sp
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
-            Button(onClick = onRetry) { Text("إعادة المحاولة", fontSize = 12.sp) }
+            Button(onClick = onRetry) { Text("إعادة المحاولة", style = MaterialTheme.typography.bodySmall) }
         }
     }
 }

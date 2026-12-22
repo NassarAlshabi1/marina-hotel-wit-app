@@ -21,7 +21,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -88,7 +88,7 @@ fun ComprehensiveBackupScreen(
 
     Scaffold(
         containerColor = AppColors.BackgroundColor,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
         topBar = {
             MarinaTopAppBar(
                 title = { Text("النسخ الاحتياطي", style = AppTypography.titleLarge) },
@@ -232,7 +232,7 @@ fun BackupSectionHeader(
         Spacer(Modifier.width(BackupUi.spacingSM.dp))
         Text(
             title,
-            fontSize = 16.sp,
+            style = MaterialTheme.typography.bodyLarge,
             fontWeight = FontWeight.Bold,
             color = MaterialTheme.colorScheme.onSurface
         )

@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.AppUserAccount
 import com.marina.marina.domain.model.AppUserException
 import com.marina.marina.domain.model.AuthUser
+import com.marina.marina.domain.model.PermissionGrantGuard
 import com.marina.marina.domain.repository.AppUsersRepository
 import com.marina.marina.domain.session.UserSessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -73,6 +74,14 @@ class SettingsUsersViewModel @Inject constructor(
         permissions: Set<String>,
         onResult: (Boolean, String?) -> Unit
     ) {
+        val actor = _state.value.currentUser
+        if (actor == null || runCatching {
+                PermissionGrantGuard.requireCanGrant(actor, emptySet(), permissions)
+            }.isFailure
+        ) {
+            onResult(false, "forbidden: لا تملك منح هذه الصلاحيات")
+            return
+        }
         viewModelScope.launch {
             try {
                 appUsersRepository.create(
@@ -96,6 +105,14 @@ class SettingsUsersViewModel @Inject constructor(
         confirmPassword: String,
         onResult: (Boolean, String?) -> Unit
     ) {
+        val actor = _state.value.currentUser
+        if (actor == null || runCatching {
+                PermissionGrantGuard.requireCanGrant(actor, account.permissions, permissions)
+            }.isFailure
+        ) {
+            onResult(false, "forbidden: لا تملك منح هذه الصلاحيات")
+            return
+        }
         viewModelScope.launch {
             try {
                 appUsersRepository.update(
@@ -161,6 +178,16 @@ class SettingsUsersViewModel @Inject constructor(
 
     private fun savePermissions(account: AppUserAccount, next: Set<String>) {
         if (_state.value.busyUuid != null) return
+        val actor = _state.value.currentUser
+        if (actor == null || runCatching {
+                PermissionGrantGuard.requireCanGrant(actor, account.permissions, next)
+            }.isFailure
+        ) {
+            _state.update {
+                it.copy(error = "forbidden: لا تملك منح هذه الصلاحية")
+            }
+            return
+        }
         viewModelScope.launch {
             _state.update { it.copy(busyUuid = account.localUuid) }
             try {

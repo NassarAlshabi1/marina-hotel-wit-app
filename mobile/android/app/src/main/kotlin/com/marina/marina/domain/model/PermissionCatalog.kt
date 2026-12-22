@@ -170,6 +170,69 @@ object PermissionCatalog {
     }
 }
 
+/**
+ * حارسا منح الصلاحيات (2026-12-22):
+ * 1) لا منح متجاوز: المانح لا يضيف مفتاحًا لا يملكه فعليًا
+ *    ([AuthUser.canPerform]/دخول الوحدة/مدير) — الرفض `forbidden`
+ *    دون أي تغيير. الإبقاء على مفتاح قائم أصلًا ليس منحًا جديدًا.
+ * 2) لا مفتاح يتيم: مفتاح محذوف من الكتالوج وباقٍ في دور/طلب
+ *    يُكشف صراحة قبل الحفظ/النشر بدل إسقاطه صامتًا في sanitize.
+ */
+object PermissionGrantGuard {
+
+    /** مفاتيح غير معروفة للكتالوج الحالي (يتيمة بعد حذفها من الكود). */
+    fun orphanKeys(permissions: Collection<String>): Set<String> {
+        val known = PermissionCatalog.editorKeys.toSet()
+        return permissions.map { it.trim() }
+            .filter { it.isNotEmpty() && it != "all" && it !in known }
+            .toSet()
+    }
+
+    /** يرمي عند وجود مفتاح يتيم — فحص قبل أي حفظ/نشر. */
+    fun requireNoOrphans(permissions: Collection<String>) {
+        val orphans = orphanKeys(permissions)
+        require(orphans.isEmpty()) {
+            "forbidden: صلاحيات يتيمة غير معروفة للكتالوج: ${orphans.sorted().joinToString(", ")}"
+        }
+    }
+
+    /** هل يملك المانح هذا المفتاح فعليًا بقواعد [AuthUser]؟ */
+    fun actorOwns(actor: AuthUser, key: String): Boolean {
+        if (actor.isAdmin || "all" in actor.permissions) return true
+        if (key == "all") return false
+        val dot = key.indexOf('.')
+        return if (dot < 0) actor.canAccessModule(key)
+        else actor.canPerform(key.substring(0, dot), key.substring(dot + 1))
+    }
+
+    /**
+     * المفاتيح الجديدة في [requested] التي لا يملكها المانح.
+     * فارغة = المنح مسموح. الإزالة والإبقاء لا يحتاجان ملكية.
+     */
+    fun forbiddenGrants(
+        actor: AuthUser,
+        existing: Collection<String>,
+        requested: Collection<String>
+    ): Set<String> {
+        val added = requested.map { it.trim() }.toSet() -
+            existing.map { it.trim() }.toSet()
+        return added.filterNot { actorOwns(actor, it) }.toSet()
+    }
+
+    /** يرمي `forbidden` عند منح متجاوز — قبل أي تغيير. */
+    fun requireCanGrant(
+        actor: AuthUser,
+        existing: Collection<String>,
+        requested: Collection<String>
+    ) {
+        requireNoOrphans(requested)
+        val forbidden = forbiddenGrants(actor, existing, requested)
+        require(forbidden.isEmpty()) {
+            "forbidden: لا تملك منح: ${forbidden.sorted().joinToString(", ")}"
+        }
+    }
+}
+
 /** أنواع مستخدمي التطبيق كما في Dart (`settings_users.dart` + `_typeLabel`). */
 object AppUserTypes {
     const val ADMIN = "admin"

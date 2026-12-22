@@ -7,10 +7,8 @@ import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Money
 import androidx.compose.material.icons.filled.Payment
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarData
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarType
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -95,21 +93,16 @@ fun revenueTypeLabel(type: String?): String = when (type) {
 /** لون سناك-بار الرسالة — نظير backgroundColor في Dart SnackBar. */
 enum class MsgTone { INFO, SUCCESS, ERROR, ERROR_DARK, WARN }
 
-/** Snackbar colors use strong action fills to keep white content accessible. */
+/** Payment tones delegate to the single Marina snackbar host. */
 @Composable
 fun PaymentSnackbarHost(hostState: SnackbarHostState, tone: MsgTone) {
-    SnackbarHost(hostState) { data: SnackbarData ->
-        val container = when (tone) {
-            MsgTone.SUCCESS -> AppColors.SuccessActionColor
-            MsgTone.ERROR, MsgTone.ERROR_DARK -> AppColors.DangerActionColor
-            MsgTone.WARN -> AppColors.WarningActionColor
-            MsgTone.INFO -> MaterialTheme.colorScheme.inverseSurface
+    MarinaSnackbarHost(
+        hostState = hostState,
+        type = when (tone) {
+            MsgTone.SUCCESS -> MarinaSnackbarType.SUCCESS
+            MsgTone.ERROR, MsgTone.ERROR_DARK -> MarinaSnackbarType.ERROR
+            MsgTone.WARN -> MarinaSnackbarType.WARNING
+            MsgTone.INFO -> null
         }
-        Snackbar(
-            snackbarData = data,
-            containerColor = container,
-            contentColor = Color.White,
-            actionColor = Color.White
-        )
-    }
+    )
 }

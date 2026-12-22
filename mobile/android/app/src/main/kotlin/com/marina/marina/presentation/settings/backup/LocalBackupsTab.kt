@@ -290,7 +290,7 @@ private fun StorageInfoCard(state: BackupState, viewModel: BackupViewModel) {
                     modifier = Modifier.size(BackupUi.iconSizeMD.dp)
                 )
                 Spacer(Modifier.width(BackupUi.spacingSM.dp))
-                Text("تخزين الجهاز", fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text("تخزين الجهاز", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.weight(1f))
                 if (!state.hasStoragePermission) {
                     TextButton(onClick = { viewModel.checkStoragePermissions() }) {
@@ -388,11 +388,11 @@ private fun LastBackupCard(lastBackupTime: Long, viewModel: BackupViewModel) {
             )
             Spacer(Modifier.width(BackupUi.spacingSM.dp))
             Column {
-                Text("آخر نسخة محلية", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("آخر نسخة محلية", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     "${viewModel.relativeTime(lastBackupTime)} - ${formatDateTime(lastBackupTime)}",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = AppColors.TextSecondary
                 )
             }
@@ -419,7 +419,7 @@ private fun EmptyBackupsCard() {
             Spacer(Modifier.height(BackupUi.spacingMD.dp))
             Text(
                 "لا توجد نسخ احتياطية محلية",
-                fontSize = 16.sp,
+                style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.Bold,
                 color = AppColors.TextPrimary
             )
@@ -467,7 +467,7 @@ private fun BackupItem(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         backup.metadata?.deviceInfo ?: "نسخة محلية",
-                        fontWeight = FontWeight.W600,
+                        fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false)
@@ -476,7 +476,7 @@ private fun BackupItem(
                     MarinaStatusChip(text = formatLabel, tone = MarinaTone.Primary)
                 }
                 Spacer(Modifier.height(4.dp))
-                Text(formatDateTime(backup.createdTime), fontSize = 12.sp)
+                Text(formatDateTime(backup.createdTime), style = MaterialTheme.typography.bodySmall)
                 Row {
                     Text(formatSize(backup.sizeBytes), fontSize = 11.sp)
                     backup.metadata?.let { meta ->

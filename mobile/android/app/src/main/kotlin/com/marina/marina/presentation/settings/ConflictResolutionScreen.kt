@@ -26,7 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -90,7 +90,7 @@ fun ConflictResolutionScreen(
 
     Scaffold(
         containerColor = AppColors.BackgroundColor,
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { MarinaSnackbarHost(snackbar) },
         topBar = {
             MarinaTopAppBar(
                 title = { Text("معالجة التعارضات", style = MaterialTheme.typography.titleLarge) },
@@ -136,7 +136,7 @@ fun ConflictResolutionScreen(
                         Text(
                             "اعتماد المحلي يعيد رفع اللقطة المحلية بطوابع طازجة، واعتماد الخادم يطبّق نسخة الخادم محلياً، " +
                                 "والتجاهل يحذف سجل التعارض فقط. التقرير المنسوخ يتضمن الحمولات كاملة؛ راجعه قبل مشاركته.",
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = AppColors.TextSecondary
                         )
                         Button(
@@ -285,10 +285,10 @@ private fun ConflictCard(
                 text = "${entry.targetTable} · ${entry.resolution}",
                 fontWeight = FontWeight.Bold,
                 color = AppColors.WarningColor,
-                fontSize = 14.sp
+                style = MaterialTheme.typography.bodyMedium
             )
             SelectionContainer {
-                Text("UUID: ${entry.uuid}", color = AppColors.TextPrimary, fontSize = 12.sp)
+                Text("UUID: ${entry.uuid}", color = AppColors.TextPrimary, style = MaterialTheme.typography.bodySmall)
             }
             Text(
                 "وقت التسجيل: ${entry.createdAt}",
@@ -298,12 +298,12 @@ private fun ConflictCard(
                 overflow = TextOverflow.Ellipsis
             )
             if (diffs.isNotEmpty()) {
-                Text("الحقول المختلفة (محلي ← خادم):", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = AppColors.TextPrimary)
+                Text("الحقول المختلفة (محلي ← خادم):", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall, color = AppColors.TextPrimary)
                 diffs.forEach { diff ->
                     SelectionContainer {
                         Text(
                             "${diff.field}: ${diff.localValue} ← ${diff.serverValue}",
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = AppColors.TextPrimary
                         )
                     }
@@ -311,7 +311,7 @@ private fun ConflictCard(
             } else {
                 Text(
                     "لا فروق حقول قابلة للعرض بين اللقطتين (قد تكون الحمولة الخادمية نص خطأ). انسخ التفاصيل للاطلاع الكامل.",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = AppColors.TextSecondary
                 )
             }
@@ -319,7 +319,7 @@ private fun ConflictCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("جارٍ تنفيذ المعالجة…", fontSize = 12.sp, color = AppColors.TextSecondary)
+                    Text("جارٍ تنفيذ المعالجة…", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
                 }
             }
             Row(
@@ -330,24 +330,24 @@ private fun ConflictCard(
                     onClick = { onAction(ConflictAction.ADOPT_LOCAL) },
                     enabled = !busy,
                     modifier = Modifier.weight(1f)
-                ) { Text("اعتماد المحلي", fontSize = 12.sp) }
+                ) { Text("اعتماد المحلي", style = MaterialTheme.typography.bodySmall) }
                 OutlinedButton(
                     onClick = { onAction(ConflictAction.ADOPT_SERVER) },
                     enabled = !busy,
                     modifier = Modifier.weight(1f)
-                ) { Text("اعتماد الخادم", fontSize = 12.sp) }
+                ) { Text("اعتماد الخادم", style = MaterialTheme.typography.bodySmall) }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
                 TextButton(onClick = { onAction(ConflictAction.DISMISS) }, enabled = !busy) {
-                    Text("تجاهل", fontSize = 12.sp)
+                    Text("تجاهل", style = MaterialTheme.typography.bodySmall)
                 }
                 TextButton(onClick = onCopy) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("نسخ", fontSize = 12.sp)
+                    Text("نسخ", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -374,14 +374,14 @@ private fun DeadLetterCard(
                 "${row.entity} · ${row.op} · محاولات ${row.primaryAttempts}",
                 fontWeight = FontWeight.Bold,
                 color = AppColors.DangerColor,
-                fontSize = 14.sp
+                style = MaterialTheme.typography.bodyMedium
             )
             SelectionContainer {
-                Text("UUID: ${row.localUuid}", color = AppColors.TextPrimary, fontSize = 12.sp)
+                Text("UUID: ${row.localUuid}", color = AppColors.TextPrimary, style = MaterialTheme.typography.bodySmall)
             }
             (row.primaryLastError ?: row.lastError)?.takeIf { it.isNotBlank() }?.let { error ->
                 SelectionContainer {
-                    Text(error, color = AppColors.TextPrimary, fontSize = 12.sp, lineHeight = 17.sp)
+                    Text(error, color = AppColors.TextPrimary, style = MaterialTheme.typography.bodySmall, lineHeight = 17.sp)
                 }
             }
             Text(
@@ -393,12 +393,12 @@ private fun DeadLetterCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End
             ) {
-                TextButton(onClick = onRetry) { Text("إعادة المحاولة", fontSize = 12.sp) }
-                TextButton(onClick = onDiscard) { Text("تجاهل", fontSize = 12.sp) }
+                TextButton(onClick = onRetry) { Text("إعادة المحاولة", style = MaterialTheme.typography.bodySmall) }
+                TextButton(onClick = onDiscard) { Text("تجاهل", style = MaterialTheme.typography.bodySmall) }
                 TextButton(onClick = onCopy) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("نسخ", fontSize = 12.sp)
+                    Text("نسخ", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }
@@ -420,7 +420,7 @@ private fun ErrorCard(entry: SyncErrorRecord, onCopy: () -> Unit) {
                 entry.operation,
                 fontWeight = FontWeight.Bold,
                 color = AppColors.DangerColor,
-                fontSize = 14.sp
+                style = MaterialTheme.typography.bodyMedium
             )
             Text(
                 ConflictReport.formatTime(entry.occurredAtMillis) +
@@ -438,7 +438,7 @@ private fun ErrorCard(entry: SyncErrorRecord, onCopy: () -> Unit) {
                 TextButton(onClick = onCopy) {
                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
-                    Text("نسخ", fontSize = 12.sp)
+                    Text("نسخ", style = MaterialTheme.typography.bodySmall)
                 }
             }
         }

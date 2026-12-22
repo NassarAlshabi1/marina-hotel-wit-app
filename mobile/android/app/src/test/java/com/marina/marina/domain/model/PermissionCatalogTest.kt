@@ -3,6 +3,7 @@ package com.marina.marina.domain.model
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
 
 /** كتالوج الصلاحيات نظير `permission_catalog.dart`: 13 وحدة × 4 عمليات
@@ -226,5 +227,49 @@ class PermissionCatalogTest {
         val admin = AuthUser(username = "boss", userType = "admin")
         assertTrue(admin.isAdmin)
         assertTrue(admin.canPerform("settings", "delete"))
+    }
+
+    @Test
+    fun `granting a permission the grantor does not own is forbidden without change`() {
+        val grantor = AuthUser(
+            username = "sup", userType = "supervisor",
+            permissions = listOf("rooms.view")
+        )
+        val existing = setOf("rooms.view")
+        // منح مفتاح لا يملكه المانح: forbidden والمجموعة الأصلية كما هي.
+        try {
+            PermissionGrantGuard.requireCanGrant(
+                grantor, existing, existing + "payments.discount"
+            )
+            fail("expected forbidden")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.startsWith("forbidden"))
+        }
+        assertEquals(setOf("rooms.view"), existing)
+        // الإبقاء على قائم والإزالة لا يحتاجان ملكية، والمدير يمنح الكل.
+        PermissionGrantGuard.requireCanGrant(grantor, existing, existing)
+        PermissionGrantGuard.requireCanGrant(grantor, existing, emptySet())
+        PermissionGrantGuard.requireCanGrant(
+            AuthUser(username = "boss", userType = "admin"),
+            emptySet(), setOf("payments.discount", "settings.delete")
+        )
+    }
+
+    @Test
+    fun `orphan permission deleted from catalog is detected before publish`() {
+        // مفتاح باقٍ في دور بعد حذفه من الكود: يُكشف لا يُسقط صامتًا.
+        val rolePermissions = setOf("rooms.view", "legacy.module", "payments.refund")
+        assertEquals(
+            setOf("legacy.module", "payments.refund"),
+            PermissionGrantGuard.orphanKeys(rolePermissions)
+        )
+        try {
+            PermissionGrantGuard.requireNoOrphans(rolePermissions)
+            fail("expected orphan failure")
+        } catch (e: IllegalArgumentException) {
+            assertTrue(e.message!!.contains("legacy.module"))
+        }
+        // مفاتيح الكتالوج الحالية وall ليست يتيمة.
+        PermissionGrantGuard.requireNoOrphans(PermissionCatalog.editorKeys + "all")
     }
 }

@@ -277,7 +277,7 @@ private fun SearchField(
         onValueChange = onChanged,
         modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
         placeholder = {
-            Text("ابحث في كل البيانات: اسم، غرفة، رقم هوية، مبلغ…", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("ابحث في كل البيانات: اسم، غرفة، رقم هوية، مبلغ…", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
         leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
         trailingIcon = {
@@ -445,7 +445,7 @@ private fun HitCard(hit: GlobalSearchHit) {
                 Text(
                     hit.title,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -454,7 +454,7 @@ private fun HitCard(hit: GlobalSearchHit) {
                     Text(
                         CurrencyFormatter.formatAmount(amount),
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = if (amount < 0) AppColors.DangerColor else AppColors.SuccessColor
                     )
                 }
@@ -520,7 +520,7 @@ private fun HitCard(hit: GlobalSearchHit) {
                                 color = AppColors.TextSecondary,
                                 modifier = Modifier.width(110.dp)
                             )
-                            Text(value, fontSize = 12.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                            Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -538,7 +538,7 @@ private fun EmptyStateView(icon: ImageVector, title: String, message: String) {
     ) {
         Icon(icon, contentDescription = null, modifier = Modifier.size(42.dp), tint = AppColors.TextSecondary)
         Spacer(modifier = Modifier.height(10.dp))
-        Text(title, fontWeight = FontWeight.Bold, fontSize = 14.sp, color = AppColors.TextPrimary)
+        Text(title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = AppColors.TextPrimary)
         Spacer(modifier = Modifier.height(4.dp))
         Text(message, fontSize = 11.sp, color = AppColors.TextSecondary, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }

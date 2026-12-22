@@ -38,7 +38,7 @@ import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipBox
@@ -122,7 +122,7 @@ fun BookingsListScreen(
 
     Scaffold(
         containerColor = AppColors.BackgroundColor,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
         topBar = {
             MarinaTopAppBar(
                 title = { Text("الحجوزات", style = AppTypography.titleLarge) },
@@ -366,8 +366,8 @@ private fun WideBookingRow(
                                 booking.guestName,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.W600,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Bold,
                                 color = AppColors.TextPrimary
                             )
                             if (row.hasBlacklistAlert) {
@@ -384,7 +384,7 @@ private fun WideBookingRow(
                         if (booking.guestPhone.isNotEmpty()) {
                             Text(
                                 booking.guestPhone,
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = AppColors.TextPrimary
                             )
                         }
@@ -392,13 +392,13 @@ private fun WideBookingRow(
                         Text(
                             if (booking.guestIdNumber.isEmpty()) booking.guestIdType
                             else "${booking.guestIdType} • ${booking.guestIdNumber}",
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = AppColors.TextPrimary
                         )
                         if (booking.guestNationality.isNotEmpty()) {
                             Text(
                                 booking.guestNationality,
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 color = AppColors.TextPrimary
                             )
                         }
@@ -417,7 +417,7 @@ private fun WideBookingRow(
                 if (row.plannedText != null) {
                     Text(
                         "حتى ${row.plannedText}",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = AppColors.TextPrimary,
                         textAlign = TextAlign.Center
                     )
@@ -425,7 +425,7 @@ private fun WideBookingRow(
                 if (row.actualText != null) {
                     Text(
                         "خروج فعلي ${row.actualText}",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = AppColors.TextPrimary,
                         textAlign = TextAlign.Center
                     )
@@ -511,8 +511,8 @@ private fun CompactBookingCard(
                 ) {
                     Text(
                         row.index.toString(),
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.W600,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
                         color = Color.White
                     )
                 }
@@ -520,7 +520,7 @@ private fun CompactBookingCard(
                 Column(Modifier.weight(1f)) {
                     Text(
                         "الغرفة ${booking.roomNumber}",
-                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = AppColors.TextPrimary
                     )
@@ -528,7 +528,7 @@ private fun CompactBookingCard(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             booking.guestName,
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
                             color = AppColors.TextPrimary
                         )
@@ -577,7 +577,7 @@ private fun CompactBookingCard(
                 Text(
                     formatDate(booking.checkinDate) +
                         (row.plannedText?.let { " • حتى $it" } ?: ""),
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = AppColors.TextPrimary
                 )
@@ -594,7 +594,7 @@ private fun CompactBookingCard(
                     Spacer(Modifier.width(4.dp))
                     Text(
                         "خروج فعلي ${row.actualText}",
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = AppColors.TextPrimary
                     )

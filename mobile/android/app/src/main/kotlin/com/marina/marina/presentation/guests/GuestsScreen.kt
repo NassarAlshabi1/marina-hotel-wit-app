@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.guests
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -50,8 +52,7 @@ import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import com.marina.marina.ui.components.MarinaCard
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -93,7 +94,7 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.presentation.common.AppBarSyncIconButton
 import com.marina.marina.presentation.common.AppBarSyncViewModel
-import com.marina.marina.presentation.common.AppSnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.presentation.common.showAppSnackbar
 import com.marina.marina.ui.theme.AppColors
@@ -166,7 +167,7 @@ fun GuestsScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = {
@@ -494,9 +495,9 @@ private fun GuestCard(
     val latestBooking = guest.latestBooking
     val lastVisit = latestBooking?.checkinDate.orEmpty()
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    MarinaCard(
+        containerColor = AppColors.SurfaceColor,
+        elevationDp = 2,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
@@ -524,20 +525,20 @@ private fun GuestCard(
                         },
                         color = Color.White,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         guest.name,
-                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold,
                         color = AppColors.TextPrimary
                     )
                     Text(
                         guest.nationality,
-                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = AppColors.TextSecondary
                     )
                 }
@@ -703,7 +704,7 @@ private fun GuestCard(
                     onClick = onCheckin,
                     enabled = enabled,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = AppColors.SuccessColor,
+                        containerColor = AppColors.SuccessActionColor,
                         contentColor = Color.White
                     ),
                     contentPadding = guestActionPadding,
@@ -784,7 +785,7 @@ private fun DetailRow(label: String, value: String, icon: ImageVector) {
             Text(label, fontSize = 9.sp, color = AppColors.TextSecondary)
             Text(
                 value,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Medium,
                 color = AppColors.TextPrimary,
                 maxLines = 1,
@@ -815,10 +816,8 @@ private fun GuestHistoryDialog(
                     guest.bookings.withIndex().toList(),
                     key = { it.value.id }
                 ) { (index, booking) ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = AppColors.SurfaceColor
-                        ),
+                    MarinaCard(
+                        containerColor = AppColors.SurfaceColor,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 8.dp)
@@ -1008,7 +1007,7 @@ private fun EditCheckinDialog(
             ) {
                 Text(
                     "اختر التاريخ الجديد لكل حجز. سيتم إعادة حساب المبالغ تلقائياً.",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = AppColors.TextSecondary
                 )
                 Spacer(Modifier.height(12.dp))
@@ -1016,10 +1015,8 @@ private fun EditCheckinDialog(
                     val current = newDates[booking.id] ?: booking.checkinDate
                     val isChanged = current.substringBefore('T') !=
                         booking.checkinDate.substringBefore('T')
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = AppColors.SurfaceColor
-                        ),
+                    MarinaCard(
+                        containerColor = AppColors.SurfaceColor,
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 8.dp)
@@ -1179,7 +1176,7 @@ private fun EditCheckinDialog(
             Button(
                 onClick = { onSave(newDates.toMap()) },
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = AppColors.SuccessColor,
+                    containerColor = AppColors.SuccessActionColor,
                     contentColor = Color.White
                 )
             ) {

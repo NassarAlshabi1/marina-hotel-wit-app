@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.guests
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -31,8 +33,8 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaCardVariant
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -279,7 +281,7 @@ fun GuestEditScreen(
         Scaffold(
             containerColor = AppColors.BackgroundColor,
             snackbarHost = {
-                com.marina.marina.presentation.common.AppSnackbarHost(
+                com.marina.marina.ui.components.MarinaSnackbarHost(
                     snackbarHostState
                 )
             },
@@ -319,10 +321,9 @@ fun GuestEditScreen(
                     .padding(16.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = AppColors.SurfaceColor
-                    )
+                MarinaCard(
+                    variant = MarinaCardVariant.Section,
+                    containerColor = AppColors.SurfaceColor
                 ) {
                     ListItem(
                         leadingContent = {
@@ -346,10 +347,9 @@ fun GuestEditScreen(
                 Spacer(Modifier.height(16.dp))
 
                 SectionTitle("البيانات الأساسية")
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = AppColors.SurfaceColor
-                    )
+                MarinaCard(
+                    variant = MarinaCardVariant.Section,
+                    containerColor = AppColors.SurfaceColor
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         GuestTextField(
@@ -393,10 +393,9 @@ fun GuestEditScreen(
                 Spacer(Modifier.height(20.dp))
 
                 SectionTitle("تفاصيل الهوية")
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = AppColors.SurfaceColor
-                    )
+                MarinaCard(
+                    variant = MarinaCardVariant.Section,
+                    containerColor = AppColors.SurfaceColor
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         GuestDropdown(
@@ -457,10 +456,9 @@ fun GuestEditScreen(
                 Spacer(Modifier.height(20.dp))
 
                 SectionTitle("معلومات إضافية")
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = AppColors.SurfaceColor
-                    )
+                MarinaCard(
+                    variant = MarinaCardVariant.Section,
+                    containerColor = AppColors.SurfaceColor
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         GuestTextField(
@@ -642,7 +640,7 @@ fun GuestEditScreen(
                                         "${CurrencyFormatter.formatAmount(oldPrice)} → " +
                                         "${CurrencyFormatter.formatAmount(newPrice)} ريال " +
                                         "($sign${CurrencyFormatter.formatAmount(diff)})",
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     color = AppColors.TextPrimary
                                 )
                             }
@@ -675,7 +673,7 @@ fun GuestEditScreen(
 private fun SectionTitle(text: String) {
     Text(
         text,
-        fontSize = 14.sp,
+        style = MaterialTheme.typography.bodyMedium,
         fontWeight = FontWeight.Bold,
         color = AppColors.TextPrimary,
         modifier = Modifier.padding(bottom = 8.dp)
@@ -785,8 +783,9 @@ private fun BookingRoomCard(
     val checkinChanged =
         checkinDate != booking.checkinDate.substringBefore('T')
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = AppColors.SurfaceColor),
+    MarinaCard(
+        variant = MarinaCardVariant.Section,
+        containerColor = AppColors.SurfaceColor,
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp)
@@ -807,7 +806,7 @@ private fun BookingRoomCard(
                     )
                     Text(
                         "حالة: ${booking.status} • دخول: ${booking.checkinDate}",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = AppColors.TextSecondary
                     )
                 }
@@ -833,7 +832,7 @@ private fun BookingRoomCard(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "سيتم نقل الغرفة من ${booking.roomNumber} إلى $roomSelection",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = AppColors.TextPrimary
                     )
                 }
@@ -878,7 +877,7 @@ private fun BookingRoomCard(
                     Spacer(Modifier.width(8.dp))
                     Text(
                         "سيتم تغيير تاريخ الدخول وإعادة حساب المبالغ تلقائياً",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = AppColors.TextPrimary
                     )
                 }
@@ -957,7 +956,7 @@ private fun PriceAdjustmentsSection(
     if (adjustments.isEmpty()) {
         Text(
             "لا تعديلات سعر نشطة",
-            fontSize = 12.sp,
+            style = MaterialTheme.typography.bodySmall,
             color = AppColors.TextSecondary
         )
     }
@@ -983,7 +982,7 @@ private fun PriceAdjustmentsSection(
             Text(
                 range + (adj.reason?.takeIf { it.isNotBlank() }
                     ?.let { " • $it" } ?: ""),
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextSecondary
             )
             if (canDiscountPayments) {

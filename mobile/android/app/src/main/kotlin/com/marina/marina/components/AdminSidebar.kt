@@ -1,5 +1,7 @@
 package com.marina.marina.components
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.automirrored.filled.Note
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -52,6 +54,7 @@ import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.navigation.Screen
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.theme.ReferenceLayout
+import com.marina.marina.ui.theme.MarinaPalette
 
 /**
  * The sidebar's navigation entries — one per top-level screen, in the
@@ -115,7 +118,7 @@ fun AdminSidebar(
     currentUser: AuthUser?,
     modifier: Modifier = Modifier
 ) {
-    Surface(color = SidebarColors.Background, modifier = modifier) {
+    Surface(color = MarinaPalette.OceanNight, modifier = modifier) {
         Column(
             modifier = Modifier
                 .fillMaxHeight()
@@ -143,7 +146,7 @@ fun AdminSidebar(
             }
 
             // Logout pinned at the bottom (Flutter: Padding + logout item).
-            HorizontalDivider(color = SidebarColors.Divider, modifier = Modifier.padding(horizontal = 16.dp))
+            HorizontalDivider(color = MarinaPalette.SidebarDivider, modifier = Modifier.padding(horizontal = 16.dp))
             SidebarEntry(
                 label = "تسجيل الخروج",
                 route = "",
@@ -162,12 +165,12 @@ private fun SidebarHeader(currentUser: AuthUser?) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SidebarColors.HeaderBackground)
+            .background(MarinaPalette.SidebarHeader)
             .padding(24.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Surface(
-                color = SidebarColors.CardOverlay,
+                color = MarinaPalette.SidebarCardOverlay,
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.size(56.dp)
             ) {
@@ -181,7 +184,7 @@ private fun SidebarHeader(currentUser: AuthUser?) {
             Spacer(modifier = Modifier.width(12.dp))
             Text(
                 text = "فندق مارينا",
-                fontSize = 18.sp,
+                style = MaterialTheme.typography.titleLarge,
                 color = Color.White,
                 fontWeight = FontWeight.Bold
             )
@@ -190,8 +193,8 @@ private fun SidebarHeader(currentUser: AuthUser?) {
         Spacer(modifier = Modifier.height(20.dp))
 
         MarinaCard(
-            containerColor = SidebarColors.CardOverlay,
-            borderColor = SidebarColors.Divider,
+            containerColor = MarinaPalette.SidebarCardOverlay,
+            borderColor = MarinaPalette.SidebarDivider,
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -216,7 +219,7 @@ private fun SidebarHeader(currentUser: AuthUser?) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = currentUser?.name?.ifEmpty { "مستخدم" } ?: "مستخدم",
-                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = Color.White,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -225,13 +228,13 @@ private fun SidebarHeader(currentUser: AuthUser?) {
                     Text(
                         text = if (currentUser?.isAdmin == true) "مدير النظام" else "موظف",
                         fontSize = 11.sp,
-                        color = SidebarColors.Inactive
+                        color = MarinaPalette.SidebarInactive
                     )
                 }
             }
         }
     }
-    HorizontalDivider(color = SidebarColors.Divider)
+    HorizontalDivider(color = MarinaPalette.SidebarDivider)
 }
 
 @Composable
@@ -246,8 +249,8 @@ private fun SidebarEntry(
     val selected = !isLogout && currentRoute == route
     val contentColor = when {
         selected -> Color.White
-        isLogout -> SidebarColors.Logout
-        else -> SidebarColors.Inactive
+        isLogout -> MarinaPalette.SidebarLogout
+        else -> MarinaPalette.SidebarInactive
     }
     // Reference selection is a white 12% overlay, without a decorative outline or rail.
     Row(
@@ -258,7 +261,7 @@ private fun SidebarEntry(
             .height(48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(
-                if (selected) SidebarColors.SelectedBackground else Color.Transparent,
+                if (selected) MarinaPalette.SidebarSelected else Color.Transparent,
                 RoundedCornerShape(8.dp)
             )
             .clickable { onRouteSelected(route) }
@@ -273,22 +276,11 @@ private fun SidebarEntry(
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = label,
-            fontSize = 14.sp,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
     }
-}
-
-/** Exact navy/white overlays from the Flutter admin_sidebar.dart reference. */
-private object SidebarColors {
-    val Background = Color(0xFF0F172A)
-    val HeaderBackground = Color(0xFF16213C)
-    val CardOverlay = Color(0x14FFFFFF)
-    val Divider = Color(0x1FFFFFFF)
-    val Inactive = Color(0xB8FFFFFF)
-    val SelectedBackground = Color.White.copy(alpha = 0.12f)
-    val Logout = Color(0xFFE4AAA5)
 }

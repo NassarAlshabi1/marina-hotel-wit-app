@@ -7,12 +7,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarVisuals
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarVisuals
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,88 +34,14 @@ import javax.inject.Inject
 /** حدث سناك-بار يحمل لون الخلفية الصريح متى حدّده Dart صراحةً. */
 data class AppSnackbar(val text: String, val containerColor: Color? = null)
 
-/** [SnackbarVisuals] يحمل لون الحاوية عبر خط الأنابيب القياسي. */
-class ColoredSnackbarVisuals(
-    override val message: String,
-    val containerColor: Color? = null,
-    override val actionLabel: String? = null,
-    override val withDismissAction: Boolean = false,
-    override val duration: SnackbarDuration = SnackbarDuration.Short
-) : SnackbarVisuals
-
-/** سناك-بار: يلوّن الحاوية متى تحدد اللون، وإلا يستخدم نمط M3 الافتراضي. */
-@Composable
-fun AppSnackbarHost(
-    hostState: SnackbarHostState,
-    modifier: Modifier = Modifier
-) {
-    SnackbarHost(hostState = hostState, modifier = modifier) { data ->
-        val color = (data.visuals as? ColoredSnackbarVisuals)?.containerColor
-        if (color == null) {
-            Snackbar(snackbarData = data)
-        } else {
-            Snackbar(
-                snackbarData = data,
-                containerColor = color,
-                contentColor = Color.White
-            )
-        }
-    }
-}
-
 suspend fun SnackbarHostState.showAppSnackbar(event: AppSnackbar) {
-    showSnackbar(ColoredSnackbarVisuals(event.text, event.containerColor))
-}
-
-/**
- * لوحة ألوان Dart المستخدمة حرفياً في سناك-بارات شاشات المجموعة
- * (Colors.green/orange/red/red.shade900/blue من Flutter).
- */
-object SnackColors {
-    val green = AppColors.SuccessActionColor   // Colors.green
-    val orange = AppColors.WarningActionColor  // Colors.orange
-    val red = AppColors.DangerActionColor     // Colors.red
-    val red900 = AppColors.DangerActionColor  // Colors.red.shade900
-    val blue = AppColors.PrimaryActionColor    // Colors.blue
-}
-
-/** Semantic status colors aligned with the active light/dark Material scheme. */
-object DartPalette {
-    val blue: Color
-        @Composable get() = MaterialTheme.colorScheme.primary
-    val grey: Color
-        @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
-    val grey200: Color
-        @Composable get() = MaterialTheme.colorScheme.surfaceVariant
-    val grey300: Color
-        @Composable get() = MaterialTheme.colorScheme.outlineVariant
-    val grey600: Color
-        @Composable get() = MaterialTheme.colorScheme.onSurfaceVariant
-    val red: Color
-        @Composable get() = MaterialTheme.colorScheme.error
-    val red50: Color
-        @Composable get() = MaterialTheme.colorScheme.errorContainer
-    val red100: Color
-        @Composable get() = MaterialTheme.colorScheme.errorContainer
-    val red400: Color
-        @Composable get() = MaterialTheme.colorScheme.error
-    // Warning text/icons must not use the decorative brass `secondary`
-    // (#FABA3E is 1.73:1 on white); WarningColor is the readable warning
-    // tone in both themes, paired with its container.
-    val orange: Color
-        @Composable get() = AppColors.WarningColor
-    val orange50: Color
-        @Composable get() = AppColors.WarningContainerColor
-    val orange400: Color
-        @Composable get() = AppColors.WarningColor
-    val orange800: Color
-        @Composable get() = AppColors.WarningColor
-    val green700: Color
-        @Composable get() = MaterialTheme.colorScheme.tertiary
-    val blue50: Color
-        @Composable get() = MaterialTheme.colorScheme.primaryContainer
-    val redAccent: Color
-        @Composable get() = MaterialTheme.colorScheme.error
+    showSnackbar(
+        MarinaSnackbarVisuals(
+            message = event.text,
+            type = null,
+            containerColor = event.containerColor
+        )
+    )
 }
 
 /**

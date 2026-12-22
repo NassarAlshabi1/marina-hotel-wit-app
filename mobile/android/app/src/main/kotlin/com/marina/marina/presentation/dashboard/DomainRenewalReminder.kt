@@ -14,7 +14,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import com.marina.marina.ui.theme.MarinaPalette
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,13 +73,10 @@ object DomainRenewalReminder {
 fun DomainRenewalReminderCard() {
     val state = remember { DomainRenewalReminder.stateNow() }
     if (!state.visible) return
-    val color = when (state.level) {
-        DomainRenewalReminder.Level.EXPIRED,
-        DomainRenewalReminder.Level.CRITICAL -> Color(0xFFC62828)
-        DomainRenewalReminder.Level.URGENT -> Color(0xFFEF6C00)
-        DomainRenewalReminder.Level.WARNING -> Color(0xFFF9A825)
-        else -> Color(0xFF1565C0)
-    }
+    val color = domainRenewalColor(
+        state.level,
+        dark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
+    )
     MarinaCard(
         variant = MarinaCardVariant.List,
         modifier = Modifier.fillMaxWidth()
@@ -101,3 +101,19 @@ fun DomainRenewalReminderCard() {
         }
     }
 }
+
+/**
+ * Semantic reminder colors readable on the card surface in both themes.
+ * The previous fixed hexes (warning #F9A825 on white, dark red/blue on the
+ * night surface) fell below 4.5:1; these mirror the color-scheme roles.
+ */
+internal fun domainRenewalColor(level: DomainRenewalReminder.Level, dark: Boolean): Color =
+    when (level) {
+        DomainRenewalReminder.Level.EXPIRED,
+        DomainRenewalReminder.Level.CRITICAL ->
+            if (dark) Color(0xFFFFB4AA) else MarinaPalette.Danger
+        DomainRenewalReminder.Level.URGENT,
+        DomainRenewalReminder.Level.WARNING ->
+            if (dark) MarinaPalette.Brass else MarinaPalette.Warning
+        else -> if (dark) Color(0xFFBDBDFF) else MarinaPalette.Ocean
+    }

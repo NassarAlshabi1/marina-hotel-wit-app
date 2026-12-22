@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.employees
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -7,6 +9,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -64,7 +67,7 @@ fun EmployeesListScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("الموظفون (${state.activeCount})", style = AppTypography.titleLarge) },
@@ -81,7 +84,7 @@ fun EmployeesListScreen(
                     containerColor = AppColors.PrimaryActionColor,
                     contentColor = Color.White
                 ) {
-                    Text("+", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("+", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
             }
         ) { padding ->
@@ -107,7 +110,7 @@ fun EmployeesListScreen(
                         FilterChip(
                             selected = state.statusFilter == key,
                             onClick = { viewModel.setStatusFilter(key) },
-                            label = { Text(label, fontSize = 12.sp) }
+                            label = { Text(label, style = MaterialTheme.typography.bodySmall) }
                         )
                     }
                 }
@@ -216,7 +219,7 @@ fun EmployeesListScreen(
                             FilterChip(
                                 selected = selectedType == type,
                                 onClick = { selectedType = type },
-                                label = { Text(type, fontSize = 12.sp) }
+                                label = { Text(type, style = MaterialTheme.typography.bodySmall) }
                             )
                         }
                     }
@@ -363,24 +366,24 @@ private fun EmployeeCard(
                 // والحارس نفسه في EmployeesViewModel.addWithdrawal.
                 if (canWithdraw && isActive) {
                     OutlinedButton(onClick = onWithdraw, modifier = Modifier.weight(1f)) {
-                        Text("سلفة / سحب", fontSize = 12.sp)
+                        Text("سلفة / سحب", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (canUpdate) {
-                    TextButton(onClick = onEdit) { Text("تعديل", fontSize = 12.sp, color = AppColors.InfoColor) }
+                    TextButton(onClick = onEdit) { Text("تعديل", style = MaterialTheme.typography.bodySmall, color = AppColors.InfoColor) }
                     if (isActive) {
                         TextButton(onClick = onTerminate) {
-                            Text("إنهاء", fontSize = 12.sp, color = AppColors.DangerColor)
+                            Text("إنهاء", style = MaterialTheme.typography.bodySmall, color = AppColors.DangerColor)
                         }
                     } else {
                         TextButton(onClick = onReactivate) {
-                            Text("تنشيط", fontSize = 12.sp, color = AppColors.SuccessColor)
+                            Text("تنشيط", style = MaterialTheme.typography.bodySmall, color = AppColors.SuccessColor)
                         }
                     }
                 }
                 if (canDelete) {
                     TextButton(onClick = onDelete) {
-                        Text("حذف", fontSize = 12.sp, color = AppColors.DangerColor)
+                        Text("حذف", style = MaterialTheme.typography.bodySmall, color = AppColors.DangerColor)
                     }
                 }
             }
@@ -415,7 +418,7 @@ private fun WithdrawalDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     types.forEach { t ->
-                        FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t, fontSize = 12.sp) })
+                        FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t, style = MaterialTheme.typography.bodySmall) })
                     }
                 }
                 OutlinedTextField(

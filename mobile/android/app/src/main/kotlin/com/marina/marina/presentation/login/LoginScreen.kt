@@ -18,7 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Hotel
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Visibility
@@ -29,6 +31,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -43,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTagsAsResourceId
@@ -59,6 +63,7 @@ import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.ui.theme.MarinaTheme
+import com.marina.marina.ui.theme.ThemePrefs
 
 /** Premium coastal login with the same authentication and validation contract. */
 @OptIn(ExperimentalComposeUiApi::class)
@@ -112,6 +117,8 @@ fun LoginScreen(
                             .widthIn(max = 460.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        ThemeToggleButton()
+                        Spacer(Modifier.height(12.dp))
                         BrandWelcomeCard()
                         Spacer(Modifier.height(18.dp))
 
@@ -294,6 +301,41 @@ fun LoginScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * Theme switch on the login screen itself: persists through [ThemePrefs]
+ * (the same store Settings uses) and applies immediately because
+ * [MarinaTheme] observes that flow, so no session or navigation state
+ * is touched.
+ */
+@Composable
+private fun ThemeToggleButton() {
+    val context = LocalContext.current
+    val isDark by ThemePrefs.isDark.collectAsStateWithLifecycle()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End
+    ) {
+        OutlinedButton(
+            onClick = { ThemePrefs.setDark(context, !isDark) },
+            shape = RoundedCornerShape(12.dp),
+            modifier = Modifier.testTag("marina_login_theme_toggle")
+        ) {
+            androidx.compose.material3.Icon(
+                imageVector = if (isDark) Icons.Default.LightMode else Icons.Default.DarkMode,
+                contentDescription = null,
+                tint = AppColors.TextPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (isDark) "الوضع الفاتح" else "الوضع الداكن",
+                style = MaterialTheme.typography.labelLarge,
+                color = AppColors.TextPrimary
+            )
         }
     }
 }

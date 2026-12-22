@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.reports
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.material.icons.automirrored.outlined.ManageSearch
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -34,7 +36,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -56,9 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
-import com.marina.marina.presentation.common.AppSnackbarHost
-import com.marina.marina.presentation.common.ColoredSnackbarVisuals
-import com.marina.marina.presentation.common.SnackColors
+import com.marina.marina.ui.components.MarinaSnackbarVisuals
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -93,12 +93,13 @@ fun ReportsScreen(
     LaunchedEffect(Unit) {
         viewModel.events.collect { event ->
             snackbarHostState.showSnackbar(
-                ColoredSnackbarVisuals(
+                MarinaSnackbarVisuals(
                     message = event.message,
+                    type = null,
                     containerColor = when (event.kind) {
-                        ReportsHubEvent.EventKind.SUCCESS -> SnackColors.green
-                        ReportsHubEvent.EventKind.WARNING -> SnackColors.orange
-                        ReportsHubEvent.EventKind.ERROR -> SnackColors.red
+                        ReportsHubEvent.EventKind.SUCCESS -> AppColors.SuccessActionColor
+                        ReportsHubEvent.EventKind.WARNING -> AppColors.WarningActionColor
+                        ReportsHubEvent.EventKind.ERROR -> AppColors.DangerActionColor
                     }
                 )
             )
@@ -108,7 +109,7 @@ fun ReportsScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("التقارير", style = AppTypography.titleLarge) },
@@ -180,11 +181,11 @@ fun ReportsScreen(
                             if (state.loadError != null) {
                                 ErrorRetryCard(message = state.loadError.orEmpty(), onRetry = { viewModel.loadCharts() })
                             }
-                            Text("الإشغال اليومي (آخر 7 أيام)", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = AppColors.TextPrimary)
+                            Text("الإشغال اليومي (آخر 7 أيام)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall, color = AppColors.TextPrimary)
                             SimpleBarChart(values = state.dailyOccupancy.map { it.toDouble() }, barColor = AppColors.PrimaryColor)
-                            Text("الإيرادات مقابل المصروفات (الشهر)", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = AppColors.TextPrimary)
+                            Text("الإيرادات مقابل المصروفات (الشهر)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall, color = AppColors.TextPrimary)
                             SimpleBarChart(values = listOf(state.monthIncome, state.monthExpense), barColor = null)
-                            Text("أعلى الغرف إشغالاً (آخر 30 يوم فندقي)", fontWeight = FontWeight.SemiBold, fontSize = 11.sp, color = AppColors.TextPrimary)
+                            Text("أعلى الغرف إشغالاً (آخر 30 يوم فندقي)", fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelSmall, color = AppColors.TextPrimary)
                             SimpleBarChart(values = state.topRooms.map { it.second.toDouble() }, barColor = AppColors.InfoColor)
                         }
                     }
@@ -226,11 +227,11 @@ private fun ReportShortcut(icon: ImageVector, label: String, color: Color, onTap
             Text(
                 label,
                 fontWeight = FontWeight.SemiBold,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextPrimary,
                 modifier = Modifier.weight(1f)
             )
-            Text("›", color = AppColors.TextSecondary, fontSize = 14.sp)
+            Text("›", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
         }
     }
 }
@@ -247,7 +248,7 @@ private fun QuickFinancialSummary(state: ReportsHubUiState) {
                 Spacer(modifier = Modifier.width(4.dp))
                 Text(
                     "اليوم الفندقي: ${state.hotelDayKey}",
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     color = AppColors.TextSecondary,
                     fontWeight = FontWeight.Bold
                 )
@@ -267,7 +268,7 @@ private fun QuickFinancialSummary(state: ReportsHubUiState) {
 @Composable
 private fun FinIndicator(label: String, value: Double, color: Color, modifier: Modifier = Modifier) {
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(CurrencyFormatter.formatAmount(value), fontWeight = FontWeight.Bold, fontSize = 14.sp, color = color)
+        Text(CurrencyFormatter.formatAmount(value), fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium, color = color)
         Spacer(modifier = Modifier.height(2.dp))
         Text(label, fontSize = 11.sp, color = AppColors.TextSecondary)
     }

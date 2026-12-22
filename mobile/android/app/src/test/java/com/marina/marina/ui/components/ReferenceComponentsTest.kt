@@ -5,6 +5,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.dp
+import com.marina.marina.components.isWideTopAppBarContainer
 import com.marina.marina.domain.model.RoomWithPaymentStatus
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.TajawalFamily
@@ -71,6 +73,14 @@ class ReferenceComponentsTest {
         host.currentSnackbarData!!.dismiss()
         assertEquals(SnackbarResult.Dismissed, dismissed.await())
         assertNull(host.currentSnackbarData)
+    }
+
+    @Test fun explicitSnackbarContainerAndContainerWidthRules() {
+        val legacy = Color(0xFF2E7D5B)
+        assertEquals(legacy, MarinaSnackbarVisuals("تم", type = null, containerColor = legacy).containerColor)
+        assertFalse(isWideTopAppBarContainer(767.dp))
+        assertTrue(isWideTopAppBarContainer(768.dp))
+        assertTrue(isWideTopAppBarContainer(1024.dp))
     }
 
     @Test fun helperReplacesOldMessageInsteadOfQueueingIt() = runTest {

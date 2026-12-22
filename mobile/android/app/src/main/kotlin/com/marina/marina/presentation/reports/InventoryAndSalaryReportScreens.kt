@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.reports
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
@@ -78,18 +80,18 @@ fun InventoryReportScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("التصنيف:", fontSize = 12.sp, color = AppColors.TextSecondary)
+                        Text("التصنيف:", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             FilterChip(
                                 selected = state.selectedCategory == null,
                                 onClick = { viewModel.setCategory(null) },
-                                label = { Text("الكل", fontSize = 12.sp) }
+                                label = { Text("الكل", style = MaterialTheme.typography.bodySmall) }
                             )
                             state.categories.forEach { category ->
                                 FilterChip(
                                     selected = state.selectedCategory == category,
                                     onClick = { viewModel.setCategory(category) },
-                                    label = { Text(category, fontSize = 12.sp) }
+                                    label = { Text(category, style = MaterialTheme.typography.bodySmall) }
                                 )
                             }
                         }
@@ -154,7 +156,7 @@ fun InventoryReportScreen(
                                 }
                                 Text(
                                     "${row.item.currentQuantity.toInt()} ${row.item.unit}",
-                                    fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium,
                                     color = if (row.isLowStock) AppColors.WarningColor else AppColors.SuccessColor
                                 )
                             }
@@ -259,19 +261,19 @@ fun SalaryWithdrawalsReportScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("الموظف:", fontSize = 12.sp, color = AppColors.TextSecondary)
+                        Text("الموظف:", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             FilterChip(
                                 selected = state.selectedEmployeeUuid == null,
                                 onClick = { viewModel.setEmployee(null) },
-                                label = { Text("الكل", fontSize = 12.sp) }
+                                label = { Text("الكل", style = MaterialTheme.typography.bodySmall) }
                             )
                             // النشطون فقط في القائمة (نظير `activeEmployeesForPicker`).
                             state.employeeOptions.take(12).forEach { option ->
                                 FilterChip(
                                     selected = state.selectedEmployeeUuid == option.uuid,
                                     onClick = { viewModel.setEmployee(option.uuid) },
-                                    label = { Text(option.name, fontSize = 12.sp) }
+                                    label = { Text(option.name, style = MaterialTheme.typography.bodySmall) }
                                 )
                             }
                         }
@@ -304,7 +306,7 @@ fun SalaryWithdrawalsReportScreen(
                         ) {
                             Text(
                                 "سحبيات: ${state.selectedEmployeeName ?: "جميع الموظفين"} — ${state.rows.size} عملية",
-                                fontSize = 12.sp, color = AppColors.PrimaryColor
+                                style = MaterialTheme.typography.bodySmall, color = AppColors.PrimaryColor
                             )
                             Text(
                                 "${CurrencyFormatter.formatAmount(state.totalAmount)} ريال",
@@ -331,7 +333,7 @@ fun SalaryWithdrawalsReportScreen(
                                             Text("${group.txCount} عملية", fontSize = 11.sp, color = AppColors.TextSecondary)
                                             Text(
                                                 CurrencyFormatter.formatAmount(group.totalAmount),
-                                                fontWeight = FontWeight.Bold, color = AppColors.InfoColor, fontSize = 14.sp
+                                                fontWeight = FontWeight.Bold, color = AppColors.InfoColor, style = MaterialTheme.typography.bodyMedium
                                             )
                                         }
                                     }

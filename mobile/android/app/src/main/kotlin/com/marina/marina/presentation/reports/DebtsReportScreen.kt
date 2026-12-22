@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.reports
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.*
@@ -109,7 +111,7 @@ fun DebtsReportScreen(
                                         Text(guest.guestName, fontSize = 11.sp, modifier = Modifier.weight(1.2f), maxLines = 1)
                                         Text(CurrencyFormatter.formatAmount(guest.totalDebt), fontSize = 11.sp, modifier = Modifier.weight(1f))
                                         Text(CurrencyFormatter.formatAmount(guest.paid), fontSize = 11.sp, color = AppColors.SuccessColor, modifier = Modifier.weight(1f))
-                                        Text(CurrencyFormatter.formatAmount(guest.remaining), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = if (guest.remaining > 0) AppColors.DangerColor else AppColors.SuccessColor, modifier = Modifier.weight(1f))
+                                        Text(CurrencyFormatter.formatAmount(guest.remaining), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = if (guest.remaining > 0) AppColors.DangerColor else AppColors.SuccessColor, modifier = Modifier.weight(1f))
                                     }
                                 }
                             }
@@ -174,7 +176,7 @@ fun DebtsReportScreen(
                                     Text("المدفوع: ${CurrencyFormatter.formatAmount(debt.paidAmount)}", fontSize = 11.sp, color = AppColors.SuccessColor)
                                     Text(
                                         "المتبقي: ${CurrencyFormatter.formatAmount(debt.remainingAmount)}",
-                                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                                         color = if (debt.remainingAmount > 0) AppColors.DangerColor else AppColors.SuccessColor
                                     )
                                 }

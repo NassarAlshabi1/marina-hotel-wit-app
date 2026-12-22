@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.finance
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,7 +35,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
@@ -99,7 +101,7 @@ fun FinanceScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("الصندوق والمالية", style = AppTypography.titleLarge) },
@@ -181,14 +183,14 @@ private fun HotelDayCard(hotelDayKey: String, isAfterCutoff: Boolean) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     "اليوم الفندقي",
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Medium,
                     color = Color.White.copy(alpha = 0.85f)
                 )
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
                     hotelDayKey,
-                    fontSize = 14.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
                     color = Color.White
                 )
@@ -233,7 +235,7 @@ private fun CashDeskCard(income: Double, expenses: Double, balance: Double) {
                 )
             }
             Spacer(modifier = Modifier.width(5.dp))
-            Text("حالة الصندوق", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
+            Text("حالة الصندوق", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
         }
         Row(modifier = Modifier.fillMaxWidth()) {
             CashCell(
@@ -292,14 +294,14 @@ private fun CashCell(
             Spacer(modifier = Modifier.height(1.dp))
             Text(
                 amount,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = AppColors.TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(modifier = Modifier.height(1.dp))
-            Text(label, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary)
+            Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary)
         }
     }
 }
@@ -332,7 +334,7 @@ private fun TodayPaymentsCard(groups: List<RoomPaymentGroup>, count: Int) {
             Spacer(modifier = Modifier.width(5.dp))
             Text(
                 "تفاصيل مدفوعات اليوم الفندقي",
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Bold,
                 color = AppColors.TextPrimary
             )
@@ -392,14 +394,14 @@ private fun RoomPaymentGroupHeader(group: RoomPaymentGroup) {
         Spacer(modifier = Modifier.width(7.dp))
         Text(
             if (isRoom) "غرفة ${group.roomNumber}" else "مدفوعات عامة",
-            fontSize = 11.sp,
+            style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Bold,
             color = AppColors.TextPrimary,
             modifier = Modifier.weight(1f)
         )
         Text(
             CurrencyFormatter.formatAmount(group.total),
-            fontSize = 12.sp,
+            style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.Bold,
             color = AppColors.TextPrimary
         )
@@ -437,7 +439,7 @@ private fun SinglePaymentDetail(payment: Payment) {
         }
         Text(
             CurrencyFormatter.formatAmount(payment.amount),
-            fontSize = 11.sp,
+            style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.Medium,
             color = AppColors.TextPrimary
         )
@@ -476,7 +478,7 @@ private fun ActiveBookingsCard(bookings: List<Booking>) {
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(5.dp))
-            Text("الحجوزات النشطة", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
+            Text("الحجوزات النشطة", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
             Spacer(modifier = Modifier.weight(1f))
             Text("${bookings.size} حجز", fontSize = 11.sp, color = AppColors.TextSecondary)
         }
@@ -535,14 +537,14 @@ private fun BookingTile(booking: Booking) {
         ) {
             Text(
                 booking.roomNumber,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = Color.White
             )
         }
         Spacer(modifier = Modifier.width(7.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(booking.guestName, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
+            Text(booking.guestName, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
             Spacer(modifier = Modifier.height(1.dp))
             Row {
                 Text(
@@ -560,7 +562,7 @@ private fun BookingTile(booking: Booking) {
             if (hasBalance) {
                 Text(
                     "متبقي: ${CurrencyFormatter.formatAmount(booking.remainingBalanceCached)}",
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
                     color = AppColors.TextPrimary
                 )

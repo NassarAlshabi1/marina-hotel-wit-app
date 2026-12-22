@@ -57,7 +57,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -129,7 +129,7 @@ fun CloudflareSyncSettingsScreen(
 
     Scaffold(
         containerColor = AppColors.BackgroundColor,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
         topBar = {
             MarinaTopAppBar(
                 title = { Text("إعدادات المزامنة", style = MaterialTheme.typography.titleLarge) },
@@ -253,14 +253,14 @@ fun CloudflareSyncSettingsScreen(
                 ) {
                     Icon(Icons.Default.Timer, contentDescription = null, tint = AppColors.PrimaryColor, modifier = Modifier.size(22.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("فاصل فحص المزامنة", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        Text("فاصل فحص المزامنة", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                         Text(
                             "حتى ${state.syncIntervalMinutes} دقيقة بين الفحوص — السحب بعد ساعة؛ إعادة محاولة الفشل بعد 30 ثانية",
                             fontSize = 11.sp,
                             color = AppColors.TextSecondary
                         )
                     }
-                    Text("‹", color = AppColors.TextSecondary, fontSize = 16.sp)
+                    Text("‹", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodyLarge)
                 }
             }
 
@@ -364,7 +364,7 @@ fun CloudflareSyncSettingsScreen(
                         } else {
                             Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("فحص الاتصال", fontSize = 12.sp)
+                            Text("فحص الاتصال", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                     Button(
@@ -374,7 +374,7 @@ fun CloudflareSyncSettingsScreen(
                     ) {
                         Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("حفظ", fontSize = 12.sp)
+                        Text("حفظ", style = MaterialTheme.typography.bodySmall)
                     }
                 }
                 if (state.hasCustomEndpoint) {
@@ -384,7 +384,7 @@ fun CloudflareSyncSettingsScreen(
                     ) {
                         Icon(Icons.Default.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("مسح النطاق المخصّص", fontSize = 12.sp)
+                        Text("مسح النطاق المخصّص", style = MaterialTheme.typography.bodySmall)
                     }
                 }
             }
@@ -489,7 +489,7 @@ fun CloudflareSyncSettingsScreen(
                                     60 -> "ساعة واحدة"
                                     else -> "$minutes دقيقة"
                                 },
-                                fontSize = 14.sp
+                                style = MaterialTheme.typography.bodyMedium
                             )
                         }
                     }
@@ -559,7 +559,7 @@ private fun SectionCard(content: @Composable androidx.compose.foundation.layout.
 private fun SectionHeader(icon: ImageVector, title: String, tint: Color) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp))
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -567,7 +567,7 @@ private fun SectionHeader(icon: ImageVector, title: String, tint: Color) {
 @Composable
 private fun SectionHeaderRow(title: String, subtitle: String) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AppColors.PrimaryColor)
+        Text(title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold, color = AppColors.PrimaryColor)
         Text(subtitle, fontSize = 11.sp, color = AppColors.TextSecondary)
     }
 }
@@ -626,7 +626,7 @@ private fun SettingsSwitchRow(
     ) {
         Icon(icon, contentDescription = null, tint = AppColors.PrimaryColor, modifier = Modifier.size(22.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             Text(subtitle, fontSize = 11.sp, color = AppColors.TextSecondary)
         }
         Switch(checked = checked, enabled = enabled, onCheckedChange = onCheckedChange)
@@ -654,13 +654,13 @@ private fun ManualActionRow(
     ) {
         Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
             Text(subtitle, fontSize = 11.sp, color = AppColors.TextSecondary)
         }
         if (busy) {
             CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
         } else {
-            Text("‹", color = AppColors.TextSecondary, fontSize = 16.sp)
+            Text("‹", color = AppColors.TextSecondary, style = MaterialTheme.typography.bodyLarge)
         }
     }
 }

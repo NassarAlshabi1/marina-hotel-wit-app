@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.reports
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.*
@@ -90,12 +92,12 @@ fun IncomeExpenseReportScreen(
                         FilterChip(
                             selected = state.detailedMode,
                             onClick = { viewModel.setDetailedMode(true) },
-                            label = { Text("تفصيلي", fontSize = 12.sp) }
+                            label = { Text("تفصيلي", style = MaterialTheme.typography.bodySmall) }
                         )
                         FilterChip(
                             selected = !state.detailedMode,
                             onClick = { viewModel.setDetailedMode(false) },
-                            label = { Text("ملخص", fontSize = 12.sp) }
+                            label = { Text("ملخص", style = MaterialTheme.typography.bodySmall) }
                         )
                         Spacer(modifier = Modifier.weight(1f))
                         if (state.detailedMode) {
@@ -104,7 +106,7 @@ fun IncomeExpenseReportScreen(
                                     FilterChip(
                                         selected = state.groupBy == key,
                                         onClick = { viewModel.setGroupBy(key) },
-                                        label = { Text(label, fontSize = 12.sp) }
+                                        label = { Text(label, style = MaterialTheme.typography.bodySmall) }
                                     )
                                 }
                             }
@@ -223,7 +225,7 @@ private fun ratingColor(value: Double, excellent: Double, good: Double): Color =
 private fun IndicatorsRow(label: String, value: String, valueColor: Color? = null) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, fontSize = 11.sp, color = AppColors.TextSecondary)
-        Text(value, fontSize = 11.sp, color = valueColor ?: AppColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+        Text(value, style = MaterialTheme.typography.labelSmall, color = valueColor ?: AppColors.TextPrimary, fontWeight = FontWeight.SemiBold)
     }
 }
 
@@ -239,7 +241,7 @@ private fun IncomeExpenseGroupCard(group: ReportGroup) {
                 Text(group.label, fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AppColors.PrimaryColor)
                 Text(
                     if (group.net >= 0) "ربح: ${CurrencyFormatter.formatAmount(group.net)}" else "خسارة: ${CurrencyFormatter.formatAmount(-group.net)}",
-                    fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                     color = if (group.net >= 0) AppColors.SuccessColor else AppColors.DangerColor
                 )
             }
@@ -278,7 +280,7 @@ private fun IncomeExpenseGroupCard(group: ReportGroup) {
                     }
                     Text(
                         (if (entry.isIncome) "+" else "-") + CurrencyFormatter.formatAmount(entry.amount),
-                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
                         color = if (entry.isIncome) AppColors.SuccessColor else AppColors.DangerColor
                     )
                 }

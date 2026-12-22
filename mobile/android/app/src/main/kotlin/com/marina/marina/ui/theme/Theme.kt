@@ -55,11 +55,11 @@ object MarinaPalette {
     // Darkened from #6C6F8F: secondary text must stay >=4.5:1 even on
     // surfaceVariant (#EAEAF2), where the old value gave only 4.07:1.
     val Muted = Color(0xFF5A5E7D)
-    val Neutral = Color(0xFF8495A5)
+    val Neutral = Color(0xFF596978) // WCAG: >=4.5:1 on white
     val NeutralSoft = Color(0xFFEAEAF2)
     val Line = Color(0xFFD3D3E4)
     val LineSoft = Color(0xFFEAEAF2)
-    val Success = Color(0xFF2E7D5B)
+    val Success = Color(0xFF256B4D) // WCAG: white text >=4.5:1
     val SuccessDeep = Color(0xFF1D5844)
     val SuccessSoft = Color(0xFFE1F1E8)
     val Warning = Color(0xFF875918)
@@ -76,6 +76,13 @@ object MarinaPalette {
     val Walnut = Color(0xFF705B43)
     val WhatsApp = Color(0xFF25D366)
     val WhatsAppDeep = Color(0xFF0E6B3B)
+    // Sidebar navy/white overlays (formerly a separate SidebarColors layer).
+    val SidebarHeader = Color(0xFF16213C)
+    val SidebarCardOverlay = Color(0x14FFFFFF)
+    val SidebarDivider = Color(0x1FFFFFFF)
+    val SidebarInactive = Color(0xB8FFFFFF)
+    val SidebarSelected = Color.White.copy(alpha = 0.12f)
+    val SidebarLogout = Color(0xFFE4AAA5)
 }
 
 /** Dynamic compatibility aliases so legacy screens follow light and dark themes. */
@@ -164,7 +171,7 @@ val MarinaLightColorScheme = lightColorScheme(
     inverseSurface = MarinaPalette.Ink,
     inverseOnSurface = MarinaPalette.Canvas,
     inversePrimary = Color(0xFFBDBDFF),
-    outline = Color(0xFF787890),
+    outline = Color(0xFF666680), // WCAG: >=4.5:1 on white
     outlineVariant = MarinaPalette.Line,
     background = MarinaPalette.Canvas,
     onBackground = MarinaPalette.Ink,
@@ -266,14 +273,14 @@ val AppTypography = Typography(
     ),
     titleMedium = TextStyle(
         fontFamily = TajawalFamily,
-        fontWeight = FontWeight.W600,
+        fontWeight = FontWeight.Bold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
         color = Color.Unspecified
     ),
     titleSmall = TextStyle(
         fontFamily = TajawalFamily,
-        fontWeight = FontWeight.W600,
+        fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         color = Color.Unspecified
@@ -302,7 +309,7 @@ val AppTypography = Typography(
     ),
     labelLarge = TextStyle(
         fontFamily = TajawalFamily,
-        fontWeight = FontWeight.W600,
+        fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         color = Color.Unspecified
@@ -388,9 +395,10 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 private fun rememberThemeSetting(): Boolean {
     val context = LocalContext.current
     val systemDark = isSystemInDarkTheme()
-    var dark by remember { mutableStateOf(systemDark) }
-    LaunchedEffect(context, systemDark) {
-        dark = ThemePrefs.load(context, systemDark)
+    // Load synchronously on first composition: seeding from the system
+    // setting and correcting in an effect flashed the wrong theme.
+    var dark by remember(context) { mutableStateOf(ThemePrefs.load(context, systemDark)) }
+    LaunchedEffect(context) {
         ThemePrefs.isDark.collect { dark = it }
     }
     return dark

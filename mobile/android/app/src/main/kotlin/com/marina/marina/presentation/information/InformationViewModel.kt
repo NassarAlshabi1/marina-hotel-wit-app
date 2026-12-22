@@ -8,7 +8,7 @@ import com.marina.marina.domain.repository.GuestInfosRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.util.ArabicQuery
 import com.marina.marina.presentation.common.AppSnackbar
-import com.marina.marina.presentation.common.SnackColors
+import com.marina.marina.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -106,7 +106,7 @@ class InformationViewModel @Inject constructor(
                 pushToCloud()
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
-                    snackbar = AppSnackbar("فشل حفظ السجل: ${e.message}", SnackColors.red900)
+                    snackbar = AppSnackbar("فشل حفظ السجل: ${e.message}", AppColors.DangerActionColor)
                 )
             }
         }
@@ -151,7 +151,7 @@ class InformationViewModel @Inject constructor(
                 pushToCloud()
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
-                    snackbar = AppSnackbar("فشل حفظ السجل: ${e.message}", SnackColors.red900)
+                    snackbar = AppSnackbar("فشل حفظ السجل: ${e.message}", AppColors.DangerActionColor)
                 )
             }
         }
@@ -169,7 +169,7 @@ class InformationViewModel @Inject constructor(
                 pushToCloud()
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
-                    snackbar = AppSnackbar("فشل حذف السجل: ${e.message}", SnackColors.red900)
+                    snackbar = AppSnackbar("فشل حذف السجل: ${e.message}", AppColors.DangerActionColor)
                 )
             }
         }

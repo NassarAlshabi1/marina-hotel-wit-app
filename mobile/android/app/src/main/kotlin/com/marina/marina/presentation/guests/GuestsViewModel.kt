@@ -23,7 +23,7 @@ import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.presentation.common.AppSnackbar
-import com.marina.marina.presentation.common.SnackColors
+import com.marina.marina.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
@@ -169,7 +169,7 @@ class GuestsViewModel @Inject constructor(
 
     fun showMessage(text: String, isError: Boolean = false) {
         _state.value = _state.value.copy(
-            snackbar = AppSnackbar(text, if (isError) SnackColors.red else null)
+            snackbar = AppSnackbar(text, if (isError) AppColors.DangerActionColor else null)
         )
     }
 
@@ -197,7 +197,7 @@ class GuestsViewModel @Inject constructor(
         }
         runBusy(
             success = "تم تعديل مبلغ تعديل السعر وإعادة حساب الحجز",
-            successColor = SnackColors.green,
+            successColor = AppColors.SuccessActionColor,
             failurePrefix = "فشل تعديل مبلغ تعديل السعر"
         ) {
             db.withTransaction {
@@ -217,7 +217,7 @@ class GuestsViewModel @Inject constructor(
         }
         runBusy(
             success = "تم إلغاء تعديل السعر وإعادة حساب الحجز",
-            successColor = SnackColors.green,
+            successColor = AppColors.SuccessActionColor,
             failurePrefix = "فشل إلغاء تعديل السعر"
         ) {
             db.withTransaction {
@@ -235,7 +235,7 @@ class GuestsViewModel @Inject constructor(
         if (!canPerformBookingAction("delete")) return
         runBusy(
             success = "تم حذف الحجز وكل البيانات المرتبطة به",
-            successColor = SnackColors.green,
+            successColor = AppColors.SuccessActionColor,
             failurePrefix = "فشل حذف الحجز"
         ) {
             db.withTransaction {
@@ -380,7 +380,7 @@ class GuestsViewModel @Inject constructor(
                     _state.value = _state.value.copy(
                         snackbar = AppSnackbar(
                             "تم تعديل تاريخ الدخول وإعادة حساب المبالغ بنجاح",
-                            SnackColors.green
+                            AppColors.SuccessActionColor
                         )
                     )
                 }
@@ -499,7 +499,7 @@ class GuestsViewModel @Inject constructor(
                         } else {
                             "تم تحديث بيانات الضيف بنجاح"
                         },
-                        SnackColors.green
+                        AppColors.SuccessActionColor
                     )
                 )
                 onDone(true)

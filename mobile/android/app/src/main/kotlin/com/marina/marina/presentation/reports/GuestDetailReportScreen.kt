@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.reports
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
@@ -77,18 +79,18 @@ fun GuestDetailReportScreen(
                         value = state.searchQuery,
                         onValueChange = { viewModel.setSearch(it) },
                         modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("بحث (الاسم، الغرفة، الهاتف)", fontSize = 12.sp) },
+                        placeholder = { Text("بحث (الاسم، الغرفة، الهاتف)", style = MaterialTheme.typography.bodySmall) },
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp)
                     )
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = state.showOnlyActive, onClick = { viewModel.setShowOnlyActive(!state.showOnlyActive) },
-                            label = { Text("النشطة فقط", fontSize = 12.sp) })
+                            label = { Text("النشطة فقط", style = MaterialTheme.typography.bodySmall) })
                         listOf("all" to "الكل", "partial" to "دفع جزئي", "unpaid" to "غير مدفوع", "overpaid" to "زيادة").forEach { (key, label) ->
                             FilterChip(
                                 selected = state.filterStatus == key,
                                 onClick = { viewModel.setFilterStatus(key) },
-                                label = { Text(label, fontSize = 12.sp) }
+                                label = { Text(label, style = MaterialTheme.typography.bodySmall) }
                             )
                         }
                     }
@@ -97,7 +99,7 @@ fun GuestDetailReportScreen(
                             FilterChip(
                                 selected = state.sortBy == key,
                                 onClick = { viewModel.setSortBy(key) },
-                                label = { Text(label, fontSize = 12.sp) }
+                                label = { Text(label, style = MaterialTheme.typography.bodySmall) }
                             )
                         }
                     }
@@ -170,7 +172,7 @@ fun GuestDetailReportScreen(
 @Composable
 private fun SummaryBarItem(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+        Text(value, color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
         Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 11.sp)
     }
 }
@@ -193,7 +195,7 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                     Text("سعر الليلة: ${CurrencyFormatter.formatAmount(row.nightlyRate)} ريال", fontSize = 11.sp, color = AppColors.TextSecondary)
                     Text(
                         if (b.remainingBalanceCached >= 0) "متبقي: ${CurrencyFormatter.formatAmount(b.remainingBalanceCached)}" else "رصيد للنزيل: ${CurrencyFormatter.formatAmount(-b.remainingBalanceCached)}",
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                         color = if (b.remainingBalanceCached > 0) AppColors.DangerColor else AppColors.SuccessColor
                     )
                 }
@@ -234,7 +236,7 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                     Text(
                         "تجاوز موعد المغادرة بـ ${row.autoOverdueDays} يوم (تكلفة إضافية: " +
                             "${CurrencyFormatter.formatAmount(row.overdueCost)} ريال)",
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                         color = AppColors.DangerColor,
                         modifier = Modifier
                             .fillMaxWidth()
@@ -294,7 +296,7 @@ private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(value, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
+            Text(value, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
             Text(label, fontSize = 11.sp, color = AppColors.TextSecondary)
         }
     }

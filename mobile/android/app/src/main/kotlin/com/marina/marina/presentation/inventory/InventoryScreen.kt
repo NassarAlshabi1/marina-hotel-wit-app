@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.inventory
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.material.icons.automirrored.outlined.FactCheck
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -67,10 +69,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.InventoryItem
 import com.marina.marina.presentation.common.AppSnackbar
-import com.marina.marina.presentation.common.AppSnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.presentation.common.AppBarSyncIconButton
 import com.marina.marina.presentation.common.AppBarSyncViewModel
-import com.marina.marina.presentation.common.DartPalette
 import com.marina.marina.presentation.common.formatQuantity
 import com.marina.marina.presentation.common.showAppSnackbar
 import com.marina.marina.ui.theme.AppColors
@@ -135,7 +136,7 @@ fun InventoryScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("المخزون", style = AppTypography.titleLarge) },
@@ -268,7 +269,7 @@ private fun InventoryItemCard(
     onStock: () -> Unit
 ) {
     val isLow = item.minimumQuantity > 0.0 && item.currentQuantity <= item.minimumQuantity
-    val balanceColor = if (isLow) DartPalette.orange800 else DartPalette.green700
+    val balanceColor = if (isLow) AppColors.WarningColor else MaterialTheme.colorScheme.tertiary
 
     MarinaCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -278,7 +279,7 @@ private fun InventoryItemCard(
                     modifier = Modifier
                         .size(40.dp)
                         .background(
-                            if (isLow) DartPalette.orange50 else DartPalette.blue50,
+                            if (isLow) AppColors.WarningContainerColor else MaterialTheme.colorScheme.primaryContainer,
                             CircleShape
                         ),
                     contentAlignment = Alignment.Center
@@ -296,7 +297,7 @@ private fun InventoryItemCard(
                         item.name,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        fontSize = 14.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
@@ -307,14 +308,14 @@ private fun InventoryItemCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         fontSize = 11.sp,
-                        color = DartPalette.grey
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
                         formatQuantity(item.currentQuantity),
                         color = balanceColor,
-                        fontSize = 18.sp,
+                        style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold
                     )
                     Text(item.unit, fontSize = 10.sp)
@@ -358,7 +359,7 @@ private fun InventoryItemCard(
                     Text(
                         "تنبيه: الرصيد وصل إلى الحد الأدنى (${formatQuantity(item.minimumQuantity)})",
                         fontSize = 11.sp,
-                        color = DartPalette.orange800,
+                        color = AppColors.WarningColor,
                         modifier = Modifier.align(Alignment.CenterStart)
                     )
                 }
@@ -387,12 +388,12 @@ private fun InventoryErrorWidget(
             imageVector = if (isCorruption) Icons.Outlined.BrokenImage else Icons.Outlined.ErrorOutline,
             contentDescription = null,
             modifier = Modifier.size(64.dp),
-            tint = if (isCorruption) DartPalette.red400 else DartPalette.orange400
+            tint = if (isCorruption) MaterialTheme.colorScheme.error else AppColors.WarningColor
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
             if (isCorruption) "تعذّر تحميل المخزون" else "تعذر تحميل المخزون",
-            fontSize = 18.sp,
+            style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center
         )
@@ -404,8 +405,8 @@ private fun InventoryErrorWidget(
             } else {
                 "حدث خطأ غير متوقع أثناء تحميل بيانات المخزون."
             },
-            fontSize = 14.sp,
-            color = DartPalette.grey600,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center
         )
         Spacer(modifier = Modifier.height(24.dp))

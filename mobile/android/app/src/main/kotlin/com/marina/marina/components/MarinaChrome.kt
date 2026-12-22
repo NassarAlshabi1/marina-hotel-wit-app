@@ -1,7 +1,9 @@
 package com.marina.marina.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -16,13 +18,13 @@ import androidx.compose.material3.TopAppBarScrollBehavior
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import com.marina.marina.ui.theme.ReferenceLayout
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 /**
@@ -46,10 +48,13 @@ fun MarinaTopAppBar(
     scrollBehavior: TopAppBarScrollBehavior? = null
 ) {
     val dividerColor = MaterialTheme.colorScheme.outlineVariant
-    val wideLayout = LocalConfiguration.current.screenWidthDp.dp >= ReferenceLayout.SidebarBreakpoint
+    // Container width, not screen width: correct in split-screen and
+    // when the bar sits beside the permanent sidebar.
+    BoxWithConstraints(modifier = modifier) {
+    val wideLayout = isWideTopAppBarContainer(maxWidth)
     TopAppBar(
         title = title,
-        modifier = modifier.drawWithContent {
+        modifier = Modifier.fillMaxWidth().drawWithContent {
             drawContent()
             if (!wideLayout) return@drawWithContent
             val lineWidth = 1.dp.toPx()
@@ -66,7 +71,12 @@ fun MarinaTopAppBar(
         colors = colors,
         scrollBehavior = scrollBehavior
     )
+    }
 }
+
+/** Wide when the bar's own container reaches the sidebar breakpoint. */
+internal fun isWideTopAppBarContainer(containerWidth: Dp): Boolean =
+    containerWidth >= ReferenceLayout.SidebarBreakpoint
 
 /** Plain AppScaffold-style toolbar action; explicit custom fills remain supported. */
 @Composable

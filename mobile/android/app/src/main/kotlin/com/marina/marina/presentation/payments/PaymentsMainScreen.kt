@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.payments
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -184,21 +186,21 @@ fun PaymentsMainScreen(
                     // Dart l.82-88: labelStyle 12 bold / unselected 11.
                     Tab(
                         selected = selectedTab == 0, onClick = { selectedTab = 0 },
-                        text = { Text("نظرة عامة", fontSize = 12.sp, fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) },
+                        text = { Text("نظرة عامة", style = MaterialTheme.typography.bodySmall, fontWeight = if (selectedTab == 0) FontWeight.Bold else FontWeight.Normal) },
                         icon = { Icon(Icons.Filled.Dashboard, null, modifier = Modifier.size(18.dp)) },
                         selectedContentColor = Green800,
                         unselectedContentColor = Grey600
                     )
                     Tab(
                         selected = selectedTab == 1, onClick = { selectedTab = 1 },
-                        text = { Text("المعاملات", fontSize = 12.sp, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) },
+                        text = { Text("المعاملات", style = MaterialTheme.typography.bodySmall, fontWeight = if (selectedTab == 1) FontWeight.Bold else FontWeight.Normal) },
                         icon = { Icon(Icons.AutoMirrored.Filled.List, null, modifier = Modifier.size(18.dp)) },
                         selectedContentColor = Green800,
                         unselectedContentColor = Grey600
                     )
                     Tab(
                         selected = selectedTab == 2, onClick = { selectedTab = 2 },
-                        text = { Text("الحجوزات النشطة", fontSize = 12.sp, fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal) },
+                        text = { Text("الحجوزات النشطة", style = MaterialTheme.typography.bodySmall, fontWeight = if (selectedTab == 2) FontWeight.Bold else FontWeight.Normal) },
                         icon = { Icon(Icons.Filled.Hotel, null, modifier = Modifier.size(18.dp)) },
                         selectedContentColor = Green800,
                         unselectedContentColor = Grey600
@@ -328,7 +330,7 @@ private fun TodayPaymentRow(payment: Payment) {
             Text(CurrencyFormatter.formatAmount(payment.amount), fontWeight = FontWeight.Bold)
             Text(
                 "${payment.paymentMethod} • ${payment.paymentDate}",
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextSecondary
             )
         }
@@ -412,14 +414,14 @@ private fun ActiveBookingCard(booking: Booking, onPay: (Booking) -> Unit) {
                 modifier = Modifier.size(32.dp).background(avatarBg, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
-                Text(booking.roomNumber, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = avatarFg)
+                Text(booking.roomNumber, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = avatarFg)
             }
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         booking.guestName,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
                     )
@@ -509,7 +511,7 @@ private fun StandalonePaymentDialog(
                             label = {
                                 Text(
                                     method.label,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                     color = if (isSelected) Color.White else method.colorForTheme()
                                 )

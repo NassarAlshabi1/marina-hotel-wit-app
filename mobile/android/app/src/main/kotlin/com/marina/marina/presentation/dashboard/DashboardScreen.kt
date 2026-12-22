@@ -170,7 +170,7 @@ fun DashboardScreen(
     var roomDetailsDialog by remember { mutableStateOf<Room?>(null) }
 
     Scaffold(
-        containerColor = DashboardColors.Background,
+        containerColor = AppColors.BackgroundColor,
         // بلا شريط تقدم مزامنة: الرفع التلقائي صامت لا يزاحم التخطيط
         // (كان ظهوره واختفاؤه يهز الشاشة)، ونتيجة اليدوي في بطاقة الرأس.
         snackbarHost = { MarinaSnackbarHost(snackbarHostState) }
@@ -294,7 +294,7 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel, onNavigate: (Stri
             Text(
                 text = "يعمل أوفلاين — $pendingChanges تغيير محفوظ محلياً وسيُرفع تلقائياً عند عودة الإنترنت",
                 style = MaterialTheme.typography.bodySmall,
-                color = DashboardColors.WarningOrange
+                color = AppColors.WarningColor
             )
         }
         // شارة Realtime: تغييرات وصلت من أجهزة أخرى وسُحب حدثها (السحب
@@ -334,13 +334,13 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel, onNavigate: (Stri
             Text(
                 text = "مزامنة Cloudflare معطّلة من الإعدادات — لن تُرفع التغييرات حتى تفعيلها",
                 style = MaterialTheme.typography.bodySmall,
-                color = DashboardColors.WarningOrange
+                color = AppColors.WarningColor
             )
         } else if (!canPushChanges) {
             Text(
                 text = "الرفع اليدوي للمدير أو المشرف — تغييراتك تُرفع تلقائياً",
                 style = MaterialTheme.typography.bodySmall,
-                color = DashboardColors.TextSecondary
+                color = AppColors.TextSecondary
             )
         }
         if (deadLetterChanges > 0) {
@@ -352,7 +352,7 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel, onNavigate: (Stri
                         "⚠️ $deadLetterChanges تغيير في dead-letter يحتاج مراجعة — أبلغ المدير"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = DashboardColors.WarningOrange,
+                    color = AppColors.WarningColor,
                     modifier = Modifier.weight(1f)
                 )
                 if (canOpenConflicts) {
@@ -369,7 +369,7 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel, onNavigate: (Stri
                 modifier = Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(10.dp))
                     .background(
-                        if (message.isWarning) DashboardColors.WarningOrange.copy(alpha = 0.15f)
+                        if (message.isWarning) AppColors.WarningColor.copy(alpha = 0.15f)
                         else MarinaPalette.OceanMid.copy(alpha = 0.12f)
                     )
                     .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -378,7 +378,7 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel, onNavigate: (Stri
                 Text(
                     text = message.text,
                     style = MaterialTheme.typography.bodySmall,
-                    color = DashboardColors.TextPrimary,
+                    color = AppColors.TextPrimary,
                     modifier = Modifier.weight(1f)
                 )
                 TextButton(onClick = viewModel::dismissSyncResult) { Text("إغلاق") }
@@ -420,17 +420,17 @@ private fun DashboardHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "فندق مارينا",
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 lineHeight = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = DashboardColors.TextPrimary
+                color = AppColors.TextPrimary
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = "لوحة التحكم",
                     fontSize = 11.sp,
                     lineHeight = 14.sp,
-                    color = DashboardColors.TextSecondary
+                    color = AppColors.TextSecondary
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 // APK version chip (Flutter: package_info_plus "version+build").
@@ -487,7 +487,7 @@ private fun DashboardSyncAction(
             Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
         }
         Spacer(Modifier.width(6.dp))
-        Text(text, color = Color.White, fontSize = 11.sp, lineHeight = 16.sp,
+        Text(text, color = Color.White, style = MaterialTheme.typography.labelSmall, lineHeight = 16.sp,
             fontWeight = FontWeight.Bold, maxLines = 2)
     }
 }
@@ -496,19 +496,19 @@ private fun DashboardSyncAction(
 private fun VersionChip(version: String) {
     Text(
         text = "v$version",
-        fontSize = 11.sp,
+        style = MaterialTheme.typography.labelSmall,
         lineHeight = 14.sp,
-        fontWeight = FontWeight.W600,
+        fontWeight = FontWeight.Bold,
         fontFamily = FontFamily.Monospace,
-        color = DashboardColors.PrimaryBlueDark,
+        color = AppColors.PrimaryColor,
         modifier = Modifier
             .background(
-                color = DashboardColors.PrimaryBlueLight,
+                color = AppColors.InfoContainerColor,
                 shape = RoundedCornerShape(6.dp)
             )
             .border(
                 width = 0.5.dp,
-                color = DashboardColors.PrimaryBlueBorder,
+                color = MaterialTheme.colorScheme.outline,
                 shape = RoundedCornerShape(6.dp)
             )
             .padding(horizontal = 6.dp, vertical = 1.dp)
@@ -529,19 +529,19 @@ private fun SyncIndicatorIcon(
         isError -> Icon(
             imageVector = Icons.Filled.CloudUpload,
             contentDescription = "فشلت المزامنة",
-            tint = DashboardColors.WarningOrange,
+            tint = AppColors.WarningColor,
             modifier = Modifier.size(22.dp)
         )
         pendingChanges > 0 -> Box {
             Icon(
                 imageVector = Icons.Filled.CloudUpload,
                 contentDescription = "$pendingChanges تغييراً معلقاً",
-                tint = DashboardColors.PrimaryBlue,
+                tint = AppColors.PrimaryColor,
                 modifier = Modifier.size(22.dp)
             )
             Text(
                 text = "$pendingChanges",
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
                 modifier = Modifier
@@ -553,7 +553,7 @@ private fun SyncIndicatorIcon(
         else -> Icon(
             imageVector = Icons.Outlined.CloudDone,
             contentDescription = "تمت المزامنة",
-            tint = DashboardColors.SuccessGreen,
+            tint = AppColors.SuccessColor,
             modifier = Modifier.size(22.dp)
         )
     }
@@ -588,9 +588,9 @@ private fun StatisticsCardsRow(
                 Icons.Outlined.Savings
             },
             color = if (stats != null && stats.isDeficit) {
-                DashboardColors.WarningOrange
+                AppColors.WarningColor
             } else {
-                DashboardColors.Indigo
+                AppColors.PrimaryColor
             },
             modifier = Modifier.weight(1f)
         )
@@ -599,7 +599,7 @@ private fun StatisticsCardsRow(
             title = "مدفوعات اليوم",
             value = stats?.let { formatCurrency(it.todayPayments) } ?: "…",
             icon = Icons.Outlined.Payments,
-            color = DashboardColors.SuccessGreen,
+            color = AppColors.SuccessColor,
             modifier = Modifier.weight(1f),
             onClick = onPaymentsClick
         )
@@ -608,7 +608,7 @@ private fun StatisticsCardsRow(
             title = "المصروفات",
             value = stats?.let { formatCurrency(it.todayExpenses) } ?: "…",
             icon = Icons.Outlined.MoneyOff,
-            color = DashboardColors.DangerRed,
+            color = AppColors.DangerColor,
             modifier = Modifier.weight(1f),
             onClick = onExpensesClick
         )
@@ -644,7 +644,7 @@ private fun StatCard(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = value,
-                fontSize = 11.sp, lineHeight = 14.sp,
+                style = MaterialTheme.typography.labelSmall, lineHeight = 14.sp,
                 fontWeight = FontWeight.Bold,
                 color = color,
                 maxLines = 1,
@@ -654,7 +654,7 @@ private fun StatCard(
             Text(
                 text = title,
                 fontSize = 11.sp, lineHeight = 14.sp,
-                color = DashboardColors.TextSecondary,
+                color = AppColors.TextSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -691,9 +691,9 @@ private fun RoomsSection(
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = "حالة الغرف",
-                    fontSize = 14.sp,
+                    style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Bold,
-                    color = DashboardColors.TextPrimary
+                    color = AppColors.TextPrimary
                 )
                 LegendItem(label = "محجوزة", color = RoomWithPaymentStatus.OccupiedColor)
                 LegendSplitItem(
@@ -739,7 +739,7 @@ private fun LegendItem(label: String, color: Color) {
                 .background(color, RoundedCornerShape(3.dp))
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, fontSize = 10.sp, lineHeight = 13.sp, color = DashboardColors.TextSecondary)
+        Text(text = label, fontSize = 10.sp, lineHeight = 13.sp, color = AppColors.TextSecondary)
     }
 }
 
@@ -761,7 +761,7 @@ private fun LegendSplitItem(label: String, leftColor: Color, rightColor: Color) 
                 )
         )
         Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, fontSize = 10.sp, lineHeight = 13.sp, color = DashboardColors.TextSecondary)
+        Text(text = label, fontSize = 10.sp, lineHeight = 13.sp, color = AppColors.TextSecondary)
     }
 }
 
@@ -798,7 +798,7 @@ private fun RoomTile(
                 )
         }
         isLatePayment -> { m ->
-            m.border(width = 1.5.dp, color = DashboardColors.WarningOrangeDark, shape = RoundedCornerShape(12.dp))
+            m.border(width = 1.5.dp, color = Color(0xFFF57C00), shape = RoundedCornerShape(12.dp))
                 .background(
                     // RTL split: 55% red on the right, 45% orange on the left.
                     brush = Brush.horizontalGradient(
@@ -902,21 +902,21 @@ private fun UserReceiptsCard(
                 Icon(
                     imageVector = Icons.Outlined.Groups2,
                     contentDescription = null,
-                    tint = DashboardColors.PrimaryBlueDark,
+                    tint = AppColors.PrimaryColor,
                     modifier = Modifier.size(19.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "استلامات المستخدمين",
-                        fontSize = 11.sp, lineHeight = 14.sp,
+                        style = MaterialTheme.typography.labelSmall, lineHeight = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = DashboardColors.TextPrimary
+                        color = AppColors.TextPrimary
                     )
                     Text(
                         text = "إجمالي اليوم الفندقي الحالي مهما كان عدد الجلسات",
                         fontSize = 11.sp, lineHeight = 14.sp,
-                        color = DashboardColors.TextSecondary
+                        color = AppColors.TextSecondary
                     )
                 }
             }
@@ -925,7 +925,7 @@ private fun UserReceiptsCard(
                 summaries.isEmpty() -> Text(
                     text = "لا توجد استلامات في اليوم الفندقي الحالي بعد",
                     fontSize = 11.sp, lineHeight = 14.sp,
-                    color = DashboardColors.TextSecondary
+                    color = AppColors.TextSecondary
                 )
                 else -> {
                     summaries.forEach { summary ->
@@ -935,9 +935,9 @@ private fun UserReceiptsCard(
                     ) {
                         Text(
                             text = "${summary.userName} استلم",
-                            fontSize = 11.sp, lineHeight = 14.sp,
-                            fontWeight = FontWeight.W600,
-                            color = DashboardColors.TextPrimary,
+                            style = MaterialTheme.typography.labelSmall, lineHeight = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.TextPrimary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -946,14 +946,14 @@ private fun UserReceiptsCard(
                         Text(
                             text = "${summary.paymentCount} دفعة",
                             fontSize = 11.sp, lineHeight = 14.sp,
-                            color = DashboardColors.TextSecondary
+                            color = AppColors.TextSecondary
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = formatCurrency(summary.totalAmount),
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
-                            color = DashboardColors.PrimaryBlueDark
+                            color = AppColors.PrimaryColor
                         )
                     }
                 }
@@ -964,22 +964,22 @@ private fun UserReceiptsCard(
                     ) {
                         Text(
                             text = "الإجمالي",
-                            fontSize = 11.sp, lineHeight = 14.sp,
+                            style = MaterialTheme.typography.labelSmall, lineHeight = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = DashboardColors.TextPrimary,
+                            color = AppColors.TextPrimary,
                             modifier = Modifier.weight(1f)
                         )
                         Text(
                             text = "${summaries.sumOf { it.paymentCount }} دفعة",
                             fontSize = 11.sp, lineHeight = 14.sp,
-                            color = DashboardColors.TextSecondary
+                            color = AppColors.TextSecondary
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = formatCurrency(summaries.sumOf { it.totalAmount }),
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Bold,
-                            color = DashboardColors.PrimaryBlueDark
+                            color = AppColors.PrimaryColor
                         )
                     }
                 }
@@ -1011,7 +1011,7 @@ private fun RoomOptionsDialog(
                 Icon(
                     imageVector = Icons.Filled.Settings,
                     contentDescription = null,
-                    tint = DashboardColors.PrimaryBlue,
+                    tint = AppColors.PrimaryColor,
                     modifier = Modifier.size(20.dp)
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1129,39 +1129,6 @@ private fun handleRoomTap(
 
 /** "HH:mm" — the Dart `DateFormat('HH:mm')`. */
 internal fun formatHourMinute(epochMillis: Long): String = DashboardFormatters.hourMinute(epochMillis)
-
-/** Dashboard aliases follow the active Material color scheme. */
-internal object DashboardColors {
-    val Background: Color
-        @Composable get() = AppColors.BackgroundColor
-    val TextPrimary: Color
-        @Composable get() = AppColors.TextPrimary
-    val TextSecondary: Color
-        @Composable get() = AppColors.TextSecondary
-    // Text/icon tones follow the theme: strong Marina values on light
-    // surfaces, their light counterparts on dark surfaces (a fixed
-    // #2E7D5B/#AF3E49/#242476 would sink into the dark surface).
-    val Indigo: Color
-        @Composable get() = AppColors.PrimaryColor
-    val SuccessGreen: Color
-        @Composable get() = AppColors.SuccessColor
-    val DangerRed: Color
-        @Composable get() = AppColors.DangerColor
-    val WarningOrange: Color
-        @Composable get() = AppColors.WarningColor
-    /** Late-tile (22:00) border only: the owner's original #F57C00. */
-    val WarningOrangeDark: Color = Color(0xFFF57C00)
-    val PrimaryBlue: Color
-        @Composable get() = AppColors.PrimaryColor
-    val PrimaryBlueDark: Color
-        @Composable get() = AppColors.PrimaryColor
-    val PrimaryBlueLight: Color
-        @Composable get() = AppColors.InfoContainerColor
-    val PrimaryBlueBorder: Color
-        @Composable get() = MaterialTheme.colorScheme.outline
-    val InfoBlue: Color
-        @Composable get() = AppColors.InfoColor
-}
 
 /** App version label — BuildConfig-driven, parity with package_info_plus. */
 internal object DashboardVersion {

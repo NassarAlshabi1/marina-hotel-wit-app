@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.reports
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -75,22 +77,22 @@ fun ReportDateFilter(
             FilterChip(
                 selected = range.isCurrentHotelDay,
                 onClick = { onChange(ReportDateRange.quick("hotelDay")) },
-                label = { Text("اليوم الفندقي", fontSize = 12.sp) }
+                label = { Text("اليوم الفندقي", style = MaterialTheme.typography.bodySmall) }
             )
             FilterChip(
                 selected = !range.isCurrentHotelDay && range.from == ReportDateRange.quick("week").from,
                 onClick = { onChange(ReportDateRange.quick("week")) },
-                label = { Text("الأسبوع", fontSize = 12.sp) }
+                label = { Text("الأسبوع", style = MaterialTheme.typography.bodySmall) }
             )
             FilterChip(
                 selected = !range.isCurrentHotelDay && range.from == ReportDateRange.quick("month").from,
                 onClick = { onChange(ReportDateRange.quick("month")) },
-                label = { Text("الشهر", fontSize = 12.sp) }
+                label = { Text("الشهر", style = MaterialTheme.typography.bodySmall) }
             )
             FilterChip(
                 selected = !range.isCurrentHotelDay && range.from == ReportDateRange.quick("year").from,
                 onClick = { onChange(ReportDateRange.quick("year")) },
-                label = { Text("السنة", fontSize = 12.sp) }
+                label = { Text("السنة", style = MaterialTheme.typography.bodySmall) }
             )
         }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -112,7 +114,7 @@ fun ReportSearchButton(onClick: () -> Unit, loading: Boolean = false, label: Str
         if (loading) {
             CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = MaterialTheme.colorScheme.onPrimary)
         } else {
-            Text(label, fontSize = 12.sp)
+            Text(label, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

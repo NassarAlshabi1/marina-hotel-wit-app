@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.debts
 
+import com.marina.marina.ui.theme.AppTypography
+
 import androidx.compose.material.icons.automirrored.filled.Note
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
@@ -34,11 +36,9 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -77,9 +77,9 @@ private val FlutterGreen = AppColors.SuccessActionColor
 private val FlutterRed = AppColors.DangerActionColor
 private val FlutterGrey: Color
     @Composable get() = AppColors.TextSecondary
-private val TitleStyle = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold)
+private val TitleStyle = AppTypography.bodyMedium.copy(fontWeight = FontWeight.Bold)
 private val LabelStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold)
-private val FieldStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold)
+private val FieldStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold)
 
 /** yyyy-MM-dd of a DatePicker selection (UTC millis — formatted in UTC). */
 private fun cdUtcDateText(millis: Long): String {
@@ -134,12 +134,7 @@ fun CreateDebtFromBookingScreen(
     Scaffold(
         containerColor = AppColors.BackgroundColor,
         snackbarHost = {
-            SnackbarHost(snackbarHostState) { data ->
-                Snackbar(
-                    containerColor = snackbarColor ?: MaterialTheme.colorScheme.inverseSurface,
-                    contentColor = if (snackbarColor != null) Color.White else MaterialTheme.colorScheme.inverseOnSurface
-                ) { Text(data.visuals.message) }
-            }
+            MarinaSnackbarHost(snackbarHostState, containerColor = snackbarColor)
         },
         topBar = {
             MarinaTopAppBar(
@@ -313,11 +308,8 @@ private fun BookingSelector(
                     enabled = false,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth().menuAnchor(MenuAnchorType.PrimaryNotEditable),
-                    textStyle = TextStyle(
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = AppColors.TextPrimary
-                    ),
+                    textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold,
+                        color = AppColors.TextPrimary),
                     colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors(
                         disabledTextColor = AppColors.TextPrimary,
                         disabledContainerColor = Color.Transparent,
@@ -331,11 +323,8 @@ private fun BookingSelector(
                             text = {
                                 Text(
                                     "${booking.roomNumber} - ${booking.guestName}",
-                                    style = TextStyle(
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = AppColors.TextPrimary
-                                    ),
+                                    style = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold,
+                                        color = AppColors.TextPrimary),
                                     maxLines = 1
                                 )
                             },
@@ -442,7 +431,7 @@ private fun DateField(label: String, value: String) {
         enabled = false,
         shape = RoundedCornerShape(12.dp),
         label = { Text(label, style = LabelStyle) },
-        textStyle = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary),
+        textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold, color = AppColors.TextPrimary),
         modifier = Modifier.fillMaxWidth(),
         suffix = { Icon(Icons.Filled.CalendarToday, contentDescription = null, modifier = Modifier.size(18.dp)) },
         singleLine = true,

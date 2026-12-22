@@ -134,12 +134,12 @@ fun CloudflareLoginScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Key, contentDescription = null, tint = AppColors.PrimaryColor, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("اعتمادات حساب المزامنة", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text("اعتمادات حساب المزامنة", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Bold)
                     }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "اترك كلمة المرور فارغة للإبقاء على الحالية.",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = AppColors.TextSecondary
                     )
                     Spacer(Modifier.height(12.dp))
@@ -270,7 +270,7 @@ fun CloudflareLoginScreen(
                     text = "تُحفظ الاعتمادات على هذا الجهاز فقط وتُستخدم مع كل عمليات " +
                         "المزامنة (دفع/سحب). إذا كان workers.dev محجوباً في شبكتك " +
                         "أضف نطاقاً مخصّصاً من إعدادات المزامنة أولاً.",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     lineHeight = 19.sp
                 )
             }

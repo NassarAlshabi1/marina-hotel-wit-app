@@ -93,12 +93,12 @@ fun CloudflareD1Tab(
                         Text(
                             "اتصال Worker السحابي",
                             fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                            style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
                             "اعتمادات مزامنة Cloudflare محفوظة على هذا الجهاز — " +
                                 "الرفع المباشر أدناه يحتاج توكن D1 مستقلاً",
-                            fontSize = 12.sp
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }
@@ -325,11 +325,11 @@ fun CloudflareD1Tab(
                                         },
                                         enabled = !state.uploading
                                     )
-                                    Text(t.name, modifier = Modifier.weight(1f), fontSize = 14.sp)
+                                    Text(t.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                                     Text(
                                         "${t.rowCount} صف" +
                                             if (existsInD1) "" else " — غير موجود في D1",
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = if (existsInD1) BackupUi.grey600 else AppColors.WarningColor
                                     )
                                 }
@@ -427,13 +427,13 @@ fun CloudflareD1Tab(
                             fontSize = 13.sp
                         )
                         result.warnings.take(3).forEach { w ->
-                            Text(w, color = AppColors.WarningColor, fontSize = 12.sp, modifier = Modifier.padding(top = 4.dp))
+                            Text(w, color = AppColors.WarningColor, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
                         }
                         result.errors.take(5).forEach { e ->
                             Text(
                                 e,
                                 color = MaterialTheme.colorScheme.error,
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(top = 4.dp)
                             )
                         }
@@ -504,7 +504,7 @@ private fun ProbeRow(ok: Boolean, okText: String, failText: String, detail: Stri
         )
         Spacer(Modifier.width(8.dp))
         Column {
-            Text(if (ok) okText else failText, fontSize = 14.sp)
+            Text(if (ok) okText else failText, style = MaterialTheme.typography.bodyMedium)
             if (!ok && !detail.isNullOrEmpty()) {
                 Text(
                     detail,

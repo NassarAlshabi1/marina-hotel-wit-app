@@ -13,6 +13,7 @@ import com.marina.marina.domain.model.AppUserException
 import com.marina.marina.domain.model.AppUserGuards
 import com.marina.marina.domain.model.AppUserTypes
 import com.marina.marina.domain.model.PermissionCatalog
+import com.marina.marina.domain.model.PermissionGrantGuard
 import com.marina.marina.domain.repository.AppUsersRepository
 import com.marina.marina.domain.repository.LocalAppUserAuth
 import com.marina.marina.domain.util.HotelTimeEngine
@@ -142,6 +143,7 @@ class AppUsersRepositoryImpl @Inject constructor(
     ): AppUserAccount = databaseTransaction {
         val rows = dao.getAllOnce()
         val current = findTarget(rows, localUuid)
+        PermissionGrantGuard.requireNoOrphans(permissions)
         val cleaned = PermissionCatalog.sanitize(permissions)
         AppUserGuards.validatePermissionsSave(
             current.toAccount(), cleaned, rows.map { it.toAccount() }, currentUsername
@@ -257,9 +259,13 @@ class AppUsersRepositoryImpl @Inject constructor(
      * المُنقّاة بلا `all` حتى لا يتناقض النوع مع الصلاحيات (المصفوفة
      * لا تعرض `all` أصلاً؛ الترقية لمدير تكون بالنوع).
      */
-    private fun storedPermissions(userType: String, permissions: Set<String>): Set<String> =
-        if (userType == AppUserTypes.ADMIN) PermissionCatalog.moduleKeys.toSet()
+    private fun storedPermissions(userType: String, permissions: Set<String>): Set<String> {
+        // مفتاح يتيم محذوف من الكتالوج يفشل صراحة قبل الحفظ/النشر،
+        // لا يُسقط صامتًا في sanitize فيبقى أثره مجهولًا.
+        PermissionGrantGuard.requireNoOrphans(permissions)
+        return if (userType == AppUserTypes.ADMIN) PermissionCatalog.moduleKeys.toSet()
         else PermissionCatalog.sanitize(permissions) - "all"
+    }
 
     /** ختم مزامنة موحّد: طوابع بالثواني + version+1 (عقد بقية المستودعات). */
     private fun AppUserEntity.stamped(now: Long = SyncEpochs.nowSeconds()): AppUserEntity = copy(

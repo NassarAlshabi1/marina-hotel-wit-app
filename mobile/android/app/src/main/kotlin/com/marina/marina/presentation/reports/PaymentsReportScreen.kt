@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.reports
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
@@ -74,18 +76,18 @@ fun PaymentsReportScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("الغرفة:", fontSize = 12.sp, color = AppColors.TextSecondary)
+                        Text("الغرفة:", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             FilterChip(
                                 selected = state.selectedRoom == null,
                                 onClick = { viewModel.setRoom(null) },
-                                label = { Text("الكل", fontSize = 12.sp) }
+                                label = { Text("الكل", style = MaterialTheme.typography.bodySmall) }
                             )
                             state.rooms.forEach { room ->
                                 FilterChip(
                                     selected = state.selectedRoom == room,
                                     onClick = { viewModel.setRoom(room) },
-                                    label = { Text(room, fontSize = 12.sp) }
+                                    label = { Text(room, style = MaterialTheme.typography.bodySmall) }
                                 )
                             }
                         }
@@ -142,7 +144,7 @@ fun PaymentsReportScreen(
                                 )
                                 Text(
                                     "${CurrencyFormatter.formatAmount(state.unattributedTotal)} ريال",
-                                    fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
                                     color = AppColors.WarningColor
                                 )
                             }
@@ -185,7 +187,7 @@ private fun PaymentReportCard(row: PaymentReportRow) {
                             .substringAfter(" ", "")
                         if (time.isNotEmpty()) "$dayKey $time" else dayKey
                     },
-                    fontSize = 11.sp, color = AppColors.TextSecondary, fontWeight = FontWeight.SemiBold
+                    style = MaterialTheme.typography.labelSmall, color = AppColors.TextSecondary, fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     "${CurrencyFormatter.formatAmount(payment.amount)} ريال",

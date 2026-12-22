@@ -75,7 +75,7 @@ import com.marina.marina.domain.model.PermissionCatalog
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
-import com.marina.marina.ui.components.MarinaSnackbarHost as SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.ui.components.MarinaSnackbarType
 import com.marina.marina.ui.components.MarinaSnackbarVisuals
 import com.marina.marina.ui.components.MarinaStatusChip
@@ -139,7 +139,7 @@ fun SettingsUsersScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = {
@@ -172,7 +172,7 @@ fun SettingsUsersScreen(
                         ) {
                             Text(
                                 "صلاحيات المستخدمين",
-                                fontSize = 14.sp,
+                                style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.weight(1f)
                             )
@@ -209,7 +209,7 @@ fun SettingsUsersScreen(
                                     FilterChip(
                                         selected = statusFilter == value,
                                         onClick = { statusFilter = value },
-                                        label = { Text(label, fontSize = 12.sp) }
+                                        label = { Text(label, style = MaterialTheme.typography.bodySmall) }
                                     )
                                 }
                             }
@@ -348,7 +348,7 @@ private fun CurrentUserCard(state: SettingsUsersViewModel.UiState) {
             Column {
                 Text(
                     state.currentUser?.name ?: "غير معروف",
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
@@ -408,7 +408,7 @@ private fun UserAccountCard(
                 Icon(Icons.Default.Person, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(account.displayName, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(account.displayName, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                     Text(
                         "@${account.username}",
                         fontSize = 11.sp,
@@ -440,7 +440,7 @@ private fun UserAccountCard(
                 PermissionCatalog.summaryLine(
                     if (isAdminUser) setOf("all") else account.permissions
                 ),
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 color = AppColors.TextSecondary
             )
             account.lastLogin?.let { lastLogin ->
@@ -456,7 +456,7 @@ private fun UserAccountCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                     Spacer(Modifier.width(8.dp))
-                    Text("جارٍ الحفظ…", fontSize = 12.sp, color = AppColors.TextSecondary)
+                    Text("جارٍ الحفظ…", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
                 }
                 Spacer(Modifier.height(8.dp))
             }
@@ -642,7 +642,7 @@ private fun EditUserDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text("المعلومات الأساسية", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("المعلومات الأساسية", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = fullName, onValueChange = { fullName = it },
                     label = { Text("الاسم الكامل") }, singleLine = true,
@@ -667,7 +667,7 @@ private fun EditUserDialog(
                     }
                 )
 
-                Text("تغيير كلمة المرور (اختياري)", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text("تغيير كلمة المرور (اختياري)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                 OutlinedTextField(
                     value = password, onValueChange = { password = it },
                     label = { Text("كلمة المرور الجديدة") }, singleLine = true,
@@ -684,7 +684,7 @@ private fun EditUserDialog(
                 )
 
                 if (userType != AppUserTypes.ADMIN) {
-                    Text("الصلاحيات", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("الصلاحيات", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
                     PermissionMatrixEditor(
                         selected = selectedPerms,
                         onToggle = { key, value ->
@@ -716,7 +716,7 @@ private fun EditUserDialog(
                         Text(
                             "سيتم قطع الجلسة على الأجهزة الأخرى عند حفظ كلمة المرور",
                             color = MarinaTone.Warning.onContainer,
-                            fontSize = 12.sp
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                 }

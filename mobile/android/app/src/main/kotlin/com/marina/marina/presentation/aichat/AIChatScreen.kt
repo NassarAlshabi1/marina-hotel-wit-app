@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.aichat
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -126,7 +128,7 @@ fun AIChatScreen(
                             contentColor = Color.White,
                             modifier = Modifier.size(44.dp)
                         ) {
-                            Text("➤", fontSize = 16.sp)
+                            Text("➤", style = MaterialTheme.typography.bodyLarge)
                         }
                     }
                 }

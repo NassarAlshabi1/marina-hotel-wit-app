@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.reports
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
@@ -74,18 +76,18 @@ fun ExpensesReportScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("النوع:", fontSize = 12.sp, color = AppColors.TextSecondary)
+                        Text("النوع:", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
                         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             FilterChip(
                                 selected = state.selectedType == null,
                                 onClick = { viewModel.setType(null) },
-                                label = { Text("الكل", fontSize = 12.sp) }
+                                label = { Text("الكل", style = MaterialTheme.typography.bodySmall) }
                             )
                             state.availableTypes.forEach { type ->
                                 FilterChip(
                                     selected = state.selectedType == type,
                                     onClick = { viewModel.setType(type) },
-                                    label = { Text(type, fontSize = 12.sp) }
+                                    label = { Text(type, style = MaterialTheme.typography.bodySmall) }
                                 )
                             }
                         }
@@ -190,7 +192,7 @@ private fun ExpenseGroupCard(group: ExpenseTypeGroup) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(icon, fontSize = 16.sp)
+                    Text(icon, style = MaterialTheme.typography.bodyLarge)
                     Text(group.type, fontWeight = FontWeight.Bold, color = color, fontSize = 13.sp)
                     Text(
                         "${group.rows.size}", fontSize = 11.sp, color = AppColors.PrimaryColor,
@@ -199,7 +201,7 @@ private fun ExpenseGroupCard(group: ExpenseTypeGroup) {
                 }
                 Text(
                     CurrencyFormatter.formatAmount(group.subtotal),
-                    fontWeight = FontWeight.Bold, color = color, fontSize = 14.sp
+                    fontWeight = FontWeight.Bold, color = color, style = MaterialTheme.typography.bodyMedium
                 )
             }
             HorizontalDivider(color = AppColors.DividerColor.copy(alpha = 0.5f))

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark window container before Compose mounts: light system-bar icons
+         on the dark canvas (values/themes.xml requests dark icons). -->
+    <style name="Theme.MarinaHotel" parent="android:Theme.Material.NoActionBar">
+        <item name="android:statusBarColor">@color/marina_canvas</item>
+        <item name="android:navigationBarColor">@color/marina_navigation_legacy</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+
+    <style name="Theme.MarinaHotel.NoActionBar" parent="Theme.MarinaHotel">
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+    </style>
+</resources>

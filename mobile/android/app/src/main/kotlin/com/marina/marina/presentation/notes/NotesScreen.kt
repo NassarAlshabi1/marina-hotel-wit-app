@@ -1,11 +1,14 @@
 package com.marina.marina.presentation.notes
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -58,7 +61,7 @@ fun NotesScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("ملاحظات الورديات", style = AppTypography.titleLarge) },
@@ -75,7 +78,7 @@ fun NotesScreen(
                     containerColor = AppColors.PrimaryActionColor,
                     contentColor = Color.White
                 ) {
-                    Text("+", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("+", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
             }
         ) { padding ->
@@ -267,7 +270,7 @@ private fun NoteDialog(
                 Text("الأولوية", style = AppTypography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("low" to "منخفضة", "medium" to "متوسطة", "high" to "عالية").forEach { (key, label) ->
-                        FilterChip(selected = priority == key, onClick = { priority = key }, label = { Text(label, fontSize = 12.sp) })
+                        FilterChip(selected = priority == key, onClick = { priority = key }, label = { Text(label, style = MaterialTheme.typography.bodySmall) })
                     }
                 }
             }

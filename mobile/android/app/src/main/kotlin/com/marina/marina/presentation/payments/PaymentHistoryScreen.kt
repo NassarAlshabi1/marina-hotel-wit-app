@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.payments
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -92,19 +94,19 @@ fun PaymentHistoryScreen(
                     ) {
                         state.selectedRevenueType?.let {
                             FilterChip(selected = true, onClick = { viewModel.setRevenueType(null) },
-                                label = { Text("النوع: ${revenueLabel(it)}", fontSize = 12.sp) })
+                                label = { Text("النوع: ${revenueLabel(it)}", style = MaterialTheme.typography.bodySmall) })
                         }
                         state.selectedPaymentMethod?.let {
                             FilterChip(selected = true, onClick = { viewModel.setMethod(null) },
-                                label = { Text("الطريقة: $it", fontSize = 12.sp) })
+                                label = { Text("الطريقة: $it", style = MaterialTheme.typography.bodySmall) })
                         }
                         state.fromDate?.let {
                             FilterChip(selected = true, onClick = { viewModel.setDateRange(null, state.toDate) },
-                                label = { Text("من: ${HotelTimeEngine.formatDisplayDateOnly(it)}", fontSize = 12.sp) })
+                                label = { Text("من: ${HotelTimeEngine.formatDisplayDateOnly(it)}", style = MaterialTheme.typography.bodySmall) })
                         }
                         state.toDate?.let {
                             FilterChip(selected = true, onClick = { viewModel.setDateRange(state.fromDate, null) },
-                                label = { Text("إلى: ${HotelTimeEngine.formatDisplayDateOnly(it)}", fontSize = 12.sp) })
+                                label = { Text("إلى: ${HotelTimeEngine.formatDisplayDateOnly(it)}", style = MaterialTheme.typography.bodySmall) })
                         }
                     }
                 }
@@ -114,7 +116,7 @@ fun PaymentHistoryScreen(
                         text,
                         color = if (state.error != null) AppColors.DangerColor
                             else AppColors.SuccessColor,
-                        fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
                     )
                 }
@@ -149,7 +151,7 @@ fun PaymentHistoryScreen(
                                         Text("إجمالي المدفوعات", color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp)
                                         Text(
                                             "${CurrencyFormatter.formatAmount(state.totalAmount)} ريال",
-                                            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp
+                                            color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge
                                         )
                                     }
                                     Text(
@@ -157,7 +159,7 @@ fun PaymentHistoryScreen(
                                             if (state.pendingCount > 0)
                                                 " • معلّقة بلا احتساب: ${state.pendingCount}"
                                             else "",
-                                        color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp,
+                                        color = Color.White.copy(alpha = 0.85f), style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.align(Alignment.CenterVertically)
                                     )
                                 }
@@ -227,7 +229,7 @@ fun PaymentHistoryScreen(
                                         detailsPayment = null
                                     },
                                     modifier = Modifier.weight(1f)
-                                ) { Text("تأكيد كمدفوعة", fontSize = 12.sp) }
+                                ) { Text("تأكيد كمدفوعة", style = MaterialTheme.typography.bodySmall) }
                                 OutlinedButton(
                                     onClick = {
                                         pendingResolution = payment to false
@@ -236,7 +238,7 @@ fun PaymentHistoryScreen(
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Text(
-                                        "إلغاء الدفعة", fontSize = 12.sp,
+                                        "إلغاء الدفعة", style = MaterialTheme.typography.bodySmall,
                                         color = AppColors.DangerColor
                                     )
                                 }
@@ -258,7 +260,7 @@ fun PaymentHistoryScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                "إلغاء الدفعة", fontSize = 12.sp,
+                                "إلغاء الدفعة", style = MaterialTheme.typography.bodySmall,
                                 color = AppColors.DangerColor
                             )
                         }
@@ -391,7 +393,7 @@ private fun HistoryPaymentRow(payment: Payment, onTap: () -> Unit) {
                 } else if (payment.isPendingBalance) {
                     Text(
                         "معلّقة — مستبعدة من الاحتساب حتى تُحسم يدوياً",
-                        fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
                         color = AppColors.WarningColor
                     )
                 }

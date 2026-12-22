@@ -49,6 +49,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
@@ -76,12 +77,11 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.GuestInfo
 import com.marina.marina.presentation.common.AppSnackbar
-import com.marina.marina.presentation.common.AppSnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.presentation.common.AppBarSyncIconButton
 import com.marina.marina.presentation.common.AppBarSyncViewModel
-import com.marina.marina.presentation.common.SnackColors
-import com.marina.marina.presentation.common.showAppSnackbar
 import com.marina.marina.ui.theme.AppColors
+import com.marina.marina.presentation.common.showAppSnackbar
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.util.PdfExporter
@@ -214,7 +214,7 @@ fun InformationScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { AppSnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("سجل المعلومية", style = AppTypography.titleLarge) },
@@ -492,8 +492,9 @@ private fun InformationTable(
         InfoColumn("الملاحظات", 216.dp),
         InfoColumn("تاريخ الدخول", 140.dp)
     )
-    val headerBg = Color(0xFF1565C0)
-    val borderColor = Color(0xFFBDBDBD)
+    val headerBg = MaterialTheme.colorScheme.primaryContainer
+    val headerFg = MaterialTheme.colorScheme.onPrimaryContainer
+    val borderColor = MaterialTheme.colorScheme.outlineVariant
 
     MarinaCard(modifier = Modifier.fillMaxWidth(), variant = MarinaCardVariant.Section) {
         Row(modifier = Modifier.horizontalScroll(rememberScrollState())) {
@@ -509,7 +510,7 @@ private fun InformationTable(
                         ) {
                             Text(
                                 column.title,
-                                color = Color.White,
+                                color = headerFg,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 textAlign = TextAlign.Center
@@ -585,7 +586,7 @@ private fun InformationTable(
                                     }
                                     Text(
                                         value,
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         fontWeight = FontWeight.Bold,
                                         color = AppColors.TextPrimary,
                                         textAlign = TextAlign.Center

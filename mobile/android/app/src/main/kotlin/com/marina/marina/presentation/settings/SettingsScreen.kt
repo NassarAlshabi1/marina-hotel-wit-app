@@ -49,7 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import com.marina.marina.presentation.common.rememberCurrentUser
-import com.marina.marina.ui.components.MarinaSnackbarHost as SnackbarHost
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.ui.components.MarinaSnackbarVisuals
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -79,6 +79,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.a.a.BuildConfig
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.theme.AppColors
+import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaSectionHeader
@@ -212,7 +213,7 @@ fun SettingsScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("الإعدادات", style = MaterialTheme.typography.titleLarge) },
@@ -395,8 +396,8 @@ fun SettingsScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("الإصدار: ${BuildConfig.VERSION_NAME}", fontSize = 13.sp)
                     Text("تطبيق شامل لإدارة العمليات الفندقية", fontSize = 13.sp)
-                    Text("تصميم Eng: Nassar Alshabi", fontSize = 12.sp, lineHeight = 16.sp, color = AppColors.TextSecondary)
-                    Text("Phone: +967 734587456", fontSize = 12.sp, lineHeight = 16.sp, color = AppColors.TextSecondary)
+                    Text("تصميم Eng: Nassar Alshabi", style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp, color = AppColors.TextSecondary)
+                    Text("Phone: +967 734587456", style = MaterialTheme.typography.bodySmall, lineHeight = 16.sp, color = AppColors.TextSecondary)
                     Text("© 2026 Marina Hotel", fontSize = 11.sp, color = AppColors.TextSecondary)
                 }
             },
@@ -426,13 +427,13 @@ private object DartColors {
         @Composable get() = MaterialTheme.colorScheme.tertiary
     val purple: Color
         @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
-            Color(0xFF71617E) // MarinaPalette.Violet, 5.66:1 on white
+            MarinaPalette.Violet // 5.66:1 on white
         } else Color(0xFFD0BCFF) // 10.63:1 on the dark surface
     val indigo: Color
         @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
     val brown: Color
         @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
-            Color(0xFF705B43) // MarinaPalette.Walnut, 6.43:1 on white
+            MarinaPalette.Walnut // 6.43:1 on white
         } else Color(0xFFD8BFA3) // 10.27:1 on the dark surface
     val teal: Color
         @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {

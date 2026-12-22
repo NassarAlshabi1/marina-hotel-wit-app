@@ -1,11 +1,14 @@
 package com.marina.marina.presentation.payments
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -61,7 +64,7 @@ fun BookingCheckoutScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("دفع الحجز", style = AppTypography.titleLarge) },
@@ -251,7 +254,7 @@ fun BookingCheckoutScreen(
                         item {
                             Text(
                                 "لا يمكن إتمام الحجز قبل سداد المبلغ المتبقي",
-                                color = AppColors.DangerColor, fontSize = 12.sp
+                                color = AppColors.DangerColor, style = MaterialTheme.typography.bodySmall
                             )
                         }
                     }
@@ -352,7 +355,7 @@ private fun CheckoutAddPaymentDialog(
                         FilterChip(
                             selected = method == key,
                             onClick = { method = key },
-                            label = { Text(label, fontSize = 12.sp) }
+                            label = { Text(label, style = MaterialTheme.typography.bodySmall) }
                         )
                     }
                 }
@@ -362,7 +365,7 @@ private fun CheckoutAddPaymentDialog(
                         FilterChip(
                             selected = revenueType == key,
                             onClick = { revenueType = key },
-                            label = { Text(label, fontSize = 12.sp) }
+                            label = { Text(label, style = MaterialTheme.typography.bodySmall) }
                         )
                     }
                 }
@@ -371,7 +374,7 @@ private fun CheckoutAddPaymentDialog(
                         FilterChip(
                             selected = revenueType == key,
                             onClick = { revenueType = key },
-                            label = { Text(label, fontSize = 12.sp) }
+                            label = { Text(label, style = MaterialTheme.typography.bodySmall) }
                         )
                     }
                 }

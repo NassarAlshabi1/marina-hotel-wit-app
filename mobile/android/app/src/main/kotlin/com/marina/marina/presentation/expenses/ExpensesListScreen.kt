@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.expenses
 
+import androidx.compose.material3.MaterialTheme
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
@@ -7,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -83,7 +86,7 @@ fun ExpensesListScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
-            snackbarHost = { SnackbarHost(snackbarHostState) },
+            snackbarHost = { MarinaSnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("المصروفات", style = AppTypography.titleLarge) },
@@ -101,7 +104,7 @@ fun ExpensesListScreen(
                     containerColor = if (state.canCreate) AppColors.PrimaryActionColor else AppColors.TextSecondary,
                     contentColor = Color.White
                 ) {
-                    Text("+", fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                    Text("+", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
             }
         ) { padding ->
@@ -269,7 +272,7 @@ private fun ExpenseTypeFilterRow(
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 10.dp)) {
-            Text("النوع:", fontSize = 12.sp, color = AppColors.TextSecondary)
+            Text("النوع:", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
             ExposedDropdownMenuBox(
                 expanded = expanded,
                 onExpandedChange = { expanded = it },
@@ -287,7 +290,7 @@ private fun ExpenseTypeFilterRow(
                 )
                 ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     DropdownMenuItem(
-                        text = { Text("كل الأنواع", fontSize = 12.sp, color = AppColors.TextSecondary) },
+                        text = { Text("كل الأنواع", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary) },
                         onClick = {
                             onSelect(null)
                             expanded = false
@@ -295,7 +298,7 @@ private fun ExpenseTypeFilterRow(
                     )
                     options.forEach { type ->
                         DropdownMenuItem(
-                            text = { Text(type, fontSize = 12.sp) },
+                            text = { Text(type, style = MaterialTheme.typography.bodySmall) },
                             onClick = {
                                 onSelect(type)
                                 expanded = false
@@ -306,7 +309,7 @@ private fun ExpenseTypeFilterRow(
             }
             if (selected != null) {
                 TextButton(onClick = { onSelect(null) }) {
-                    Text("✕", fontSize = 12.sp, color = AppColors.DangerColor)
+                    Text("✕", style = MaterialTheme.typography.bodySmall, color = AppColors.DangerColor)
                 }
             }
         }
@@ -390,19 +393,19 @@ private fun DateRangeFilterRow(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         ) {
-            Text("📅", fontSize = 12.sp)
+            Text("📅", style = MaterialTheme.typography.bodySmall)
             AssistChip(
                 onClick = { pick(isFrom = true) },
-                label = { Text("من $fromDisplay", fontSize = 12.sp, color = AppColors.InfoColor) }
+                label = { Text("من $fromDisplay", style = MaterialTheme.typography.bodySmall, color = AppColors.InfoColor) }
             )
             AssistChip(
                 onClick = { pick(isFrom = false) },
-                label = { Text("إلى $toDisplay", fontSize = 12.sp, color = AppColors.InfoColor) }
+                label = { Text("إلى $toDisplay", style = MaterialTheme.typography.bodySmall, color = AppColors.InfoColor) }
             )
             Spacer(modifier = Modifier.weight(1f))
             if (filterActive) {
                 TextButton(onClick = onClear) {
-                    Text("✕", fontSize = 12.sp, color = AppColors.DangerColor)
+                    Text("✕", style = MaterialTheme.typography.bodySmall, color = AppColors.DangerColor)
                 }
             }
         }
