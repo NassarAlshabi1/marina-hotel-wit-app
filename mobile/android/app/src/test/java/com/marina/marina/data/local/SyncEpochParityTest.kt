@@ -194,10 +194,11 @@ class SyncEpochParityTest {
         assertEquals(1, pendingOps.size)
         assertTrue(pendingOps.all { it.entity == "rooms" })
         assertEquals(1, pendingOps.count { it.op == "delete" })
-        // الحذف الناعم يجب أن يُرفع بحمولة تحمل عمود القبورة.
-        // الحمولة المحفوظة تستعمل اسم حقل المجال (camelCase) — التحويل إلى
-        // snake_case يحدث عند الرفع (`PushWireContract.normalizeForWire`).
-        val deletedOps = pendingOps.filter { it.payload.lowercase().contains("deletedat") }
+        // الحذف الناعم يجب أن يُرفع بحمولة تحمل عمود القبورة بقيمة غير فارغة.
+        // الحمولة الآن كيان محفوظ كامل بأسماء snake_case (`deleted_at`).
+        val deletedOps = pendingOps.filter {
+            Regex("\"deleted_at\"\\s*:\\s*\\d+").containsMatchIn(it.payload)
+        }
         assertEquals(
             "payloads=" + pendingOps.map { it.payload }.toString(),
             1, deletedOps.size

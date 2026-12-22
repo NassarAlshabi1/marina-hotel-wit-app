@@ -1491,13 +1491,22 @@ class SyncIngestorRegistryTest {
         ))
     }
 
-    private suspend fun assertEditOutbox(entity: String, uuid: String, updates: Int) {
+    private suspend fun assertEditOutbox(
+        entity: String, uuid: String, updates: Int, totalsOps: Int = 0
+    ) {
         val operations = db.outboxDao().getPendingPrimary().first().filter { it.entity == entity && it.localUuid == uuid }
         // #17 coalescing: الإنشاء وكل التعديلات قبل أي إرسال تندمج في
         // صف insert واحد بالحمولة الأحدث — لا صف update لكل تعديل.
+        // الاستثناء الوحيد: عملية إجماليات تعديل السعر (علامة
+        // __upload_booking_totals) تبقى صفًا مستقلًا حتى لا تُطمس
+        // المحسوبة عند التجميع مع تحديث لاحق بلا علامة.
         assertTrue("expected $updates coalesced edits", updates > 0)
-        assertEquals(1, operations.size)
+        assertEquals(1 + totalsOps, operations.size)
         assertEquals(1, operations.count { it.op == "insert" })
+        assertEquals(
+            totalsOps,
+            operations.count { it.payload.contains("__upload_booking_totals") }
+        )
         assertEquals(operations.size, operations.map { it.idempotencyKey }.toSet().size)
     }
 
@@ -1694,7 +1703,8 @@ class SyncIngestorRegistryTest {
                 assertEquals(2000.0 - discount, report.state.value.totalDue, 0.0)
                 assertEquals(2000.0 - discount, report.state.value.totalRemaining, 0.0)
             }
-            assertEditOutbox("bookings", original.localUuid, 3)
+            // تغيّر الخصم الإداري يرفع إجماليات الحجز بعملية مستقلة واحدة.
+            assertEditOutbox("bookings", original.localUuid, 3, totalsOps = 1)
         } finally {
             store.clear()
             Dispatchers.resetMain()
