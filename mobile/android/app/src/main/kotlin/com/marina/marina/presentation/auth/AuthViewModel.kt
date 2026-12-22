@@ -25,7 +25,8 @@ class AuthViewModel @Inject constructor(
     private val logoutUseCase: LogoutUseCase,
     private val syncPreferences: SyncPreferences,
     // كسول: مراقبة حساب الجلسة تبدأ بعد دخول app_users فقط.
-    private val appUsersRepositoryProvider: Lazy<AppUsersRepository>
+    private val appUsersRepositoryProvider: Lazy<AppUsersRepository>,
+    private val userSessionManager: com.marina.marina.domain.session.UserSessionManager
 ) : ViewModel() {
 
     private val _authState = MutableStateFlow(AuthState(isAuthenticated = false, isRestoring = true))
@@ -59,6 +60,7 @@ class AuthViewModel @Inject constructor(
                 )) {
                     is AppUserSessionGuard.Decision.Keep -> {
                         if (decision.user != current) {
+                            userSessionManager.startSession(decision.user)
                             _authState.value = _authState.value.copy(currentUser = decision.user)
                         }
                     }

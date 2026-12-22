@@ -190,15 +190,14 @@ class BookingNightsRepositoryImpl @Inject constructor(
             )
             // نموذج المجال لا يحمل createdAt/updatedAt (لا مقابل لهما فيه) فتُختم
             // على الصف نفسه — نظير Companion Dart أعلاه.
-            val id = adjustmentsDao.insert(
-                prepared.toEntity().copy(
-                    createdAt = now,
-                    updatedAt = now,
-                    lastModified = now,
-                    lastModifiedEpoch = now
-                )
+            val entity = prepared.toEntity().copy(
+                createdAt = now,
+                updatedAt = now,
+                lastModified = now,
+                lastModifiedEpoch = now
             )
-            outboxRepository.enqueueObject("booking_price_adjustments", "insert", prepared.localUuid, prepared)
+            val id = adjustmentsDao.insert(entity)
+            outboxRepository.enqueueObject("booking_price_adjustments", "insert", entity.localUuid, entity)
             return@withTransaction id
 
         }

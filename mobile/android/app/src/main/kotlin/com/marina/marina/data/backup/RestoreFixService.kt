@@ -107,6 +107,7 @@ class RestoreFixService @Inject constructor(
         }
 
         val nowMillis = System.currentTimeMillis()
+        val nowSeconds = com.marina.marina.data.sync.SyncEpochs.nowSeconds()
         for (b in bookings) {
             currentCoroutineContext().ensureActive()
             // ── إعادة حساب الليالي بقاعدة 14:00 ──
@@ -128,8 +129,8 @@ class RestoreFixService @Inject constructor(
                 )
                 sq.execSQL(
                     "UPDATE bookings SET calculated_nights = ?, expected_nights = ?, " +
-                        "updated_at = ?, last_modified = ? WHERE id = ?",
-                    arrayOf(nights, nights, nowMillis, nowMillis, b.id)
+                        "updated_at = ?, last_modified = ?, last_modified_epoch = ? WHERE id = ?",
+                    arrayOf(nights, nights, nowSeconds, nowSeconds, nowSeconds, b.id)
                 )
                 bookingsFixed++
             }
@@ -145,7 +146,7 @@ class RestoreFixService @Inject constructor(
                 arrayOf(b.id, b.localUuid, b.localUuid)
             ).use { c -> if (c.moveToFirst()) totalPaid = CurrencyFormatter.truncate(c.getDouble(0)) }
 
-            val nightsTotal = queryNightsTotal(b.id)?.let { CurrencyFormatter.truncate(it) }
+            val nightsTotal = queryNightsTotal(b.id, b.localUuid)?.let { CurrencyFormatter.truncate(it) }
             val expectedTotal: Double? = if (nightsTotal != null) {
                 nightsTotal
             } else {
@@ -181,8 +182,8 @@ class RestoreFixService @Inject constructor(
         // ── تحديث حالات الغرف من الحجوزات النشطة (نظير _updateRoomStatusesFromBookings) ──
         val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMillis))
         val activeCondition = "SELECT room_number FROM bookings WHERE deleted_at IS NULL " +
-            "AND actual_checkout IS NULL AND checkin_date <= ? " +
-            "AND (checkout_date IS NULL OR checkout_date > ?) " +
+            "AND actual_checkout IS NULL AND substr(checkin_date, 1, 10) <= ? " +
+            "AND (checkout_date IS NULL OR checkout_date = '' OR substr(checkout_date, 1, 10) > ?) " +
             "AND status IN ('محجوزة','محجوز','نشط','active','confirmed','قيد الحجز','in_progress','مؤقت','provisional')"
         val updated = updateCount(
             "UPDATE rooms SET status = 'محجوزة' WHERE status NOT IN ('صيانة','maintenance','under_maintenance','under maintenance') " +
@@ -237,11 +238,12 @@ class RestoreFixService @Inject constructor(
     private fun isActiveBooking(status: String): Boolean =
         com.marina.marina.domain.util.StatusUtils.isBookingActive(status)
 
-    private fun queryNightsTotal(bookingId: Long): Double? {
+    private fun queryNightsTotal(bookingId: Long, bookingUuid: String): Double? {
         db.openHelper.writableDatabase.query(
-            "SELECT COALESCE(SUM(nightly_rate), 0) FROM booking_nights " +
-                "WHERE deleted_at IS NULL AND booking_local_id = ?",
-            arrayOf(bookingId)
+            "SELECT COALESCE(SUM(CASE WHEN final_rate > 0 THEN final_rate ELSE nightly_rate END), 0) " +
+                "FROM booking_nights WHERE deleted_at IS NULL " +
+                "AND (booking_local_id = ? OR (? <> '' AND booking_uuid_cache = ?))",
+            arrayOf(bookingId, bookingUuid, bookingUuid)
         ).use { c ->
             if (c.moveToFirst()) {
                 val v = c.getDouble(0)

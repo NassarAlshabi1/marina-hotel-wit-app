@@ -353,6 +353,16 @@ class GuestsViewModel @Inject constructor(
             debtsRepository.softDelete(debt.id)
         }
 
+        if (bookingUuid != null) {
+            val activeAdjustments = nightsRepository.getActiveAdjustments(bookingUuid)
+            val cancelledBy = sessionManager.currentUser.value?.name
+            for (adj in activeAdjustments) {
+                if (adj.localUuid.isNotBlank()) {
+                    nightsRepository.deactivateAdjustmentByUuid(adj.localUuid, cancelledBy)
+                }
+            }
+        }
+
         bookingsRepository.softDelete(booking.id)
     }
 
@@ -368,12 +378,14 @@ class GuestsViewModel @Inject constructor(
             _state.value = _state.value.copy(isBusy = true)
             try {
                 var hasChanges = false
-                for (booking in guest.bookings) {
-                    val newDate = newDates[booking.id] ?: continue
-                    if (!checkinChanged(newDate, booking.checkinDate)) continue
-                    val current = bookingsRepository.getById(booking.id) ?: continue
-                    bookingsRepository.update(current.copy(checkinDate = newDate))
-                    hasChanges = true
+                db.withTransaction {
+                    for (booking in guest.bookings) {
+                        val newDate = newDates[booking.id] ?: continue
+                        if (!checkinChanged(newDate, booking.checkinDate)) continue
+                        val current = bookingsRepository.getById(booking.id) ?: continue
+                        bookingsRepository.update(current.copy(checkinDate = newDate))
+                        hasChanges = true
+                    }
                 }
                 if (hasChanges) {
                     pushToCloud()

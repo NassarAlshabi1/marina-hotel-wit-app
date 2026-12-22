@@ -66,7 +66,8 @@ class LocalBackupService @Inject constructor(
             "cash_transactions", "payments", "debts", "salary_cycles",
             "salary_payments", "price_adjustments", "booking_price_adjustments",
             "audit_logs", "payment_voids", "guest_infos", "salary_withdrawals",
-            "salary_carry_over_logs", "inventory_items", "inventory_transactions"
+            "salary_carry_over_logs", "inventory_items", "inventory_transactions",
+            "app_users", "custom_list_items"
         )
 
         /** مفاتيح نسخة كاملة: جداول البيانات + القائمة السوداء + حالة المزامنة. */

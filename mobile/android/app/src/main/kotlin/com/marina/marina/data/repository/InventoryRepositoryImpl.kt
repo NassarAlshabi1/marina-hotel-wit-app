@@ -49,16 +49,15 @@ class InventoryRepositoryImpl @Inject constructor(
             val now = SyncEpochs.nowSeconds()
             val existing = inventoryDao.getItemById(item.id)
             val prepared = item.copy(updatedAt = now)
-            inventoryDao.updateItem(
-                prepared.toEntity().copy(
-                    localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
-                    createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
-                    lastModified = now,
-                    lastModifiedEpoch = now,
-                    version = (existing?.version ?: prepared.version) + 1
-                )
+            val updatedEntity = prepared.toEntity().copy(
+                localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
+                createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
+                lastModified = now,
+                lastModifiedEpoch = now,
+                version = (existing?.version ?: prepared.version) + 1
             )
-            outboxRepository.enqueueObject("inventory_items", "update", prepared.localUuid, prepared, baseObject = existing)
+            inventoryDao.updateItem(updatedEntity)
+            outboxRepository.enqueueObject("inventory_items", "update", updatedEntity.localUuid, updatedEntity, baseObject = existing)
 
         }
     }
@@ -115,7 +114,7 @@ class InventoryRepositoryImpl @Inject constructor(
 
                     val updatedItem = inventoryDao.getItemById(itemId)
                         ?: throw IllegalStateException("تعذر تحديث الصنف")
-                    outboxRepository.enqueueObject("inventory_items", "update", updatedItem.localUuid, updatedItem.toDomain())
+                    outboxRepository.enqueueObject("inventory_items", "update", updatedItem.localUuid, updatedItem, baseObject = item)
                     Result.success(updatedItem.toDomain())
         }
         } catch (e: Exception) {

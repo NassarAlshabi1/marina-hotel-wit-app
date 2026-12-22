@@ -60,17 +60,16 @@ class RoomsRepositoryImpl @Inject constructor(
             val now = SyncEpochs.nowSeconds()
             val existing = roomsDao.getById(room.id)
             val prepared = room.copy(updatedAt = now)
-            roomsDao.update(
-                prepared.toEntity().copy(
-                    // الهوية تبقى ثابتة حتى لو جاء النموذج بلا uuid (نفس عقد Dart).
-                    localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
-                    createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
-                    lastModified = now,
-                    lastModifiedEpoch = now,
-                    version = (existing?.version ?: prepared.version) + 1
-                )
+            val updatedEntity = prepared.toEntity().copy(
+                // الهوية تبقى ثابتة حتى لو جاء النموذج بلا uuid (نفس عقد Dart).
+                localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
+                createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
+                lastModified = now,
+                lastModifiedEpoch = now,
+                version = (existing?.version ?: prepared.version) + 1
             )
-            outboxRepository.enqueueObject("rooms", "update", prepared.localUuid, prepared, baseObject = existing)
+            roomsDao.update(updatedEntity)
+            outboxRepository.enqueueObject("rooms", "update", updatedEntity.localUuid, updatedEntity, baseObject = existing)
 
         }
     }

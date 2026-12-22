@@ -58,11 +58,14 @@ class BookingPriceAdjustmentService @Inject constructor(
         // نافذة منع التكرار — ضغطة مكررة/استدعاء متزامن يُعامَل كطلب واحد
         // ويعيد السجل الموجود دون تسجيل مكرر (Dart l.238-249).
         active.firstOrNull { adj ->
+            val appliedMillis = adj.appliedAt?.let {
+                if (it in 1L..99_999_999_999L) it * 1_000L else it
+            } ?: 0L
             adj.adjustmentType == ADJUSTMENT_TYPE_SURCHARGE &&
                 adj.adjustmentMode == ADJUSTMENT_MODE_PER_NIGHT &&
                 adj.amount == amount.toDouble() &&
                 adj.reason == NEGOTIATED_RATE_REASON &&
-                (adj.appliedAt ?: 0L) >= now - NEGOTIATION_DEDUPE_WINDOW_MS
+                appliedMillis >= now - NEGOTIATION_DEDUPE_WINDOW_MS
         }?.let { return it }
 
         // سقف السعر الكلّي: الزيادات النشطة + المُدخلة ≤ 5000 فوق السعر

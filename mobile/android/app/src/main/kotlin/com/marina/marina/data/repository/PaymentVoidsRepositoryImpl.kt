@@ -41,15 +41,14 @@ class PaymentVoidsRepositoryImpl @Inject constructor(
         return db.withTransaction {
             // نموذج المجال لا يحمل حقول المزامنة (created/updated/last_modified)
             // فتُختم على الصف نفسه — نظير Companion Dart أعلاه.
-            val id = dao.insert(
-                prepared.toEntity().copy(
-                    createdAt = now,
-                    updatedAt = now,
-                    lastModified = now,
-                    lastModifiedEpoch = now
-                )
+            val entity = prepared.toEntity().copy(
+                createdAt = now,
+                updatedAt = now,
+                lastModified = now,
+                lastModifiedEpoch = now
             )
-            outboxRepository.enqueueObject("payment_voids", "insert", prepared.localUuid, prepared)
+            val id = dao.insert(entity)
+            outboxRepository.enqueueObject("payment_voids", "insert", entity.localUuid, entity)
             id
         }
     }
