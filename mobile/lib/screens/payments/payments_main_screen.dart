@@ -9,17 +9,13 @@ import 'package:intl/intl.dart' hide TextDirection;
 
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
-import '../../models/payment_models.dart';
-import '../../providers/appwrite_providers.dart' hide ConnectionState;
 import '../../providers/repository_providers.dart';
 import '../../services/analytics_service.dart';
 import '../../services/crashlytics_service.dart';
 import '../../services/local_db.dart' as db;
 import '../../utils/currency_formatter.dart';
-import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/status_utils.dart';
-import '../../utils/time.dart';
 import 'booking_checkout_screen.dart';
 import 'payment_history_screen.dart';
 
@@ -35,10 +31,6 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
   @override
   String get screenId => 'payments_main';
   late TabController _tabController;
-  // ✅ ValueNotifier بدلاً من bool + setState — يمنع إعادة بناء الشاشة كاملة
-  // عند تغيير حالة الحفظ (يُعيد بناء الزر فقط)
-  final ValueNotifier<bool> _isSavingPayment = ValueNotifier<bool>(false);
-
   @override
   void initState() {
     super.initState();
@@ -58,7 +50,6 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
   @override
   void dispose() {
     _tabController.dispose();
-    _isSavingPayment.dispose();
     super.dispose();
   }
 
@@ -67,12 +58,6 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
     return wrapWithSyncOnExit(
       child: AppScaffold(
         title: 'إدارة المدفوعات',
-        fab: FloatingActionButton.extended(
-          onPressed: _isSavingPayment.value ? null : _showNewPaymentDialog,
-          icon: const Icon(Icons.add_card),
-          label: const Text('دفعة جديدة'),
-          backgroundColor: Colors.green,
-        ),
         body: Column(
           children: [
             TabBar(
@@ -635,244 +620,6 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
         return Icons.receipt_long;
       default:
         return Icons.payment;
-    }
-  }
-
-  // ─── إضافة دفعة جديدة تراكمية ───
-
-  Future<void> _showNewPaymentDialog() async {
-    final amountController = TextEditingController();
-    final notesController = TextEditingController();
-    final referenceController = TextEditingController();
-    PaymentMethod selectedMethod = PaymentMethod.cash;
-
-    try {
-      await showDialog<void>(
-        context: context,
-        builder: (ctx) => StatefulBuilder(
-          builder: (context, setDialogState) => Directionality(
-            textDirection: TextDirection.rtl,
-            child: AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(Icons.add_card, color: Colors.green),
-                  SizedBox(width: 8),
-                  Text('دفعة جديدة تراكمية'),
-                ],
-              ),
-              content: SizedBox(
-                width: double.maxFinite,
-                child: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // اختيار طريقة الدفع
-                      const Text(
-                        'طريقة الدفع',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: PaymentMethod.values.map((method) {
-                          final isSelected = selectedMethod == method;
-                          return ChoiceChip(
-                            avatar: Icon(
-                              method.icon,
-                              size: 16,
-                              color: isSelected ? Colors.white : method.color,
-                            ),
-                            label: Text(
-                              method.displayName,
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: isSelected ? Colors.white : method.color,
-                                fontWeight: isSelected
-                                    ? FontWeight.bold
-                                    : FontWeight.normal,
-                              ),
-                            ),
-                            selected: isSelected,
-                            selectedColor: method.color,
-                            onSelected: (_) {
-                              setDialogState(() {
-                                selectedMethod = method;
-                              });
-                            },
-                          );
-                        }).toList(),
-                      ),
-                      const SizedBox(height: 16),
-
-                      // حقل المبلغ
-                      TextField(
-                        controller: amountController,
-                        decoration: const InputDecoration(
-                          labelText: 'المبلغ *',
-                          prefixText: 'ر.ي ',
-                          border: OutlineInputBorder(),
-                        ),
-                        keyboardType: TextInputType.number,
-                        inputFormatters: const [englishIntegerInputFormatter],
-                      ),
-                      const SizedBox(height: 12),
-
-                      // رقم المرجع (للتحويل والشيك)
-                      if (selectedMethod == PaymentMethod.transfer ||
-                          selectedMethod == PaymentMethod.check) ...[
-                        TextField(
-                          controller: referenceController,
-                          decoration: const InputDecoration(
-                            labelText: 'رقم المرجع / الشيك',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
-
-                      // ملاحظات
-                      TextField(
-                        controller: notesController,
-                        decoration: const InputDecoration(
-                          labelText: 'ملاحظات (اختياري)',
-                          border: OutlineInputBorder(),
-                        ),
-                        maxLines: 2,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(ctx),
-                  child: const Text('إلغاء'),
-                ),
-                ElevatedButton(
-                  onPressed: _isSavingPayment.value
-                      ? null
-                      : () => _saveStandalonePayment(
-                          ctx,
-                          amountController.text,
-                          notesController.text,
-                          referenceController.text,
-                          selectedMethod,
-                        ),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: Colors.green,
-                  ),
-                  child: ValueListenableBuilder<bool>(
-                    valueListenable: _isSavingPayment,
-                    builder: (context, isSaving, _) => isSaving
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        : const Text('تسجيل الدفعة'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
-    } finally {
-      amountController.dispose();
-      notesController.dispose();
-      referenceController.dispose();
-    }
-  }
-
-  Future<void> _saveStandalonePayment(
-    BuildContext dialogContext,
-    String amountText,
-    String notes,
-    String reference,
-    PaymentMethod method,
-  ) async {
-    final parsedAmount = CurrencyFormatter.parseAmount(amountText);
-    if (parsedAmount == null || parsedAmount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يرجى إدخال مبلغ صحيح'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    _isSavingPayment.value = true;
-
-    try {
-      final paymentsRepo = ref.read(paymentsRepoProvider);
-
-      String dbMethod;
-      switch (method) {
-        case PaymentMethod.cash:
-          dbMethod = 'نقدي';
-        case PaymentMethod.card:
-          dbMethod = 'بطاقة';
-        case PaymentMethod.transfer:
-          dbMethod = 'تحويل';
-        case PaymentMethod.check:
-          dbMethod = 'شيك';
-        case PaymentMethod.installment:
-          dbMethod = 'تقسيط';
-      }
-
-      await paymentsRepo.create(
-        amount: parsedAmount,
-        paymentDate: Time.nowPaymentIso(),
-        notes: notes.trim().isEmpty ? null : notes.trim(),
-        paymentMethod: dbMethod,
-        revenueType: 'other',
-      );
-
-      unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
-
-      if (mounted && dialogContext.mounted) {
-        Navigator.pop(dialogContext);
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'تم تسجيل الدفعة ${CurrencyFormatter.formatAmount(parsedAmount)} بنجاح',
-            ),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
-    } catch (e, stack) {
-      await CrashlyticsService.instance.recordScreenError(
-        screen: 'PaymentsMainScreen',
-        action: 'saveStandalonePayment',
-        error: e,
-        stackTrace: stack,
-        extra: {'amount': amountText, 'method': method.name},
-      );
-      if (mounted && dialogContext.mounted) {
-        Navigator.pop(dialogContext);
-        if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل تسجيل الدفعة: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-    } finally {
-      if (mounted) {
-        _isSavingPayment.value = false;
-      }
     }
   }
 }
