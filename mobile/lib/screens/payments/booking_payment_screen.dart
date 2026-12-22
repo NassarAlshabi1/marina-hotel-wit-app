@@ -2989,8 +2989,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     required List<db.BookingNight> nights,
   }) async {
     if (!mounted) return;
-    if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ??
-        false)) {
+    if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('ليست لديك صلاحية تسجيل مغادرة — راجع مدير النظام'),
@@ -3135,8 +3134,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
   /// نافذة المغادرة المبكرة مع حساب المردود
   Future<void> _showEarlyCheckoutDialog(BookingPaymentSummary summary) async {
-    if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ??
-        false)) {
+    if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('ليست لديك صلاحية تسجيل مغادرة — راجع مدير النظام'),

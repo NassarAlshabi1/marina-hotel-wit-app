@@ -352,8 +352,9 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
             priceAdjustments:
                 adjustmentsAsync.valueOrNull ??
                 const <BookingPriceAdjustment>[],
-            legacyPerNightDiscount:
-                discount > 0 && discountType == 'per_night' ? discount : 0,
+            legacyPerNightDiscount: discount > 0 && discountType == 'per_night'
+                ? discount
+                : 0,
             discountedNights: discount > 0 && discountType == 'per_night'
                 ? _countNightsWithDiscount(
                     checkin,
@@ -615,7 +616,9 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
                       ),
                     ),
                   ),
-                  if (ref.watch(authProvider).currentUser
+                  if (ref
+                          .watch(authProvider)
+                          .currentUser
                           ?.canCheckoutBookings ??
                       false) ...[
                     const SizedBox(width: 8),
@@ -624,7 +627,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
                         onPressed: _isProcessing || remainingAmount > 0
                             ? null
                             : () => _completeCheckout(context),
-                      icon: const Icon(Icons.check_circle),
+                        icon: const Icon(Icons.check_circle),
                         label: const Text('إتمام الحجز'),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: Colors.blue,
@@ -873,8 +876,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
   }
 
   Future<void> _completeCheckout(BuildContext context) async {
-    if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ??
-        false)) {
+    if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('ليست لديك صلاحية تسجيل مغادرة — راجع مدير النظام'),
