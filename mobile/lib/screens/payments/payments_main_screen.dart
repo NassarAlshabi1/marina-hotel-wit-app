@@ -19,6 +19,7 @@ import '../../utils/status_utils.dart';
 import 'booking_checkout_screen.dart';
 import 'payment_history_screen.dart';
 
+// إضافة الدفعات من شاشتي الحجز والمغادرة فقط.
 class PaymentsMainScreen extends ConsumerStatefulWidget {
   const PaymentsMainScreen({super.key});
 
