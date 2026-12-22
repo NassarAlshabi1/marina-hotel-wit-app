@@ -9,7 +9,7 @@ import androidx.compose.ui.unit.dp
 import com.marina.marina.components.isWideTopAppBarContainer
 import com.marina.marina.domain.model.RoomWithPaymentStatus
 import com.marina.marina.ui.theme.AppTypography
-import com.marina.marina.ui.theme.TajawalFamily
+import com.marina.marina.ui.theme.CairoFamily
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
@@ -24,12 +24,12 @@ import org.robolectric.annotation.Config
 @Config(sdk = [34])
 @OptIn(ExperimentalCoroutinesApi::class)
 class ReferenceComponentsTest {
-    @Test fun everyMaterialTextRoleUsesBundledTajawal() {
+    @Test fun everyMaterialTextRoleUsesBundledCairo() {
         with(AppTypography) {
             listOf(displayLarge, displayMedium, displaySmall, headlineLarge, headlineMedium,
                 headlineSmall, titleLarge, titleMedium, titleSmall, bodyLarge, bodyMedium,
                 bodySmall, labelLarge, labelMedium, labelSmall).forEach {
-                assertEquals(TajawalFamily, it.fontFamily)
+                assertEquals(CairoFamily, it.fontFamily)
             }
         }
     }

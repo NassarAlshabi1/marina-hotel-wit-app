@@ -12,7 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 
-/** Flutter themed ElevatedButton: 8dp corners, 20x14 padding, bold Tajawal label. */
+/** Flutter themed ElevatedButton: 8dp corners, 20x14 padding, bold Cairo label. */
 @Composable
 fun MarinaElevatedButton(
     onClick: () -> Unit,

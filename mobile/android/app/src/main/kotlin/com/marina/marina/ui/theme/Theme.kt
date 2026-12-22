@@ -218,75 +218,77 @@ val MarinaDarkColorScheme = darkColorScheme(
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Typography — bundled Tajawal for every Material role; Arabic tracking stays natural,
+// Typography — bundled Cairo for every Material role; Arabic tracking stays natural,
 // body text keeps a comfortable 24sp line height for Arabic readability.
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Regular/Bold are byte-identical to reference mobile/assets/fonts. Flutter's
-// pubspec declares these as assets, not a fonts family; runtime rendering there
-// cannot be inferred from the fontFamily string alone. Android registers them.
-/** Bundled Tajawal: regular, medium, bold; version chips intentionally use monospace. */
-val TajawalFamily = FontFamily(
-    Font(R.font.tajawal_regular, FontWeight.Normal),
-    Font(R.font.tajawal_medium, FontWeight.Medium),
-    Font(R.font.tajawal_bold, FontWeight.Bold)
+// Owner directive (2026-12-22): screen font is Cairo. Static instances
+// (400/500/600/700, slnt=0) generated from the official Google Fonts variable
+// font Cairo[slnt,wght].ttf v3.130 (SIL OFL 1.1); PDF export keeps its
+// Dart-parity Noto Naskh Arabic and is unaffected.
+/** Bundled Cairo: regular, medium, semibold, bold; version chips use monospace. */
+val CairoFamily = FontFamily(
+    Font(R.font.cairo_regular, FontWeight.Normal),
+    Font(R.font.cairo_medium, FontWeight.Medium),
+    Font(R.font.cairo_semibold, FontWeight.SemiBold),
+    Font(R.font.cairo_bold, FontWeight.Bold)
 )
 
 val AppTypography = Typography(
     displayLarge = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 57.sp,
         lineHeight = 64.sp,
         letterSpacing = (-0.25).sp,
         color = Color.Unspecified
     ),
-    displayMedium = TextStyle(fontFamily = TajawalFamily, fontSize = 45.sp, lineHeight = 52.sp),
-    displaySmall = TextStyle(fontFamily = TajawalFamily, fontSize = 36.sp, lineHeight = 44.sp),
+    displayMedium = TextStyle(fontFamily = CairoFamily, fontSize = 45.sp, lineHeight = 52.sp),
+    displaySmall = TextStyle(fontFamily = CairoFamily, fontSize = 36.sp, lineHeight = 44.sp),
     headlineLarge = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.W700,
         fontSize = 32.sp,
         lineHeight = 40.sp,
         color = Color.Unspecified
     ),
     headlineMedium = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.W700,
         fontSize = 28.sp,
         lineHeight = 36.sp,
         color = Color.Unspecified
     ),
     headlineSmall = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.W700,
         fontSize = 24.sp,
         lineHeight = 32.sp,
         color = Color.Unspecified
     ),
     titleLarge = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.W700,
         fontSize = 18.sp,
         lineHeight = 26.sp,
         color = Color.Unspecified
     ),
     titleMedium = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
         color = Color.Unspecified
     ),
     titleSmall = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         color = Color.Unspecified
     ),
     bodyLarge = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
         lineHeight = 24.sp,
@@ -294,35 +296,35 @@ val AppTypography = Typography(
         color = Color.Unspecified
     ),
     bodyMedium = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         color = Color.Unspecified
     ),
     bodySmall = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         color = Color.Unspecified
     ),
     labelLarge = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
         lineHeight = 20.sp,
         color = Color.Unspecified
     ),
     labelMedium = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         color = Color.Unspecified
     ),
     labelSmall = TextStyle(
-        fontFamily = TajawalFamily,
+        fontFamily = CairoFamily,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 16.sp,

@@ -114,8 +114,8 @@ class ThemeContrastTest {
     }
 
     @Test
-    fun typographyWeightsAreBundledTajawalWeights() {
-        val bundled = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.Bold)
+    fun typographyWeightsAreBundledCairoWeights() {
+        val bundled = setOf(FontWeight.Normal, FontWeight.Medium, FontWeight.SemiBold, FontWeight.Bold)
         with(AppTypography) {
             listOf(displayLarge, displayMedium, displaySmall, headlineLarge, headlineMedium,
                 headlineSmall, titleLarge, titleMedium, titleSmall, bodyLarge, bodyMedium,
