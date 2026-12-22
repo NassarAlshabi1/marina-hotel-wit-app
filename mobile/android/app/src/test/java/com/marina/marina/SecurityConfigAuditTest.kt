@@ -3,7 +3,7 @@ package com.marina.marina
 import android.content.Context
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
-import com.marina.marina.data.remote.GeminiApi
+import com.marina.marina.data.remote.CloudflareWorkerApi
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import com.marina.marina.di.SecretValueCodec
 import org.junit.Assert.assertEquals
@@ -20,7 +20,7 @@ import retrofit2.http.Query
 /**
  * رجوع تدقيق 2026-12-20 بنود 3/4/12/24: cleartext ممنوع، قاعدة
  * البيانات وDataStore خارج Auto Backup ونقل الجهاز، READ_CONTACTS
- * معلن والأذونات الميتة محذوفة، مفتاح Gemini في ترويسة لا رابط،
+ * معلن والأذونات الميتة محذوفة، مساعد Cloudflare بلا مفتاح على الجهاز،
  * وتراجع Keystore للصريح يختم علم صحة بدل الصمت.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -97,13 +97,16 @@ class SecurityConfigAuditTest {
     }
 
     @Test
-    fun geminiKeyTravelsInHeaderNotQuery() {
-        val method = GeminiApi::class.java.methods.single { it.name == "generateContent" }
+    fun aiAssistantUsesWorkerEndpointWithoutDeviceApiKey() {
+        // مساعد Cloudflare: نقطة الـWorker نفسها، بلا ترويسة مفتاح
+        // API على الجهاز (أُلغي مفتاح Gemini) وبلا معاملات رابط.
+        val method = CloudflareWorkerApi::class.java.methods.single { it.name == "aiQuery" }
+        val post = method.annotations.filterIsInstance<retrofit2.http.POST>().single()
+        assertEquals("/api/ai/query", post.value)
         val annotations = method.parameterAnnotations.flatMap { it.toList() }
-        assertTrue(
-            annotations.any { it is Header && it.value == "x-goog-api-key" }
-        )
+        assertFalse(annotations.any { it is Header })
         assertFalse(annotations.any { it is Query })
+        assertFalse("cf_d1_api_token" in EncryptedSharedPreferencesManager.SECRET_KEYS)
     }
 
     @Test
@@ -112,19 +115,19 @@ class SecurityConfigAuditTest {
             .edit().clear().commit()
         val manager = EncryptedSharedPreferencesManager(context)
         assertEquals(0L, manager.plaintextFallbackAtMs)
-        manager.saveString("gemini_api_key", "synthetic-key")
+        manager.saveString("cf_d1_api_token", "synthetic-key")
         if (manager.isKeystoreAvailable()) {
             // Keystore يعمل: القيمة مشفرة ولا علم تراجع.
             val raw = context
                 .getSharedPreferences("marina_secure_prefs", Context.MODE_PRIVATE)
-                .getString("gemini_api_key", null)
+                .getString("cf_d1_api_token", null)
             assertTrue(raw != null && SecretValueCodec.isEncrypted(raw))
             assertEquals(0L, manager.plaintextFallbackAtMs)
         } else {
             // لا Keystore (بيئة اختبار/عطل): صريح لكن مختوم بعلم صحة.
             assertTrue(manager.plaintextFallbackAtMs > 0L)
             assertTrue(manager.keystoreDegraded)
-            assertEquals("synthetic-key", manager.getString("gemini_api_key"))
+            assertEquals("synthetic-key", manager.getString("cf_d1_api_token"))
         }
     }
 }

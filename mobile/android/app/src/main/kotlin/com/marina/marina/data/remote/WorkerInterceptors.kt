@@ -77,6 +77,17 @@ class WorkerFailoverInterceptor(
          * يدوّر مرة ثم تُعاد أول استجابة إن فشل الكل — لا ضرر وظيفي.
          */
         internal val ROTATABLE_STATUS = setOf(403, 404) + (520..530).toSet()
+
+        /**
+         * مرشحو محاولة الطلب: طلبات المزامنة idempotent فتدور بين
+         * النقاط، أما `/api/ai/query` فمحاولة واحدة على النقطة
+         * الفعّالة فقط — تأكيد كتابة AI غير idempotent، وإعادة
+         * إرساله على البديل بعد انقطاع ردّ تنفيذٍ تمّ خادمياً قد
+         * تكرر دفعة/مصروفاً. النقطة الفعّالة sticky من نجاح
+         * المزامنة، فلا خسارة عملية.
+         */
+        internal fun attemptCandidates(path: String, candidates: List<URI>): List<URI> =
+            if (path == "/api/ai/query") candidates.take(1) else candidates
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -102,7 +113,10 @@ class WorkerFailoverInterceptor(
         }
         val contentType: MediaType? = request.body?.contentType()
 
-        val candidates = endpoints.candidatesFor(activeUri)
+        val candidates = attemptCandidates(
+            request.url.encodedPath,
+            endpoints.candidatesFor(activeUri)
+        )
         var lastException: IOException? = null
         var lastRotatableResponse: Response? = null
 

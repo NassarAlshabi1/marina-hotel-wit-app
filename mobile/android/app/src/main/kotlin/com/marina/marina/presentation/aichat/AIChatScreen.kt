@@ -21,8 +21,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.ChatMessage
-import com.marina.marina.ui.components.MarinaStatusChip
-import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -40,7 +38,6 @@ fun AIChatScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
-    var showSettings by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
 
     // Auto-scroll to the latest message.
@@ -55,14 +52,11 @@ fun AIChatScreen(
             containerColor = AppColors.BackgroundColor,
             topBar = {
                 MarinaTopAppBar(
-                    title = { Text("المساعد الذكي", style = AppTypography.titleLarge) },
+                    title = { Text("مساعد Cloudflare AI", style = AppTypography.titleLarge) },
                     navigationIcon = { SidebarMenuButton() },
                     actions = {
                         TextButton(onClick = viewModel::clearChat) {
                             Text("مسح", color = AppColors.DangerColor, fontSize = 13.sp)
-                        }
-                        TextButton(onClick = { showSettings = true }) {
-                            Text("⚙ الإعدادات", color = AppColors.PrimaryColor, fontSize = 13.sp)
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -111,7 +105,7 @@ fun AIChatScreen(
                             value = input,
                             onValueChange = { input = it },
                             modifier = Modifier.weight(1f),
-                            placeholder = { Text("اكتب سؤالك...") },
+                            placeholder = { Text("اكتب طلبك بالعربية...") },
                             maxLines = 3,
                             shape = RoundedCornerShape(20.dp),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -134,102 +128,42 @@ fun AIChatScreen(
                 }
             }
         ) { padding ->
-            if (!state.isConfigured && !showSettings) {
-                // First-run configuration prompt.
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text("🤖", style = AppTypography.headlineLarge)
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        "المساعد الذكي غير مضبوط",
-                        style = AppTypography.titleLarge,
-                        fontWeight = FontWeight.Bold
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 12.dp)
+            ) {
+                items(state.messages, key = { it.id }) { message ->
+                    ChatBubble(
+                        message = message,
+                        canConfirmWrites = state.canConfirmWrites,
+                        actionsEnabled = !state.isThinking,
+                        onConfirm = { viewModel.confirmPlan(message.id) },
+                        onCancel = { viewModel.cancelPlan(message.id) }
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        "أضف مفتاح Gemini API لتفعيل المحادثة الذكية.",
-                        style = AppTypography.bodyMedium,
-                        color = AppColors.TextSecondary
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Button(
-                        onClick = { showSettings = true },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = AppColors.PrimaryActionColor,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Text("ضبط المفتاح", color = Color.White)
-                    }
                 }
-            } else {
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(padding)
-                        .padding(horizontal = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp)
-                ) {
-                    items(state.messages, key = { it.id }) { message ->
-                        ChatBubble(message)
-                    }
-                    if (state.isThinking) {
-                        item(key = "thinking") {
-                            ThinkingBubble()
-                        }
+                if (state.isThinking) {
+                    item(key = "thinking") {
+                        ThinkingBubble()
                     }
                 }
             }
         }
     }
-
-    if (showSettings) {
-        AlertDialog(
-            onDismissRequest = { showSettings = false },
-            title = { Text("إعدادات المساعد الذكي") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        "Gemini 2.5 Flash — احصل على مفتاح مجاني من Google AI Studio",
-                        style = AppTypography.bodySmall,
-                        color = AppColors.TextSecondary
-                    )
-                    OutlinedTextField(
-                        value = state.apiKey,
-                        onValueChange = viewModel::updateApiKeyDraft,
-                        label = { Text("مفتاح API") },
-                        shape = RoundedCornerShape(12.dp),
-                        singleLine = true
-                    )
-                    if (state.isConfigured) {
-                        MarinaStatusChip(text = "✓ المفتاح مضبوط", tone = MarinaTone.Success)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    viewModel.saveApiKey()
-                    showSettings = false
-                }) { Text("حفظ", color = AppColors.PrimaryColor, fontWeight = FontWeight.Bold) }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSettings = false }) { Text("إغلاق") }
-            }
-        )
-    }
 }
 
 @Composable
-private fun ChatBubble(message: ChatMessage) {
+private fun ChatBubble(
+    message: ChatMessage,
+    canConfirmWrites: Boolean,
+    actionsEnabled: Boolean,
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (message.isFromUser) Arrangement.Start else Arrangement.End
@@ -251,11 +185,52 @@ private fun ChatBubble(message: ChatMessage) {
                     )
                     .padding(12.dp)
             ) {
-                Text(
-                    message.text,
-                    style = AppTypography.bodyMedium,
-                    color = if (message.isFromUser) Color.White else AppColors.TextPrimary
-                )
+                Column {
+                    Text(
+                        message.text,
+                        style = AppTypography.bodyMedium,
+                        color = if (message.isFromUser) Color.White else AppColors.TextPrimary
+                    )
+                    if (message.planJson != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        if (canConfirmWrites) {
+                            Text(
+                                "هذه عملية كتابة. راجعها ثم اختر:",
+                                style = AppTypography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.TextPrimary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = onConfirm,
+                                    enabled = actionsEnabled,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = AppColors.PrimaryActionColor,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("تأكيد التنفيذ", color = Color.White)
+                                }
+                                OutlinedButton(
+                                    onClick = onCancel,
+                                    enabled = actionsEnabled,
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text("إلغاء")
+                                }
+                            }
+                        } else {
+                            Text(
+                                "صلاحية المدير مطلوبة لتنفيذ هذه العملية.",
+                                style = AppTypography.bodySmall,
+                                fontWeight = FontWeight.Bold,
+                                color = AppColors.DangerColor
+                            )
+                        }
+                    }
+                }
             }
             Text(
                 chatTimeFormat.format(Date(message.timestamp)),
@@ -276,7 +251,7 @@ private fun ThinkingBubble() {
                 .padding(12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("يفكر", style = AppTypography.bodySmall, color = AppColors.TextSecondary)
+                Text("Cloudflare AI يفكر", style = AppTypography.bodySmall, color = AppColors.TextSecondary)
                 repeat(3) { index ->
                     Box(
                         modifier = Modifier

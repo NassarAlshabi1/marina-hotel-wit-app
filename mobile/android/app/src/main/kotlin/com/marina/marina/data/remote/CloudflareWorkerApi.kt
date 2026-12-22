@@ -162,6 +162,7 @@ object WorkerPushOperationSerializer : JsonSerializer<WorkerPushOperation> {
 fun workerWireGson(): Gson = GsonBuilder()
     .serializeNulls()
     .registerTypeAdapter(WorkerPushOperation::class.java, WorkerPushOperationSerializer)
+    .registerTypeAdapter(WorkerAiRequest::class.java, WorkerAiRequestSerializer)
     // خرائط السجل الواصلة (سحب/صف فائز): null الصريح يبقى حاضراً
     // والأرقام لا تمر بـDouble — Gson الافتراضي يحذف الأول ويفقد
     // دقة الثاني فوق 2^53 فيُملأ افتراضي مكان مسحٍ مقصود.
@@ -280,6 +281,43 @@ data class WorkerPushSummary(
     @SerializedName("skipped") val skipped: Int?
 )
 
+// ─── AI DTOs (POST /api/ai/query) ─────────────────────────────
+
+/**
+ * طلب مساعد Cloudflare AI — نفس عقد Dart `cloudflare_ai_service`:
+ * `{prompt}` للاستعلام/الطلب، أو `{plan, confirm:true}` لتنفيذ
+ * خطة معلّقة بعد تأكيد المستخدم. الخطة JSON خام كما أعادها
+ * الخادم (يُطبّعها ويتحقق منها خادمياً قبل أي كتابة).
+ */
+data class WorkerAiRequest(
+    @SerializedName("prompt") val prompt: String? = null,
+    @SerializedName("plan") val plan: JsonElement? = null,
+    @SerializedName("confirm") val confirm: Boolean? = null
+)
+
+/** الحقول الغائبة تُحذف من السلك ولا تخرج null (serializeNulls عام). */
+object WorkerAiRequestSerializer : JsonSerializer<WorkerAiRequest> {
+    override fun serialize(
+        src: WorkerAiRequest,
+        typeOfSrc: Type,
+        context: JsonSerializationContext
+    ): JsonElement {
+        val out = JsonObject()
+        src.prompt?.let { out.addProperty("prompt", it) }
+        src.plan?.let { out.add("plan", it) }
+        src.confirm?.let { out.addProperty("confirm", it) }
+        return out
+    }
+}
+
+data class WorkerAiResponse(
+    @SerializedName("answer") val answer: String? = null,
+    @SerializedName("plan") val plan: JsonElement? = null,
+    @SerializedName("requires_confirmation") val requiresConfirmation: Boolean? = null,
+    @SerializedName("rows") val rows: List<Map<String, Any>>? = null,
+    @SerializedName("error") val error: String? = null
+)
+
 // ─── API interface ────────────────────────────────────────────
 
 interface CloudflareWorkerApi {
@@ -358,6 +396,14 @@ interface CloudflareWorkerApi {
 
     @GET("/api/stats")
     fun stats(): Call<WorkerStatsResponse>
+
+    /**
+     * مساعد Cloudflare Workers AI — القراءة من D1، والكتابات لا
+     * تنفذ إلا بطلب ثانٍ `confirm=true` وبدور admin/manager خادمياً
+     * (`worker/src/ai.ts` handleAiRequest).
+     */
+    @POST("/api/ai/query")
+    fun aiQuery(@Body request: WorkerAiRequest): Call<WorkerAiResponse>
 
     /** ✅ (فجوة #7) تعارضات خادمية مسجلة — للمدير فقط خادمياً. */
     @GET("/api/sync/conflicts")

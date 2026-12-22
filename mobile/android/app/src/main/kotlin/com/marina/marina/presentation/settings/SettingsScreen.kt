@@ -186,7 +186,7 @@ fun SettingsScreen(
     ) }
     val appItems = remember(colorScheme) { listOf(
         HubItem("المظهر", "الوضع الليلي والألوان", Icons.Default.Palette, dartPurple, action = { showAppSettings = true }),
-        HubItem("المساعد الذكي", "Gemini AI - تحكم ذكي بالبيانات", Icons.Default.SmartToy, dartAmber, route = "ai_chat"),
+        HubItem("المساعد الذكي", "Cloudflare AI - تحكم ذكي بالبيانات", Icons.Default.SmartToy, dartAmber, route = "ai_chat"),
         HubItem("معلومات التطبيق", "الإصدار ومعلومات المطور", Icons.Default.Info, dartGrey, action = { showAbout = true })
     ) }
 
@@ -565,7 +565,10 @@ private fun GridCard(item: HubItem, onClick: (HubItem) -> Unit, modifier: Modifi
             Spacer(Modifier.height(8.dp))
             Text(
                 item.title,
+                // Owner 2026-12-22: smaller section-button texts.
                 style = MaterialTheme.typography.titleSmall,
+                fontSize = 12.sp,
+                lineHeight = 16.sp,
                 fontWeight = FontWeight.Bold,
                 color = AppColors.TextPrimary,
                 textAlign = TextAlign.Center,
@@ -576,6 +579,8 @@ private fun GridCard(item: HubItem, onClick: (HubItem) -> Unit, modifier: Modifi
             Text(
                 item.subtitle,
                 style = MaterialTheme.typography.bodySmall,
+                fontSize = 11.sp,
+                lineHeight = 15.sp,
                 color = AppColors.TextSecondary,
                 textAlign = TextAlign.Center,
                 maxLines = 2,

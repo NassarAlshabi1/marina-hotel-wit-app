@@ -9,7 +9,7 @@ import javax.crypto.spec.GCMParameterSpec
  * تشفير قيم الأسرار في SharedPreferences بمفتاح AES-256 من
  * AndroidKeystore (مراجعة 2026-12-18 أمن 5): الاسم كان
  * EncryptedSharedPreferencesManager والقيم نصية صريحة — JWT
- * وجلسة وكلمة خدمة المزامنة وتوكن D1 ومفتاح Gemini مكشوفة لأي
+ * وجلسة وكلمة خدمة المزامنة وتوكن D1 مكشوفة لأي
  * استخراج/نقل جهاز.
  *
  * الصيغة: `enc:v1:` + Base64(IV عشوائي 12B ‖ AES-GCM ciphertext+tag).

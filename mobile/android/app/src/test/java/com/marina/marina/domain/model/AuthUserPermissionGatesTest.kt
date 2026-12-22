@@ -86,6 +86,18 @@ class AuthUserPermissionGatesTest {
     }
 
     @Test
+    fun `ai write confirmation is admin or manager only`() {
+        // مطابقة بوابة الـWorker: المشرف مستبعد رغم دوره الإداري،
+        // ومفاتيح الوحدات لا تمنح تأكيد كتابات المساعد.
+        assertTrue(user("admin").canConfirmAiWrites)
+        assertTrue(user("manager").canConfirmAiWrites)
+        assertTrue(user("employee", "all").canConfirmAiWrites)
+        assertFalse(user("supervisor", "settings").canConfirmAiWrites)
+        assertFalse(user("employee", "settings").canConfirmAiWrites)
+        assertFalse(user("accountant", "payments.discount").canConfirmAiWrites)
+    }
+
+    @Test
     fun `legacy payments module key and delete imply neither void nor discount`() {
         val legacyModule = user("employee", "payments")
         assertFalse(legacyModule.canVoidPayments)

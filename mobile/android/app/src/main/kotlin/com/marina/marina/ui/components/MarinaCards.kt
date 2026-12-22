@@ -257,6 +257,9 @@ fun MarinaRoomTile(
     containerColor: Color,
     modifier: Modifier = Modifier,
     statusLabel: String? = null,
+    // Optional price under the status, in flow — never an overlay, so
+    // Cairo's line box cannot collide with the status text.
+    priceLabel: String? = null,
     contentColor: Color = roomTileContentColor(containerColor),
     // Optional smaller room-number size (Dashboard board); null keeps
     // the titleMedium default so other callers are unchanged.
@@ -270,8 +273,9 @@ fun MarinaRoomTile(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(horizontal = 8.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Text(
                 text = roomNumber,
@@ -286,7 +290,16 @@ fun MarinaRoomTile(
                 Text(
                     text = statusLabel,
                     color = contentColor,
-                    style = MaterialTheme.typography.labelSmall
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
+                )
+            }
+            if (priceLabel != null) {
+                Text(
+                    text = priceLabel,
+                    color = contentColor.copy(alpha = 0.85f),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1
                 )
             }
         }

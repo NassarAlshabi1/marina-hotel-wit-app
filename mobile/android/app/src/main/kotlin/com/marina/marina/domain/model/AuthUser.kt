@@ -65,6 +65,16 @@ data class AuthUser(
         get() = canDiscountPayments || userType == "manager"
 
     /**
+     * تأكيد كتابات مساعد Cloudflare AI: admin/manager فقط، مطابقة
+     * لبوابة الـWorker (`handleAiRequest`) — المشرف مستبعد رغم
+     * [canManageRecords]. البوابة المحلية تمنع تنفيذ خطة معلّقة
+     * بحساب موظف حتى لو كان توكن خدمة المزامنة بدور admin؛
+     * والخادم يبقى الحسم الثاني عند وصول الطلب.
+     */
+    val canConfirmAiWrites: Boolean
+        get() = isAdmin || userType.trim().lowercase() == "manager"
+
+    /**
      * سداد دين كامل/جزئي — قواعد المنح (2026-12-16):
      *  • المدير/`all` أو المفتاح الصريح `debts.settle`: دائماً (محصّل
      *    يُمنح السداد دون تعديل سجل الدين).

@@ -10,5 +10,8 @@ data class ChatMessage(
     val text: String = "",
     val isFromUser: Boolean = true,
     val timestamp: Long = System.currentTimeMillis(),
-    val isThinking: Boolean = false
+    val isThinking: Boolean = false,
+    /** خطة كتابة Cloudflare المعلّقة (JSON خام) — لا تنفذ إلا بتأكيد صريح. */
+    val planJson: String? = null,
+    val executed: Boolean = false
 )

@@ -1,17 +1,19 @@
 package com.marina.marina.domain.usecase.ai
 
+import com.marina.marina.domain.model.AiAssistantResult
 import com.marina.marina.domain.repository.AiAssistantRepository
 import javax.inject.Inject
 
 class ChatWithAssistantUseCase @Inject constructor(
     private val assistant: AiAssistantRepository
 ) {
-    suspend operator fun invoke(history: List<Pair<String, Boolean>>): Result<String> =
-        assistant.chat(history)
+    suspend operator fun invoke(prompt: String): Result<AiAssistantResult> =
+        assistant.ask(prompt)
 }
 
-class SaveAiApiKeyUseCase @Inject constructor(
+class ConfirmAiPlanUseCase @Inject constructor(
     private val assistant: AiAssistantRepository
 ) {
-    operator fun invoke(key: String) = assistant.saveApiKey(key.trim())
+    suspend operator fun invoke(planJson: String): Result<AiAssistantResult> =
+        assistant.confirm(planJson)
 }

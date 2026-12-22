@@ -117,8 +117,7 @@ class EncryptedSharedPreferencesManager @Inject constructor(
             "session_issued_at_ms",
             "fcm_token",
             "cf_password_override_secure",
-            "cf_d1_api_token",
-            "gemini_api_key"
+            "cf_d1_api_token"
         )
 
         @Volatile private var cachedKey: javax.crypto.SecretKey? = null

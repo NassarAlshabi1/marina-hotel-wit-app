@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,7 +29,6 @@ import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.ui.components.MarinaRoomTile
-import com.marina.marina.ui.components.roomTileContentColor
 import com.marina.marina.ui.components.MarinaStatCard
 import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.components.SidebarMenuButton
@@ -193,7 +193,10 @@ private fun RoomFloorsView(
         contentPadding = PaddingValues(bottom = 88.dp)
     ) {
         state.floors.forEach { (floorKey, roomsOnFloor) ->
-            item(key = "floor_$floorKey") {
+            // Full-width header row: without the span it occupied a single
+            // grid cell and its counts wrapped over the room tiles
+            // (owner screenshot 2026-12-22, Cairo build 1.0.0.267).
+            item(key = "floor_$floorKey", span = { GridItemSpan(maxLineSpan) }) {
                 // Dart floor header chips (room_widgets l.199-273): per-floor
                 // occupied / available / total counts.
                 val occupied = roomsOnFloor.count { it.roomNumber in activeBookingRooms }
@@ -209,28 +212,32 @@ private fun RoomFloorsView(
                             "الطابق $floorKey",
                             style = AppTypography.titleSmall,
                             fontSize = 12.sp,
-                            lineHeight = 16.sp,
+                            lineHeight = 18.sp,
+                            maxLines = 1,
                             color = AppColors.PrimaryColor
                         )
                         Text(
                             "محجوزة: $occupied",
                             style = AppTypography.labelSmall,
                             fontSize = 10.sp,
-                            lineHeight = 13.sp,
+                            lineHeight = 15.sp,
+                            maxLines = 1,
                             color = AppColors.DangerColor
                         )
                         Text(
                             "شاغرة: $available",
                             style = AppTypography.labelSmall,
                             fontSize = 10.sp,
-                            lineHeight = 13.sp,
+                            lineHeight = 15.sp,
+                            maxLines = 1,
                             color = AppColors.SuccessColor
                         )
                         Text(
                             "المجموع: ${roomsOnFloor.size}",
                             style = AppTypography.labelSmall,
                             fontSize = 10.sp,
-                            lineHeight = 13.sp,
+                            lineHeight = 15.sp,
+                            maxLines = 1,
                             color = AppColors.InfoColor
                         )
                     }
@@ -265,27 +272,17 @@ private fun RoomTile(room: Room, hasActiveBooking: Boolean, onClick: () -> Unit)
         hasActiveBooking -> "محجوزة"
         else -> "شاغرة"
     }
-    Box(modifier = Modifier.aspectRatio(1f)) {
-        MarinaRoomTile(
-            roomNumber = room.roomNumber,
-            containerColor = backgroundColor,
-            modifier = Modifier.fillMaxSize(),
-            statusLabel = displayStatus,
-            onClick = onClick
-        )
-        // MarinaRoomTile shows number + status only; the price stays as
-        // a bottom overlay so no information is lost.
-        if (room.price > 0) {
-            Text(
-                CurrencyFormatter.formatAmount(room.price),
-                color = roomTileContentColor(backgroundColor).copy(alpha = 0.85f),
-                fontSize = 11.sp,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
-            )
-        }
-    }
+    // Price flows inside the tile under the status; the old bottom
+    // overlay collided with the status text once Cairo's taller line
+    // box landed (owner screenshot 2026-12-22).
+    MarinaRoomTile(
+        roomNumber = room.roomNumber,
+        containerColor = backgroundColor,
+        modifier = Modifier.aspectRatio(1f),
+        statusLabel = displayStatus,
+        priceLabel = if (room.price > 0) CurrencyFormatter.formatAmount(room.price) else null,
+        onClick = onClick
+    )
 }
 
 @Composable
