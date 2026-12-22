@@ -236,6 +236,9 @@ class RoomsRepository {
       db.rooms,
     )..where((tbl) => tbl.deletedAt.isNull())).get();
     for (final room in rooms) {
+      // الصيانة حالة يدوية: إعادة اشتقاق الإشغال لا تحوّلها
+      // شاغرة ولا محجوزة (نظير استبعاد Kotlin في RestoreFix).
+      if (StatusUtils.isUnderMaintenance(room.status)) continue;
       final shouldBeOccupied = occupiedRooms.contains(room.roomNumber);
       final isCurrentlyOccupied = StatusUtils.isRoomOccupied(room.status);
       final isCurrentlyAvailable = StatusUtils.isRoomAvailable(room.status);

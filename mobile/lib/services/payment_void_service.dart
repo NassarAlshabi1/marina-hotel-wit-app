@@ -185,10 +185,11 @@ class PaymentVoidService {
           return false;
         }
 
-        // 2) إنشاء سجل PaymentVoid
-        await _db
+        // 2) إنشاء سجل PaymentVoid — الكيان المحفوظ كاملاً
+        // لحمولة outbox (نظير Kotlin enqueueObject(entity.copy(id))).
+        final savedVoid = await _db
             .into(_db.paymentVoids)
-            .insert(
+            .insertReturning(
               PaymentVoidsCompanion.insert(
                 localUuid: voidUuid,
                 originalPaymentUuid: paymentUuid,
@@ -266,18 +267,7 @@ class PaymentVoidService {
           op: 'create',
           localUuid: voidUuid,
           clientTs: nowEpoch,
-          payload: {
-            'originalPaymentUuid': paymentUuid,
-            'originalPaymentId': payment.id,
-            'bookingUuid': bookingUuid,
-            'voidedAmount': payment.amount.truncate(),
-            'voidReason': voidReason,
-            'voidedBy': voidedBy,
-            'voidedAt': nowEpoch,
-            'voidedAtIso': nowIso,
-            'hotelDayKey': hotelDayKey,
-            if (approvedBy != null) 'approvedBy': approvedBy,
-          },
+          payload: savedVoid.toJson(),
         );
 
         // 5) تحديث outbox للدفعة المُلغاة (لأن isVoided تغيّر)
@@ -300,6 +290,7 @@ class PaymentVoidService {
           payload: AdapterRegistry(
             _db,
           ).payments.toJsonForSource(freshPayment, src: Source.appwrite),
+          basePayload: payment.toJson(),
         );
 
         // 5.5) دفعة مرتبطة بدين: إلغاؤها يعيد فتح الدين بقدر الموزع
@@ -379,6 +370,7 @@ class PaymentVoidService {
                 payload: AdapterRegistry(
                   _db,
                 ).debts.toJsonForSource(freshDebt, src: Source.appwrite),
+                basePayload: debt.toJson(),
               );
             }
           }

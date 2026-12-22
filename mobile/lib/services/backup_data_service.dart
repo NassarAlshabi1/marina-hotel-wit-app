@@ -147,6 +147,10 @@ class BackupDataService {
           await _loadTableBatched<InventoryTransaction>(
             db.inventoryTransactions,
           );
+      final appUsersData = await _loadTableBatched<AppUser>(db.appUsers);
+      final customListItemsData = await _loadTableBatched<CustomListItem>(
+        db.customListItems,
+      );
 
       // استخراج عناصر القائمة السوداء بشكل منفصل (createdBy = 'blacklist')
       final blacklistQuery = db.select(db.shiftNotes)
@@ -176,6 +180,8 @@ class BackupDataService {
         salaryCarryOverLogsData: salaryCarryOverLogsData,
         inventoryItemsData: inventoryItemsData,
         inventoryTransactionsData: inventoryTransactionsData,
+        appUsersData: appUsersData,
+        customListItemsData: customListItemsData,
       );
 
       final totalRecords = tableData.totalRecords + blacklistData.length;
@@ -234,6 +240,8 @@ class BackupDataService {
           salaryCarryOverLogsData: salaryCarryOverLogsData,
           inventoryItemsData: inventoryItemsData,
           inventoryTransactionsData: inventoryTransactionsData,
+          appUsersData: appUsersData,
+          customListItemsData: customListItemsData,
           blacklistData: blacklistData,
           whatsappSettings: whatsappSettings,
         );

@@ -412,21 +412,29 @@ class EnhancedBookingCalculationService {
           );
         }
         if (enqueueOutbox) {
+          // الكيان المحفوظ كاملاً + لقطة ما قبل الإخفاء (نظير
+          // Kotlin enqueueObject(deleted, baseObject = current)).
+          final savedRows =
+              await (db.select(db.bookingNights)..where(
+                    (n) => n.localUuid.isIn(
+                      beyond.map((night) => night.localUuid).toList(),
+                    ),
+                  ))
+                  .get();
+          final savedByUuid = {
+            for (final row in savedRows) row.localUuid: row,
+          };
           await _outboxDao.mergeBatch([
             for (final night in beyond)
-              <String, dynamic>{
-                'entity': 'booking_nights',
-                'op': 'update',
-                'localUuid': night.localUuid,
-                'payload': <String, dynamic>{
+              if (savedByUuid[night.localUuid] != null)
+                <String, dynamic>{
+                  'entity': 'booking_nights',
+                  'op': 'update',
                   'localUuid': night.localUuid,
-                  'deletedAt': cutStamp,
-                  'deletedAtIso': cutStampIso,
-                  'lastModified': cutStamp,
-                  'lastModifiedEpoch': cutStamp,
+                  'payload': savedByUuid[night.localUuid]!.toJson(),
+                  'basePayload': night.toJson(),
+                  'clientTs': cutStamp,
                 },
-                'clientTs': cutStamp,
-              },
           ]);
         }
         nights = nights.where((n) => !beyond.contains(n)).toList();
@@ -538,15 +546,26 @@ class EnhancedBookingCalculationService {
     }
 
     if (enqueueOutbox && changed.isNotEmpty) {
+      // الكيان المحفوظ كاملاً لا {localUuid} وحده — حمولة رقيقة
+      // فوق create معلّق كانت تمسح الأسعار؛ والأساس صف ما قبل
+      // إعادة التسعير (نظير Kotlin baseObject = entity).
+      final savedRows =
+          await (db.select(db.bookingNights)..where(
+                (n) => n.id.isIn(changed.map((night) => night.id).toList()),
+              ))
+              .get();
+      final savedById = {for (final row in savedRows) row.id: row};
       await _outboxDao.mergeBatch([
         for (final night in changed)
-          <String, dynamic>{
-            'entity': 'booking_nights',
-            'op': 'update',
-            'localUuid': night.localUuid,
-            'payload': <String, dynamic>{'localUuid': night.localUuid},
-            'clientTs': stamp,
-          },
+          if (savedById[night.id] != null)
+            <String, dynamic>{
+              'entity': 'booking_nights',
+              'op': 'update',
+              'localUuid': night.localUuid,
+              'payload': savedById[night.id]!.toJson(),
+              'basePayload': night.toJson(),
+              'clientTs': stamp,
+            },
       ]);
     }
 
@@ -893,7 +912,7 @@ class EnhancedBookingCalculationService {
       final breakdownDays = breakdown.map((n) => n.hotelDayKey).toSet();
 
       // ③ الليالي الزائدة → حذف ناعم + قبر مُزامَن
-      final tombstones = <Map<String, dynamic>>[];
+      final tombstoneBases = <BookingNight>[];
       for (final night in existing) {
         final chosenForDay = existingByDay[night.hotelDayKey];
         final isChosenForKeptDay = chosenForDay?.localUuid == night.localUuid;
@@ -918,26 +937,38 @@ class EnhancedBookingCalculationService {
           ),
         );
         if (enqueueOutbox) {
-          tombstones.add(<String, dynamic>{
-            'entity': 'booking_nights',
-            'op': 'update',
-            'localUuid': night.localUuid,
-            'payload': <String, dynamic>{
-              'localUuid': night.localUuid,
-              'deletedAt': stamp,
-              'deletedAtIso': stampIso,
-              'lastModified': stamp,
-              'lastModifiedEpoch': stamp,
-            },
-            'clientTs': stamp,
-          });
+          tombstoneBases.add(night);
         }
       }
-      if (tombstones.isNotEmpty) {
-        await _outboxDao.mergeBatch(tombstones);
+      if (tombstoneBases.isNotEmpty) {
+        final savedRows =
+            await (db.select(db.bookingNights)..where(
+                  (n) => n.localUuid.isIn(
+                    tombstoneBases.map((night) => night.localUuid).toList(),
+                  ),
+                ))
+                .get();
+        final savedByUuid = {for (final row in savedRows) row.localUuid: row};
+        await _outboxDao.mergeBatch([
+          for (final night in tombstoneBases)
+            if (savedByUuid[night.localUuid] != null)
+              <String, dynamic>{
+                'entity': 'booking_nights',
+                'op': 'update',
+                'localUuid': night.localUuid,
+                'payload': savedByUuid[night.localUuid]!.toJson(),
+                'basePayload': night.toJson(),
+                'clientTs': stamp,
+              },
+        ]);
       }
 
       int sequence = 0;
+      // ليالٍ مكتوبة فعلاً لرفعها بكيانها المحفوظ كاملاً بعد
+      // الكتابة (نظير Kotlin enqueueObject insert/update +
+      // baseObject للصف القائم) — بلا تغيير أي طابع/هوية.
+      final writtenNights =
+          <({String localUuid, String op, BookingNight? base})>[];
       await db.batch((batch) async {
         for (final night in breakdown) {
           sequence += 1;
@@ -991,6 +1022,13 @@ class EnhancedBookingCalculationService {
                 sequence: d.Value(sequence),
               ),
             );
+            if (enqueueOutbox) {
+              writtenNights.add((
+                localUuid: current.localUuid,
+                op: 'update',
+                base: current,
+              ));
+            }
           } else {
             // ② ليلة جديدة — UUID حتمي من (booking.localUuid, hotelDayKey)
             batch.insert(
@@ -1021,9 +1059,38 @@ class EnhancedBookingCalculationService {
               ),
               mode: d.InsertMode.insertOrReplace,
             );
+            if (enqueueOutbox) {
+              writtenNights.add((
+                localUuid: localUuidForNight(night),
+                op: 'create',
+                base: null,
+              ));
+            }
           }
         }
       });
+      if (writtenNights.isNotEmpty) {
+        final savedRows =
+            await (db.select(db.bookingNights)..where(
+                  (n) => n.localUuid.isIn(
+                    writtenNights.map((w) => w.localUuid).toList(),
+                  ),
+                ))
+                .get();
+        final savedByUuid = {for (final row in savedRows) row.localUuid: row};
+        await _outboxDao.mergeBatch([
+          for (final written in writtenNights)
+            if (savedByUuid[written.localUuid] != null)
+              <String, dynamic>{
+                'entity': 'booking_nights',
+                'op': written.op,
+                'localUuid': written.localUuid,
+                'payload': savedByUuid[written.localUuid]!.toJson(),
+                if (written.base != null) 'basePayload': written.base!.toJson(),
+                'clientTs': stamp,
+              },
+        ]);
+      }
     }
 
     Future<void> mergeBookingOutbox() async {

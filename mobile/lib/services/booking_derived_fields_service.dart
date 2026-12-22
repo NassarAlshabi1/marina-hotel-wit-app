@@ -8,6 +8,7 @@ import '../utils/status_utils.dart';
 import '../utils/time.dart';
 import 'enhanced_booking_calculation_service.dart';
 import 'local_db.dart';
+import 'sync/sync_closure_policy.dart' show uploadBookingTotalsKey;
 
 class BookingDerivedFieldsService {
   BookingDerivedFieldsService(this.db, [OutboxDao? outboxDao])
@@ -46,6 +47,7 @@ class BookingDerivedFieldsService {
     DateTime? now,
     bool forceRebuild = false,
     bool enqueueOutbox = true,
+    bool uploadBookingTotals = false,
   }) async {
     final booking =
         await (db.select(db.bookings)
@@ -61,17 +63,23 @@ class BookingDerivedFieldsService {
       now: now,
       forceRebuild: forceRebuild,
       enqueueOutbox: enqueueOutbox,
+      uploadBookingTotals: uploadBookingTotals,
     );
   }
 
   /// Refresh derived fields for a single booking (opens its own transaction).
   /// Use this for single-booking updates. For batch updates, use
   /// [refreshAllActiveBookings] which batches all writes in one transaction.
+  /// [uploadBookingTotals] قرار المالك (نظير Kotlin): عند إنشاء/
+  /// تعديل/إلغاء تعديل سعر أو تفاوض فقط تُرفع إجماليات الحجز
+  /// المعاد بناؤها مع الليالي؛ التوليد التلقائي والمزامنة العادية
+  /// يبقيانه false فتُشطب المحسوبة عند الدفع كالمعتاد.
   Future<void> refreshForBooking(
     Booking booking, {
     DateTime? now,
     bool forceRebuild = false,
     bool enqueueOutbox = true,
+    bool uploadBookingTotals = false,
   }) async {
     await db.transaction(() async {
       await _refreshForBookingInTransaction(
@@ -79,6 +87,7 @@ class BookingDerivedFieldsService {
         now: now,
         forceRebuild: forceRebuild,
         enqueueOutbox: enqueueOutbox,
+        uploadBookingTotals: uploadBookingTotals,
       );
     });
   }
@@ -91,6 +100,7 @@ class BookingDerivedFieldsService {
     DateTime? now,
     bool forceRebuild = false,
     bool enqueueOutbox = true,
+    bool uploadBookingTotals = false,
   }) async {
     final moment = now ?? HotelTimeEngine.calculationMoment();
     final calcService = EnhancedBookingCalculationService(db);
@@ -195,7 +205,11 @@ class BookingDerivedFieldsService {
           entity: 'bookings',
           op: 'update',
           localUuid: updated.localUuid,
-          payload: payload,
+          // علامة تعديل السعر تسمح للمحسوبة بالسفر عند الدفع ولا
+          // تصل السلك (نظير Kotlin PushWireContract).
+          payload: uploadBookingTotals
+              ? <String, dynamic>{...payload, uploadBookingTotalsKey: 1}
+              : payload,
           clientTs: stamp,
         );
       }

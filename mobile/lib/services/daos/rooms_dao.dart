@@ -83,13 +83,15 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
             ? const Value.absent()
             : Value(AppwriteSyncManager.currentDeviceIdStatic ?? ''),
       );
-      await into(rooms).insert(comp);
+      // الكيان المحفوظ كاملاً في الحمولة (نظير Kotlin
+      // enqueueObject(saved)) لا حقول companion الحاضرة فقط.
+      final saved = await into(rooms).insertReturning(comp);
       if (!originIsServer) {
         await outboxDao.merge(
           entity: 'rooms',
           op: 'create',
           localUuid: uu,
-          payload: _payloadFromRoom(comp),
+          payload: saved.toJson(),
           clientTs: now,
         );
       }
@@ -122,15 +124,18 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
         rooms,
       )..where((t) => t.id.equals(id))).write(comp);
       if (rows > 0 && !originIsServer) {
-        await outboxDao.merge(
-          entity: 'rooms',
-          op: 'update',
-          localUuid: existing.localUuid,
-          serverId: existing.serverId,
-          payload: _payloadFromRoom(comp, base: existing),
-          clientTs: now,
-          basePayload: existing.toJson(),
-        );
+        final saved = await getById(existing.id);
+        if (saved != null) {
+          await outboxDao.merge(
+            entity: 'rooms',
+            op: 'update',
+            localUuid: existing.localUuid,
+            serverId: existing.serverId,
+            payload: saved.toJson(),
+            clientTs: now,
+            basePayload: existing.toJson(),
+          );
+        }
       }
       return rows;
     });
@@ -161,15 +166,18 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
         rooms,
       )..where((t) => t.roomNumber.equals(roomNumber))).write(comp);
       if (rows > 0 && !originIsServer) {
-        await outboxDao.merge(
-          entity: 'rooms',
-          op: 'update',
-          localUuid: existing.localUuid,
-          serverId: existing.serverId,
-          payload: _payloadFromRoom(comp, base: existing),
-          clientTs: now,
-          basePayload: existing.toJson(),
-        );
+        final saved = await getById(existing.id);
+        if (saved != null) {
+          await outboxDao.merge(
+            entity: 'rooms',
+            op: 'update',
+            localUuid: existing.localUuid,
+            serverId: existing.serverId,
+            payload: saved.toJson(),
+            clientTs: now,
+            basePayload: existing.toJson(),
+          );
+        }
       }
       return rows;
     });
@@ -201,43 +209,21 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
         // ✅ عقد الدفع (2026-09-05): الحمولة يجب أن تحمل أعمدة القبورة
         // (deleted_at/updated_at/last_modified) — حمولة {room_number} فقط
         // كانت تُطبَّق على الجهاز الآخر بلا deleted_at فلا يرى الحذف أبداً.
-        await outboxDao.merge(
-          entity: 'rooms',
-          op: 'update',
-          localUuid: existing.localUuid,
-          serverId: existing.serverId,
-          payload: {
-            'room_number': roomNumber,
-            'deleted_at': now,
-            'updated_at': now,
-            'last_modified': now,
-          },
-          clientTs: now,
-          basePayload: existing.toJson(),
-        );
+        final saved = await getById(existing.id);
+        if (saved != null) {
+          await outboxDao.merge(
+            entity: 'rooms',
+            op: 'update',
+            localUuid: existing.localUuid,
+            serverId: existing.serverId,
+            payload: saved.toJson(),
+            clientTs: now,
+            basePayload: existing.toJson(),
+          );
+        }
       }
       return rows;
     });
-  }
-
-  Map<String, dynamic> _payloadFromRoom(RoomsCompanion comp, {Room? base}) {
-    final map = <String, dynamic>{};
-    if (comp.roomNumber.present) {
-      map['room_number'] = comp.roomNumber.value;
-    }
-    if (comp.type.present) {
-      map['type'] = comp.type.value;
-    }
-    if (comp.price.present) {
-      map['price'] = comp.price.value;
-    }
-    if (comp.status.present) {
-      map['status'] = comp.status.value;
-    }
-    if (comp.imageUrl.present) {
-      map['image_url'] = comp.imageUrl.value;
-    }
-    return map;
   }
 
   // دوال النسخ الاحتياطي

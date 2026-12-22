@@ -103,15 +103,22 @@ class PriceAdjustmentService {
       ),
     );
 
-    // إنشاء outbox entry لتحديث سعر الغرفة
-    await outboxDao.merge(
-      entity: 'rooms',
-      op: 'update',
-      localUuid: room.localUuid,
-      serverId: room.serverId,
-      payload: {'room_number': roomNumber, 'price': newPrice},
-      clientTs: Time.nowEpoch(),
-    );
+    // إنشاء outbox entry لتحديث سعر الغرفة — الكيان المحفوظ
+    // كاملاً مع لقطة ما قبل التعديل (نظير Kotlin baseObject).
+    final savedRoom = await (db.select(
+      db.rooms,
+    )..where((r) => r.roomNumber.equals(roomNumber))).getSingleOrNull();
+    if (savedRoom != null) {
+      await outboxDao.merge(
+        entity: 'rooms',
+        op: 'update',
+        localUuid: room.localUuid,
+        serverId: room.serverId,
+        payload: savedRoom.toJson(),
+        clientTs: Time.nowEpoch(),
+        basePayload: room.toJson(),
+      );
+    }
 
     final activeBookings = await _getActiveBookingsForRoom(roomNumber);
 

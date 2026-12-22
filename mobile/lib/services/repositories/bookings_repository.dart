@@ -8,6 +8,7 @@ import '../../utils/time.dart';
 import '../auth_local_store.dart';
 import '../auto_backup_manager.dart';
 import '../booking_derived_fields_service.dart';
+import '../booking_price_adjustment_service.dart';
 import '../crashlytics_service.dart';
 import '../daos/bookings_dao.dart';
 import '../daos/outbox_dao.dart';
@@ -345,7 +346,19 @@ class BookingsRepository {
 
   Future<int> delete(int id) async {
     try {
-      final result = await dao.softDelete(id);
+      // حذف بلا يتامى (نظير cascade في Kotlin): تعديلات السعر
+      // والليالي حذفاً ناعماً مع tombstone outbox، ثم الحجز —
+      // الكل في معاملة واحدة تنضم لمعاملة حذف الضيف عند وجودها.
+      final result = await db.transaction(() async {
+        final booking = await (db.select(
+          db.bookings,
+        )..where((b) => b.id.equals(id))).getSingleOrNull();
+        if (booking == null) return 0;
+        await BookingPriceAdjustmentService(
+          db,
+        ).softDeleteAdjustmentsAndNightsForBooking(booking);
+        return dao.softDelete(id);
+      });
       if (result > 0) {
         unawaited(
           AutoBackupManager.instance.onDataChange(

@@ -168,9 +168,12 @@ class ActionsTab extends ConsumerWidget {
                   const SizedBox(width: 6),
                   Expanded(
                     child: Text(
+                      // المتبقي لا يُعرض سالباً؛ الفائض رصيد دائن موجب.
                       hasUnsettledDebt
-                          ? 'دين سابق: ${currencyFmt.format(debtAmount)} • متبقي: ${currencyFmt.format(summary.remainingAmount)}'
-                          : 'متبقي: ${currencyFmt.format(summary.remainingAmount)}',
+                          ? 'دين سابق: ${currencyFmt.format(debtAmount)} • '
+                                'متبقي: ${currencyFmt.format(summary.displayRemainingAmount)}'
+                                '${summary.creditAmount > 0 ? ' • رصيد دائن للنزيل: ${currencyFmt.format(summary.creditAmount)}' : ''}'
+                          : 'متبقي: ${currencyFmt.format(summary.displayRemainingAmount)}',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.bold,

@@ -29,6 +29,7 @@ import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
 import 'package:marina_hotel_mobile/services/booking_price_adjustment_service.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/repositories/bookings_repository.dart';
 import 'package:marina_hotel_mobile/utils/id.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
 
@@ -92,6 +93,15 @@ void main() {
       db.bookings,
     )..where((b) => b.localUuid.equals(bookingUuid))).getSingle();
   }
+
+  Future<List<OutboxData>> outboxByEntity(String entity) async {
+    return (db.select(
+      db.outbox,
+    )..where((o) => o.entity.equals(entity))).get();
+  }
+
+  Map<String, dynamic> payloadOf(OutboxData row) =>
+      jsonDecode(row.payload) as Map<String, dynamic>;
 
   Future<Map<String, dynamic>?> lastOutboxPayload(String localUuid) async {
     final rows = await (db.select(
@@ -228,6 +238,246 @@ void main() {
       expect(payload['appliedBy'], 'المشرف');
       expect(payload.containsKey('updatedBy'), isFalse);
       expect(payload['lastModified'], isNotNull);
+    },
+  );
+
+  test(
+    'إنشاء تعديل سعر يرفع الليالي المعاد بناؤها وإجماليات الحجز بعلامة '
+    'تعديل السعر، وappliedAt بالثواني في الصف والحمولة',
+    () async {
+      final bookingUuid = IdGen.uuid();
+      final booking = await seedBooking(bookingUuid: bookingUuid);
+      final beforeSec = Time.nowEpoch();
+
+      final adjustment = await service.applyTemporaryAdjustment(
+        bookingLocalUuid: bookingUuid,
+        amount: 1000,
+        type: AdjustmentType.discount,
+        effectiveHotelDay: booking.checkinDate,
+        endHotelDay: booking.checkinDate,
+        reason: 'رفع الليالي',
+      );
+
+      expect(adjustment.appliedAt, isNotNull);
+      expect(adjustment.appliedAt, greaterThanOrEqualTo(beforeSec));
+      expect(
+        adjustment.appliedAt,
+        lessThanOrEqualTo(
+          BookingPriceAdjustmentService.appliedAtMillisThreshold,
+        ),
+      );
+      final adjPayload = await lastOutboxPayload(adjustment.localUuid);
+      expect(adjPayload!['appliedAt'], adjustment.appliedAt);
+
+      final nightRows = await outboxByEntity('booking_nights');
+      expect(nightRows, isNotEmpty);
+      for (final row in nightRows) {
+        expect(payloadOf(row)['__upload_booking_totals'], 1);
+        expect(payloadOf(row)['bookingUuidCache'], bookingUuid);
+      }
+      final discounted = nightRows
+          .map(payloadOf)
+          .where((p) => p['hotelDayKey'] == booking.checkinDate)
+          .toList();
+      expect(discounted, hasLength(1));
+      expect(discounted.single['finalRate'], 14000);
+
+      final bookingRows = await outboxByEntity('bookings');
+      expect(bookingRows, hasLength(1));
+      final bookingPayload = payloadOf(bookingRows.single);
+      expect(bookingPayload['__upload_booking_totals'], 1);
+      expect(bookingPayload['totalDueCached'], isNotNull);
+    },
+  );
+
+  test(
+    'إعادة الحساب بعد مزامنة لا ترفع ليالي ولا إجماليات (لا صدى)',
+    () async {
+      final bookingUuid = IdGen.uuid();
+      final booking = await seedBooking(bookingUuid: bookingUuid);
+      await service.applyTemporaryAdjustment(
+        bookingLocalUuid: bookingUuid,
+        amount: 1000,
+        type: AdjustmentType.discount,
+        effectiveHotelDay: booking.checkinDate,
+        endHotelDay: booking.checkinDate,
+        reason: 'قبل المزامنة',
+      );
+      await db.delete(db.outbox).go();
+
+      await service.recalculateAfterSync(booking.id);
+
+      expect(await outboxByEntity('booking_nights'), isEmpty);
+      expect(await outboxByEntity('bookings'), isEmpty);
+    },
+  );
+
+  test('تعديل وإلغاء تعديل السعر يرفعان الليالي والإجماليات', () async {
+    final bookingUuid = IdGen.uuid();
+    final booking = await seedBooking(bookingUuid: bookingUuid);
+    final adjustment = await service.applyTemporaryAdjustment(
+      bookingLocalUuid: bookingUuid,
+      amount: 1000,
+      type: AdjustmentType.surcharge,
+      effectiveHotelDay: booking.checkinDate,
+      reason: 'زيادة قابلة للتعديل',
+    );
+    await db.delete(db.outbox).go();
+
+    await service.updateAdjustment(
+      adjustmentUuid: adjustment.localUuid,
+      amount: 2000,
+      mode: AdjustmentMode.perNight,
+      effectiveHotelDay: booking.checkinDate,
+    );
+    var nightRows = await outboxByEntity('booking_nights');
+    expect(nightRows, isNotEmpty);
+    expect(
+      nightRows
+          .map(payloadOf)
+          .every(
+            (p) => p['__upload_booking_totals'] == 1,
+          ),
+      isTrue,
+    );
+    expect(await outboxByEntity('bookings'), hasLength(1));
+    await db.delete(db.outbox).go();
+
+    await service.cancelAdjustment(adjustmentUuid: adjustment.localUuid);
+    nightRows = await outboxByEntity('booking_nights');
+    expect(nightRows, isNotEmpty);
+    expect(await outboxByEntity('bookings'), hasLength(1));
+  });
+
+  test(
+    'التفاوض ذرّي بإعادة بناء كنونية: تعديل وليالٍ وإجماليات معاً، '
+    'والتكرار لا يضيف سجلاً',
+    () async {
+      final bookingUuid = IdGen.uuid();
+      await seedBooking(bookingUuid: bookingUuid);
+      final now = DateTime.now();
+
+      final first = await service.applyNegotiatedRateAdjustment(
+        bookingLocalUuid: bookingUuid,
+        amount: 500,
+        type: AdjustmentType.surcharge,
+        appliedBy: 'المدير',
+        now: now,
+      );
+      expect(first.isDuplicate, isFalse);
+      expect(
+        first.adjustment.appliedAt,
+        now.millisecondsSinceEpoch ~/ 1000,
+      );
+      expect(await outboxByEntity('booking_nights'), isNotEmpty);
+      expect(await outboxByEntity('bookings'), hasLength(1));
+      final nights = await (db.select(
+        db.bookingNights,
+      )..where((n) => n.deletedAt.isNull())).get();
+      expect(nights, isNotEmpty);
+      expect(nights.every((n) => n.finalRate == 15500), isTrue);
+
+      final duplicate = await service.applyNegotiatedRateAdjustment(
+        bookingLocalUuid: bookingUuid,
+        amount: 500,
+        type: AdjustmentType.surcharge,
+        appliedBy: 'المدير',
+        now: now.add(const Duration(seconds: 5)),
+      );
+      expect(duplicate.isDuplicate, isTrue);
+      expect(duplicate.adjustment.localUuid, first.adjustment.localUuid);
+      final adjustments = await db.select(db.bookingPriceAdjustments).get();
+      expect(adjustments, hasLength(1));
+    },
+  );
+
+  test(
+    'appliedAt الميلي الإرثي يُطبَّع بالثواني عند القراءة والكتابة',
+    () async {
+      final bookingUuid = IdGen.uuid();
+      final booking = await seedBooking(bookingUuid: bookingUuid);
+      final adjustment = await service.applyTemporaryAdjustment(
+        bookingLocalUuid: bookingUuid,
+        amount: 1000,
+        type: AdjustmentType.surcharge,
+        effectiveHotelDay: booking.checkinDate,
+        reason: 'ميلي إرثي',
+      );
+      const millis = 1766000000000;
+      await (db.update(
+        db.bookingPriceAdjustments,
+      )..where((a) => a.localUuid.equals(adjustment.localUuid))).write(
+        const BookingPriceAdjustmentsCompanion(
+          appliedAt: Value(millis),
+        ),
+      );
+
+      final read = await service.getActiveAdjustments(bookingUuid);
+      expect(read.single.appliedAt, millis ~/ 1000);
+
+      await service.updateAdjustment(
+        adjustmentUuid: adjustment.localUuid,
+        amount: 1500,
+        mode: AdjustmentMode.perNight,
+        effectiveHotelDay: booking.checkinDate,
+      );
+      final stored = await (db.select(
+        db.bookingPriceAdjustments,
+      )..where((a) => a.localUuid.equals(adjustment.localUuid))).getSingle();
+      expect(stored.appliedAt, millis ~/ 1000);
+      final payload = await lastOutboxPayload(adjustment.localUuid);
+      expect(payload!['appliedAt'], millis ~/ 1000);
+    },
+  );
+
+  test(
+    'حذف الحجز بلا يتامى: التعديلات والليالي حذف ناعم مع tombstone outbox',
+    () async {
+      final bookingUuid = IdGen.uuid();
+      final booking = await seedBooking(bookingUuid: bookingUuid);
+      await service.applyTemporaryAdjustment(
+        bookingLocalUuid: bookingUuid,
+        amount: 1000,
+        type: AdjustmentType.surcharge,
+        effectiveHotelDay: booking.checkinDate,
+        reason: 'قبل الحذف',
+      );
+      await db.delete(db.outbox).go();
+
+      final result = await BookingsRepository(db).delete(booking.id);
+      expect(result, 1);
+
+      final adjustments = await db.select(db.bookingPriceAdjustments).get();
+      expect(adjustments, isNotEmpty);
+      expect(
+        adjustments.every((a) => a.deletedAt != null && !a.isActive),
+        isTrue,
+      );
+      final nights = await db.select(db.bookingNights).get();
+      expect(nights, isNotEmpty);
+      expect(nights.every((n) => n.deletedAt != null), isTrue);
+
+      final adjDeletes = (await outboxByEntity(
+        'booking_price_adjustments',
+      )).where((r) => r.op == 'delete').toList();
+      expect(adjDeletes, hasLength(adjustments.length));
+      final nightDeletes = (await outboxByEntity(
+        'booking_nights',
+      )).where((r) => r.op == 'delete').toList();
+      expect(nightDeletes, hasLength(nights.length));
+      expect(
+        nightDeletes
+            .map(payloadOf)
+            .every(
+              (p) =>
+                  p['__upload_booking_totals'] == 1 && p['deletedAt'] != null,
+            ),
+        isTrue,
+      );
+      expect(
+        (await outboxByEntity('bookings')).single.op,
+        'delete',
+      );
     },
   );
 }

@@ -276,11 +276,17 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     int? serverId,
     String source = 'local',
     Map<String, dynamic>? basePayload,
+    bool allowBookingNights = false,
   }) async {
-    // ✅ لا تُرفع أبداً كبيانات مزامنة عادية: الليالي مشتقة تُبنى
-    // محلياً على كل جهاز بهويات حتمية (قرار المالك)، وdevices
-    // تسجيله/FCM عبر REST فقط. حارس مركزي يغطي كل منتج.
-    if (entity == 'booking_nights' || entity == 'devices') return -1;
+    // ✅ لا تُرفع كبيانات مزامنة عادية: الليالي مشتقة تُبنى محلياً
+    // على كل جهاز بهويات حتمية، وdevices تسجيله/FCM عبر REST فقط.
+    // الاستثناء الوحيد بقرار المالك (نظير Kotlin): إنشاء/تعديل/
+    // إلغاء تعديل سعر أو تفاوض — وحذف الحجز — يرفع الليالي المعاد
+    // بناؤها/المحذوفة في حدث التعديل نفسه، فيمرّر المنتج
+    // allowBookingNights صراحة مع علامة uploadBookingTotalsKey.
+    // التوليد التلقائي والمزامنة العادية يبقيان محروسين.
+    if (entity == 'devices') return -1;
+    if (entity == 'booking_nights' && !allowBookingNights) return -1;
     // ✅ الدمج الثلاثي: لقطة ما قبل التعديل تُحمل داخل الحمولة
     // بمفتاح محجوز وتُستخرج عند الرفع إلى حقل base (لا داخل data).
     // الأولوية: لقطة صريحة من المنتج (قرأ الصف قبل كتابته) ← لقطة
@@ -388,22 +394,28 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // لا يعيد رفع حقول credentials — auth_users_management_test).
         // لذلك لا دمج عميق في merge؛ الصانع الجزئي يجب أن يرسل لقطة
         // صف كاملة — أُصلح PaymentVoidService على هذا الأساس.
-        var mergedPayloadJson = payloadJson;
-        if ((op == 'update' || op == 'edit') &&
-            !effectivePayload.containsKey(basePayloadKey)) {
-          try {
-            final prev = jsonDecode(existing.payload) as Map<String, dynamic>;
+        var mergedPayload = effectivePayload;
+        try {
+          final prev = jsonDecode(existing.payload) as Map<String, dynamic>;
+          // عملية إجماليات تعديل سعر معلّقة لا تطمسها عملية لاحقة
+          // بلا علامتها (نظير mergePayloads في Kotlin).
+          if (entity == 'bookings') {
+            mergedPayload = preserveUploadTotalsMarker(prev, mergedPayload);
+          }
+          if ((op == 'update' || op == 'edit') &&
+              !mergedPayload.containsKey(basePayloadKey)) {
             final prevBase = prev[basePayloadKey];
             if (prevBase is Map && prevBase.isNotEmpty) {
-              mergedPayloadJson = jsonEncode(<String, dynamic>{
-                ...effectivePayload,
+              mergedPayload = <String, dynamic>{
+                ...mergedPayload,
                 basePayloadKey: prevBase,
-              });
+              };
             }
-          } catch (_) {
-            // حمولة سابقة تالفة — بلا أساس، لا نُفشل الحفظ المحلي.
           }
+        } catch (_) {
+          // حمولة سابقة تالفة — بلا أساس، لا نُفشل الحفظ المحلي.
         }
+        final mergedPayloadJson = jsonEncode(mergedPayload);
         final payloadChanged = existing.payload != mergedPayloadJson;
         final opChanged = existing.op != op && existing.op != 'delete';
         final contentChanged = payloadChanged || opChanged;
@@ -1437,16 +1449,19 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   ///   4. كتابة: INSERT متعدد الصفوف RETURNING للإدخالات،
   ///      وdb.batch واحد لتحديثات الصفوف الموجودة (مطوية لكل صف).
   /// النتيجة النهائية وترتيب ids المُعادة مطابقان للحلقة السابقة،
-  /// وbooking_nights/devices يُتخطيان كما كانا.
+  /// وdevices يُتخطى كما كان، وbooking_nights يُتخطى إلا بسماح
+  /// صريح `allowBookingNights: true` من مسار تعديل سعر/حذف حجز.
   Future<List<int>> mergeBatch(List<Map<String, dynamic>> items) async {
     if (items.isEmpty) return [];
 
     return transaction(() async {
-      // ── 1) تحليل العناصر (تخطي الليالي/الأجهزة كما كان) ──────────
+      // ── 1) تحليل العناصر (تخطي الأجهزة والليالي غير المسموحة) ──
       final parsed = <_OutboxBatchItem?>[];
       for (final item in items) {
         final entity = item['entity'] as String;
-        if (entity == 'booking_nights' || entity == 'devices') {
+        if (entity == 'devices' ||
+            (entity == 'booking_nights' &&
+                item['allowBookingNights'] != true)) {
           parsed.add(null);
           continue;
         }
@@ -1526,19 +1541,24 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           resultStates.add(created);
           continue;
         }
-        var payloadJson = item.payloadJson;
-        if (item.needsAncestorBase) {
-          try {
-            final prev = jsonDecode(state.payloadJson) as Map<String, dynamic>;
+        var mergedPayload = item.effectivePayload;
+        try {
+          final prev = jsonDecode(state.payloadJson) as Map<String, dynamic>;
+          if (item.entity == 'bookings') {
+            mergedPayload = preserveUploadTotalsMarker(prev, mergedPayload);
+          }
+          if (item.needsAncestorBase &&
+              !mergedPayload.containsKey(basePayloadKey)) {
             final prevBase = prev[basePayloadKey];
             if (prevBase is Map && prevBase.isNotEmpty) {
-              payloadJson = jsonEncode(<String, dynamic>{
-                ...item.effectivePayload,
+              mergedPayload = <String, dynamic>{
+                ...mergedPayload,
                 basePayloadKey: prevBase,
-              });
+              };
             }
-          } catch (_) {}
-        }
+          }
+        } catch (_) {}
+        final payloadJson = jsonEncode(mergedPayload);
         state.applyUpdate(
           op: item.op,
           payloadJson: payloadJson,

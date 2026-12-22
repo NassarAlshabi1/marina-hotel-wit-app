@@ -76,6 +76,15 @@ class AuthUser {
     permissions: permissions,
   );
 
+  /// عرض التخفيض/الزيادة: صاحب `payments.discount` أو المدير
+  /// (`manager`) عرضاً كاملاً أو المدير العام/`all` — عرض فقط،
+  /// التعديل يبقى بـ [canDiscountPayments] حصراً.
+  bool get canViewPriceAdjustments =>
+      AuthLocalStore.canViewPriceAdjustments(
+        userType: userType,
+        permissions: permissions,
+      );
+
   /// سداد دين: `debts.settle` الصريح أو `debts.update` الفعلي أو المدير.
   bool get canSettleDebts => AuthLocalStore.canSettleDebts(
     userType: userType,

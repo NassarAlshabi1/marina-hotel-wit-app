@@ -39,6 +39,7 @@ class PaymentSummaryCard extends StatelessWidget {
     this.todayPaidAmount = 0,
     this.onAddBalancePayment,
     this.storedNightBaseRates,
+    this.showPriceAdjustments = false,
   });
 
   final BookingPaymentSummary summary;
@@ -66,6 +67,10 @@ class PaymentSummaryCard extends StatelessWidget {
   final double todayPaidAmount;
   final VoidCallback? onAddBalancePayment;
   final Map<String, double>? storedNightBaseRates;
+
+  /// عرض رقائق التخفيض/الزيادة بحسب الصلاحية (المدير عرض كامل) —
+  /// الافتراضي إخفاء حتى يمرّر المستدعي صلاحية المستخدم الحالي.
+  final bool showPriceAdjustments;
 
   @override
   Widget build(BuildContext context) {
@@ -124,6 +129,10 @@ class PaymentSummaryCard extends StatelessWidget {
           _buildProgressBar(progressPercentage),
           const SizedBox(height: 1),
           _buildAmountChipsRow(),
+          if (summary.creditAmount > 0) ...[
+            const SizedBox(height: 4),
+            _buildCreditStrip(),
+          ],
           const SizedBox(height: 2),
           if (onAddBalancePayment != null)
             SizedBox(
@@ -329,7 +338,7 @@ class PaymentSummaryCard extends StatelessWidget {
             borderColor: Colors.red.shade300,
             textColor: Colors.red.shade700,
           ),
-        if (discount > 0)
+        if (showPriceAdjustments && discount > 0)
           _detailChip(
             icon: Icons.discount,
             label: 'التخفيض',
@@ -343,14 +352,14 @@ class PaymentSummaryCard extends StatelessWidget {
             value: normalNights.toString(),
             color: Colors.blueGrey,
           ),
-        if (discountedNights > 0)
+        if (showPriceAdjustments && discountedNights > 0)
           _detailChip(
             icon: Icons.trending_down,
             label: 'ليالي مخفضة',
             value: '$discountedNights (-${currencyFmt.format(totalDiscount)})',
             color: Colors.purple,
           ),
-        if (surchargeNights > 0)
+        if (showPriceAdjustments && surchargeNights > 0)
           _detailChip(
             icon: Icons.trending_up,
             label: 'ليالي مزادة',
@@ -406,10 +415,12 @@ class PaymentSummaryCard extends StatelessWidget {
         ),
         const SizedBox(width: 3),
         Expanded(
+          // المتبقي لا يُعرض سالباً: عند الفائض يظهر 0 ويُعرض الفائض
+          // شريطاً مستقلاً «رصيد دائن للنزيل» بمبلغ موجب.
           child: _amountChip(
-            summary.remainingAmount < 0 ? 'رصيد دائن للنزيل' : 'المتبقي',
-            summary.remainingAmount,
-            summary.remainingAmount < 0 ? Colors.green : Colors.red,
+            'المتبقي',
+            summary.displayRemainingAmount,
+            summary.remainingAmount > 0 ? Colors.red : Colors.green,
           ),
         ),
         const SizedBox(width: 3),
@@ -417,6 +428,47 @@ class PaymentSummaryCard extends StatelessWidget {
           child: _amountChip('مدفوع اليوم', todayPaidAmount, Colors.indigo),
         ),
       ],
+    );
+  }
+
+  /// شريط كامل العرض للرصيد الدائن — يظهر فقط عند فائض مدفوع،
+  /// بينما يبقى «المتبقي» في رقاقته صفراً.
+  Widget _buildCreditStrip() {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.green.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(color: Colors.green.withValues(alpha: 0.4)),
+      ),
+      child: Row(
+        children: [
+          const Expanded(
+            child: Text(
+              'رصيد دائن للنزيل',
+              style: TextStyle(
+                fontSize: 10,
+                color: Colors.green,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(
+                currencyFmt.format(summary.creditAmount),
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: Colors.green,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -510,12 +562,16 @@ class PaymentSummaryCard extends StatelessWidget {
               fontWeight: FontWeight.bold,
             ),
           ),
-          Text(
-            currencyFmt.format(amount),
-            style: TextStyle(
-              fontSize: 11,
-              color: color,
-              fontWeight: FontWeight.bold,
+          // مبلغ طويل يتقلص بدل أن يُقصّ داخل الرقاقة الضيقة.
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              currencyFmt.format(amount),
+              style: TextStyle(
+                fontSize: 11,
+                color: color,
+                fontWeight: FontWeight.bold,
+              ),
             ),
           ),
         ],

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:ui' as ui;
 
+import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -12,6 +13,7 @@ import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/checkout_refund_service.dart';
 import '../../services/local_db.dart';
+import '../../services/stay_balance_calculator.dart';
 import '../../utils/booking_night_coverage.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/date_parser.dart';
@@ -21,6 +23,90 @@ import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/time.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
+
+/// تعديلات أسعار الحجز النشطة للمغادرة — بالمعرّف المحلي أو UUID
+/// الحجز (نفس مطابقة محرك الحساب: سجل متزامن قد يصل بلا
+/// bookingLocalId محلول بعد، فمطابقة المعرّف وحده تُسقطه).
+final _checkoutPriceAdjustmentsProvider = StreamProvider.autoDispose
+    .family<
+      List<BookingPriceAdjustment>,
+      ({int bookingId, String bookingUuid})
+    >((ref, key) {
+      final db = ref.watch(databaseProvider);
+      return (db.select(db.bookingPriceAdjustments)
+            ..where(
+              (a) =>
+                  a.bookingLocalId.equals(key.bookingId) |
+                  a.bookingLocalUuid.equals(key.bookingUuid),
+            )
+            ..where((a) => a.isActive.equals(true))
+            ..where((a) => a.deletedAt.isNull()))
+          .watch();
+    });
+
+/// إجمالي ليالي المغادرة عند غياب الليالي المخزنة أو عدم نظافتها.
+///
+/// كان الاحتياطي `actualNights × roomPrice` (+ خصم ليلي قديم) ويتجاهل
+/// `booking_price_adjustments` كلياً، فيختلف المستحق المعروض وبوابة
+/// إتمام المغادرة عن محرك الحساب الذي يردّ الرصيد الدائن فعلياً.
+/// هنا تُطبَّق التعديلات النشطة لكل ليلة بنفس فلترة/توزيع المحرك
+/// (per_night كاملاً، total موزعاً على ليالي نطاقه، مبالغ صحيحة
+/// بالقطع، وسعر الليلة النهائي مقيّد [0, السعر×100] كما في المحرك)،
+/// ويبقى الخصم الليلي القديم على آخر [discountedNights] ليلة كما
+/// كان يُحسب قبلاً — فبلا تعديلات النتيجة مطابقة للاحتياطي السابق.
+@visibleForTesting
+double checkoutFallbackNightTotal({
+  required Booking booking,
+  required DateTime checkin,
+  required int actualNights,
+  required double roomPrice,
+  required List<BookingPriceAdjustment> priceAdjustments,
+  required double legacyPerNightDiscount,
+  required int discountedNights,
+}) {
+  if (actualNights <= 0) return 0;
+  final firstHotelDay = DateTime.parse(Time.hotelDayKey(now: checkin));
+  final lastHotelDay = firstHotelDay.add(Duration(days: actualNights - 1));
+  final plannedCheckoutRaw = booking.checkoutDate == null
+      ? null
+      : DateTime.tryParse(booking.checkoutDate!);
+  // المغادرة المخططة تُمرَّر فقط إن كانت بعد آخر ليلة فعلية (توزيع
+  // total مستقبلي)؛ تمريرها عند التجاوز كان يقطع تعديل per_night
+  // مفتوح النهاية عند المخطط، والمحرك يطبّقه على ليالي التجاوز أيضاً.
+  final plannedCheckout =
+      plannedCheckoutRaw != null &&
+          DateTime.parse(
+            HotelTimeEngine.getHotelDayKey(dateTime: plannedCheckoutRaw),
+          ).isAfter(lastHotelDay)
+      ? plannedCheckoutRaw
+      : null;
+  final filtered = StayBalanceCalculator.filterActiveAdjustments(
+    booking,
+    priceAdjustments,
+  );
+  final perNightAdjustments = StayBalanceCalculator.buildPerNightAdjustments(
+    [
+      for (final adj in filtered)
+        adj.copyWith(amount: adj.amount.truncateToDouble()),
+    ],
+    firstHotelDay,
+    plannedCheckout,
+    distributionEnd: lastHotelDay,
+  );
+  final legacyNights = discountedNights.clamp(0, actualNights);
+  var total = 0.0;
+  for (var i = 0; i < actualNights; i++) {
+    final key = Time.dateToString(firstHotelDay.add(Duration(days: i)));
+    final legacy = i >= actualNights - legacyNights
+        ? legacyPerNightDiscount
+        : 0.0;
+    total += (roomPrice + (perNightAdjustments[key] ?? 0) - legacy).clamp(
+      0.0,
+      roomPrice > 0 ? roomPrice * 100 : 0.0,
+    );
+  }
+  return total;
+}
 
 class BookingCheckoutScreen extends ConsumerStatefulWidget {
   const BookingCheckoutScreen({required this.booking, super.key});
@@ -180,11 +266,18 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     final paymentsAsync = ref.watch(
       bookingPaymentsDirectProvider(widget.booking.id),
     );
+    final adjustmentsAsync = ref.watch(
+      _checkoutPriceAdjustmentsProvider((
+        bookingId: widget.booking.id,
+        bookingUuid: widget.booking.localUuid,
+      )),
+    );
 
     // ✅ إصلاح Gemini: التحقق من loading state لمنع حسابات خاطئة
     if (roomAsync.isLoading ||
         nightsAsync.isLoading ||
-        paymentsAsync.isLoading) {
+        paymentsAsync.isLoading ||
+        adjustmentsAsync.isLoading) {
       return wrapWithSyncOnExit(
         child: const AppScaffold(
           title: 'دفع الحجز',
@@ -247,29 +340,28 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
             0,
             (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
           )
-        : (() {
-            final checkout = effectiveCheckout;
-            if (discount > 0 &&
-                discountType == 'per_night' &&
-                checkin != null) {
-              final discountedNights = _countNightsWithDiscount(
-                checkin,
-                checkout,
-                discountStartDate,
-              );
-              final fullNights = (actualNights - discountedNights).clamp(
-                0,
-                actualNights,
-              );
-              final discountedRate = (roomPrice - discount).clamp(
-                0.0,
-                roomPrice,
-              );
-              return (fullNights * roomPrice) +
-                  (discountedNights * discountedRate);
-            }
-            return actualNights * roomPrice;
-          })();
+        : checkin == null
+        ? actualNights * roomPrice
+        // غياب/عدم نظافة الليالي: الاحتياطي يحسب
+        // booking_price_adjustments أيضاً، لا سعر الغرفة وحده.
+        : checkoutFallbackNightTotal(
+            booking: widget.booking,
+            checkin: checkin,
+            actualNights: actualNights,
+            roomPrice: roomPrice,
+            priceAdjustments:
+                adjustmentsAsync.valueOrNull ??
+                const <BookingPriceAdjustment>[],
+            legacyPerNightDiscount:
+                discount > 0 && discountType == 'per_night' ? discount : 0,
+            discountedNights: discount > 0 && discountType == 'per_night'
+                ? _countNightsWithDiscount(
+                    checkin,
+                    effectiveCheckout,
+                    discountStartDate,
+                  )
+                : 0,
+          );
 
     // الخصم الكلي مجمّد بأرضية ريال/ليلة.
     final totalDue = discount > 0 && discountType == 'total'
@@ -369,7 +461,14 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
                       Text(
                         'سعر الليلة: ${CurrencyFormatter.formatAmount(roomPrice)}',
                       ),
-                      if (discount > 0)
+                      // التخفيض يُعرض بحسب الصلاحية، وللمدير عرض كامل
+                      // (الحساب نفسه لا يتغير — إخفاء عرض فقط).
+                      if (discount > 0 &&
+                          (ref
+                                  .watch(authProvider)
+                                  .currentUser
+                                  ?.canViewPriceAdjustments ??
+                              false))
                         Text(
                           'التخفيض: ${CurrencyFormatter.formatAmount(discount)}',
                           style: const TextStyle(color: Colors.purple),
@@ -421,13 +520,23 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
                                     Colors.green,
                                   ),
                                   const SizedBox(height: 6),
+                                  // المتبقي لا يُعرض سالباً؛ الفائض رصيد
+                                  // دائن بمبلغ موجب في صف مستقل.
                                   _buildSummaryRow(
                                     'المتبقي',
-                                    remainingAmount,
+                                    remainingAmount > 0 ? remainingAmount : 0,
                                     remainingAmount <= 0
                                         ? Colors.green
                                         : Colors.red,
                                   ),
+                                  if (remainingAmount < 0) ...[
+                                    const SizedBox(height: 6),
+                                    _buildSummaryRow(
+                                      'رصيد دائن للنزيل',
+                                      -remainingAmount,
+                                      Colors.green,
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

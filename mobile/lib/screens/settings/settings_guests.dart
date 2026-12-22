@@ -712,7 +712,7 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
             'سيتم حذف الحجز رقم ${booking.id} '
             '(غرفة ${booking.roomNumber})${'\n'
                 'للضيف: ${guest.name}'}.\n\n'
-            'سيتم حذف جميع المدفوعات والملاحظات والديون المرتبطة بهذا الحجز. '
+            'سيتم حذف جميع المدفوعات والملاحظات والديون وتعديلات السعر والليالي المرتبطة بهذا الحجز. '
             '${isActive ? '\n\n⚠️ هذا حجز نشط — سيتم تحرير الغرفة.' : ''}\n\n'
             'هل تريد المتابعة؟',
           ),
@@ -739,44 +739,48 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
       final paymentsRepo = ref.read(paymentsRepoProvider);
       final debtsRepo = ref.read(debtsRepoProvider);
       final notesRepo = ref.read(notesRepoProvider);
+      final database = ref.read(databaseProvider);
 
-      // 1. إذا كان الحجز نشطاً، حرّر الغرفة
-      if (isActive && booking.roomNumber.isNotEmpty) {
-        final room = await roomsRepo.watchByNumber(booking.roomNumber).first;
-        if (room != null && !StatusUtils.isRoomAvailable(room.status)) {
-          await roomsRepo.update(room.id, status: 'شاغرة');
+      // ذرّية حذف الحجز: تحرير الغرفة والملاحظات والمدفوعات
+      // والديون وتعديلات السعر والليالي والحجز في معاملة واحدة
+      // (نظير deleteBooking في Kotlin) — فشل خطوة يتراجع بالكل.
+      await database.transaction(() async {
+        // 1. إذا كان الحجز نشطاً، حرّر الغرفة
+        if (isActive && booking.roomNumber.isNotEmpty) {
+          final room = await roomsRepo.watchByNumber(booking.roomNumber).first;
+          if (room != null && !StatusUtils.isRoomAvailable(room.status)) {
+            await roomsRepo.update(room.id, status: 'شاغرة');
+          }
         }
-      }
 
-      // 2. حذف الملاحظات المرتبطة
-      final notes = await notesRepo.watchByBooking(booking.id).first;
-      for (final note in notes) {
-        await notesRepo.delete(note.id);
-      }
+        // 2. حذف الملاحظات المرتبطة
+        final notes = await notesRepo.watchByBooking(booking.id).first;
+        for (final note in notes) {
+          await notesRepo.delete(note.id);
+        }
 
-      // 3. حذف المدفوعات المرتبطة
-      final payments = await paymentsRepo.paymentsByBooking(booking.id).first;
-      for (final payment in payments) {
-        await paymentsRepo.delete(
-          payment.id,
-          voidReason: 'حُذف الحجز',
-          forBookingDeletion: true,
-        );
-      }
+        // 3. حذف المدفوعات المرتبطة
+        final payments = await paymentsRepo.paymentsByBooking(booking.id).first;
+        for (final payment in payments) {
+          await paymentsRepo.delete(
+            payment.id,
+            voidReason: 'حُذف الحجز',
+            forBookingDeletion: true,
+          );
+        }
 
-      // 4. حذف الديون المرتبطة
-      final bookingDebts = await debtsRepo.listByBookingLocalId(booking.id);
-      for (final debt in bookingDebts) {
-        await debtsRepo.delete(debt.id);
-      }
+        // 4. حذف الديون المرتبطة
+        final bookingDebts = await debtsRepo.listByBookingLocalId(booking.id);
+        for (final debt in bookingDebts) {
+          await debtsRepo.delete(debt.id);
+        }
 
-      // 5. حذف الحجز نفسه (soft delete مع outbox للمزامنة)
-      await bookingsRepo.delete(booking.id);
+        // 5. حذف الحجز نفسه مع تعديلات سعره ولياليه (soft delete
+        // مع outbox للمزامنة — بلا يتامى)
+        await bookingsRepo.delete(booking.id);
+      });
 
-      // ✅ رفع فوري للتغييرات إلى Appwrite Cloud بعد كتلة الحذف الكاملة.
-      // كل العمليات أعلاه (5 خطوات) تتم داخل transaction واحد في الـ DAOs،
-      // لكن الـ outbox entries تُنشأ لكل عملية على حدة — pushLocalChanges
-      // يرفعها كلها دفعة واحدة.
+      // ✅ رفع فوري للتغييرات بعد كتلة الحذف الكاملة الذرّية.
       unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
 
       if (!mounted) return;
@@ -1129,26 +1133,30 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
       return;
     }
 
-    // حفظ التغييرات
+    // حفظ التغييرات — ذرّية على مستوى الضيف (نظير
+    // updateCheckinDates في Kotlin): تحديث كل حجز تغيّر تاريخه
+    // وإعادة حسابه في معاملة واحدة، فشل حجز ثانٍ يتراجع بالأول.
     bool hasChanges = false;
     try {
-      for (final booking in guest.bookings) {
-        final newDate = newDates[booking.id];
-        if (newDate == null) {
-          continue;
-        }
-        final dateOnlyNew = newDate.split('T').first;
-        final dateOnlyOld = booking.checkinDate.split('T').first;
-        if (dateOnlyNew == dateOnlyOld &&
-            !_timeChanged(newDate, booking.checkinDate)) {
-          continue;
-        }
+      await db.transaction(() async {
+        for (final booking in guest.bookings) {
+          final newDate = newDates[booking.id];
+          if (newDate == null) {
+            continue;
+          }
+          final dateOnlyNew = newDate.split('T').first;
+          final dateOnlyOld = booking.checkinDate.split('T').first;
+          if (dateOnlyNew == dateOnlyOld &&
+              !_timeChanged(newDate, booking.checkinDate)) {
+            continue;
+          }
 
-        hasChanges = true;
-        await bookingsRepo.update(booking.id, checkinDate: newDate);
-        final derivedService = BookingDerivedFieldsService(db);
-        await derivedService.refreshForBookingId(booking.id);
-      }
+          hasChanges = true;
+          await bookingsRepo.update(booking.id, checkinDate: newDate);
+          final derivedService = BookingDerivedFieldsService(db);
+          await derivedService.refreshForBookingId(booking.id);
+        }
+      });
 
       // ✅ رفع فوري بعد تعديل تواريخ الدخول (شرط أن تم تعديل شيء فعلاً)
       if (hasChanges) {
@@ -1231,7 +1239,7 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
         child: AlertDialog(
           title: const Text('تأكيد حذف الضيف وكل البيانات المرتبطة'),
           content: Text(
-            'سيتم حذف جميع الحجوزات (${guest.bookings.length}) وكل ما يتعلق بها من مدفوعات وملاحظات وديون لهذا الضيف. ${activeBookings.isNotEmpty ? '\n\nتحذير: هناك ${activeBookings.length} حجوزات نشطة سيتم عمل checkout ثم حذفها.' : ''}\n\nهل تريد المتابعة؟',
+            'سيتم حذف جميع الحجوزات (${guest.bookings.length}) وكل ما يتعلق بها من مدفوعات وملاحظات وديون وتعديلات سعر وليالٍ لهذا الضيف. ${activeBookings.isNotEmpty ? '\n\nتحذير: هناك ${activeBookings.length} حجوزات نشطة سيتم عمل checkout ثم حذفها.' : ''}\n\nهل تريد المتابعة؟',
           ),
           actions: [
             TextButton(

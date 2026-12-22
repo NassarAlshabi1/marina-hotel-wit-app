@@ -14,6 +14,84 @@
 /// وللتحديث فقط، ويُحذف غائباً (لا يُرسل null — درس base:null).
 const String basePayloadKey = '__base';
 
+/// مفتاح محجوز داخل حمولة outbox: عملية `bookings`/`booking_nights`
+/// هذه ناشئة عن إنشاء/تعديل/إلغاء تعديل سعر أو تفاوض (أو حذف حجز)
+/// فيُسمح لليالي المعاد بناؤها وإجماليات الحجز المحسوبة بالسفر معها
+/// — نفس عقد Kotlin `PushWireContract.UPLOAD_BOOKING_TOTALS_KEY`
+/// حرفياً. يُستهلك عند الرفع ولا يصل السلك أبداً؛ بدونه تُشطب
+/// المحسوبة وتُطهَّر صفوف الليالي الإرثية كالمعتاد (توليد تلقائي/
+/// مزامنة عادية/تعديل حجز عادي بلا رفع ليالٍ).
+const String uploadBookingTotalsKey = '__upload_booking_totals';
+
+/// الحقول المحسوبة للحجز بأسماء السلك — نظير
+/// `HotelTimeEngine.bookingComputedFields` في Kotlin بعد تحويلها
+/// snake_case. لا تسافر إلا بعلامة [uploadBookingTotalsKey].
+const Set<String> bookingComputedWireFields = <String>{
+  'calculated_nights',
+  'total_nights_cached',
+  'stay_duration_iso',
+  'last_night_epoch',
+  'is_overdue',
+  'needs_checkout_review',
+  'total_due_cached',
+  'total_paid_cached',
+  'remaining_balance_cached',
+  'is_fully_paid',
+  'hotel_day_checkin',
+  'hotel_day_checkout',
+};
+
+/// الحقول المحسوبة بصيغتي الاسم (camel المحلية وsnake السلك) —
+/// لحفظها عند دمج عملية عادية فوق عملية إجماليات معلّقة.
+const Set<String> bookingComputedPayloadFields = <String>{
+  ...bookingComputedWireFields,
+  'calculatedNights',
+  'totalNightsCached',
+  'stayDurationIso',
+  'lastNightEpoch',
+  'isOverdue',
+  'needsCheckoutReview',
+  'totalDueCached',
+  'totalPaidCached',
+  'remainingBalanceCached',
+  'isFullyPaid',
+  'hotelDayCheckin',
+  'hotelDayCheckout',
+};
+
+/// قيمة علامة محجوزة كما قد تُخزَّن في JSON: 1 / true / "1" —
+/// نظير `PushWireContract.isTruthyMarker` في Kotlin حرفياً.
+bool isTruthySyncMarker(Object? value) => switch (value) {
+  final bool v => v,
+  final num v => v.toInt() != 0,
+  final String v => v.trim() == '1' || v.trim() == 'true',
+  _ => false,
+};
+
+/// حماية عملية إجماليات تعديل سعر معلّقة من الدمج مع تحديث لاحق
+/// بلا علامتها — نظير `OutboxDao.mergePayloads` في Kotlin: الحمولة
+/// اللاحقة قد تحمل محسوبة مصفّرة/مشطوبة فتطمس الإجماليات أو
+/// ترفعها قديمة. نموذج Dart يدمج بالاستبدال في صف واحد، فتُحفظ
+/// العلامة والمحسوبة الغائبة من اللاحقة داخل الحمولة المدمجة.
+/// عملية لاحقة تحمل علامتها بنفسها تمر كما هي.
+Map<String, dynamic> preserveUploadTotalsMarker(
+  Map<String, dynamic> existingPayload,
+  Map<String, dynamic> incomingPayload,
+) {
+  if (!isTruthySyncMarker(existingPayload[uploadBookingTotalsKey]) ||
+      isTruthySyncMarker(incomingPayload[uploadBookingTotalsKey])) {
+    return incomingPayload;
+  }
+  final merged = Map<String, dynamic>.from(incomingPayload);
+  merged[uploadBookingTotalsKey] = 1;
+  for (final field in bookingComputedPayloadFields) {
+    if (!merged.containsKey(field) && existingPayload.containsKey(field)) {
+      merged[field] = existingPayload[field];
+    }
+  }
+  return merged;
+}
+
 /// حقول لا تُعدّ اختلافاً جوهرياً عند مقارنة المحلي بالوارد: هوية
 /// رقمية محلية، ظل خادمي، طوابع/إصدار/ساعة متجه، وحقول مشتقة
 /// تُحسب محلياً على كل جهاز (تكافؤ SyncConflictGate في Kotlin).
@@ -34,6 +112,7 @@ const Set<String> nonSubstantiveFields = <String>{
   'device_id',
   'idempotency_key',
   basePayloadKey,
+  uploadBookingTotalsKey,
   // مشتقة الحجز — تُعاد حسابها محلياً ولا تُرفع.
   'total_due_cached',
   'total_paid_cached',

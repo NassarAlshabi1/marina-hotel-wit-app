@@ -159,6 +159,19 @@ class AuthLocalStore {
       _isAdmin(userType, permissions) ||
       permissions.contains(PermissionCatalog.paymentsDiscount);
 
+  /// عرض التخفيض/الزيادة (قرار المالك 2026-12-22، مطابقة Kotlin):
+  /// بحسب الصلاحية — صاحب `payments.discount` يرى التفاصيل، وللمدير
+  /// (`manager`) عرض كامل ولو بلا مفتاح الخصم، والمدير العام/`all`
+  /// كذلك. العرض لا يمنح التعديل: التعديل/الإلغاء يبقيان بـ
+  /// [canDiscountPayments] حصراً، فمدير بلا مفتاح يرى ولا يعدّل.
+  /// عرضي فقط — لا مفتاح جديد ولا مساس بعقود المزامنة.
+  static bool canViewPriceAdjustments({
+    required String? userType,
+    required List<String> permissions,
+  }) =>
+      canDiscountPayments(userType: userType, permissions: permissions) ||
+      userType == 'manager';
+
   /// سداد دين كامل/جزئي: المدير/`all` أو `debts.settle` الصريح، أو
   /// من يملك `debts.update` فعلياً عبر [canPerform] (يملك السداد
   /// أصلاً من حوار تعديل الدين). المفتاح القديم وحده وview/create

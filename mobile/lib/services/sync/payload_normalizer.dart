@@ -31,7 +31,12 @@
 import 'dart:convert';
 
 import '../local_db.dart';
-import 'sync_closure_policy.dart' show basePayloadKey;
+import 'sync_closure_policy.dart'
+    show
+        basePayloadKey,
+        bookingComputedWireFields,
+        isTruthySyncMarker,
+        uploadBookingTotalsKey;
 
 class PayloadNormalizer {
   PayloadNormalizer._();
@@ -134,8 +139,21 @@ Future<Map<String, dynamic>> buildPushOperation(
   // على السلك `base` في العملية، وللتحديث فقط. غيابها يحذف الحقل
   // كلياً (لا base:null — ذلك ما دفن دفعة غرفة 103 في Kotlin).
   final rawBase = rawPayload.remove(basePayloadKey);
-  final data = PayloadNormalizer.normalize(rawPayload);
   final entity = canonicalEntity(item.entity);
+  // ✅ علامة إجماليات تعديل السعر (تكافؤ Kotlin PushWireContract
+  // حرفياً): تُستهلك هنا ولا تصل السلك أبداً. الحقول المحسوبة
+  // للحجز لا تُرفع إلى D1 عادةً — الاستثناء الوحيد بقرار المالك:
+  // عملية تحمل العلامة (إنشاء/تعديل/إلغاء تعديل سعر أو تفاوض)
+  // فتسافر إجمالياتها المعاد بناؤها مع الليالي في الحدث نفسه.
+  final uploadBookingTotals =
+      entity == 'bookings' &&
+      isTruthySyncMarker(rawPayload.remove(uploadBookingTotalsKey));
+  // علامة على كيان آخر (ليالي التعديل/الحذف) تُستهلك أيضاً ولا تسافر.
+  rawPayload.remove(uploadBookingTotalsKey);
+  final data = PayloadNormalizer.normalize(rawPayload);
+  if (entity == 'bookings' && !uploadBookingTotals) {
+    data.removeWhere((key, _) => bookingComputedWireFields.contains(key));
+  }
   final operation = mapOperation(item.op);
   Map<String, dynamic>? base;
   if (operation == 'update' && rawBase is Map) {
@@ -146,7 +164,14 @@ Future<Map<String, dynamic>> buildPushOperation(
     final normalized = PayloadNormalizer.normalize(baseMap)
       ..remove('id')
       ..remove('server_id')
-      ..remove(basePayloadKey);
+      ..remove(basePayloadKey)
+      ..remove(uploadBookingTotalsKey);
+    // نظير normalizeBase في Kotlin: محسوبة الحجز تُشطب من base دائماً.
+    if (entity == 'bookings') {
+      normalized.removeWhere(
+        (key, _) => bookingComputedWireFields.contains(key),
+      );
+    }
     if (normalized.isNotEmpty) base = normalized;
   }
 

@@ -696,6 +696,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           ? PaymentStatus.completed
           : PaymentStatus.pending,
     );
+    // التخفيض/الزيادة يُعرضان بحسب الصلاحية، وللمدير عرض كامل.
+    final canViewPriceAdjustments =
+        ref.watch(authProvider).currentUser?.canViewPriceAdjustments ?? false;
 
     return PopScope(
       canPop: !_isSavingPayment,
@@ -777,12 +780,14 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                     null,
                     'رصيد تراكمي للنزيل',
                   ),
+                  showPriceAdjustments: canViewPriceAdjustments,
                 ),
               ),
               // ✅ بطاقة صغيرة: آخر مبلغ مدفوع — المبلغ فقط بدون زيادات
               if (lastPayment != null)
                 RepaintBoundary(child: _buildLastPaymentCard(lastPayment)),
-              if (booking.actualCheckout?.trim().isNotEmpty != true &&
+              if (canViewPriceAdjustments &&
+                  booking.actualCheckout?.trim().isNotEmpty != true &&
                   StatusUtils.isBookingActive(booking))
                 Padding(
                   padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -980,18 +985,39 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     double roomRate = 0,
   }) {
     if (summary.isFullyPaid) {
-      return const Center(
+      return Center(
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            Icon(Icons.check_circle, size: 80, color: Colors.green),
-            SizedBox(height: 16),
-            Text(
+            const Icon(Icons.check_circle, size: 80, color: Colors.green),
+            const SizedBox(height: 16),
+            const Text(
               'تم سداد المبلغ كاملاً',
               style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
             ),
-            SizedBox(height: 8),
+            const SizedBox(height: 8),
+            // المتبقي صفر دائماً هنا؛ أي فائض رصيد دائن بمبلغ موجب.
             Text(
+              'المتبقي: ${_currencyFmt.format(summary.displayRemainingAmount)}',
+              style: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.bold,
+                color: Colors.green,
+              ),
+            ),
+            if (summary.creditAmount > 0) ...[
+              const SizedBox(height: 4),
+              Text(
+                'رصيد دائن للنزيل: ${_currencyFmt.format(summary.creditAmount)}',
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.green,
+                ),
+              ),
+            ],
+            const SizedBox(height: 8),
+            const Text(
               'يمكنك الآن تسجيل مغادرة العميل',
               style: TextStyle(color: Colors.grey),
             ),

@@ -2,12 +2,14 @@ import 'package:drift/drift.dart';
 
 import 'local_db.dart'
     show
+        AppUser,
         AuditLog,
         Booking,
         BookingNote,
         BookingNight,
         BookingPriceAdjustment,
         CashTransaction,
+        CustomListItem,
         Debt,
         Employee,
         Expense,
@@ -193,6 +195,8 @@ class BackupTableData {
     required this.salaryCarryOverLogsData,
     required this.inventoryItemsData,
     required this.inventoryTransactionsData,
+    this.appUsersData,
+    this.customListItemsData,
   });
 
   final List<Room> roomsData;
@@ -218,6 +222,11 @@ class BackupTableData {
   final List<InventoryItem> inventoryItemsData;
   final List<InventoryTransaction> inventoryTransactionsData;
 
+  /// null = لا تُضمَّن في النسخة (مسارات غير محلية)؛ قائمة فارغة
+  /// غير null تُضمَّن كمفتاح فارغ حتى تستعيد الاستعادة حالة الصفر.
+  final List<AppUser>? appUsersData;
+  final List<CustomListItem>? customListItemsData;
+
   /// إجمالي عدد السجلات في جميع الجداول
   int get totalRecords =>
       roomsData.length +
@@ -241,7 +250,9 @@ class BackupTableData {
       salaryWithdrawalsData.length +
       salaryCarryOverLogsData.length +
       inventoryItemsData.length +
-      inventoryTransactionsData.length;
+      inventoryTransactionsData.length +
+      (appUsersData?.length ?? 0) +
+      (customListItemsData?.length ?? 0);
 
   /// بناء خريطة بيانات النسخ الاحتياطي من هذه الحاوية
   Map<String, dynamic> toBackupDataMap({
@@ -274,6 +285,8 @@ class BackupTableData {
       salaryCarryOverLogsData: salaryCarryOverLogsData,
       inventoryItemsData: inventoryItemsData,
       inventoryTransactionsData: inventoryTransactionsData,
+      appUsersData: appUsersData,
+      customListItemsData: customListItemsData,
       blacklistData: blacklistData,
       whatsappSettings: whatsappSettings,
       syncStateData: syncStateData,
@@ -307,6 +320,8 @@ Map<String, dynamic> buildBackupDataMap({
   required List<SalaryCarryOverLog> salaryCarryOverLogsData,
   required List<InventoryItem> inventoryItemsData,
   required List<InventoryTransaction> inventoryTransactionsData,
+  List<AppUser>? appUsersData,
+  List<CustomListItem>? customListItemsData,
   List<ShiftNote>? blacklistData,
   Map<String, dynamic>? whatsappSettings,
   Map<String, dynamic>? syncStateData,
@@ -348,6 +363,16 @@ Map<String, dynamic> buildBackupDataMap({
         .map((transaction) => transaction.toJson())
         .toList(),
   };
+
+  // حسابات التطبيق والقوائم المخصصة (النسخ المحلي فقط — لا devices)
+  if (appUsersData != null) {
+    backupData['app_users'] = appUsersData.map((u) => u.toJson()).toList();
+  }
+  if (customListItemsData != null) {
+    backupData['custom_list_items'] = customListItemsData
+        .map((item) => item.toJson())
+        .toList();
+  }
 
   // إعدادات الواتساب (اختياري)
   if (whatsappSettings != null && whatsappSettings.isNotEmpty) {

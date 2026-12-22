@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 
+import '../utils/booking_payment_matcher.dart';
 import '../utils/debug_log.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/id.dart';
@@ -14,6 +15,7 @@ import 'booking_derived_fields_service.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
 import 'stay_balance_calculator.dart';
+import 'sync/sync_closure_policy.dart' show uploadBookingTotalsKey;
 
 enum AdjustmentType {
   discount(0),
@@ -152,6 +154,60 @@ class BookingPriceAdjustmentService {
   final AppDatabase db;
   final BookingDerivedFieldsService? derivedFieldsService;
 
+  /// عتبة applied_at: فوق 2100 بالثواني = ميلي إرثي — نفس عقد
+  /// Kotlin/الـWorker (`normalizeAppliedAtSeconds`) حرفياً.
+  static const int appliedAtMillisThreshold = 4102444800;
+
+  /// applied_at بالثواني دائماً: قيمة ميلي من أي منادٍ/صف إرثي
+  /// تُطبَّع عند القراءة والكتابة قبل الحفظ والرفع.
+  static int? normalizeAppliedAtSeconds(int? value) {
+    if (value == null) return null;
+    return value > appliedAtMillisThreshold ? value ~/ 1000 : value;
+  }
+
+  BookingPriceAdjustment _normalizedAdjustment(BookingPriceAdjustment row) =>
+      row.copyWith(
+        appliedAt: Value(normalizeAppliedAtSeconds(row.appliedAt)),
+      );
+
+  /// لقطة صف كاملة لحمولة outbox مع appliedAt مطبَّعاً بالثواني
+  /// والرابط المحمول bookingUuid مكتملاً من bookingLocalUuid.
+  Map<String, dynamic> _adjustmentPayload(
+    OutboxDao outboxDao,
+    BookingPriceAdjustment row,
+  ) {
+    final normalized = _normalizedAdjustment(row);
+    final payload = outboxDao.adapters.bookingPriceAdjustments.toJsonForSource(
+      normalized,
+      src: Source.appwrite,
+    );
+    payload['appliedAt'] = normalized.appliedAt;
+    payload['bookingUuid'] ??= normalized.bookingLocalUuid;
+    return payload;
+  }
+
+  /// لقطة ليلة كاملة مع علامة تعديل السعر التي تسمح لها بالسفر
+  /// عند الدفع ولا تصل السلك (نظير Kotlin).
+  Map<String, dynamic> _nightPayload(OutboxDao outboxDao, BookingNight row) {
+    final payload = outboxDao.adapters.nights.toJsonForSource(
+      row,
+      src: Source.appwrite,
+    );
+    payload[uploadBookingTotalsKey] = 1;
+    return payload;
+  }
+
+  Future<List<BookingNight>> _nightsForBooking(Booking booking) {
+    return (db.select(db.bookingNights)..where(
+          (n) =>
+              n.bookingLocalId.equals(booking.id) |
+              n.bookingUuidCache.isIn(
+                BookingPaymentMatcher.uuidCandidates(booking.localUuid),
+              ),
+        ))
+        .get();
+  }
+
   // ════════════════════════════════════════════════════════════════
   // ✅ التفاوض على سعر الغرفة من شاشة الدفع (قاعدة العمل 2026-11-01)
   // ════════════════════════════════════════════════════════════════
@@ -261,6 +317,32 @@ class BookingPriceAdjustmentService {
       );
     }
 
+    // ذرّية التفاوض (نظير Kotlin): الفحوص وسجل التعديل وإعادة
+    // البناء الكنونية لليالي وإجماليات الحجز في معاملة واحدة —
+    // إما تُكتب كلها أو لا شيء.
+    return db.transaction(
+      () => _applyNegotiatedRateAdjustmentInTransaction(
+        bookingLocalUuid: bookingLocalUuid,
+        amount: amount,
+        type: type,
+        appliedBy: appliedBy,
+        reason: reason,
+        now: now,
+        cap: cap,
+      ),
+    );
+  }
+
+  Future<NegotiatedRateAdjustmentResult>
+  _applyNegotiatedRateAdjustmentInTransaction({
+    required String bookingLocalUuid,
+    required int amount,
+    required AdjustmentType type,
+    required String appliedBy,
+    required String reason,
+    required DateTime? now,
+    required int cap,
+  }) async {
     final booking = await (db.select(
       db.bookings,
     )..where((b) => b.localUuid.equals(bookingLocalUuid))).getSingleOrNull();
@@ -287,18 +369,25 @@ class BookingPriceAdjustmentService {
               ..where((a) => a.amount.equals(amount.toDouble()))
               ..where((a) => a.reason.equals(reason))
               ..where((a) => a.isActive.equals(true))
-              ..where((a) => a.deletedAt.isNull())
-              ..where(
-                (a) => a.createdAt.isBiggerOrEqualValue(
-                  nowEpoch - _negotiationDedupeWindowSec,
-                ),
-              )
-              ..limit(1))
+              ..where((a) => a.deletedAt.isNull()))
             .get();
-    if (recentDuplicate.isNotEmpty) {
+    // نافذة منع التكرار على appliedAt المطبَّع بالثواني (نظير
+    // appliedAtMillis في Kotlin): صف إرثي بميلي لا يكسر النافذة
+    // ولا يطابق للأبد. غياب appliedAt يسقط إلى createdAt المطبَّع.
+    final duplicates = recentDuplicate
+        .where((a) {
+          final applied =
+              normalizeAppliedAtSeconds(a.appliedAt) ??
+              normalizeAppliedAtSeconds(a.createdAt);
+          return applied != null &&
+              applied >= nowEpoch - _negotiationDedupeWindowSec;
+        })
+        .toList(growable: false);
+    final duplicate = duplicates.isEmpty ? null : duplicates.first;
+    if (duplicate != null) {
       dlog(() => '♻️ تكرار تفاوض خلال النافذة — إعادة السجل الموجود');
       return NegotiatedRateAdjustmentResult(
-        adjustment: recentDuplicate.first,
+        adjustment: _normalizedAdjustment(duplicate),
         isDuplicate: true,
       );
     }
@@ -1020,189 +1109,231 @@ class BookingPriceAdjustmentService {
     DateTime? recalculateNow,
   }) async {
     final bookingLocalUuid = booking.localUuid;
-    final now = recordedAt ?? Time.nowEpoch();
+    final now = normalizeAppliedAtSeconds(recordedAt) ?? Time.nowEpoch();
+    // applied_at بالثواني دائماً (عقد Kotlin/الـWorker): غيابه
+    // يُختم بلحظة الإنشاء، وقيمة ميلي تُطبَّع قبل الحفظ والرفع.
+    final effectiveAppliedAt = normalizeAppliedAtSeconds(appliedAt) ?? now;
     final uuid = IdGen.uuid();
 
-    // ✅ قاعدة «لا ليالٍ مجانية» (تأكيد المالك 2026-11-23): منع عند
-    // الإدخال — رفض أي خصم يصفّر ليلة داخل نطاقه برسالة صريحة.
-    await _assertNoFreeNights(
-      booking: booking,
-      amount: amount,
-      type: type,
-      mode: mode,
-      effectiveHotelDay: effectiveHotelDay,
-      endHotelDay: endHotelDay,
-    );
+    // ذرّية الإنشاء: سجل التعديل + outbox + إعادة بناء الليالي
+    // الكنونية ورفعها مع إجماليات الحجز في معاملة واحدة.
+    final created = await db.transaction(() async {
+      // ✅ قاعدة «لا ليالٍ مجانية» (تأكيد المالك 2026-11-23): منع عند
+      // الإدخال — رفض أي خصم يصفّر ليلة داخل نطاقه برسالة صريحة.
+      await _assertNoFreeNights(
+        booking: booking,
+        amount: amount,
+        type: type,
+        mode: mode,
+        effectiveHotelDay: effectiveHotelDay,
+        endHotelDay: endHotelDay,
+      );
 
-    final adjustment = BookingPriceAdjustmentsCompanion(
-      localUuid: Value(uuid),
-      bookingLocalUuid: Value(bookingLocalUuid),
-      // ✅ (إصلاح جذري — لماذا لا يُسحَب booking_price_adjustments)
-      // booking_uuid هو المفتاح العالمي (uuid-cache) الذي يحل رابط
-      // الحجز على الأجهزة الأخرى — بدون تخزينه هنا يبقى NULL في الصف
-      // وفي الحمولة، فتفشل ترجمة FK والشفاء (healFromCache) عند
-      // السحب وتؤجّل الصفوف للأبد (نفس عقد booking_nights.bookingUuidCache).
-      bookingUuid: Value(bookingLocalUuid),
-      bookingLocalId: Value(booking.id),
-      roomNumber: Value(booking.roomNumber),
-      adjustmentType: Value(type.value),
-      adjustmentMode: Value(mode.value),
-      amount: Value(amount.toDouble()),
-      effectiveHotelDay: Value(effectiveHotelDay),
-      endHotelDay: Value(endHotelDay),
-      isActive: const Value(true),
-      reason: Value(reason),
-      appliedBy: Value(appliedBy),
-      appliedAt: appliedAt != null ? Value(appliedAt) : const Value.absent(),
-      createdAt: Value(now),
-      updatedAt: Value(now),
-      lastModified: Value(now),
-    );
+      final adjustment = BookingPriceAdjustmentsCompanion(
+        localUuid: Value(uuid),
+        bookingLocalUuid: Value(bookingLocalUuid),
+        // ✅ (إصلاح جذري — لماذا لا يُسحَب booking_price_adjustments)
+        // booking_uuid هو المفتاح العالمي (uuid-cache) الذي يحل رابط
+        // الحجز على الأجهزة الأخرى — بدون تخزينه هنا يبقى NULL في الصف
+        // وفي الحمولة، فتفشل ترجمة FK والشفاء (healFromCache) عند
+        // السحب وتؤجّل الصفوف للأبد (نفس عقد booking_nights.bookingUuidCache).
+        bookingUuid: Value(bookingLocalUuid),
+        bookingLocalId: Value(booking.id),
+        roomNumber: Value(booking.roomNumber),
+        adjustmentType: Value(type.value),
+        adjustmentMode: Value(mode.value),
+        amount: Value(amount.toDouble()),
+        effectiveHotelDay: Value(effectiveHotelDay),
+        endHotelDay: Value(endHotelDay),
+        isActive: const Value(true),
+        reason: Value(reason),
+        appliedBy: Value(appliedBy),
+        appliedAt: Value(effectiveAppliedAt),
+        createdAt: Value(now),
+        updatedAt: Value(now),
+        lastModified: Value(now),
+      );
 
-    await db.into(db.bookingPriceAdjustments).insert(adjustment);
+      await db.into(db.bookingPriceAdjustments).insert(adjustment);
 
-    // إنشاء outbox entry للمزامنة
-    final outboxDao = OutboxDao(db);
-    await outboxDao.merge(
-      entity: 'booking_price_adjustments',
-      op: 'create',
-      localUuid: uuid,
-      payload: {
-        'bookingLocalUuid': bookingLocalUuid,
-        // ✅ (نفس الإصلاح الجذري) الرابط المحمول booking_uuid يجب أن
-        // يرتفع مع الإنشاء — غيابه كان يقطع حل FK عند السحب على بقية
-        // الأجهزة (uuidCacheColumn في fk_rules).
-        'bookingUuid': bookingLocalUuid,
-        'bookingLocalId': booking.id,
-        'roomNumber': booking.roomNumber,
-        'adjustmentType': type.value,
-        'adjustmentMode': mode.value,
-        'amount': amount.toDouble(),
-        'effectiveHotelDay': effectiveHotelDay,
-        'endHotelDay': endHotelDay,
-        'isActive': true,
-        'reason': reason,
-        'appliedBy': appliedBy,
-        'appliedAt': appliedAt,
-        'lastModified': now,
-        'lastModifiedEpoch': now,
-      },
-      clientTs: now,
-    );
+      // إنشاء outbox entry للمزامنة
+      final outboxDao = OutboxDao(db);
+      await outboxDao.merge(
+        entity: 'booking_price_adjustments',
+        op: 'create',
+        localUuid: uuid,
+        payload: {
+          'bookingLocalUuid': bookingLocalUuid,
+          // ✅ (نفس الإصلاح الجذري) الرابط المحمول booking_uuid يجب أن
+          // يرتفع مع الإنشاء — غيابه كان يقطع حل FK عند السحب على بقية
+          // الأجهزة (uuidCacheColumn في fk_rules).
+          'bookingUuid': bookingLocalUuid,
+          'bookingLocalId': booking.id,
+          'roomNumber': booking.roomNumber,
+          'adjustmentType': type.value,
+          'adjustmentMode': mode.value,
+          'amount': amount.toDouble(),
+          'effectiveHotelDay': effectiveHotelDay,
+          'endHotelDay': endHotelDay,
+          'isActive': true,
+          'reason': reason,
+          'appliedBy': appliedBy,
+          'appliedAt': effectiveAppliedAt,
+          'lastModified': now,
+          'lastModifiedEpoch': now,
+        },
+        clientTs: now,
+      );
 
-    await _recalculateBookingNights(booking.id, now: recalculateNow);
+      // قرار المالك: عند إنشاء تعديل سعر (أو تفاوض) تُرفع الليالي
+      // المعاد بناؤها وإجماليات الحجز في هذا الحدث فقط.
+      await _recalculateBookingNights(
+        booking.id,
+        enqueueOutbox: true,
+        now: recalculateNow,
+      );
+
+      final result = await (db.select(
+        db.bookingPriceAdjustments,
+      )..where((a) => a.localUuid.equals(uuid))).getSingle();
+      return (result: _normalizedAdjustment(result), companion: adjustment);
+    });
 
     await AutoBackupManager.instance.onDataChange(
       'booking_price_adjustments',
       'INSERT',
-      recordData: adjustment.toColumns(false),
+      recordData: created.companion.toColumns(false),
     );
-
-    final result = await (db.select(
-      db.bookingPriceAdjustments,
-    )..where((a) => a.localUuid.equals(uuid))).getSingle();
 
     dlog(() => '✅ تم تطبيق تعديل السعر: $uuid للحجز $bookingLocalUuid');
 
-    return result;
+    return created.result;
   }
 
   Future<void> cancelAdjustment({
     required String adjustmentUuid,
     String? cancelledBy,
   }) async {
-    final adjustment = await (db.select(
-      db.bookingPriceAdjustments,
-    )..where((a) => a.localUuid.equals(adjustmentUuid))).getSingleOrNull();
-    if (adjustment == null) {
-      throw StateError('Adjustment not found: $adjustmentUuid');
-    }
+    // ذرّية الإلغاء: التعديل + outbox + إعادة بناء الليالي
+    // ورفعها مع إجماليات الحجز في معاملة واحدة.
+    final cancelled = await db.transaction(() async {
+      final adjustment = await (db.select(
+        db.bookingPriceAdjustments,
+      )..where((a) => a.localUuid.equals(adjustmentUuid))).getSingleOrNull();
+      if (adjustment == null) {
+        throw StateError('Adjustment not found: $adjustmentUuid');
+      }
+      // إنهاء تخفيض بصلاحية payments.discount أو المدير — نظير
+      // حارس الإنشاء/التعديل؛ الزيادة لا تُحجب بهذه البوابة.
+      if (AdjustmentType.fromValue(adjustment.adjustmentType ?? 0) ==
+          AdjustmentType.discount) {
+        await AuthLocalStore().requireSessionPermission(
+          'payments',
+          'discount',
+          'ليست لديك صلاحية خصم مبلغ — راجع مدير النظام',
+        );
+      }
 
-    final now = Time.nowEpoch();
-    final nowIso = DateTime.now().toUtc().toIso8601String();
+      final now = Time.nowEpoch();
+      final nowIso = DateTime.now().toUtc().toIso8601String();
 
-    // ─── الإنهاء الذكي: حصر التخفيض بالليالي السابقة فقط ───
-    // بدلاً من تعطيل التخفيض بالكامل (isActive=false) مما يُزيله من
-    // كل الليالي بما فيها القديمة، نضع endHotelDay = أمس (اليوم الفندقي السابق).
-    // بهذا الشكل:
-    //   • الليالي السابقة → تبقى بالسعر المخفّض (سبق احتسابها)
-    //   • ليلة اليوم والقادمة → السعر الكامل
-    //
-    // ملاحظة: نضع أمس وليس اليوم لأن _isWithinRange يستخدم isAfter
-    // (تضميني على كلا الطرفين)، فلو وضعنا اليوم ستُحسب ليلة اليوم
-    // كمخفّضة وهذا خطأ لأن المستخدم أنهى التخفيض بنفس اليوم.
-    final todayHotelDay = HotelTimeEngine.getHotelDayKey();
-    final yesterdayHotelDay = Time.dateToString(
-      DateTime.parse(todayHotelDay).subtract(const Duration(days: 1)),
-    );
+      // ─── الإنهاء الذكي: حصر التخفيض بالليالي السابقة فقط ───
+      // بدلاً من تعطيل التخفيض بالكامل (isActive=false) مما يُزيله من
+      // كل الليالي بما فيها القديمة، نضع endHotelDay = أمس (اليوم الفندقي السابق).
+      // بهذا الشكل:
+      //   • الليالي السابقة → تبقى بالسعر المخفّض (سبق احتسابها)
+      //   • ليلة اليوم والقادمة → السعر الكامل
+      //
+      // ملاحظة: نضع أمس وليس اليوم لأن _isWithinRange يستخدم isAfter
+      // (تضميني على كلا الطرفين)، فلو وضعنا اليوم ستُحسب ليلة اليوم
+      // كمخفّضة وهذا خطأ لأن المستخدم أنهى التخفيض بنفس اليوم.
+      final todayHotelDay = HotelTimeEngine.getHotelDayKey();
+      final yesterdayHotelDay = Time.dateToString(
+        DateTime.parse(todayHotelDay).subtract(const Duration(days: 1)),
+      );
 
-    // لا يجوز أن يكون endHotelDay قبل effectiveHotelDay
-    final effectiveStart = adjustment.effectiveHotelDay;
-    final String? effectiveEnd;
-    if (yesterdayHotelDay.compareTo(effectiveStart) < 0) {
-      // التخفيض لم يبدأ بعد أو بدأ اليوم → لا ليالي مخفّضة
-      effectiveEnd = null; // سنتعامل معه بالتعطيل الكامل أدناه
-    } else if (adjustment.endHotelDay != null &&
-        adjustment.endHotelDay!.isNotEmpty &&
-        adjustment.endHotelDay!.compareTo(yesterdayHotelDay) < 0) {
-      // endHotelDay مُحدد مسبقاً وأقل من أمس → نحترمه
-      effectiveEnd = adjustment.endHotelDay;
-    } else {
-      effectiveEnd = yesterdayHotelDay;
-    }
+      // لا يجوز أن يكون endHotelDay قبل effectiveHotelDay
+      final effectiveStart = adjustment.effectiveHotelDay;
+      final String? effectiveEnd;
+      if (yesterdayHotelDay.compareTo(effectiveStart) < 0) {
+        // التخفيض لم يبدأ بعد أو بدأ اليوم → لا ليالي مخفّضة
+        effectiveEnd = null; // سنتعامل معه بالتعطيل الكامل أدناه
+      } else if (adjustment.endHotelDay != null &&
+          adjustment.endHotelDay!.isNotEmpty &&
+          adjustment.endHotelDay!.compareTo(yesterdayHotelDay) < 0) {
+        // endHotelDay مُحدد مسبقاً وأقل من أمس → نحترمه
+        effectiveEnd = adjustment.endHotelDay;
+      } else {
+        effectiveEnd = yesterdayHotelDay;
+      }
 
-    // إذا لم يتبقَّ أي ليلة مخفّضة → نعطّل التخفيض بالكامل
-    final bool fullyCancelled =
-        effectiveEnd == null || effectiveEnd.compareTo(effectiveStart) < 0;
+      // إذا لم يتبقَّ أي ليلة مخفّضة → نعطّل التخفيض بالكامل
+      final bool fullyCancelled =
+          effectiveEnd == null || effectiveEnd.compareTo(effectiveStart) < 0;
 
-    final update = BookingPriceAdjustmentsCompanion(
-      isActive: Value(!fullyCancelled),
-      endHotelDay: Value(effectiveEnd),
-      cancelledAt: Value(nowIso),
-      cancelledBy: Value(cancelledBy),
-      updatedAt: Value(now),
-      lastModified: Value(now),
-      version: Value(adjustment.version + 1),
-    );
+      final update = BookingPriceAdjustmentsCompanion(
+        isActive: Value(!fullyCancelled),
+        endHotelDay: Value(effectiveEnd),
+        cancelledAt: Value(nowIso),
+        cancelledBy: Value(cancelledBy),
+        appliedAt: Value(normalizeAppliedAtSeconds(adjustment.appliedAt)),
+        updatedAt: Value(now),
+        lastModified: Value(now),
+        version: Value(adjustment.version + 1),
+      );
 
-    await (db.update(
-      db.bookingPriceAdjustments,
-    )..where((a) => a.localUuid.equals(adjustmentUuid))).write(update);
+      await (db.update(
+        db.bookingPriceAdjustments,
+      )..where((a) => a.localUuid.equals(adjustmentUuid))).write(update);
 
-    // إنشاء outbox entry للمزامنة
-    // ✅ (عقد OutboxDao.merge — الاستبدال مقصود) لقطة صف كاملة بعد
-    // التحديث بدل الحمولة الجزئية: الجزئية كانت تستبدل حمولة الإنشاء
-    // المعلّقة (إن لم يُرفع الإنشاء بعد) فيصل الإلغاء إلى D1 كسطر بلا
-    // booking_uuid/amount أصلاً — نفس نمط فقدان البيانات الموثّق في
-    // OutboxDao.merge (أُصلح PaymentVoidService على هذا الأساس).
-    final outboxDao = OutboxDao(db);
-    final fresh = await (db.select(
-      db.bookingPriceAdjustments,
-    )..where((a) => a.localUuid.equals(adjustmentUuid))).getSingle();
-    await outboxDao.merge(
-      entity: 'booking_price_adjustments',
-      op: 'update',
-      localUuid: adjustmentUuid,
-      payload: outboxDao.adapters.bookingPriceAdjustments.toJsonForSource(
-        fresh,
-        src: Source.appwrite,
-      ),
-      clientTs: now,
-    );
+      // إنشاء outbox entry للمزامنة
+      // ✅ (عقد OutboxDao.merge — الاستبدال مقصود) لقطة صف كاملة بعد
+      // التحديث بدل الحمولة الجزئية: الجزئية كانت تستبدل حمولة الإنشاء
+      // المعلّقة (إن لم يُرفع الإنشاء بعد) فيصل الإلغاء إلى D1 كسطر بلا
+      // booking_uuid/amount أصلاً — نفس نمط فقدان البيانات الموثّق في
+      // OutboxDao.merge (أُصلح PaymentVoidService على هذا الأساس).
+      final outboxDao = OutboxDao(db);
+      final fresh = await (db.select(
+        db.bookingPriceAdjustments,
+      )..where((a) => a.localUuid.equals(adjustmentUuid))).getSingle();
+      await outboxDao.merge(
+        entity: 'booking_price_adjustments',
+        op: 'update',
+        localUuid: adjustmentUuid,
+        payload: _adjustmentPayload(outboxDao, fresh),
+        clientTs: now,
+      );
 
-    if (adjustment.bookingLocalId != null) {
-      await _recalculateBookingNights(adjustment.bookingLocalId!);
-    }
+      final bookingId = await _resolveBookingId(adjustment);
+      if (bookingId != null) {
+        await _recalculateBookingNights(bookingId, enqueueOutbox: true);
+      }
+      return (update: update, effectiveEnd: effectiveEnd);
+    });
 
     await AutoBackupManager.instance.onDataChange(
       'booking_price_adjustments',
       'UPDATE',
-      recordData: update.toColumns(false),
+      recordData: cancelled.update.toColumns(false),
     );
 
     dlog(
-      () => '⏹️ تم إنهاء تعديل السعر: $adjustmentUuid (ساري حتى $effectiveEnd)',
+      () =>
+          '⏹️ تم إنهاء تعديل السعر: $adjustmentUuid '
+          '(ساري حتى ${cancelled.effectiveEnd})',
     );
+  }
+
+  /// معرّف الحجز المحلي من المؤشر الرقمي أو الرابط العالمي UUID
+  /// (صف مسحوب قد يحمل booking_local_id فارغاً).
+  Future<int?> _resolveBookingId(BookingPriceAdjustment adjustment) async {
+    if (adjustment.bookingLocalId != null) return adjustment.bookingLocalId;
+    final booking =
+        await (db.select(
+              db.bookings,
+            )..where((b) => b.localUuid.equals(adjustment.bookingLocalUuid)))
+            .getSingleOrNull();
+    return booking?.id;
   }
 
   /// يحدّث تعديلًا سعريًا نشطًا في مكانه دون إنشاء سجل مكرر، ويعيد احتساب
@@ -1297,6 +1428,7 @@ class BookingPriceAdjustmentService {
         amount: Value(amount.toDouble()),
         adjustmentMode: Value(mode.value),
         effectiveHotelDay: Value(effectiveHotelDay),
+        appliedAt: Value(normalizeAppliedAtSeconds(adjustment.appliedAt)),
         updatedAt: Value(now),
         lastModified: Value(now),
         version: Value(adjustment.version + 1),
@@ -1318,14 +1450,13 @@ class BookingPriceAdjustmentService {
         entity: 'booking_price_adjustments',
         op: 'update',
         localUuid: adjustmentUuid,
-        payload: outboxDao.adapters.bookingPriceAdjustments.toJsonForSource(
-          fresh,
-          src: Source.appwrite,
-        ),
+        payload: _adjustmentPayload(outboxDao, fresh),
         clientTs: now,
       );
-      if (adjustment.bookingLocalId != null) {
-        await _recalculateBookingNights(adjustment.bookingLocalId!);
+      final bookingId = await _resolveBookingId(adjustment);
+      if (bookingId != null) {
+        // تعديل سعر: تُرفع الليالي المعاد بناؤها وإجماليات الحجز.
+        await _recalculateBookingNights(bookingId, enqueueOutbox: true);
       }
       return update;
     });
@@ -1367,22 +1498,27 @@ class BookingPriceAdjustmentService {
   Future<List<BookingPriceAdjustment>> getActiveAdjustments(
     String bookingLocalUuid,
   ) async {
-    return (db.select(db.bookingPriceAdjustments)
-          ..where((a) => a.bookingLocalUuid.equals(bookingLocalUuid))
-          ..where((a) => a.isActive.equals(true))
-          ..where((a) => a.deletedAt.isNull())
-          ..orderBy([(a) => OrderingTerm.asc(a.effectiveHotelDay)]))
-        .get();
+    final rows =
+        await (db.select(db.bookingPriceAdjustments)
+              ..where((a) => a.bookingLocalUuid.equals(bookingLocalUuid))
+              ..where((a) => a.isActive.equals(true))
+              ..where((a) => a.deletedAt.isNull())
+              ..orderBy([(a) => OrderingTerm.asc(a.effectiveHotelDay)]))
+            .get();
+    // appliedAt يُقرأ بالثواني دائماً (تطبيع ميلي إرثي).
+    return rows.map(_normalizedAdjustment).toList(growable: false);
   }
 
   Future<List<BookingPriceAdjustment>> getAllAdjustments(
     String bookingLocalUuid,
   ) async {
-    return (db.select(db.bookingPriceAdjustments)
-          ..where((a) => a.bookingLocalUuid.equals(bookingLocalUuid))
-          ..where((a) => a.deletedAt.isNull())
-          ..orderBy([(a) => OrderingTerm.desc(a.createdAt)]))
-        .get();
+    final rows =
+        await (db.select(db.bookingPriceAdjustments)
+              ..where((a) => a.bookingLocalUuid.equals(bookingLocalUuid))
+              ..where((a) => a.deletedAt.isNull())
+              ..orderBy([(a) => OrderingTerm.desc(a.createdAt)]))
+            .get();
+    return rows.map(_normalizedAdjustment).toList(growable: false);
   }
 
   /// نقل تعديلات السعر إلى غرفة جديدة عند نقل الضيف.
@@ -1442,6 +1578,7 @@ class BookingPriceAdjustmentService {
             // ✅ إعادة ربط المؤشر المحلي المنكسر (UUID هو المرجع
             // العالمي — نفس قرار المواءمة عبر الأجهزة).
             bookingLocalId: Value(bookingId),
+            appliedAt: Value(normalizeAppliedAtSeconds(adj.appliedAt)),
             updatedAt: Value(now),
             lastModified: Value(now),
             version: Value(adj.version + 1),
@@ -1471,11 +1608,7 @@ class BookingPriceAdjustmentService {
               'entity': 'booking_price_adjustments',
               'op': 'update',
               'localUuid': adj.localUuid,
-              'payload': outboxDao.adapters.bookingPriceAdjustments
-                  .toJsonForSource(
-                    adj,
-                    src: Source.appwrite,
-                  ),
+              'payload': _adjustmentPayload(outboxDao, adj),
               'clientTs': now,
             },
           )
@@ -1488,9 +1621,15 @@ class BookingPriceAdjustmentService {
     );
   }
 
+  /// إعادة بناء كنونية لليالي الحجز وإجمالياته.
+  ///
+  /// [enqueueOutbox] true عند إنشاء/تعديل/إلغاء تعديل سعر أو
+  /// تفاوض فقط (قرار المالك، نظير Kotlin): تُرفع الليالي المتغيرة/
+  /// الجديدة/المحياة/المحذوفة وإجماليات الحجز بعلامة
+  /// [uploadBookingTotalsKey]. بعد كل مزامنة/توليد يبقى false
+  /// فلا صدى رفع عبر الأجهزة.
   Future<void> _recalculateBookingNights(
     int bookingId, {
-    // الليالي مشتقة بلا outbox — سجل التعديل نفسه هو المُزامَن.
     bool enqueueOutbox = false,
     DateTime? now,
   }) async {
@@ -1501,21 +1640,190 @@ class BookingPriceAdjustmentService {
       return;
     }
 
-    await BookingDerivedFieldsService(db).refreshForBooking(
-      booking,
-      now: now,
-      forceRebuild: true,
-      enqueueOutbox: enqueueOutbox,
-    );
+    // لقطات ما قبل إعادة البناء: أساس الدمج الثلاثي لليالي
+    // المتغيرة، وكشف المتغير فعلاً (غير المتغيرة تُتخطى بلا
+    // عملية — نظير rebuildActiveNights في Kotlin).
+    final outboxDao = OutboxDao(db);
+    final beforeByUuid = enqueueOutbox
+        ? <String, BookingNight>{
+            for (final night in await _nightsForBooking(booking))
+              night.localUuid: night,
+          }
+        : const <String, BookingNight>{};
+
+    await (derivedFieldsService ?? BookingDerivedFieldsService(db))
+        .refreshForBooking(
+          booking,
+          now: now,
+          forceRebuild: true,
+          enqueueOutbox: enqueueOutbox,
+          uploadBookingTotals: enqueueOutbox,
+        );
+
+    if (enqueueOutbox) {
+      await _enqueueRebuiltNights(booking, beforeByUuid, outboxDao);
+    }
 
     dlog(() => '🔄 تم إعادة حساب الحجز #$bookingId');
+  }
+
+  bool _nightChanged(BookingNight before, BookingNight after) =>
+      before.deletedAt != after.deletedAt ||
+      before.nightlyRate != after.nightlyRate ||
+      before.baseRate != after.baseRate ||
+      before.adjustment != after.adjustment ||
+      before.finalRate != after.finalRate ||
+      before.appliedAdjustmentUuid != after.appliedAdjustmentUuid ||
+      before.appliedAdjustmentsJson != after.appliedAdjustmentsJson ||
+      before.sequence != after.sequence ||
+      before.bookingUuidCache != after.bookingUuidCache ||
+      before.bookingLocalId != after.bookingLocalId;
+
+  /// يدرج عمليات outbox لليالي إعادة البناء المتغيرة فقط:
+  /// جديدة create، متغيرة/محياة update، زائدة delete — حمولة
+  /// صف كاملة بعلامة تعديل السعر وأساس ما قبل البناء للتحديث.
+  Future<void> _enqueueRebuiltNights(
+    Booking booking,
+    Map<String, BookingNight> beforeByUuid,
+    OutboxDao outboxDao,
+  ) async {
+    final after = await _nightsForBooking(booking);
+    final now = Time.nowEpoch();
+    final items = <Map<String, dynamic>>[];
+    for (final night in after) {
+      final before = beforeByUuid[night.localUuid];
+      if (before != null && !_nightChanged(before, night)) {
+        continue;
+      }
+      final op = night.deletedAt != null
+          ? 'delete'
+          : (before == null ? 'create' : 'update');
+      items.add(<String, dynamic>{
+        'entity': 'booking_nights',
+        'op': op,
+        'localUuid': night.localUuid,
+        'payload': _nightPayload(outboxDao, night),
+        if (before != null && op == 'update')
+          'basePayload': _nightPayload(outboxDao, before)
+            ..remove(uploadBookingTotalsKey),
+        'clientTs': now,
+        'allowBookingNights': true,
+      });
+    }
+    if (items.isNotEmpty) {
+      await outboxDao.mergeBatch(items);
+    }
+  }
+
+  /// حذف بلا يتامى عند حذف حجز (نظير
+  /// `softDeleteAdjustmentsAndNightsForBooking` في Kotlin):
+  /// تعديلات السعر الحية ثم الليالي الحية حذفاً ناعماً مع
+  /// tombstone outbox لكل صف، داخل معاملة واحدة تنضم لمعاملة
+  /// حذف الحجز/الضيف عند المستدعي. المطابقة بالرقمي المحلي
+  /// أو رابط UUID العالمي معاً.
+  Future<({int adjustments, int nights})>
+  softDeleteAdjustmentsAndNightsForBooking(Booking booking) async {
+    return db.transaction(() async {
+      final now = Time.nowEpoch();
+      final nowIso = DateTime.fromMillisecondsSinceEpoch(
+        now * 1000,
+        isUtc: true,
+      ).toIso8601String();
+      final outboxDao = OutboxDao(db);
+      final uuidCandidates = BookingPaymentMatcher.uuidCandidates(
+        booking.localUuid,
+      );
+      final items = <Map<String, dynamic>>[];
+
+      final adjustments =
+          await (db.select(db.bookingPriceAdjustments)
+                ..where(
+                  (a) =>
+                      a.bookingLocalId.equals(booking.id) |
+                      a.bookingLocalUuid.isIn(uuidCandidates) |
+                      a.bookingUuid.isIn(uuidCandidates),
+                )
+                ..where((a) => a.deletedAt.isNull())
+                ..orderBy([(a) => OrderingTerm.asc(a.id)]))
+              .get();
+      for (final current in adjustments) {
+        await (db.update(
+          db.bookingPriceAdjustments,
+        )..where((a) => a.localUuid.equals(current.localUuid))).write(
+          BookingPriceAdjustmentsCompanion(
+            isActive: const Value(false),
+            deletedAt: Value(now),
+            deletedAtIso: Value(nowIso),
+            appliedAt: Value(normalizeAppliedAtSeconds(current.appliedAt)),
+            updatedAt: Value(now),
+            updatedAtIso: Value(nowIso),
+            lastModified: Value(now),
+            lastModifiedEpoch: Value(now),
+            version: Value(current.version + 1),
+            origin: const Value('local'),
+          ),
+        );
+        final fresh = await (db.select(
+          db.bookingPriceAdjustments,
+        )..where((a) => a.localUuid.equals(current.localUuid))).getSingle();
+        items.add(<String, dynamic>{
+          'entity': 'booking_price_adjustments',
+          'op': 'delete',
+          'localUuid': current.localUuid,
+          'payload': _adjustmentPayload(outboxDao, fresh),
+          'clientTs': now,
+        });
+      }
+
+      final nights = (await _nightsForBooking(
+        booking,
+      )).where((n) => n.deletedAt == null).toList(growable: false);
+      for (final current in nights) {
+        await (db.update(
+          db.bookingNights,
+        )..where((n) => n.localUuid.equals(current.localUuid))).write(
+          BookingNightsCompanion(
+            bookingUuidCache: Value(
+              (current.bookingUuidCache?.trim().isNotEmpty ?? false)
+                  ? current.bookingUuidCache
+                  : booking.localUuid,
+            ),
+            deletedAt: Value(now),
+            deletedAtIso: Value(nowIso),
+            updatedAt: Value(now),
+            updatedAtIso: Value(nowIso),
+            lastModified: Value(now),
+            lastModifiedEpoch: Value(now),
+            version: Value(current.version + 1),
+            origin: const Value('local'),
+          ),
+        );
+        final fresh = await (db.select(
+          db.bookingNights,
+        )..where((n) => n.localUuid.equals(current.localUuid))).getSingle();
+        items.add(<String, dynamic>{
+          'entity': 'booking_nights',
+          'op': 'delete',
+          'localUuid': current.localUuid,
+          'payload': _nightPayload(outboxDao, fresh),
+          'clientTs': now,
+          'allowBookingNights': true,
+        });
+      }
+
+      if (items.isNotEmpty) {
+        await outboxDao.mergeBatch(items);
+      }
+      return (adjustments: adjustments.length, nights: nights.length);
+    });
   }
 
   /// إعادة حساب تابعة لسحب مزامنة: البيانات مصدرها البعيد أصلاً، لذا
   /// لا نعيد دفع الحقول المشتقة إلى outbox وإلا صرنا صدى تحديثات عبر
   /// الأجهزة. (مواءمة مع تحصين c1dd9003 في فرع refactor — 2026-10-30.)
   Future<void> recalculateAfterSync(int bookingId) async {
-    await _recalculateBookingNights(bookingId, enqueueOutbox: false);
+    // enqueueOutbox يبقى false: لا رفع بعد مزامنة.
+    await _recalculateBookingNights(bookingId);
   }
 
   Future<List<Booking>> getLongStayBookingsWithoutSurcharge({
@@ -1711,6 +2019,9 @@ class BookingPriceAdjustmentService {
           ..where((a) => a.isActive.equals(true))
           ..where((a) => a.deletedAt.isNull())
           ..orderBy([(a) => OrderingTerm.asc(a.effectiveHotelDay)]))
-        .watch();
+        .watch()
+        .map(
+          (rows) => rows.map(_normalizedAdjustment).toList(growable: false),
+        );
   }
 }

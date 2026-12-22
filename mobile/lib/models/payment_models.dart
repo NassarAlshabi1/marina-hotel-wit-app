@@ -153,6 +153,14 @@ class BookingPaymentSummary {
   final PaymentStatus overallStatus;
 
   bool get isFullyPaid => remainingAmount <= 0;
+
+  /// المتبقي كما يُعرض: لا يظهر سالباً أبداً — الفائض رصيد دائن مستقل.
+  double get displayRemainingAmount =>
+      remainingAmount > 0 ? remainingAmount : 0;
+
+  /// رصيد دائن للنزيل (فائض مدفوع) كمبلغ موجب، أو صفر.
+  double get creditAmount => remainingAmount < 0 ? -remainingAmount : 0;
+
   double get paidPercentage =>
       totalAmount > 0 ? (paidAmount / totalAmount) * 100 : 0;
 }

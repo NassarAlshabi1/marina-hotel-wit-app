@@ -219,6 +219,10 @@ class LocalBackupService {
         final inventoryTransactionsData = await db
             .select(db.inventoryTransactions)
             .get();
+        // حسابات التطبيق والقوائم المخصصة ضمن النسخ المحلي
+        // (لا devices — تسجيلها/FCM عبر REST فقط).
+        final appUsersData = await db.select(db.appUsers).get();
+        final customListItemsData = await db.select(db.customListItems).get();
 
         final tableData = BackupTableData(
           roomsData: roomsData,
@@ -243,6 +247,8 @@ class LocalBackupService {
           salaryCarryOverLogsData: salaryCarryOverLogsData,
           inventoryItemsData: inventoryItemsData,
           inventoryTransactionsData: inventoryTransactionsData,
+          appUsersData: appUsersData,
+          customListItemsData: customListItemsData,
         );
 
         final totalRecords = tableData.totalRecords;
@@ -663,6 +669,14 @@ class LocalBackupService {
         await db.delete(db.syncLog).go();
         await db.delete(db.syncState).go();
         await db.delete(db.syncRemoteMeta).go();
+        // يُحذفان فقط إن حملتهما النسخة: نسخة قديمة بلا المفتاحين
+        // لا تمسح حسابات/قوائم الجهاز الحالي.
+        if (backupData.containsKey('app_users')) {
+          await db.delete(db.appUsers).go();
+        }
+        if (backupData.containsKey('custom_list_items')) {
+          await db.delete(db.customListItems).go();
+        }
 
         Future<void> insertList<T>(
           String key,
@@ -757,6 +771,22 @@ class LocalBackupService {
             serializer: lenientValueSerializer,
           );
           await db.into(db.guestInfos).insertOnConflictUpdate(data);
+        });
+        await insertList<dynamic>('app_users', (json) async {
+          final map = Map<String, dynamic>.from(json as Map);
+          final data = AppUser.fromJson(
+            map,
+            serializer: lenientValueSerializer,
+          );
+          await db.into(db.appUsers).insertOnConflictUpdate(data);
+        });
+        await insertList<dynamic>('custom_list_items', (json) async {
+          final map = Map<String, dynamic>.from(json as Map);
+          final data = CustomListItem.fromJson(
+            map,
+            serializer: lenientValueSerializer,
+          );
+          await db.into(db.customListItems).insertOnConflictUpdate(data);
         });
         // Level 1
         await insertList<dynamic>('bookings', (json) async {
@@ -924,6 +954,8 @@ class LocalBackupService {
       'salary_payments',
       'salary_withdrawals',
       'salary_carry_over_logs',
+      'app_users',
+      'custom_list_items',
       'outbox',
       'sync_state',
       'sync_remote_meta',

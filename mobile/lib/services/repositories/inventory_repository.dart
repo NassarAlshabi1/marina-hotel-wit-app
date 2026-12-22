@@ -66,7 +66,7 @@ class InventoryRepository {
         entity: 'inventory_items',
         op: 'create',
         localUuid: item.localUuid,
-        payload: _itemPayload(item),
+        payload: item.toJson(),
         clientTs: now,
       );
 
@@ -98,7 +98,7 @@ class InventoryRepository {
           entity: 'inventory_transactions',
           op: 'create',
           localUuid: movement.localUuid,
-          payload: _transactionPayload(movement),
+          payload: movement.toJson(),
           clientTs: now,
         );
       }
@@ -150,8 +150,9 @@ class InventoryRepository {
         entity: 'inventory_items',
         op: 'update',
         localUuid: updatedItem.localUuid,
-        payload: _itemPayload(updatedItem),
+        payload: updatedItem.toJson(),
         clientTs: now,
+        basePayload: item.toJson(),
       );
 
       final movementId = await db
@@ -183,7 +184,7 @@ class InventoryRepository {
         entity: 'inventory_transactions',
         op: 'create',
         localUuid: movement.localUuid,
-        payload: _transactionPayload(movement),
+        payload: movement.toJson(),
         clientTs: now,
       );
     });
@@ -228,8 +229,9 @@ class InventoryRepository {
         entity: 'inventory_items',
         op: 'update',
         localUuid: updatedItem.localUuid,
-        payload: _itemPayload(updatedItem),
+        payload: updatedItem.toJson(),
         clientTs: now,
+        basePayload: item.toJson(),
       );
 
       final movementId = await db
@@ -261,7 +263,7 @@ class InventoryRepository {
         entity: 'inventory_transactions',
         op: 'create',
         localUuid: movement.localUuid,
-        payload: _transactionPayload(movement),
+        payload: movement.toJson(),
         clientTs: now,
       );
     });
@@ -291,8 +293,9 @@ class InventoryRepository {
         entity: 'inventory_items',
         op: 'update',
         localUuid: updated.localUuid,
-        payload: _itemPayload(updated),
+        payload: updated.toJson(),
         clientTs: now,
+        basePayload: item.toJson(),
       );
     });
   }
@@ -311,53 +314,4 @@ class InventoryRepository {
     final trimmed = value?.trim();
     return trimmed == null || trimmed.isEmpty ? null : trimmed;
   }
-
-  Map<String, dynamic> _itemPayload(InventoryItem item) => {
-    'localUuid': item.localUuid,
-    'name': item.name,
-    'unit': item.unit,
-    'category': item.category,
-    'quantity': item.quantity,
-    'minimumQuantity': item.minimumQuantity,
-    'isActive': item.isActive,
-    'serverId': item.serverId,
-    'createdAt': item.createdAt,
-    'updatedAt': item.updatedAt,
-    'deletedAt': item.deletedAt,
-    'lastModified': item.lastModified,
-    'createdAtEpoch': item.createdAtEpoch,
-    'lastModifiedEpoch': item.lastModifiedEpoch,
-    'version': item.version,
-    'origin': item.origin,
-    'vectorClock': item.vectorClock,
-    'deviceId': item.deviceId,
-    'syncTimestamp': item.syncTimestamp,
-    'idempotencyKey': item.idempotencyKey,
-  };
-
-  Map<String, dynamic> _transactionPayload(InventoryTransaction movement) => {
-    'localUuid': movement.localUuid,
-    'itemId': movement.itemId,
-    'movementType': movement.movementType,
-    'quantity': movement.quantity,
-    'balanceAfter': movement.balanceAfter,
-    'note': movement.note,
-    'userId': movement.userId,
-    'userName': movement.userName,
-    'createdAt': movement.createdAt,
-    'createdAtEpoch': movement.createdAtEpoch,
-    'updatedAt': movement.updatedAt,
-    'deletedAt': movement.deletedAt,
-    'lastModified': movement.lastModified,
-    'createdAtIso': movement.createdAtIso,
-    'updatedAtIso': movement.updatedAtIso,
-    'deletedAtIso': movement.deletedAtIso,
-    'lastModifiedEpoch': movement.lastModifiedEpoch,
-    'version': movement.version,
-    'origin': movement.origin,
-    'vectorClock': movement.vectorClock,
-    'deviceId': movement.deviceId,
-    'syncTimestamp': movement.syncTimestamp,
-    'idempotencyKey': movement.idempotencyKey,
-  };
 }

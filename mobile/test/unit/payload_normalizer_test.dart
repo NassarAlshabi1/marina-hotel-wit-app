@@ -358,6 +358,70 @@ void main() {
     });
 
     test(
+      'محسوبة الحجز تُشطب بلا علامة تعديل سعر وتسافر بها — والعلامة لا تصل السلك',
+      () async {
+        final payload = <String, dynamic>{
+          'localUuid': 'b-totals',
+          'guestName': 'ضيف',
+          'totalDueCached': 90000,
+          'totalPaidCached': 50000,
+          'remainingBalanceCached': 40000,
+          'calculatedNights': 6,
+        };
+        final plain = await buildPushOperation(
+          _outboxItem(
+            payload: payload,
+            localUuid: 'b-totals',
+            entity: 'bookings',
+            op: 'update',
+          ),
+          resolveRowVectorClock: (_, __) async => null,
+        );
+        final plainData = plain['data'] as Map<String, dynamic>;
+        expect(plainData.containsKey('total_due_cached'), isFalse);
+        expect(plainData.containsKey('calculated_nights'), isFalse);
+        expect(plainData['guest_name'], 'ضيف');
+
+        final marked = await buildPushOperation(
+          _outboxItem(
+            payload: {...payload, '__upload_booking_totals': 1},
+            localUuid: 'b-totals',
+            entity: 'bookings',
+            op: 'update',
+          ),
+          resolveRowVectorClock: (_, __) async => null,
+        );
+        final markedData = marked['data'] as Map<String, dynamic>;
+        expect(markedData['total_due_cached'], 90000);
+        expect(markedData['remaining_balance_cached'], 40000);
+        expect(markedData['calculated_nights'], 6);
+        expect(markedData.containsKey('__upload_booking_totals'), isFalse);
+      },
+    );
+
+    test('علامة ليالي تعديل السعر تُستهلك ولا تصل السلك', () async {
+      final op = await buildPushOperation(
+        _outboxItem(
+          payload: {
+            'localUuid': 'n-1',
+            'bookingUuidCache': 'b-1',
+            'hotelDayKey': '2026-12-20',
+            'finalRate': 14000,
+            '__upload_booking_totals': 1,
+          },
+          localUuid: 'n-1',
+          entity: 'booking_nights',
+          op: 'update',
+        ),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      final data = op['data'] as Map<String, dynamic>;
+      expect(data['final_rate'], 14000);
+      expect(data['booking_uuid_cache'], 'b-1');
+      expect(data.containsKey('__upload_booking_totals'), isFalse);
+    });
+
+    test(
       'idempotencyKey غائبة أو فارغة ⇒ احتياط entity_op_localUuid',
       () async {
         final nullKey = _outboxItem(

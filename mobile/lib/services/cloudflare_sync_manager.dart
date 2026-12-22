@@ -1368,9 +1368,15 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // ✅ devices لا يُدفع كبيانات مزامنة عادية: صفوف outbox إرثية
     // له (تسجيل/FCM صارا عبر REST فقط) تُطهَّر بدل دفعها أو بقائها
     // في عدّاد المعلّق للأبد. الصف المحلي والتسجيل لا يُمسان.
+    // الليالي الإرثية بلا علامة تعديل سعر تُطهَّر كذلك؛ ليالي
+    // إنشاء/تعديل/إلغاء تعديل سعر أو تفاوض أو حذف حجز تحمل
+    // `__upload_booking_totals` فتسافر (قرار المالك، نظير Kotlin).
     try {
       await _db!.customStatement(
-        "DELETE FROM outbox WHERE entity IN ('devices', 'booking_nights')",
+        "DELETE FROM outbox WHERE entity = 'devices' OR "
+        "(entity = 'booking_nights' AND payload NOT LIKE "
+        "'%\"__upload_booking_totals\":1%' AND payload NOT LIKE "
+        "'%\"__upload_booking_totals\":true%')",
       );
     } catch (e) {
       debugPrint('⚠️ devices/nights outbox purge failed (push continues): $e');
@@ -1783,7 +1789,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   ) async {
     if (_db == null || localUuid.isEmpty) return;
     try {
-      final clean = Map<String, dynamic>.from(data)..remove(basePayloadKey);
+      final clean = Map<String, dynamic>.from(data)
+        ..remove(basePayloadKey)
+        ..remove(uploadBookingTotalsKey);
       await _db!.customStatement(
         'INSERT INTO ancestor_cache (entity, local_uuid, data_json, captured_at) '
         'VALUES (?, ?, ?, ?) '

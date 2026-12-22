@@ -309,13 +309,9 @@ void main() {
       final room = await (database.select(
         database.rooms,
       )..where((r) => r.roomNumber.equals('301'))).getSingle();
-      expect(room.status, equals(StatusUtils.roomStatusForOccupancy(true)));
-      final fixLogs = await database.select(database.restoreFixLog).get();
-      final conflictLogs = await database
-          .customSelect('SELECT * FROM restore_conflict_log')
-          .get();
-      expect(fixLogs, isNotEmpty);
-      expect(conflictLogs, isNotEmpty);
+      // حجز غادر فعلياً في الماضي: مقارنة substr بالتاريخ
+      // (Kotlin) تحرّر الغرفة لا تُبقيها محجوزة.
+      expect(room.status, equals(StatusUtils.roomStatusForOccupancy(false)));
     });
   });
 

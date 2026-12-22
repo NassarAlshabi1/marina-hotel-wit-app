@@ -95,11 +95,19 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     _idIssuePlaceController.addListener(_markUnsaved);
     _addressController.addListener(_markUnsaved);
 
+    // التخفيض يُعرض بحسب الصلاحية والزيادة تبقى للجميع؛ المدير/
+    // `all` عرض كامل (canDiscountPayments تشملهما).
+    final canDiscount =
+        ref.read(authProvider).currentUser?.canDiscountPayments ?? false;
     for (final booking in widget.guest.bookings) {
       _roomSelections[booking.id] = booking.roomNumber;
       _originalRooms[booking.id] = booking.roomNumber;
       _discountControllers[booking.id] = TextEditingController(
-        text: booking.discount > 0 ? booking.discount.toStringAsFixed(0) : '',
+        // قيمة الخصم القديم لا تُعرض عمّن لا يملك صلاحية الخصم —
+        // الحقل عنده لإدخال زيادة فقط، والخصم القائم يبقى كما هو.
+        text: canDiscount && booking.discount > 0
+            ? booking.discount.toStringAsFixed(0)
+            : '',
       );
       _discountTypeSelections[booking.id] = booking.discountType;
       _discountStartDateControllers[booking.id] = TextEditingController(
@@ -108,8 +116,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
       _checkinDateControllers[booking.id] = TextEditingController(
         text: booking.checkinDate.split('T').first,
       );
-      _adjustmentTypeSelections[booking.id] =
-          (ref.read(authProvider).currentUser?.canDiscountPayments ?? false)
+      _adjustmentTypeSelections[booking.id] = canDiscount
           ? AdjustmentType.discount
           : AdjustmentType.surcharge;
       _adjustmentModeSelections[booking.id] = AdjustmentMode.perNight;
@@ -1082,7 +1089,18 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                         }
                         // ─── حماية: تصفية التعديلات الوهمية/اليتيمة ───
                         final bookingDiscount = booking.discount;
+                        final canSeeDiscount =
+                            ref
+                                .watch(authProvider)
+                                .currentUser
+                                ?.canDiscountPayments ??
+                            false;
                         final adjustments = snapshot.data!.where((adj) {
+                          // التخفيض يُعرض بحسب الصلاحية (المدير عرض
+                          // كامل) — الزيادة تبقى معروضة للجميع.
+                          if (!canSeeDiscount && adj.adjustmentType == 0) {
+                            return false;
+                          }
                           // استبعاد سجلات legacy_discount دائماً (لا تُعرض في UI)
                           // هي سجلات داخلية يديرها النظام ولا علاقة لها بالمستخدم
                           if (adj.reason == 'legacy_discount') {
@@ -1253,9 +1271,15 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                                     : Colors.orange,
                               ),
                               const SizedBox(width: 8),
-                              const Text(
-                                'تعديل السعر (زيادة / تخفيض)',
-                                style: TextStyle(
+                              Text(
+                                (ref
+                                            .watch(authProvider)
+                                            .currentUser
+                                            ?.canDiscountPayments ??
+                                        false)
+                                    ? 'تعديل السعر (زيادة / تخفيض)'
+                                    : 'تعديل السعر (زيادة)',
+                                style: const TextStyle(
                                   fontWeight: FontWeight.bold,
                                   fontSize: 14,
                                 ),
@@ -1420,8 +1444,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         _adjustmentModeSelections[booking.id] ?? AdjustmentMode.perNight;
 
     if (type == AdjustmentType.discount &&
-        !(ref.read(authProvider).currentUser?.canDiscountPayments ??
-            false)) {
+        !(ref.read(authProvider).currentUser?.canDiscountPayments ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('ليست لديك صلاحية خصم مبلغ — راجع مدير النظام'),
