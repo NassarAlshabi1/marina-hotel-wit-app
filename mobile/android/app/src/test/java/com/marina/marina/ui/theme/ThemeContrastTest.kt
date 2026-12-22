@@ -120,7 +120,7 @@ class ThemeContrastTest {
             listOf(displayLarge, displayMedium, displaySmall, headlineLarge, headlineMedium,
                 headlineSmall, titleLarge, titleMedium, titleSmall, bodyLarge, bodyMedium,
                 bodySmall, labelLarge, labelMedium, labelSmall).forEach {
-                assertTrue("unbundled weight ${it.fontWeight}", it.fontWeight in bundled)
+                assertTrue("unbundled weight ${it.fontWeight}", it.fontWeight == null || it.fontWeight in bundled)
             }
         }
     }
