@@ -83,8 +83,6 @@ import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.ui.components.MarinaSnackbarType
 import com.marina.marina.ui.components.MarinaSnackbarVisuals
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.MarinaPalette
@@ -98,9 +96,9 @@ import com.marina.marina.components.SidebarMenuButton
  * 2. Three financial stat cards: المتبقي/عجز, مدفوعات اليوم, المصروفات
  *    (hotel-day scoped; payments card opens Finance, expenses card opens
  *    the expenses report).
- * 3. Room status board: the fixed 20-room grid (101..504) with the
- *    reserved / 22:00 warning / 23:00 overdue / vacant legend, long-press
- *    maintenance dialog and tap navigation (vacant → new booking,
+ * 3. Room status board: the fixed 20-room grid (101..504) colored by
+ *    status with no status text, long-press maintenance dialog and tap
+ *    navigation (vacant → new booking,
  *    occupied → payment screen, maintenance → details dialog).
  * 4. "إجمالي استلاماتي خلال النوبة الحالية" session-receipts card.
  * 5. "استلامات المستخدمين" card — كل المستخدمين بمن فيهم الحالي
@@ -676,7 +674,6 @@ private val DashboardRoomNumbers: List<String> = listOf(
 )
 
 @Composable
-@OptIn(ExperimentalLayoutApi::class)
 private fun RoomsSection(
     roomsWithStatus: List<RoomWithPaymentStatus>,
     onRoomTap: (String, Room?) -> Unit,
@@ -687,24 +684,8 @@ private fun RoomsSection(
         variant = MarinaCardVariant.Section
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = "حالة الغرف",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = AppColors.TextPrimary
-                )
-                LegendItem(label = "محجوزة", color = RoomWithPaymentStatus.OccupiedColor)
-                LegendSplitItem(
-                    label = "تنبيه 22:00",
-                    leftColor = RoomWithPaymentStatus.LatePaymentColor,
-                    rightColor = RoomWithPaymentStatus.OccupiedColor
-                )
-                LegendItem(label = "متأخر 23:00", color = RoomWithPaymentStatus.OverdueColor)
-                LegendItem(label = "شاغرة", color = RoomWithPaymentStatus.VacantColor)
-            }
-            Spacer(modifier = Modifier.height(16.dp))
+            // No status heading/legend text (owner request): status is
+            // carried by the tile colors and corner icons alone.
             // 4-column fixed grid, aspect ratio 1.2 — same as the Dart layout.
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 DashboardRoomNumbers.chunked(4).forEach { rowRooms ->
@@ -727,41 +708,6 @@ private fun RoomsSection(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun LegendItem(label: String, color: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(width = 10.dp, height = 10.dp)
-                .background(color, RoundedCornerShape(3.dp))
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, fontSize = 10.sp, lineHeight = 13.sp, color = AppColors.TextSecondary)
-    }
-}
-
-/** Dual-color legend chip for the 22:00 early-warning split state. */
-@Composable
-private fun LegendSplitItem(label: String, leftColor: Color, rightColor: Color) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Box(
-            modifier = Modifier
-                .size(width = 12.dp, height = 10.dp)
-                .background(
-                    brush = Brush.horizontalGradient(
-                        colorStops = arrayOf(
-                            0.45f to leftColor,
-                            0.45f to rightColor
-                        )
-                    ),
-                    shape = RoundedCornerShape(3.dp)
-                )
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Text(text = label, fontSize = 10.sp, lineHeight = 13.sp, color = AppColors.TextSecondary)
     }
 }
 
@@ -833,8 +779,8 @@ private fun RoomTile(
         // No statusLabel here: at aspectRatio 1.2 a tile on a 360dp-wide
         // screen is ~55dp tall, while number + label + the tile's 10dp
         // vertical padding need ~60dp — the label would squeeze/clip.
-        // Status stays available via the legend, the corner icons and
-        // the semantics stateDescription above.
+        // Status stays available via the tile color, the corner icons
+        // and the semantics stateDescription above.
         // نص البلاطة: داكن على التعبئات الفاتحة وأبيض على المتأخرة
         // الداكنة فقط — ألوان الحالة نفسها لا تُمس. التدرج المتأخر
         // يمر بـ#EF5350 فاتحاً عند الطرف، لكن الرقم وسط البلاطة حيث
