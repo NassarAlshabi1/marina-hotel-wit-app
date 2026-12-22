@@ -327,7 +327,7 @@ interface OutboxDao {
             if (mergedPayload != null) {
                 val updated = coalescePendingRow(entity, localUuid, op, mergedPayload, clientTs)
                 if (updated == 1) {
-                    deleteCoalescedOlder(entity, localUuid)
+                    deleteCoalescedOlder(entity, localUuid, uploadTotalsKey)
                     newestPendingId(entity, localUuid)?.let { return it }
                 }
             }
@@ -388,15 +388,29 @@ interface OutboxDao {
         clientTs: Long
     ): Int
 
-    /** حذف صفوف معلّقة أقدم لنفس الكيان بعد تجميعها في الأحدث (#17). */
+    /**
+     * حذف صفوف معلّقة أقدم لنفس الكيان بعد تجميعها في الأحدث (#17).
+     * الاستثناءان: صف الإنشاء الأقدم لا يُحذف أبداً (الخادم لم يرَ
+     * الكيان بعد، وحذفه يحوّل الرفع إلى تحديث لصف غير موجود)،
+     * وعملية إجماليات تعديل سعر معلّمة لا تُحذف (حمولتها وحدها
+     * تحمل المحسوبة المسموح سفرها). عملية الإجماليات كسرت ثبات
+     * «صف معلّق واحد» عمداً، فالحذف الشامل كان يمحو الإنشاء
+     * والإجماليات معاً عند أول تجميع لاحق.
+     */
     @Query(
         "DELETE FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
             "AND processing_status = 'pending' AND delivered_to_primary = 0 AND attempts = 0 AND primary_attempts = 0 " +
+            "AND op NOT IN ('insert', 'create', 'upsert') " +
+            "AND (:uploadTotalsKey = '' OR payload NOT LIKE '%\"' || :uploadTotalsKey || '\"%') " +
             "AND id != (SELECT MAX(id) FROM outbox WHERE entity = :entity " +
             "AND local_uuid = :localUuid AND processing_status = 'pending' " +
             "AND delivered_to_primary = 0 AND attempts = 0 AND primary_attempts = 0)"
     )
-    suspend fun deleteCoalescedOlder(entity: String, localUuid: String): Int
+    suspend fun deleteCoalescedOlder(
+        entity: String,
+        localUuid: String,
+        uploadTotalsKey: String = ""
+    ): Int
 
     @Query(
         "SELECT MAX(id) FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +

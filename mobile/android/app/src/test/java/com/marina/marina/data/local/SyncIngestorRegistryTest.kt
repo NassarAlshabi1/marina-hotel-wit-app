@@ -1703,8 +1703,10 @@ class SyncIngestorRegistryTest {
                 assertEquals(2000.0 - discount, report.state.value.totalDue, 0.0)
                 assertEquals(2000.0 - discount, report.state.value.totalRemaining, 0.0)
             }
-            // تغيّر الخصم الإداري يرفع إجماليات الحجز بعملية مستقلة واحدة.
-            assertEditOutbox("bookings", original.localUuid, 3, totalsOps = 1)
+            // تغيّر الخصم الإداري يرفع إجماليات الحجز: الإنشاء المعلّم
+            // بالإجماليات، ثم تحديث معلّم، ثم تحديث بلا تغيّر خصم —
+            // ثلاث عمليات مرتبة لا يمحو التجميع أيًّا منها.
+            assertEditOutbox("bookings", original.localUuid, 3, totalsOps = 2)
         } finally {
             store.clear()
             Dispatchers.resetMain()
