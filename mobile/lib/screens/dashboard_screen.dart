@@ -638,27 +638,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              const Text(
-                'حالة الغرف',
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              const Spacer(),
-              _buildLegendItem('محجوزة', Colors.red.shade600),
-              const SizedBox(width: 8),
-              _buildLegendSplitItem(
-                'تنبيه 22:00',
-                Colors.red.shade600,
-                Colors.orange.shade500,
-              ),
-              const SizedBox(width: 8),
-              _buildLegendItem('متأخر 23:00', Colors.red.shade800),
-              const SizedBox(width: 8),
-              _buildLegendItem('شاغرة', Colors.green.shade600),
-            ],
-          ),
-          const SizedBox(height: 16),
           GridView.builder(
             shrinkWrap: true,
             physics: const NeverScrollableScrollPhysics(),
@@ -787,59 +766,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     final minute = dateTime.minute.toString().padLeft(2, '0');
     final period = dateTime.hour < 12 ? 'صباحًا' : 'مساءً';
     return 'الساعة $hour:$minute $period';
-  }
-
-  Widget _buildLegendItem(String label, Color color) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 10,
-          height: 10,
-          decoration: BoxDecoration(
-            color: color,
-            borderRadius: BorderRadius.circular(3),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
-        ),
-      ],
-    );
-  }
-
-  /// ✅ عنصر legend يُظهر شريطاً مزدوج اللون (أحمر + برتقالي) لتمثيل
-  /// حالة "التنبيه المبكر" (22:00-23:00) التي يظهر فيها جزء من الزر برتقالي.
-  Widget _buildLegendSplitItem(
-    String label,
-    Color leftColor,
-    Color rightColor,
-  ) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Container(
-          width: 12,
-          height: 10,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(3),
-            gradient: LinearGradient(
-              begin: Alignment.centerRight,
-              end: Alignment.centerLeft,
-              colors: [leftColor, rightColor],
-              stops: const [0.55, 0.55],
-            ),
-          ),
-        ),
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
-        ),
-      ],
-    );
   }
 
   Widget _buildRoomButton(
