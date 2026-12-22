@@ -106,7 +106,7 @@ class SecurityConfigAuditTest {
         val annotations = method.parameterAnnotations.flatMap { it.toList() }
         assertFalse(annotations.any { it is Header })
         assertFalse(annotations.any { it is Query })
-        assertFalse("cf_d1_api_token" in EncryptedSharedPreferencesManager.SECRET_KEYS)
+        assertFalse("gemini_api_key" in EncryptedSharedPreferencesManager.SECRET_KEYS)
     }
 
     @Test
