@@ -65,7 +65,9 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
   @override
   Widget build(BuildContext context) {
     super.build(context); // ✅ AutomaticKeepAlive
-    final bookingsAsync = ref.watch(bookingsListProvider);
+    // مصدر مفلتر في SQL قبل LIMIT (بلا مكتمل/مغادر) — الفلتر
+    // المحلي أدناه يبقى حارساً بنفس الدلالات.
+    final bookingsAsync = ref.watch(visibleBookingsProvider);
     final roomsAsync = ref.watch(roomsListProvider);
 
     return wrapWithSyncOnExit(

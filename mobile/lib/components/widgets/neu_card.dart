@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../utils/theme.dart';
+
 class NeuCard extends StatelessWidget {
   const NeuCard({
     required this.child,
@@ -7,7 +9,7 @@ class NeuCard extends StatelessWidget {
     this.padding,
     this.margin,
     this.onTap,
-    this.borderRadius = 16,
+    this.borderRadius = MarinaRadius.panel,
   });
   final Widget child;
   final EdgeInsetsGeometry? padding;
@@ -24,7 +26,7 @@ class NeuCard extends StatelessWidget {
     final card = AnimatedContainer(
       duration: const Duration(milliseconds: 150),
       margin: margin,
-      padding: padding ?? const EdgeInsets.all(16),
+      padding: padding ?? const EdgeInsets.all(MarinaSpacing.lg),
       decoration: BoxDecoration(
         color: isDark ? const Color(0xFF1E1E1E) : const Color(0xFFF5F7F9),
         borderRadius: BorderRadius.circular(borderRadius),
@@ -74,7 +76,7 @@ class NeuStatCard extends StatelessWidget {
     final primaryColor = iconColor ?? scheme.primary;
 
     return NeuCard(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(MarinaSpacing.card),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
@@ -82,12 +84,12 @@ class NeuStatCard extends StatelessWidget {
           Container(
             decoration: BoxDecoration(
               color: primaryColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(MarinaRadius.control),
             ),
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(MarinaSpacing.sm),
             child: Icon(icon, color: primaryColor, size: 18),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: MarinaSpacing.sm),
           Text(
             title,
             maxLines: 2,
@@ -98,7 +100,7 @@ class NeuStatCard extends StatelessWidget {
               fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: MarinaSpacing.xs),
           Text(
             value,
             maxLines: 1,
@@ -132,19 +134,22 @@ class NeuDateButton extends StatelessWidget {
 
     return NeuCard(
       onTap: onTap,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MarinaSpacing.card,
+        vertical: MarinaSpacing.sm,
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
             decoration: BoxDecoration(
               color: scheme.primary.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(MarinaRadius.control),
             ),
             padding: const EdgeInsets.all(6),
             child: Icon(icon, color: scheme.primary, size: 18),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: MarinaSpacing.sm),
           Flexible(
             child: Text(
               label,
@@ -181,7 +186,13 @@ class NeuQuickFilterChip extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        // 44 minimum touch target (was ~31 with vertical padding alone).
+        constraints: const BoxConstraints(minHeight: 44),
+        alignment: Alignment.center,
+        padding: const EdgeInsets.symmetric(
+          horizontal: MarinaSpacing.card,
+          vertical: MarinaSpacing.sm,
+        ),
         decoration: BoxDecoration(
           color: selected ? scheme.primary : scheme.surface,
           borderRadius: BorderRadius.circular(20),
@@ -205,7 +216,7 @@ class NeuQuickFilterChip extends StatelessWidget {
           style: TextStyle(
             color: selected ? scheme.onPrimary : scheme.onSurface,
             fontWeight: FontWeight.w700,
-            fontSize: 12.5,
+            fontSize: 12,
           ),
         ),
       ),
@@ -232,24 +243,27 @@ class NeuSectionHeader extends StatelessWidget {
     final color = iconColor ?? scheme.primary;
 
     return NeuCard(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      padding: const EdgeInsets.symmetric(
+        horizontal: MarinaSpacing.card,
+        vertical: MarinaSpacing.card,
+      ),
       child: Row(
         children: [
           Container(
             decoration: BoxDecoration(
               color: color.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(10),
+              borderRadius: BorderRadius.circular(MarinaRadius.control),
             ),
-            padding: const EdgeInsets.all(8),
+            padding: const EdgeInsets.all(MarinaSpacing.sm),
             child: Icon(icon, color: color, size: 20),
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: MarinaSpacing.sm),
           Expanded(
             child: Text(
               title,
               style: TextStyle(
                 color: scheme.onSurface,
-                fontSize: 15,
+                fontSize: 16,
                 fontWeight: FontWeight.w800,
               ),
             ),

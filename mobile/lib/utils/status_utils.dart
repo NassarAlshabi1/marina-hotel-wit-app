@@ -36,6 +36,27 @@ class StatusUtils {
     'provisional',
   }.map(_normalize).toSet();
 
+  /// القائمة الخام لحالات الغرف الشاغرة — لفلترة SQL قبل LIMIT
+  /// (نفس قيم [_availableRoomStatuses] قبل التطبيع).
+  static const List<String> availableRoomStatuses = [
+    'شاغرة',
+    'شاغره',
+    'متاحة',
+    'متاح',
+    'available',
+    'vacant',
+    'empty',
+  ];
+
+  /// حالات انتهاء الحجز المستبعدة من قائمة الحجوزات المعروضة —
+  /// لاستبعادها في SQL قبل LIMIT حتى لا تحجب الحجوزات النشطة الأقدم.
+  static const List<String> departedBookingStatuses = [
+    'مكتمل',
+    'completed',
+    'غادر',
+    'departed',
+  ];
+
   /// القائمة الخام للحالات النشطة (قبل التطبيع) - لاستخدامها في استعلامات SQL
   static const List<String> activeBookingStatuses = [
     'checked_in',
@@ -48,6 +69,15 @@ class StatusUtils {
     'in_progress',
     'مؤقت',
     'provisional',
+  ];
+
+  /// نشطة + مرادفات تقبلها شاشة إنشاء دين من حجز — فلترة SQL قبل
+  /// LIMIT بنفس دلالات فلتر الشاشة حرفياً.
+  static const List<String> activeBookingStatusesWithAliases = [
+    ...activeBookingStatuses,
+    'مؤكد',
+    'مسجل دخول',
+    'checked-in',
   ];
 
   static final Set<String> _activeEmployeeStatuses = {

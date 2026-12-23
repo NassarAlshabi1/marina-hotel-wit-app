@@ -103,7 +103,9 @@ class _CreateDebtFromBookingScreenState
 
   Widget _buildBookingSelector() {
     // ✅ استبدال StreamBuilder بـ Riverpod provider
-    final bookingsAsync = ref.watch(bookingsListProvider);
+    // مصدر نشط مفلتر في SQL بلا LIMIT — الفلتر المحلي أدناه يبقى
+    // حارساً (خروج فعلي مسجل) بنفس الدلالات.
+    final bookingsAsync = ref.watch(activeBookingsForDebtProvider);
     // نشطة فعلاً فقط: مكتمل/ملغى بأي لغة حالة أو خروج فعلي مسجل
     // لا يُنشأ منه دين يدوي جديد.
     final bookings = (bookingsAsync.valueOrNull ?? [])

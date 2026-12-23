@@ -155,21 +155,22 @@ class PaymentsRepository {
   // المقارنة بحدود 14:01 الجدارية — بدونه كان الـ SQL الساذج يقارن
   // توقيت UTC الخام فيصنّف السجل اليوم السابق — 10 سجلات إنتاج
   // مؤثرة. الطابع الجداري (بلا منطقة) يُقارن كما هو.
+  /// تعبير وقت الدفعة بتوقيت جدار الفندق (Asia/Aden): طابع UTC/offset
+  /// يُحوّل +3، والجداري كما هو — مصدر واحد لمسند اليوم وللترتيب.
+  String _paymentHotelDateTimeExpr() =>
+      '(CASE '
+      "WHEN TRIM(payment_date) GLOB '*Z' "
+      "OR TRIM(payment_date) GLOB '*[+-][0-9][0-9]:[0-9][0-9]' "
+      "THEN datetime(replace(TRIM(payment_date), ' ', 'T'), '+3 hours') "
+      "ELSE datetime(replace(TRIM(payment_date), ' ', 'T')) END)";
+
   String _hotelDayPaymentPredicate() =>
       "(hotel_day_key = ? OR ((hotel_day_key IS NULL OR TRIM(hotel_day_key) = '') "
       'AND ((LENGTH(TRIM(payment_date)) <= 10 '
       'AND SUBSTR(TRIM(payment_date), 1, 10) = ?) '
       'OR (LENGTH(TRIM(payment_date)) > 10 '
-      'AND (CASE '
-      "WHEN TRIM(payment_date) GLOB '*Z' "
-      "OR TRIM(payment_date) GLOB '*[+-][0-9][0-9]:[0-9][0-9]' "
-      "THEN datetime(replace(TRIM(payment_date), ' ', 'T'), '+3 hours') "
-      "ELSE datetime(replace(TRIM(payment_date), ' ', 'T')) END) >= datetime(?) "
-      'AND (CASE '
-      "WHEN TRIM(payment_date) GLOB '*Z' "
-      "OR TRIM(payment_date) GLOB '*[+-][0-9][0-9]:[0-9][0-9]' "
-      "THEN datetime(replace(TRIM(payment_date), ' ', 'T'), '+3 hours') "
-      "ELSE datetime(replace(TRIM(payment_date), ' ', 'T')) END) < datetime(?)))))";
+      'AND ${_paymentHotelDateTimeExpr()} >= datetime(?) '
+      'AND ${_paymentHotelDateTimeExpr()} < datetime(?)))))';
 
   List<d.Variable<Object>> _hotelDayPaymentVariables(String hotelDayKey) => [
     d.Variable.withString(hotelDayKey),
@@ -308,6 +309,36 @@ class PaymentsRepository {
         )
         .watchSingle()
         .map((result) => (result.data['total'] as num).toDouble());
+  }
+
+  /// أحدث مدفوعات يوم فندقي واحد فقط (لا كل المدفوعات) — بنفس مسند
+  /// [watchTotalByHotelDayKey] حرفياً (مفتاح مخزّن أو اشتقاق legacy
+  /// بحدود 14:01 وتحويل Z) وباستبعاد المحذوفة/الملغاة/المعلّقة،
+  /// مرتبة بالأحدث ومحدودة في SQL. بديل بثّ watchAll ثم فلترة Dart
+  /// في شاشة إدارة المدفوعات.
+  Stream<List<Payment>> watchRecentByHotelDayKey(
+    String hotelDayKey, {
+    int limit = 10,
+  }) {
+    return db
+        .customSelect(
+          'SELECT * FROM payments '
+          'WHERE deleted_at IS NULL AND is_voided = 0 '
+          'AND is_pending_balance = 0 AND ${_hotelDayPaymentPredicate()} '
+          'ORDER BY ${_paymentHotelDateTimeExpr()} IS NULL ASC, '
+          '${_paymentHotelDateTimeExpr()} DESC, id DESC LIMIT ?',
+          variables: [
+            ..._hotelDayPaymentVariables(hotelDayKey),
+            d.Variable.withInt(limit),
+          ],
+          readsFrom: {db.payments},
+        )
+        .watch()
+        .map(
+          (rows) => rows
+              .map((row) => db.payments.map(row.data))
+              .toList(growable: false),
+        );
   }
 
   /// ✅ (2026-09-05) إجمالي ما استلمه المستخدم في نوبته الحالية —

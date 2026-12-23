@@ -227,7 +227,7 @@ class _ActiveBookingsReminderScreenState
 
   @override
   Widget build(BuildContext context) {
-    final bookingsAsync = ref.watch(bookingsListProvider);
+    final bookingsAsync = ref.watch(activeBookingsProvider);
 
     // عرض مؤشر تحميل أثناء التحديث التلقائي الأولي
     if (_isInitialLoading) {
@@ -1198,7 +1198,7 @@ class _ActiveBookingsReminderScreenState
       return;
     }
 
-    final bookingsAsync = ref.read(bookingsListProvider);
+    final bookingsAsync = ref.read(activeBookingsProvider);
     final bookings = bookingsAsync.valueOrNull ?? [];
     final selectedBookings = bookings
         .where((b) => _selectedIds.contains(b.id))

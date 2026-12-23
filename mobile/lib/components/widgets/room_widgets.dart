@@ -5,6 +5,7 @@ import '../../providers/room_payment_status_provider.dart'
 import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/status_utils.dart';
+import '../../utils/theme.dart';
 
 /// Widget لعرض بطاقة غرفة واحدة
 class RoomCard extends StatelessWidget {
@@ -28,7 +29,9 @@ class RoomCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final isAvailable = StatusUtils.isRoomAvailable(room.status);
     // استخدام اللون المخصص إذا وجد، وإلا استخدام الألوان الافتراضية
-    final cardColor = customColor ?? (isAvailable ? Colors.green : Colors.red);
+    final cardColor =
+        customColor ??
+        (isAvailable ? AppColors.roomVacant : AppColors.roomOccupied);
 
     final Widget cardContent = GestureDetector(
       onTap: onTap,
@@ -214,9 +217,9 @@ class FloorStats extends StatelessWidget {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        _buildStatChip('محجوزة', occupied, Colors.red, compact),
+        _buildStatChip('محجوزة', occupied, AppColors.roomOccupied, compact),
         SizedBox(width: compact ? 4 : 8),
-        _buildStatChip('شاغرة', available, Colors.green, compact),
+        _buildStatChip('شاغرة', available, AppColors.roomVacant, compact),
         if (!compact) ...[
           const SizedBox(width: 8),
           _buildStatChip('المجموع', total, Colors.blue, compact),

@@ -53,14 +53,30 @@ class DebtsDao extends DatabaseAccessor<AppDatabase> with _$DebtsDaoMixin {
     return query.get();
   }
 
+  /// [settled] — فلترة التسوية في SQL قبل LIMIT بنفس دلالات
+  /// pendingDebtsProvider/settledDebtsProvider حرفياً:
+  /// false = غير مسدّد ومتبقٍّ > 0، true = مسدّد أو متبقٍّ <= 0.
+  /// بدونها كان LIMIT يقطع القائمة أولاً فتختفي ديون نشطة أقدم
+  /// خلف ديون مسدّدة أحدث.
   Stream<List<Debt>> watchList({
     bool includeDeleted = false,
+    bool? settled,
     int? limit,
     int offset = 0,
   }) {
     final query = select(debts);
     if (!includeDeleted) {
       query.where((t) => t.deletedAt.isNull());
+    }
+    if (settled == false) {
+      query.where(
+        (t) => t.isSettled.equals(0) & t.remainingAmount.isBiggerThanValue(0),
+      );
+    } else if (settled == true) {
+      query.where(
+        (t) =>
+            t.isSettled.equals(1) | t.remainingAmount.isSmallerOrEqualValue(0),
+      );
     }
     query.orderBy([
       (t) => OrderingTerm(expression: t.paymentDate, mode: OrderingMode.desc),

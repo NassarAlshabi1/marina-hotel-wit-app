@@ -26,7 +26,9 @@ class AppColors {
 
   // ─── Text colors ─────────────────────────────────────────────────────
   static const Color textPrimary = Color(0xFF0A0E2F); // MarketKy secondary
-  static const Color textSecondary = Color(0xFF6C6F8F); // كحلي باهت
+  static const Color textSecondary = Color(
+    0xFF5A5E7D,
+  ); // = Kotlin Muted, >=4.5:1
 
   // ─── Status colors ───────────────────────────────────────────────────
   static const Color successColor = Color(0xFF2E7D5B);
@@ -36,7 +38,7 @@ class AppColors {
 
   // ─── Gray colors ─────────────────────────────────────────────────────
   static const Color lightGray = Color(0xFFEAEAF2); // primarySoft
-  static const Color mediumGray = Color(0xFF6C6F8F);
+  static const Color mediumGray = Color(0xFF5A5E7D); // = textSecondary
   static const Color darkGray = Color(0xFF0A0E2F); // secondary
 
   // ─── Card and component colors ───────────────────────────────────────
@@ -50,6 +52,82 @@ class AppColors {
   // ─── MarketKy accent (جديد) ──────────────────────────────────────────
   static const Color accentColor = Color(0xFFFABA3E); // MarketKy accent
   static const Color accentSoft = Color(0xFFFFF3DC); // accent فاتح
+
+  // ─── Room status (owner constants, never change) ─────────────────────
+  // Single registry mirroring Kotlin RoomWithPaymentStatus; screens and
+  // widgets import these instead of generic Colors.green/red/orange.
+  static const Color roomVacant = Color(0xFF43A047);
+  static const Color roomOccupied = Color(0xFFE53935);
+  static const Color roomMaintenance = Color(0xFFFB8C00);
+  static const Color roomLate22 = Color(0xFFFF9800);
+  static const Color roomOverdue = Color(0xFFC62828);
+  static const Color roomUnregistered = Color(0xFFBDBDBD);
+}
+
+/// Design tokens (Agentman App Styleguide principles, adapted to Marina):
+/// one token system, one primitive per role, dense information-first layout,
+/// restraint over decoration. 4px spacing grid; radius capped at 16 so
+/// dialogs/sheets/cards share one calm corner language (no over-rounding).
+/// Room-status colors are NOT tokens here and stay exactly as the owner set.
+class MarinaSpacing {
+  static const double xs = 4;
+  static const double sm = 8;
+  static const double md = 12;
+  static const double lg = 16;
+  static const double xl = 24;
+
+  // Semantic margins (priority: content first, chrome last), mirroring
+  // Kotlin: screens breathe at lg, sections separate at xl, dense
+  // lists/cards at md, related rows at sm.
+  static const double screen = lg;
+  static const double section = xl;
+  static const double card = md;
+  static const double listGap = sm;
+  static const double inlineGap = xs;
+}
+
+class MarinaRadius {
+  static const double control = 8;
+  static const double card = 12;
+  static const double panel = 16;
+}
+
+/// Unified Arabic text scale (Agentman styleguide: one type system, clear
+/// hierarchy, dense but readable). Sizes mirror the Kotlin Material roles
+/// (title 18/16/14, body 16/14/12, label 14/12/11) so both clients order
+/// text the same way; line heights give Arabic ascenders/descenders room
+/// without loosening dense lists. Dark text stays bright white per owner.
+TextTheme _marinaTextTheme(Color primary, Color secondary) {
+  TextStyle style(
+    double size,
+    double height,
+    FontWeight weight, [
+    Color? color,
+  ]) => TextStyle(
+    fontFamily: 'Tajawal',
+    fontSize: size,
+    height: height,
+    fontWeight: weight,
+    color: color ?? primary,
+    letterSpacing: 0,
+  );
+  return TextTheme(
+    displayLarge: style(57, 64 / 57, FontWeight.w400),
+    displayMedium: style(45, 52 / 45, FontWeight.w400),
+    displaySmall: style(36, 44 / 36, FontWeight.w400),
+    headlineLarge: style(32, 40 / 32, FontWeight.w700),
+    headlineMedium: style(28, 36 / 28, FontWeight.w700),
+    headlineSmall: style(24, 32 / 24, FontWeight.w700),
+    titleLarge: style(18, 26 / 18, FontWeight.w700),
+    titleMedium: style(16, 24 / 16, FontWeight.w600),
+    titleSmall: style(14, 22 / 14, FontWeight.w700),
+    bodyLarge: style(16, 24 / 16, FontWeight.w400),
+    bodyMedium: style(14, 22 / 14, FontWeight.w400),
+    bodySmall: style(12, 18 / 12, FontWeight.w400, secondary),
+    labelLarge: style(14, 20 / 14, FontWeight.w700),
+    labelMedium: style(12, 18 / 12, FontWeight.w500, secondary),
+    labelSmall: style(11, 16 / 11, FontWeight.w500, secondary),
+  );
 }
 
 ThemeData buildTheme() {
@@ -63,6 +141,7 @@ ThemeData buildTheme() {
 
   return base.copyWith(
     primaryColor: AppColors.primaryColor,
+    textTheme: _marinaTextTheme(AppColors.textPrimary, const Color(0xFF5A5E7D)),
     colorScheme: const ColorScheme.light(
       primary: AppColors.primaryColor,
       secondary: AppColors.accentColor,
@@ -71,6 +150,10 @@ ThemeData buildTheme() {
       onPrimary: Colors.white, // ignore: avoid_redundant_argument_values
       onSecondary: Color(0xFF0A0E2F),
       onSurface: AppColors.textPrimary,
+      surfaceContainerHighest: Color(0xFFEAEAF2), // = Kotlin LineSoft
+      onSurfaceVariant: Color(0xFF5A5E7D), // = Kotlin Muted
+      outline: Color(0xFF666680), // = Kotlin outline
+      outlineVariant: AppColors.dividerColor,
       // مطابق للقيمة الافتراضية حاليًا (أبيض)، لكن نُبقي الإشارة إلى
       // AppColors.surfaceColor لضمان تبعية الثيم لأي تغيير مستقبلي على هذا الثابت الدلالي.
       surface:
@@ -96,9 +179,12 @@ ThemeData buildTheme() {
     cardTheme: const CardThemeData(
       color: AppColors.cardBackground,
       elevation: 0,
-      margin: EdgeInsets.all(8),
+      margin: EdgeInsets.symmetric(
+        horizontal: MarinaSpacing.sm,
+        vertical: MarinaSpacing.xs,
+      ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(12)),
+        borderRadius: BorderRadius.all(Radius.circular(MarinaRadius.card)),
         side: BorderSide(color: AppColors.dividerColor),
       ),
     ),
@@ -109,9 +195,14 @@ ThemeData buildTheme() {
         backgroundColor: AppColors.primaryColor,
         foregroundColor: Colors.white,
         elevation: 0,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: const EdgeInsets.symmetric(
+          horizontal: MarinaSpacing.lg,
+          vertical: MarinaSpacing.md,
+        ),
         minimumSize: const Size(64, 44),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(MarinaRadius.control),
+        ),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 14,
@@ -124,9 +215,14 @@ ThemeData buildTheme() {
       style: OutlinedButton.styleFrom(
         foregroundColor: AppColors.primaryColor,
         side: const BorderSide(color: AppColors.primaryColor),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: const EdgeInsets.symmetric(
+          horizontal: MarinaSpacing.lg,
+          vertical: MarinaSpacing.md,
+        ),
         minimumSize: const Size(64, 44),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(MarinaRadius.control),
+        ),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 14,
@@ -138,18 +234,21 @@ ThemeData buildTheme() {
     // Input theme — MarketKy border
     inputDecorationTheme: const InputDecorationTheme(
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(8)),
+        borderRadius: BorderRadius.all(Radius.circular(MarinaRadius.control)),
         borderSide: BorderSide(color: AppColors.dividerColor),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(8)),
+        borderRadius: BorderRadius.all(Radius.circular(MarinaRadius.control)),
         borderSide: BorderSide(color: AppColors.dividerColor),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(8)),
+        borderRadius: BorderRadius.all(Radius.circular(MarinaRadius.control)),
         borderSide: BorderSide(color: AppColors.primaryColor, width: 2),
       ),
-      contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: MarinaSpacing.md,
+        vertical: MarinaSpacing.md,
+      ),
       labelStyle: TextStyle(color: AppColors.textSecondary),
       hintStyle: TextStyle(color: AppColors.textSecondary),
     ),
@@ -169,13 +268,16 @@ ThemeData buildTheme() {
         fontFamily: 'Tajawal',
       ),
       columnSpacing: 24,
-      horizontalMargin: 16,
+      horizontalMargin: MarinaSpacing.screen,
       dataRowMinHeight: 48,
     ),
 
     // List tile theme
     listTileTheme: const ListTileThemeData(
-      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: MarinaSpacing.screen,
+        vertical: MarinaSpacing.xs,
+      ),
       dense: true,
       iconColor: AppColors.primaryColor,
       textColor: AppColors.textPrimary,
@@ -187,22 +289,40 @@ ThemeData buildTheme() {
     // سطح المكتب: حوارات وSheets بعرض مقروء لا تتمدد على كامل
     // نافذة Windows، وأزرار نصية/ممتلئة بنفس حد اللمس والمؤشر.
     dialogTheme: const DialogThemeData(
+      titleTextStyle: TextStyle(
+        fontFamily: 'Tajawal',
+        fontSize: 18,
+        height: 26 / 18,
+        fontWeight: FontWeight.w700,
+        color: AppColors.textPrimary,
+      ),
+      contentTextStyle: TextStyle(
+        fontFamily: 'Tajawal',
+        fontSize: 14,
+        height: 22 / 14,
+        color: AppColors.textPrimary,
+      ),
       constraints: BoxConstraints(maxWidth: 640),
-      insetPadding: EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: MarinaSpacing.screen,
+        vertical: MarinaSpacing.section,
+      ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(16)),
+        borderRadius: BorderRadius.all(Radius.circular(MarinaRadius.panel)),
       ),
     ),
     bottomSheetTheme: const BottomSheetThemeData(
       constraints: BoxConstraints(maxWidth: 760),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(MarinaRadius.panel),
+        ),
       ),
     ),
     scrollbarTheme: const ScrollbarThemeData(
       interactive: true,
       thickness: WidgetStatePropertyAll(10),
-      radius: Radius.circular(8),
+      radius: Radius.circular(MarinaRadius.control),
       mainAxisMargin: 4,
       crossAxisMargin: 4,
     ),
@@ -226,8 +346,8 @@ ThemeData buildTheme() {
         ),
       ),
     ),
-    iconButtonTheme: const IconButtonThemeData(
-      style: ButtonStyle(),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
     ),
 
     visualDensity: VisualDensity.adaptivePlatformDensity,
@@ -252,6 +372,8 @@ ThemeData buildDarkTheme() {
 
   return base.copyWith(
     primaryColor: darkPrimary,
+    // أبيض ناصع ليلًا، والثانوي قريب منه بهرمية خفيفة فقط.
+    textTheme: _marinaTextTheme(Colors.white, const Color(0xFFF5F5FA)),
     colorScheme: const ColorScheme.dark(
       primary: darkPrimary,
       secondary: darkAccent,
@@ -259,7 +381,13 @@ ThemeData buildDarkTheme() {
       error: Color(0xFFF25555),
       onPrimary: Colors.white,
       onSecondary: Color(0xFF0A0E2F),
-      onSurface: Color(0xFFE8E8F0),
+      // نص ليلي أبيض ناصع بأمر المالك، صراحةً لا اعتمادًا على الافتراضي.
+      onSurface: Colors.white, // ignore: avoid_redundant_argument_values
+      surfaceContainerHighest: Color(0xFF20233C), // = Kotlin dark surfaceVariant
+      // Near-pure white secondary text at night (owner: bright white).
+      onSurfaceVariant: Color(0xFFF5F5FA),
+      outline: Color(0xFF8A8AA8), // = Kotlin dark outline
+      outlineVariant: Color(0xFF2A2D4A),
       onError: Colors.white,
     ),
 
@@ -282,9 +410,12 @@ ThemeData buildDarkTheme() {
     cardTheme: const CardThemeData(
       color: darkSurface,
       elevation: 0,
-      margin: EdgeInsets.all(8),
+      margin: EdgeInsets.symmetric(
+        horizontal: MarinaSpacing.sm,
+        vertical: MarinaSpacing.xs,
+      ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(12)),
+        borderRadius: BorderRadius.all(Radius.circular(MarinaRadius.card)),
         side: BorderSide(color: darkInputBorder),
       ),
     ),
@@ -295,9 +426,14 @@ ThemeData buildDarkTheme() {
         backgroundColor: darkPrimary,
         foregroundColor: Colors.white,
         elevation: 0,
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: const EdgeInsets.symmetric(
+          horizontal: MarinaSpacing.lg,
+          vertical: MarinaSpacing.md,
+        ),
         minimumSize: const Size(64, 44),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(MarinaRadius.control),
+        ),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 14,
@@ -311,9 +447,14 @@ ThemeData buildDarkTheme() {
       style: OutlinedButton.styleFrom(
         foregroundColor: darkPrimary,
         side: const BorderSide(color: darkPrimary),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+        padding: const EdgeInsets.symmetric(
+          horizontal: MarinaSpacing.lg,
+          vertical: MarinaSpacing.md,
+        ),
         minimumSize: const Size(64, 44),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(MarinaRadius.control),
+        ),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 14,
@@ -325,20 +466,23 @@ ThemeData buildDarkTheme() {
     // Dark inputs
     inputDecorationTheme: const InputDecorationTheme(
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(8)),
+        borderRadius: BorderRadius.all(Radius.circular(MarinaRadius.control)),
         borderSide: BorderSide(color: darkInputBorder),
       ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(8)),
+        borderRadius: BorderRadius.all(Radius.circular(MarinaRadius.control)),
         borderSide: BorderSide(color: darkInputBorder),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(8)),
+        borderRadius: BorderRadius.all(Radius.circular(MarinaRadius.control)),
         borderSide: BorderSide(color: darkPrimary, width: 2),
       ),
-      contentPadding: EdgeInsets.symmetric(horizontal: 14, vertical: 14),
-      labelStyle: TextStyle(color: Color(0xFFAAAAD0)),
-      hintStyle: TextStyle(color: Color(0xFF707090)),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: MarinaSpacing.md,
+        vertical: MarinaSpacing.md,
+      ),
+      labelStyle: TextStyle(color: Colors.white),
+      hintStyle: TextStyle(color: Color(0xFFF5F5FA)),
     ),
 
     // Dark table
@@ -351,17 +495,20 @@ ThemeData buildDarkTheme() {
         fontFamily: 'Tajawal',
       ),
       dataTextStyle: TextStyle(
-        color: Color(0xFFE8E8F0),
+        color: Colors.white,
         fontSize: 14,
         fontFamily: 'Tajawal',
       ),
       columnSpacing: 24,
-      horizontalMargin: 16,
+      horizontalMargin: MarinaSpacing.screen,
       dataRowMinHeight: 48,
     ),
 
     listTileTheme: const ListTileThemeData(
-      contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+      contentPadding: EdgeInsets.symmetric(
+        horizontal: MarinaSpacing.screen,
+        vertical: MarinaSpacing.xs,
+      ),
       dense: true,
       iconColor: darkAccent,
       textColor: Colors.white,
@@ -373,22 +520,40 @@ ThemeData buildDarkTheme() {
     // سطح المكتب: حوارات وSheets بعرض مقروء لا تتمدد على كامل
     // نافذة Windows، وأزرار نصية/ممتلئة بنفس حد اللمس والمؤشر.
     dialogTheme: const DialogThemeData(
+      titleTextStyle: TextStyle(
+        fontFamily: 'Tajawal',
+        fontSize: 18,
+        height: 26 / 18,
+        fontWeight: FontWeight.w700,
+        color: Colors.white,
+      ),
+      contentTextStyle: TextStyle(
+        fontFamily: 'Tajawal',
+        fontSize: 14,
+        height: 22 / 14,
+        color: Colors.white,
+      ),
       constraints: BoxConstraints(maxWidth: 640),
-      insetPadding: EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: MarinaSpacing.screen,
+        vertical: MarinaSpacing.section,
+      ),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(16)),
+        borderRadius: BorderRadius.all(Radius.circular(MarinaRadius.panel)),
       ),
     ),
     bottomSheetTheme: const BottomSheetThemeData(
       constraints: BoxConstraints(maxWidth: 760),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(
+          top: Radius.circular(MarinaRadius.panel),
+        ),
       ),
     ),
     scrollbarTheme: const ScrollbarThemeData(
       interactive: true,
       thickness: WidgetStatePropertyAll(10),
-      radius: Radius.circular(8),
+      radius: Radius.circular(MarinaRadius.control),
       mainAxisMargin: 4,
       crossAxisMargin: 4,
     ),
@@ -412,8 +577,8 @@ ThemeData buildDarkTheme() {
         ),
       ),
     ),
-    iconButtonTheme: const IconButtonThemeData(
-      style: ButtonStyle(),
+    iconButtonTheme: IconButtonThemeData(
+      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
     ),
 
     visualDensity: VisualDensity.adaptivePlatformDensity,

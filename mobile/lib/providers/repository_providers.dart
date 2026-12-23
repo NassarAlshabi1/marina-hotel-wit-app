@@ -235,6 +235,9 @@ final availableRoomsProvider = StreamProvider.autoDispose(
         ref
             .watch(roomsRepoProvider)
             .watchAll(
+              // فلترة الشاغرة في SQL قبل LIMIT — كان الحد يقطع كل
+              // الغرف أولاً فتختفي شاغرة خلف محجوزة/صيانة أحدث.
+              statuses: StatusUtils.availableRoomStatuses,
               limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
             ),
         WeakDeviceOptimizer.instance.debounceDuration,
@@ -272,6 +275,39 @@ final activeBookingsForGuestsProvider =
         WeakDeviceOptimizer.instance.debounceDuration,
       ),
     );
+
+/// حجوزات قائمة العرض: استبعاد المكتمل/المغادر في SQL قبل LIMIT —
+/// كان bookingsListProvider يقطع بالحد أولاً ثم تُفلتر الشاشة،
+/// فتختفي حجوزات نشطة أقدم خلف مكتملة أحدث.
+final visibleBookingsProvider = StreamProvider.autoDispose<List<Booking>>(
+  (ref) => debounceStream(
+    BookingsDao(
+      ref.watch(databaseProvider),
+      ref.watch(outboxDaoProvider),
+    ).watchList(
+      excludedStatuses: StatusUtils.departedBookingStatuses,
+      limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
+    ),
+    WeakDeviceOptimizer.instance.debounceDuration,
+  ),
+);
+
+/// اسم عام لنفس مصدر الحجوزات النشطة المفلترة في SQL بلا LIMIT.
+final activeBookingsProvider = activeBookingsForGuestsProvider;
+
+/// حجوزات نشطة لاختيار إنشاء دين — بنفس مرادفات فلتر الشاشة،
+/// مفلترة في SQL بلا LIMIT حتى لا يختفي حجز نشط أقدم.
+final activeBookingsForDebtProvider = StreamProvider.autoDispose<List<Booking>>(
+  (ref) => debounceStream(
+    BookingsDao(
+      ref.watch(databaseProvider),
+      ref.watch(outboxDaoProvider),
+    ).watchList(
+      statuses: StatusUtils.activeBookingStatusesWithAliases,
+    ),
+    WeakDeviceOptimizer.instance.debounceDuration,
+  ),
+);
 final activeNotesProvider = FutureProvider.autoDispose(
   (ref) => ref.watch(notesRepoProvider).listAllActive(),
 );
@@ -436,6 +472,9 @@ final hotelDayTickerProvider = StreamProvider<String>((ref) {
 
 // Daily Statistics Providers — تحديث فوري عبر Stream من قاعدة البيانات
 final todayPaymentsProvider = StreamProvider.autoDispose<double>((ref) {
+  // إعادة بناء الاستعلام عند عبور 14:01 — بلا هذا تتجمد إحصائية
+  // Dashboard على مفتاح اليوم السابق حتى إعادة فتح الشاشة.
+  ref.watch(hotelDayTickerProvider);
   final paymentsRepo = ref.watch(paymentsRepoProvider);
   // ✅ استخدام HotelTimeEngine للتوافق مع البيانات المُخزنة
   final hotelDay = HotelTimeEngine.getHotelDayKey();
@@ -478,6 +517,7 @@ final otherUsersHotelDayReceiptsProvider =
     });
 
 final todayExpensesProvider = StreamProvider.autoDispose<double>((ref) {
+  ref.watch(hotelDayTickerProvider);
   final expensesRepo = ref.watch(expensesRepoProvider);
   // ✅ استخدام HotelTimeEngine للتوافق مع البيانات المُخزنة
   final hotelDay = HotelTimeEngine.getHotelDayKey();
@@ -487,6 +527,7 @@ final todayExpensesProvider = StreamProvider.autoDispose<double>((ref) {
 });
 
 final todayExpensesSummaryProvider = FutureProvider.autoDispose((ref) async {
+  ref.watch(hotelDayTickerProvider);
   // ✅ استخدام HotelTimeEngine للتوافق مع البيانات المُخزنة
   final hotelDay = HotelTimeEngine.getHotelDayKey();
   final repo = ref.watch(expensesRepoProvider);
@@ -535,18 +576,32 @@ final debtsListProvider = StreamProvider.autoDispose(
     WeakDeviceOptimizer.instance.debounceDuration,
   ),
 );
-final pendingDebtsProvider = Provider.autoDispose<List<Debt>>((ref) {
-  final allDebts = ref.watch(debtsListProvider).valueOrNull ?? [];
-  return allDebts
-      .where((debt) => debt.isSettled == 0 && debt.remainingAmount > 0)
-      .toList();
-});
-final settledDebtsProvider = Provider.autoDispose<List<Debt>>((ref) {
-  final allDebts = ref.watch(debtsListProvider).valueOrNull ?? [];
-  return allDebts
-      .where((debt) => debt.isSettled == 1 || debt.remainingAmount <= 0)
-      .toList();
-});
+// فلترة التسوية في SQL قبل LIMIT — كانت تُشتق من debtsListProvider
+// المقطوعة بالحد أولاً فتختفي ديون نشطة أقدم خلف مسدّدة أحدث.
+final pendingDebtsProvider = StreamProvider.autoDispose<List<Debt>>(
+  (ref) => debounceStream(
+    DebtsDao(
+      ref.watch(databaseProvider),
+      ref.watch(outboxDaoProvider),
+    ).watchList(
+      settled: false,
+      limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
+    ),
+    WeakDeviceOptimizer.instance.debounceDuration,
+  ),
+);
+final settledDebtsProvider = StreamProvider.autoDispose<List<Debt>>(
+  (ref) => debounceStream(
+    DebtsDao(
+      ref.watch(databaseProvider),
+      ref.watch(outboxDaoProvider),
+    ).watchList(
+      settled: true,
+      limit: WeakDeviceOptimizer.instance.maxListItemsBeforePagination,
+    ),
+    WeakDeviceOptimizer.instance.debounceDuration,
+  ),
+);
 
 // دالة للحصول على Database instance (singleton)
 AppDatabase getDatabase() => DatabaseManager.instance;

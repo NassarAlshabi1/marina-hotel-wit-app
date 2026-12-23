@@ -8,35 +8,86 @@ import 'package:signals_flutter/signals_flutter.dart'
     show Signal, signal;
 import 'debug_log.dart';
 
-/// ✅ تأخير إصدار بيانات الـ Stream حتى تهدأ التغييرات.
+/// ✅ دمج دفعات الـ Stream بلا تأخير أول إصدار وبلا تجويع.
+///
+/// الدلالات (leading + trailing throttle بفترة [duration]):
+/// - أول قيمة بعد سكون تُصدر فوراً (لا تنتظر [duration]) حتى لا تتأخر
+///   أول رسمة للشاشة خلف مؤقّت.
+/// - القيم الواردة داخل نافذة [duration] من آخر إصدار تُدمج ويُصدر
+///   أحدثها عند نهاية النافذة حتماً — المؤقّت لا يُعاد ضبطه مع كل
+///   قيمة، فلا يجوّع تيارٌ متدفق بلا توقف (sync طويل) المستمعَ أبداً.
+/// - `null` قيمة شرعية تمرّ كغيرها (حارس `hasPending` لا فحص null).
+/// - عند إغلاق المصدر تُفرَّغ القيمة المعلّقة قبل الإغلاق، وعند خطأ
+///   يُمرَّر فوراً وتُسقط المعلّقة (الخطأ يطمسها)، وإلغاء الاشتراك
+///   يلغي المؤقّت واشتراك المصدر معاً.
 Stream<T> debounceStream<T>(Stream<T> source, Duration duration) {
+  late StreamController<T> controller;
+  StreamSubscription<T>? subscription;
   Timer? timer;
-  T? latest;
+  var hasPending = false;
+  T? pending;
 
-  return source.transform(
-    StreamTransformer<T, T>.fromHandlers(
-      handleData: (data, sink) {
-        timer?.cancel();
-        latest = data;
-        timer = Timer(duration, () {
-          if (latest != null) {
-            sink.add(latest as T);
+  void emitPending() {
+    if (!hasPending) return;
+    hasPending = false;
+    final value = pending as T;
+    pending = null;
+    controller.add(value);
+  }
+
+  void startWindow() {
+    timer?.cancel();
+    timer = Timer(duration, () {
+      timer = null;
+      if (hasPending) {
+        emitPending();
+        // نافذة جديدة من لحظة الإصدار الخلفي حتى يبقى المعدّل
+        // مقيّداً بقيمة واحدة كل [duration] أثناء التدفق المستمر.
+        startWindow();
+      }
+    });
+  }
+
+  controller = StreamController<T>(
+    onListen: () {
+      subscription = source.listen(
+        (data) {
+          if (timer == null) {
+            // حافة أمامية: أول قيمة بعد سكون تمرّ فوراً.
+            controller.add(data);
+            if (duration > Duration.zero) startWindow();
+          } else {
+            pending = data;
+            hasPending = true;
           }
-        });
-      },
-      handleDone: (sink) {
-        timer?.cancel();
-        if (latest != null) {
-          sink.add(latest as T);
-        }
-        sink.close();
-      },
-      handleError: (error, stack, sink) {
-        timer?.cancel();
-        sink.addError(error, stack);
-      },
-    ),
+        },
+        onError: (Object error, StackTrace stack) {
+          timer?.cancel();
+          timer = null;
+          hasPending = false;
+          pending = null;
+          controller.addError(error, stack);
+        },
+        onDone: () {
+          timer?.cancel();
+          timer = null;
+          emitPending();
+          unawaited(controller.close());
+        },
+      );
+    },
+    onPause: () => subscription?.pause(),
+    onResume: () => subscription?.resume(),
+    onCancel: () async {
+      timer?.cancel();
+      timer = null;
+      hasPending = false;
+      pending = null;
+      await subscription?.cancel();
+      subscription = null;
+    },
   );
+  return controller.stream;
 }
 
 /// ✅ P0: بديل StreamBuilder — Stream → ValueNotifier مع debounce.

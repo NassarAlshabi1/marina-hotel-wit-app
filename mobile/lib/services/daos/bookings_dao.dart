@@ -66,6 +66,7 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
     String? roomNumber,
     String? status,
     List<String>? statuses,
+    List<String>? excludedStatuses,
     bool includeDeleted = false,
     int? limit,
     int offset = 0,
@@ -81,7 +82,18 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
       q.where((t) => t.status.equals(status));
     }
     if (statuses != null && statuses.isNotEmpty) {
-      q.where((t) => t.status.isIn(statuses));
+      // فلترة قبل LIMIT بتطبيع trim+lower يطابق
+      // StatusUtils.isActiveBooking — لا تضيع صيغ الحالة المختلفة.
+      final normalized = statuses
+          .map((s) => s.trim().toLowerCase())
+          .toList(growable: false);
+      q.where((t) => t.status.trim().lower().isIn(normalized));
+    }
+    if (excludedStatuses != null && excludedStatuses.isNotEmpty) {
+      final normalized = excludedStatuses
+          .map((s) => s.trim().toLowerCase())
+          .toList(growable: false);
+      q.where((t) => t.status.trim().lower().isNotIn(normalized));
     }
     q.orderBy([
       (t) => OrderingTerm(expression: t.checkinDate, mode: OrderingMode.desc),

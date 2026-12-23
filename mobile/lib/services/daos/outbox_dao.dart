@@ -412,8 +412,16 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
               };
             }
           }
-        } catch (_) {
-          // حمولة سابقة تالفة — بلا أساس، لا نُفشل الحفظ المحلي.
+        } catch (e) {
+          // حمولة سابقة تالفة — بلا أساس، لا نُفشل الحفظ المحلي،
+          // لكن لا نسقط basePayload بصمت: الدمج الثلاثي يفقد أساسه
+          // ويهبط لحسم LWW، فيجب أن يظهر السبب في السجل.
+          dlog(
+            () =>
+                '⚠️ [OutboxDao.merge] تعذّر قراءة الحمولة المعلّقة السابقة '
+                'entity=$entity uuid=$localUuid — سقط basePayload '
+                '(حسم LWW): $e',
+          );
         }
         final mergedPayloadJson = jsonEncode(mergedPayload);
         final payloadChanged = existing.payload != mergedPayloadJson;
@@ -567,7 +575,13 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       if (raw is! String || raw.isEmpty) return null;
       final decoded = jsonDecode(raw);
       return decoded is Map ? Map<String, dynamic>.from(decoded) : null;
-    } catch (_) {
+    } catch (e) {
+      // بلا أساس ancestor يبقى الحسم LWW — سجّل بدل السقوط الصامت.
+      dlog(
+        () =>
+            '⚠️ [OutboxDao._ancestorPayload] تعذّر قراءة ancestor_cache '
+            'entity=$entity uuid=$localUuid — بلا basePayload: $e',
+      );
       return null;
     }
   }
@@ -1557,7 +1571,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
               };
             }
           }
-        } catch (_) {}
+        } catch (e) {
+          // نظير merge: لا نسقط basePayload بصمت في مسار الدفعة.
+          dlog(
+            () =>
+                '⚠️ [OutboxDao.mergeBatch] تعذّر قراءة الحمولة المعلّقة '
+                'السابقة entity=${item.entity} uuid=${item.localUuid} '
+                '— سقط basePayload (حسم LWW): $e',
+          );
+        }
         final payloadJson = jsonEncode(mergedPayload);
         state.applyUpdate(
           op: item.op,
@@ -1778,7 +1800,13 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           }
         }
       }
-    } catch (_) {
+    } catch (e) {
+      // بلا أساسات ancestor للدفعة كلها — سجّل بدل السقوط الصامت.
+      dlog(
+        () =>
+            '⚠️ [OutboxDao._loadAncestorsBatch] تعذّر قراءة '
+            'ancestor_cache — بلا basePayload للدفعة: $e',
+      );
       return const {};
     }
     return ancestors;

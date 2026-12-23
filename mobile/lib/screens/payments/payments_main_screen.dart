@@ -95,44 +95,35 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
 
   Widget _buildOverviewTab() {
     final paymentsRepo = ref.read(paymentsRepoProvider);
+    // إعادة بناء عند عبور 14:01 حتى لا تبقى البطاقة على اليوم السابق.
+    ref.watch(hotelDayTickerProvider);
+    final hotelDay = HotelTimeEngine.getHotelDayKey();
 
+    // مدفوعات اليوم الفندقي الحالي فقط من SQL (أحدث 10) + إجمالي
+    // اليوم بـSUM — لا بثّ كل المدفوعات ثم فلترة في Dart.
     return StreamBuilder<List<db.Payment>>(
-      stream: paymentsRepo.watchAll(),
+      stream: paymentsRepo.watchRecentByHotelDayKey(hotelDay),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
           return const Center(child: CircularProgressIndicator());
         }
 
-        if (!snapshot.hasData || snapshot.data!.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.payment_outlined, size: 64, color: Colors.grey),
-                SizedBox(height: 16),
-                Text(
-                  'لا توجد مدفوعات مسجلة',
-                  style: TextStyle(fontSize: 18, color: Colors.grey),
-                ),
-              ],
-            ),
-          );
-        }
-
-        final payments = snapshot.data;
+        final payments = snapshot.data ?? const <db.Payment>[];
         return SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // الإحصائيات السريعة
-              _buildQuickStats(payments ?? []),
+              StreamBuilder<double>(
+                stream: paymentsRepo.watchTotalByHotelDayKey(hotelDay),
+                builder: (context, totalSnapshot) =>
+                    _buildQuickStats(totalSnapshot.data ?? 0),
+              ),
 
               const SizedBox(height: 16),
 
-              // المدفوعات الأخيرة
-              _buildRecentPayments(payments ?? []),
+              _buildRecentPayments(payments),
             ],
           ),
         );
@@ -151,20 +142,10 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
         : DateFormat('yyyy/MM/dd HH:mm').format(date);
   }
 
-  Widget _buildQuickStats(List<db.Payment> payments) {
+  Widget _buildQuickStats(double todayAmount) {
     // بطاقة إدارة المدفوعات تعرض مبالغ اليوم الفندقي الحالي فقط —
-    // لا إجمالي كل المدفوعات ولا مجموع الشهر. الملغاة والمعلّقة مستبعدة.
-    final hotelDay = HotelTimeEngine.getHotelDayKey();
-    final todayAmount = payments
-        .where((p) => !p.isVoided && !p.isPendingBalance)
-        .where(
-          (p) => HotelTimeEngine.paymentBelongsToHotelDay(
-            storedHotelDayKey: p.hotelDayKey,
-            paymentDate: p.paymentDate,
-            hotelDayKey: hotelDay,
-          ),
-        )
-        .fold<double>(0, (sum, p) => sum + p.amount);
+    // لا إجمالي كل المدفوعات ولا مجموع الشهر. الملغاة والمعلّقة
+    // مستبعدة في SQL (watchTotalByHotelDayKey).
 
     return _buildStatCard(
       'اليوم الفندقي',
@@ -260,29 +241,19 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
   }
 
   Widget _buildRecentPayments(List<db.Payment> payments) {
-    // عرض مدفوعات اليوم الفندقي الحالي — من الدفعات الفعلية فقط
-    final hotelDay = HotelTimeEngine.getHotelDayKey();
-    final todayPayments = payments
-        .where((p) => !p.isVoided && !p.isPendingBalance)
-        .where((p) {
-          return HotelTimeEngine.paymentBelongsToHotelDay(
-            storedHotelDayKey: p.hotelDayKey,
-            paymentDate: p.paymentDate,
-            hotelDayKey: hotelDay,
-          );
-        })
-        .toList();
-
-    // ترتيب تنازلي حسب التاريخ
-    todayPayments.sort((a, b) {
-      try {
-        return DateTime.parse(
-          b.paymentDate,
-        ).compareTo(DateTime.parse(a.paymentDate));
-      } catch (_) {
-        return 0;
-      }
-    });
+    // القائمة قادمة مفلترة لليوم الفندقي الحالي ومرتبة بالأحدث
+    // ومحدودة بـ10 من SQL — ترتيب Dart حارس أخير بنفس الدلالات.
+    final todayPayments =
+        payments.where((p) => !p.isVoided && !p.isPendingBalance).toList()
+          ..sort((a, b) {
+            try {
+              return DateTime.parse(
+                b.paymentDate,
+              ).compareTo(DateTime.parse(a.paymentDate));
+            } catch (_) {
+              return 0;
+            }
+          });
 
     final recentPayments = todayPayments.take(10).toList();
 
@@ -338,32 +309,14 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
   }
 
   Widget _buildActiveBookingsTab() {
-    final bookingsRepo = ref.read(bookingsRepoProvider);
+    // مصدر نشط مفلتر في SQL بلا LIMIT — لا بثّ كل الحجوزات.
+    final bookingsAsync = ref.watch(activeBookingsProvider);
 
-    return StreamBuilder<List<db.Booking>>(
-      stream: bookingsRepo.watchList(),
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const Center(child: CircularProgressIndicator());
-        }
-
-        if (!snapshot.hasData || snapshot.data!.isEmpty) {
-          return const Center(
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.hotel_outlined, size: 64, color: Colors.grey),
-                SizedBox(height: 16),
-                Text(
-                  'لا توجد حجوزات نشطة',
-                  style: TextStyle(fontSize: 18, color: Colors.grey),
-                ),
-              ],
-            ),
-          );
-        }
-
-        final activeBookings = snapshot.data!
+    return bookingsAsync.when(
+      loading: () => const Center(child: CircularProgressIndicator()),
+      error: (e, _) => Center(child: Text('خطأ: $e')),
+      data: (bookings) {
+        final activeBookings = bookings
             .where((booking) => StatusUtils.isActiveBooking(booking.status))
             .toList();
 
@@ -375,7 +328,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
                 Icon(Icons.check_circle_outline, size: 64, color: Colors.green),
                 SizedBox(height: 16),
                 Text(
-                  'جميع الحجوزات مكتملة!',
+                  'لا توجد حجوزات نشطة',
                   style: TextStyle(fontSize: 18, color: Colors.green),
                 ),
               ],

@@ -169,20 +169,20 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                     slivers: [
                       SliverToBoxAdapter(
                         child: Padding(
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.fromLTRB(10, 8, 10, 0),
                           child: Column(
                             children: [
                               _buildSearchBar(),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 5),
                               _buildTypeFilterRow(),
-                              const SizedBox(height: 6),
+                              const SizedBox(height: 4),
                               _buildCompactFiltersCard(),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 5),
                               _buildCompactSummaryCard(
                                 totalAmount: filteredTotal,
                                 count: filteredCount,
                               ),
-                              const SizedBox(height: 10),
+                              const SizedBox(height: 6),
                             ],
                           ),
                         ),
@@ -386,22 +386,27 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
 
   /// شريط البحث بالوصف — تصميم رشيق ومضغوط
   Widget _buildSearchBar() {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surface,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: scheme.outlineVariant),
       ),
       child: TextField(
         controller: _searchController,
-        style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+        style: TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: 13,
+          color: scheme.onSurface,
+        ),
         decoration: InputDecoration(
           hintText: 'ابحث بالوصف أو النوع...',
-          hintStyle: TextStyle(color: Colors.grey.shade400, fontSize: 12),
+          hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
           prefixIcon: Padding(
             padding: const EdgeInsets.only(left: 4, right: 4),
-            child: Icon(Icons.search, color: Colors.grey.shade500, size: 18),
+            child: Icon(Icons.search, color: scheme.onSurfaceVariant, size: 18),
           ),
           prefixIconConstraints: const BoxConstraints(
             minWidth: 28,
@@ -413,7 +418,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                   child: IconButton(
                     icon: Icon(
                       Icons.clear,
-                      color: Colors.grey.shade500,
+                      color: scheme.onSurfaceVariant,
                       size: 16,
                     ),
                     padding: EdgeInsets.zero,
@@ -437,7 +442,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
             minHeight: 28,
           ),
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 6),
+          contentPadding: const EdgeInsets.symmetric(vertical: 4),
           isDense: true,
         ),
         onChanged: (value) {
@@ -457,16 +462,17 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
   Widget _buildTypeFilterRow() {
     final types = _expenseTypes;
     final dropdownTextColor = Theme.of(context).textTheme.bodyMedium?.color;
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surface,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: scheme.outlineVariant),
       ),
       child: Row(
         children: [
-          Icon(Icons.filter_list, size: 14, color: Colors.indigo.shade700),
+          Icon(Icons.filter_list, size: 14, color: scheme.primary),
           const SizedBox(width: 6),
           Expanded(
             child: DropdownButtonHideUnderline(
@@ -476,7 +482,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                   'كل الأنواع',
                   style: TextStyle(
                     fontSize: 12,
-                    color: Colors.grey.shade600,
+                    color: scheme.onSurfaceVariant,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
@@ -494,7 +500,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                       style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.bold,
-                        color: Colors.grey.shade600,
+                        color: scheme.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -552,16 +558,17 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     final toDisplay = (_filterActive && _toDate != null)
         ? _dateFormat.format(_toDate!)
         : hotelDay;
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surface,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: scheme.outlineVariant),
       ),
       child: Row(
         children: [
-          Icon(Icons.date_range, size: 14, color: Colors.blue.shade700),
+          Icon(Icons.date_range, size: 14, color: scheme.primary),
           const SizedBox(width: 6),
           GestureDetector(
             onTap: () => _pickDate(isFrom: true),
@@ -621,12 +628,13 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     required double totalAmount,
     required int count,
   }) {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surface,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.grey.shade200),
+        border: Border.all(color: scheme.outlineVariant),
       ),
       child: Row(
         children: [
@@ -700,7 +708,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     final canDelete = user?.canPerform('expenses', 'delete') ?? false;
     // ✅ السلفة مُستبعدة بالفعل من القائمة أعلاه — لا حاجة لفحص إضافي هنا
     return Card(
-      margin: const EdgeInsets.only(bottom: 4),
+      margin: const EdgeInsets.fromLTRB(10, 0, 10, 5),
       elevation: 0.5,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       child: InkWell(
@@ -708,7 +716,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
             ? () => _edit(existing: expense, employees: employees)
             : null,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -775,14 +783,16 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                     ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 2),
               Row(
                 children: [
                   _buildSmallMeta(Icons.category, expense.expenseType),
                   const SizedBox(width: 10),
-                  _buildSmallMeta(
-                    Icons.calendar_today,
-                    _dateFormat.format(date),
+                  Flexible(
+                    child: _buildSmallMeta(
+                      Icons.calendar_today,
+                      '${_dateFormat.format(date)} • فندقي ${expense.hotelDayKey}',
+                    ),
                   ),
                   if (employeeName != null) ...[
                     const SizedBox(width: 10),
@@ -800,15 +810,16 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
   }
 
   Widget _buildSmallMeta(IconData icon, String label) {
+    final scheme = Theme.of(context).colorScheme;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        Icon(icon, size: 10, color: Colors.grey.shade600),
+        Icon(icon, size: 10, color: scheme.onSurfaceVariant),
         const SizedBox(width: 3),
         Flexible(
           child: Text(
             label,
-            style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
+            style: TextStyle(fontSize: 10, color: scheme.onSurfaceVariant),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1256,8 +1267,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       final trimmedDate = DateFormat('yyyy-MM-dd').format(selectedDate);
       final isSalaryExpense = selectedType == _salaryType;
       if (isSalaryExpense &&
-          !(ref.read(authProvider).currentUser?.canWithdrawEmployee ??
-              false)) {
+          !(ref.read(authProvider).currentUser?.canWithdrawEmployee ?? false)) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(

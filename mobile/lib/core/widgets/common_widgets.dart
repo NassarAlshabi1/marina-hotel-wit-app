@@ -300,12 +300,15 @@ class EmptyStateWidget extends StatelessWidget {
             Icon(
               icon,
               size: UIConstants.iconSizeXL * 2,
-              color: Colors.grey.shade300,
+              color: Theme.of(context).colorScheme.outline,
             ),
             const SizedBox(height: UIConstants.spacingLG),
             Text(
               message,
-              style: TextStyle(fontSize: 16, color: Colors.grey.shade600),
+              style: TextStyle(
+                fontSize: 16,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
               textAlign: TextAlign.center,
             ),
             if (actionLabel != null && onAction != null) ...[
@@ -339,7 +342,10 @@ class LoadingStateWidget extends StatelessWidget {
             const SizedBox(height: UIConstants.spacingMD),
             Text(
               message!,
-              style: TextStyle(fontSize: 14, color: Colors.grey.shade600),
+              style: TextStyle(
+                fontSize: 14,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ],
@@ -365,12 +371,15 @@ class ErrorStateWidget extends StatelessWidget {
             Icon(
               Icons.error_outline,
               size: UIConstants.iconSizeXL * 2,
-              color: Colors.red.shade300,
+              color: Theme.of(context).colorScheme.error,
             ),
             const SizedBox(height: UIConstants.spacingLG),
             Text(
               message,
-              style: TextStyle(fontSize: 16, color: Colors.grey.shade600),
+              style: TextStyle(
+                fontSize: 16,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
               textAlign: TextAlign.center,
             ),
             if (onRetry != null) ...[

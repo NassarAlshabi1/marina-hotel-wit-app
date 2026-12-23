@@ -37,6 +37,7 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
 
   Stream<List<Room>> watchList({
     String? search,
+    List<String>? statuses,
     bool includeDeleted = false,
     int? limit,
     int offset = 0,
@@ -44,6 +45,14 @@ class RoomsDao extends DatabaseAccessor<AppDatabase>
     final q = select(rooms);
     if (!includeDeleted) {
       q.where((t) => t.deletedAt.isNull());
+    }
+    if (statuses != null && statuses.isNotEmpty) {
+      // فلترة الحالة في SQL قبل LIMIT — تطبيع trim+lower يطابق
+      // StatusUtils.isRoomAvailable حتى لا تضيع صيغ الحالة المختلفة.
+      final normalized = statuses
+          .map((s) => s.trim().toLowerCase())
+          .toList(growable: false);
+      q.where((t) => t.status.trim().lower().isIn(normalized));
     }
     if (search != null && search.trim().isNotEmpty) {
       final s = '%${search.trim()}%';
