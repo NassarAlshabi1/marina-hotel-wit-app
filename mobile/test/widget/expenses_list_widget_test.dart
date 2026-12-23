@@ -495,11 +495,12 @@ void main() {
       expect(find.text('20,000'), findsOneWidget); // مجموع الملخص
       expect(find.text('2'), findsOneWidget); // عدد العمليات
       expect(find.text('عملية'), findsOneWidget);
-      // سطر البيانات الوصفية الجديد: التاريخ + اليوم الفندقي
+      // اليوم الفندقي وحده بلا تاريخ تقويمي مكرر بجانبه
       expect(
-        find.textContaining('فندقي 2026-12-22'),
+        find.text('اليوم الفندقي: 2026-12-22'),
         findsNWidgets(2),
       );
+      expect(find.textContaining('2026/12/22'), findsNothing);
       expect(find.text('أحمد'), findsOneWidget); // اسم الموظف المرتبط
       expect(find.text('لا توجد مصروفات ضمن الفترة'), findsNothing);
       // اتجاه عربي RTL كما في الإنتاج
@@ -596,6 +597,60 @@ void main() {
       expect(whiteSurfaces, 0);
       expect(find.text('صيانة مكيف غرفة 101'), findsOneWidget);
     });
+
+    testWidgets(
+      'سحب راتب بلا وصف ليلًا: نص أصغر وبطاقة ذهبية مميزة',
+      (tester) async {
+        await tester.pumpWidget(
+          _buildTestWidget(
+            theme: buildDarkTheme(),
+            overrides: _baseOverrides(
+              db,
+              employees: [_testEmployee()],
+              expenses: [
+                _testExpense(
+                  id: 4,
+                  description: '',
+                  expenseType: 'سحب راتب',
+                  amount: 10000,
+                  relatedId: 1,
+                ),
+                _testExpense(
+                  id: 5,
+                  description: 'عشا عمال',
+                  expenseType: 'أغذية',
+                  amount: 2000,
+                ),
+              ],
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(tester.takeException(), isNull);
+        // نص غياب الوصف أصغر (11) من الوصف الحقيقي (13)
+        final fallback = tester.widget<Text>(find.text('مصروف بدون وصف'));
+        expect(fallback.style?.fontSize, 11);
+        final real = tester.widget<Text>(find.text('عشا عمال'));
+        expect(real.style?.fontSize, 13);
+        // بطاقة سحب الراتب: خلفية ذهبية داكنة وحدّ نحاسي سميك
+        final salaryCard = tester.widget<Card>(
+          find.ancestor(
+            of: find.text('مصروف بدون وصف'),
+            matching: find.byType(Card),
+          ),
+        );
+        expect(salaryCard.color, const Color(0xFF5A4727));
+        final shape = salaryCard.shape! as RoundedRectangleBorder;
+        expect(shape.side.color, const Color(0xFFFABA3E));
+        expect(shape.side.width, 1.5);
+        // البطاقة العادية بلا تلوين ذهبي
+        final normalCard = tester.widget<Card>(
+          find.ancestor(of: find.text('عشا عمال'), matching: find.byType(Card)),
+        );
+        expect(normalCard.color, isNull);
+      },
+    );
 
     testWidgets('عرض ضيق 320 مع تكبير نص 1.3 بلا فيض تخطيط', (
       tester,

@@ -21,6 +21,7 @@ class AppScaffold extends ConsumerWidget {
     this.subtitleColor,
     this.titleAlign,
     this.titleFontSize,
+    this.textScaleFactor = 1.0,
   });
   final String title;
   final Widget body;
@@ -34,6 +35,11 @@ class AppScaffold extends ConsumerWidget {
   /// ✅ (2026-09-17) حجم خط العنوان الرئيسي — null = نمط الثيم الافتراضي.
   /// يُستخدم لتصغير عناوين الشاشات الطويلة (مثل: المستخدمون والصلاحيات).
   final double? titleFontSize;
+
+  /// مقياس خط محلي لهذه الشاشة فقط (1.0 = بلا تغيير، وهو الافتراضي
+  /// لكل الشاشات). يُضرب في مقياس خط النظام فتبقى إعدادات إمكانية
+  /// الوصول للمستخدم محفوظة نسبيًا.
+  final double textScaleFactor;
 
   /// لون خلفية الـ AppBar (إذا لم يُحدد يستخدم لون الثيم)
   final Color? appBarBackgroundColor;
@@ -50,6 +56,20 @@ class AppScaffold extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final scaffold = _buildScaffold(context, ref);
+    if (textScaleFactor == 1.0) return scaffold;
+    final mediaQuery = MediaQuery.of(context);
+    return MediaQuery(
+      data: mediaQuery.copyWith(
+        textScaler: TextScaler.linear(
+          mediaQuery.textScaler.scale(1) * textScaleFactor,
+        ),
+      ),
+      child: scaffold,
+    );
+  }
+
+  Widget _buildScaffold(BuildContext context, WidgetRef ref) {
     final unreadCountAsync = ref.watch(simpleNotesUnreadCountProvider);
     final unreadCount = unreadCountAsync.maybeWhen(
       data: (count) => count,

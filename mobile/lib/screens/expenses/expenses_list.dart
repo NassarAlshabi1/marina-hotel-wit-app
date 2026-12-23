@@ -299,13 +299,6 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     setState(() {});
   }
 
-  DateTime _parseExpenseDate(String value) {
-    final normalized = value.contains('T')
-        ? value
-        : value.replaceFirst(' ', 'T');
-    return DateTime.tryParse(normalized) ?? DateTime.now();
-  }
-
   Future<void> _pickDate({required bool isFrom}) async {
     final initial = isFrom
         ? (_fromDate ?? DateTime.now())
@@ -702,15 +695,33 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     String? employeeName,
     List<Employee> employees,
   ) {
-    final date = _parseExpenseDate(expense.date);
     final user = ref.read(authProvider).currentUser;
     final canUpdate = user?.canPerform('expenses', 'update') ?? false;
     final canDelete = user?.canPerform('expenses', 'delete') ?? false;
+    final scheme = Theme.of(context).colorScheme;
+    final hasDescription = expense.description.trim().isNotEmpty;
+    // بطاقة سحب الراتب مميزة بطلب المالك (2026-12-23): خلفية ذهبية
+    // داكنة وحدّ نحاسي سميك وشارة ذهبية، حتى تُعرف فورًا في الوضع
+    // الداكن بين بطاقات المصروفات العادية الكحلية (نفس قيم Kotlin).
+    final isSalaryWithdrawal =
+        expense.expenseType.trim() == 'سحب راتب' ||
+        expense.expenseType.trim() == _salaryWithdrawAction;
     // ✅ السلفة مُستبعدة بالفعل من القائمة أعلاه — لا حاجة لفحص إضافي هنا
     return Card(
       margin: const EdgeInsets.fromLTRB(10, 0, 10, 5),
       elevation: 0.5,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      color: isSalaryWithdrawal
+          ? (scheme.brightness == Brightness.dark
+                ? const Color(0xFF5A4727)
+                : const Color(0xFFFFF3DC))
+          : null,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(
+          color: isSalaryWithdrawal ? scheme.secondary : scheme.outlineVariant,
+          width: isSalaryWithdrawal ? 1.5 : 1,
+        ),
+      ),
       child: InkWell(
         onTap: canUpdate
             ? () => _edit(existing: expense, employees: employees)
@@ -724,12 +735,18 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                 children: [
                   Expanded(
                     child: Text(
-                      expense.description.isNotEmpty
-                          ? expense.description
-                          : 'مصروف بدون وصف',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
+                      hasDescription ? expense.description : 'مصروف بدون وصف',
+                      // نص غياب الوصف أصغر وأخف بطلب المالك حتى لا
+                      // ينافس المبلغ ولا يُقتطع؛ الوصف الحقيقي يبقى
+                      // بحجمه العريض.
+                      style: TextStyle(
+                        fontWeight: hasDescription
+                            ? FontWeight.bold
+                            : FontWeight.w500,
+                        fontSize: hasDescription ? 13 : 11,
+                        color: hasDescription
+                            ? scheme.onSurface
+                            : scheme.onSurfaceVariant,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -786,12 +803,16 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
               const SizedBox(height: 2),
               Row(
                 children: [
-                  _buildSmallMeta(Icons.category, expense.expenseType),
+                  if (isSalaryWithdrawal)
+                    _buildSalaryWithdrawalBadge(expense.expenseType)
+                  else
+                    _buildSmallMeta(Icons.category, expense.expenseType),
                   const SizedBox(width: 10),
                   Flexible(
                     child: _buildSmallMeta(
                       Icons.calendar_today,
-                      '${_dateFormat.format(date)} • فندقي ${expense.hotelDayKey}',
+                      // اليوم الفندقي وحده: التاريخ التقويمي مكرر معه.
+                      'اليوم الفندقي: ${expense.hotelDayKey}',
                     ),
                   ),
                   if (employeeName != null) ...[
@@ -805,6 +826,40 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
             ],
           ),
         ),
+      ),
+    );
+  }
+
+  /// شارة سحب الراتب: ذهبية ممتلئة بنص كحلي عريض — أوضح علامة في
+  /// البطاقة ليلًا ونهارًا، بنفس روح شريحة Warning في Kotlin.
+  Widget _buildSalaryWithdrawalBadge(String label) {
+    final scheme = Theme.of(context).colorScheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        color: scheme.secondary,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.account_balance_wallet,
+            size: 10,
+            color: Color(0xFF0A0E2F),
+          ),
+          const SizedBox(width: 3),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 10,
+              fontWeight: FontWeight.bold,
+              color: Color(0xFF0A0E2F),
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
       ),
     );
   }

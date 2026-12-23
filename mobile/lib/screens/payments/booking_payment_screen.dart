@@ -494,6 +494,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         canPop: !_isSavingPayment,
         child: const AppScaffold(
           title: 'معالجة المدفوعات',
+          // تراجع المالك 2026-12-23 عن تكبير خط هذه الشاشة فقط.
+          textScaleFactor: 0.9,
           body: Center(child: CircularProgressIndicator()),
         ),
       );
@@ -508,6 +510,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         canPop: !_isSavingPayment,
         child: const AppScaffold(
           title: 'معالجة المدفوعات',
+          textScaleFactor: 0.9,
           body: Center(child: Text('خطأ: تاريخ الوصول للحجز غير صالح.')),
         ),
       );
@@ -730,6 +733,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       },
       child: AppScaffold(
         title: 'معالجة المدفوعات',
+        // تراجع المالك 2026-12-23 عن تكبير خط هذه الشاشة فقط،
+        // وباقي الشاشات والتحسينات كما هي.
+        textScaleFactor: 0.9,
         actions: [
           IconButton(
             onPressed: () => Navigator.push<void>(
