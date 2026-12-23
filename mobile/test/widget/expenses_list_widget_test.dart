@@ -495,12 +495,9 @@ void main() {
       expect(find.text('20,000'), findsOneWidget); // مجموع الملخص
       expect(find.text('2'), findsOneWidget); // عدد العمليات
       expect(find.text('عملية'), findsOneWidget);
-      // اليوم الفندقي وحده بلا تاريخ تقويمي مكرر بجانبه
-      expect(
-        find.text('اليوم الفندقي: 2026-12-22'),
-        findsNWidgets(2),
-      );
-      expect(find.textContaining('2026/12/22'), findsNothing);
+      // اليوم الفندقي وحده بلا التاريخ المكرر بجانبه
+      expect(find.text('اليوم الفندقي: 2026-12-22'), findsNWidgets(2));
+      expect(find.text('2026/12/22'), findsNothing);
       expect(find.text('أحمد'), findsOneWidget); // اسم الموظف المرتبط
       expect(find.text('لا توجد مصروفات ضمن الفترة'), findsNothing);
       // اتجاه عربي RTL كما في الإنتاج

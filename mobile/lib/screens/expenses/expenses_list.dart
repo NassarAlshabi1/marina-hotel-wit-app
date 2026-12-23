@@ -811,8 +811,11 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                   Flexible(
                     child: _buildSmallMeta(
                       Icons.calendar_today,
-                      // اليوم الفندقي وحده: التاريخ التقويمي مكرر معه.
-                      'اليوم الفندقي: ${expense.hotelDayKey}',
+                      // اليوم الفندقي وحده بطلب المالك (الأحدث):
+                      // التاريخ مكرر معه. عند غياب المفتاح يُستخدم
+                      // تاريخ المصروف احتياطيًا تحت نفس التسمية.
+                      'اليوم الفندقي: '
+                      '${(expense.hotelDayKey?.isNotEmpty ?? false) ? expense.hotelDayKey : (expense.date.length >= 10 ? expense.date.substring(0, 10) : expense.date)}',
                     ),
                   ),
                   if (employeeName != null) ...[
