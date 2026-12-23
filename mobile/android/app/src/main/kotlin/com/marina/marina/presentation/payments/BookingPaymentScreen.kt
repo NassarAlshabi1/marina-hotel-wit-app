@@ -56,6 +56,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
@@ -68,7 +69,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -157,6 +160,22 @@ internal val Grey700: Color
 
 /** توجيه المالك 2026-12-16: حقول إدخال شاشة المدفوعات بخط 11 عريض. */
 internal val PaymentInputTextStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold)
+
+/**
+ * تراجع المالك 2026-12-23 عن تكبير خط شاشة معالجة المدفوعات: مقياس خط
+ * محلي 0.9 لهذه الشاشة فقط، وباقي الشاشات والتحسينات كما هي. يُضرب في
+ * مقياس خط النظام فتبقى إعدادات إمكانية الوصول للمستخدم محفوظة نسبيًا.
+ */
+@Composable
+private fun PaymentProcessingTheme(content: @Composable () -> Unit) {
+    MarinaTheme {
+        val density = LocalDensity.current
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density, density.fontScale * 0.9f),
+            content = content
+        )
+    }
+}
 
 /** طلب فتح حوار الدفع (Dart `_showPaymentDialog` arguments). */
 internal data class PayDialogRequest(
@@ -315,7 +334,7 @@ fun BookingPaymentScreen(
         }
     }
 
-    MarinaTheme {
+    PaymentProcessingTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
             // بلا شريط تقدم مزامنة: الرفع التلقائي صامت لا يهز الشاشة.

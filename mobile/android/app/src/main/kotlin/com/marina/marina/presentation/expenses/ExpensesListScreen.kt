@@ -427,7 +427,25 @@ private fun ExpenseCard(
 ) {
     // Dart _buildExpenseCard (l.685-793): description (or fallback), amount,
     // type chip, date, employee; edit/delete gated by permissions.
-    MarinaCard(modifier = Modifier.fillMaxWidth()) {
+    val hasDescription = expense.description.isNotBlank()
+    // بطاقة سحب الراتب مميزة بطلب المالك (2026-12-23): خلفية ذهبية
+    // شفافة جزئيًا وحدّ نحاسي وشريحة تحذير، حتى تُعرف فورًا في الوضع
+    // الداكن بين بطاقات المصروفات العادية الكحلية.
+    val isSalaryWithdrawal = expense.expenseType.trim() in
+        setOf("سحب راتب", SALARY_WITHDRAW_ACTION)
+    MarinaCard(
+        modifier = Modifier.fillMaxWidth(),
+        containerColor = if (isSalaryWithdrawal) {
+            AppColors.WarningContainerColor.copy(alpha = 0.55f)
+        } else {
+            AppColors.SurfaceColor
+        },
+        borderColor = if (isSalaryWithdrawal) {
+            AppColors.AccentColor
+        } else {
+            AppColors.DividerColor
+        }
+    ) {
         Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -436,8 +454,19 @@ private fun ExpenseCard(
             ) {
                 Text(
                     expense.description.ifBlank { "مصروف بدون وصف" },
-                    style = AppTypography.bodyMedium,
-                    fontWeight = FontWeight.Bold,
+                    // نص غياب الوصف أصغر وأخف بطلب المالك حتى لا ينافس
+                    // المبلغ ولا يُقتطع؛ الوصف الحقيقي يبقى بحجمه العريض.
+                    style = if (hasDescription) {
+                        AppTypography.bodyMedium
+                    } else {
+                        AppTypography.bodySmall
+                    },
+                    fontWeight = if (hasDescription) FontWeight.Bold else FontWeight.Medium,
+                    color = if (hasDescription) {
+                        AppColors.TextPrimary
+                    } else {
+                        AppColors.TextSecondary
+                    },
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
@@ -464,7 +493,10 @@ private fun ExpenseCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                MarinaStatusChip(text = expense.expenseType, tone = MarinaTone.Primary)
+                MarinaStatusChip(
+                    text = expense.expenseType,
+                    tone = if (isSalaryWithdrawal) MarinaTone.Warning else MarinaTone.Primary
+                )
                 Text(
                     expense.date.take(10).replace("-", "/") +
                         " • فندقي ${expense.hotelDayKey ?: "—"}",
