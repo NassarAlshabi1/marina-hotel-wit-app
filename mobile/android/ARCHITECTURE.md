@@ -74,3 +74,5 @@ presentation  ->  domain  <-  data
   unresolved rows visible with a warning rather than deduplicating by amount/day.
 - Supported database upgrades are 70→71→72 and 71→72. Unknown versions fail
   closed; there is no destructive fallback. See `docs/financial-integrity-fixes.md`.
+
+<!-- CI rerun marker 2026-12-23: launch probe recheck -->
