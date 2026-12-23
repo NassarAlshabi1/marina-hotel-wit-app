@@ -497,9 +497,12 @@ private fun ExpenseCard(
                     text = expense.expenseType,
                     tone = if (isSalaryWithdrawal) MarinaTone.Warning else MarinaTone.Primary
                 )
+                // اليوم الفندقي وحده بطلب المالك (الأحدث): التاريخ مكرر معه.
+                // عند غياب المفتاح يُستخدم تاريخ المصروف احتياطيًا تحت نفس التسمية.
                 Text(
-                    expense.date.take(10).replace("-", "/") +
-                        " • فندقي ${expense.hotelDayKey ?: "—"}",
+                    "اليوم الفندقي: " +
+                        (expense.hotelDayKey?.takeIf { it.isNotBlank() }
+                            ?: expense.date.take(10)),
                     style = AppTypography.labelSmall,
                     color = AppColors.TextSecondary,
                     maxLines = 1
