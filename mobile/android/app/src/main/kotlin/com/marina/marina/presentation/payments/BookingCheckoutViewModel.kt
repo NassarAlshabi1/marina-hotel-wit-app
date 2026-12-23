@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.payments
 
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -249,8 +250,9 @@ class BookingCheckoutViewModel @Inject constructor(
                 derivedRefresh.refreshForBookingId(targetId, enqueueOutbox = false)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // إعادة حساب عرضية: فشلها لا يعطّل الشاشة (الحساب الحي قائم).
+                Log.w("BookingCheckout", "فشلت إعادة حساب الحقول المشتقة للحجز $targetId", e)
             }
         }
     }
@@ -284,7 +286,8 @@ class BookingCheckoutViewModel @Inject constructor(
                         notes = notes?.takeIf { it.isNotBlank() }
                     )
                 )
-                viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
+                viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) }
+                        .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("BookingCheckout", "فشلت المزامنة بعد كتابة مالية؛ تبقى في outbox", it) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
                 _state.value = _state.value.copy(
                     isProcessing = false,
                     message = "تم إضافة الدفعة بنجاح"
@@ -346,10 +349,12 @@ class BookingCheckoutViewModel @Inject constructor(
                 // هذا يضمن تناسق جميع حالات الغرف». كان هنا تحديث غرفة واحدة فقط.
                 try {
                     roomsRepository.refreshAllRoomOccupancy()
-                } catch (_: Exception) {
+                } catch (e: Exception) {
                     // Dart: dlog فقط — أخطاء الإشغال لا تُعطّل إتمام المغادرة.
+                    Log.w("BookingCheckout", "فشل تحديث إشغال الغرف بعد المغادرة", e)
                 }
-                viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
+                viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) }
+                        .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("BookingCheckout", "فشلت المزامنة بعد كتابة مالية؛ تبقى في outbox", it) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
                 _state.value = _state.value.copy(
                     isProcessing = false,
                     checkedOut = true,

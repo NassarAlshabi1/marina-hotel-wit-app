@@ -126,6 +126,9 @@ describe('pull: pagination + cursor', () => {
     expect(res.status).toBe(200);
     const data = (await res.json()) as PullResponseBody;
     expect(data.errors.some((error) => error.entity === 'rooms')).toBe(true);
+    // ✅ (2026-12-23) اسم الكيان يصل العميل، نص SQL الخام لا يصل.
+    expect(JSON.stringify(data.errors)).not.toContain('no such table');
+    expect(JSON.stringify(data.errors)).not.toContain('SELECT');
     expect(data.cursor).toBe('0');
     expect(data.has_more).toBe(false);
   });

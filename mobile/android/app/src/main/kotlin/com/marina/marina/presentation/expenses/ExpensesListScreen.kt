@@ -112,19 +112,22 @@ fun ExpensesListScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = 12.dp)
             ) {
                 // Dart _buildSearchBar (l.381-447) — debounce lives in the ViewModel.
                 OutlinedTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::setSearchQuery,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("ابحث بالوصف أو النوع...") },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    textStyle = AppTypography.bodyMedium.copy(color = AppColors.TextPrimary),
+                    placeholder = {
+                        Text("ابحث بالوصف أو النوع...", style = AppTypography.bodyMedium, color = AppColors.TextSecondary)
+                    },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 // Dart _buildTypeFilterRow (l.449-537) — dropdown + clear.
                 ExpenseTypeFilterRow(
@@ -133,7 +136,7 @@ fun ExpensesListScreen(
                     onSelect = viewModel::selectType
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 // Dart _buildCompactFiltersCard (l.539-611) — from/to hotel-day chips.
                 DateRangeFilterRow(
@@ -143,13 +146,14 @@ fun ExpensesListScreen(
                     onClear = viewModel::clearDateFilter
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 // Dart _buildCompactSummaryCard (l.613-683).
                 MarinaCard(modifier = Modifier.fillMaxWidth(), containerColor = AppColors.AccentSoft) {
                     Row(
-                        modifier = Modifier.padding(12.dp).fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp).fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text("${state.filteredCount} عملية", style = AppTypography.bodyMedium)
                         Text(
@@ -161,7 +165,7 @@ fun ExpensesListScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 when {
                     state.isLoading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -179,7 +183,7 @@ fun ExpensesListScreen(
                         Text("لا توجد مصروفات ضمن الفترة", style = AppTypography.bodyLarge, color = AppColors.TextSecondary)
                     }
                     else -> LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         contentPadding = PaddingValues(bottom = 88.dp)
                     ) {
                         items(state.expenses, key = { it.id }) { expense ->
@@ -286,7 +290,7 @@ private fun ExpenseTypeFilterRow(
                     modifier = Modifier
                         .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                         .fillMaxWidth()
-                        .padding(vertical = 10.dp)
+                        .padding(vertical = 7.dp)
                 )
                 ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                     DropdownMenuItem(
@@ -308,7 +312,7 @@ private fun ExpenseTypeFilterRow(
                 }
             }
             if (selected != null) {
-                TextButton(onClick = { onSelect(null) }) {
+                TextButton(onClick = { onSelect(null) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
                     Text("✕", style = MaterialTheme.typography.bodySmall, color = AppColors.DangerColor)
                 }
             }
@@ -391,7 +395,7 @@ private fun DateRangeFilterRow(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
         ) {
             Text("📅", style = MaterialTheme.typography.bodySmall)
             AssistChip(
@@ -404,7 +408,7 @@ private fun DateRangeFilterRow(
             )
             Spacer(modifier = Modifier.weight(1f))
             if (filterActive) {
-                TextButton(onClick = onClear) {
+                TextButton(onClick = onClear, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
                     Text("✕", style = MaterialTheme.typography.bodySmall, color = AppColors.DangerColor)
                 }
             }
@@ -424,7 +428,7 @@ private fun ExpenseCard(
     // Dart _buildExpenseCard (l.685-793): description (or fallback), amount,
     // type chip, date, employee; edit/delete gated by permissions.
     MarinaCard(modifier = Modifier.fillMaxWidth()) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -446,40 +450,39 @@ private fun ExpenseCard(
                     color = AppColors.DangerColor
                 )
                 if (canUpdate) {
-                    TextButton(onClick = onEdit) {
+                    TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)) {
                         Text("تعديل", fontSize = 11.sp, color = AppColors.InfoColor)
                     }
                 }
                 if (canDelete) {
-                    TextButton(onClick = onDelete) {
+                    TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)) {
                         Text("حذف", fontSize = 11.sp, color = AppColors.DangerColor)
                     }
                 }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 MarinaStatusChip(text = expense.expenseType, tone = MarinaTone.Primary)
                 Text(
-                    expense.date.take(10).replace("-", "/"),
+                    expense.date.take(10).replace("-", "/") +
+                        " • فندقي ${expense.hotelDayKey ?: "—"}",
                     style = AppTypography.labelSmall,
-                    color = AppColors.TextSecondary
+                    color = AppColors.TextSecondary,
+                    maxLines = 1
                 )
                 employeeName?.let {
                     Text(
                         "👤 $it",
                         style = AppTypography.labelSmall,
                         color = AppColors.TextSecondary,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
                 }
             }
-            Text(
-                "اليوم الفندقي: ${expense.hotelDayKey ?: "—"}",
-                style = AppTypography.labelSmall,
-                color = AppColors.TextSecondary
-            )
         }
     }
 }

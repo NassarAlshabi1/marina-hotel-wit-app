@@ -359,6 +359,42 @@ kind واحد فقط من: query, add_expense, update_room_price, record_payment
 طلب المستخدم: ${prompt}`;
 }
 
+/** ✅ (2026-12-23) سقف طول طلب المستخدم: عملية فندقية واحدة بجملة أو
+ * جملتين لا تقترب من هذا الحد؛ ما فوقه إساءة/لصق ضخم يضخّم كلفة
+ * النموذج ويفسد التصنيف، فيُرفض 400 قبل أي استدعاء نموذج. */
+export const MAX_AI_PROMPT_CHARS = 2000;
+
+/** ✅ (2026-12-23) مهلة كل محاولة تصنيف (ربط ثم REST احتياطياً):
+ * 25 ثانية × محاولتين كحد أقصى = 50 ثانية، دون مهلة قراءة العميل
+ * (60 ثانية في AppModule) فلا يعلّق الطلب حتى يقطعه العميل صامتاً. */
+export const AI_ATTEMPT_TIMEOUT_MS = 25_000;
+
+/**
+ * يقيّد وعداً بمهلة عبر AbortController: عند الانقضاء يُجهض
+ * المتحكم (يُلغي fetch فعلياً في مسار REST) ويُرفض السباق بخطأ
+ * مهلة واضح. ربط [AI] لا يقبل إشارة إلغاء، فالسباق يحرّر الطلب
+ * في موعده وإن أكمل الاستدعاء الخلفي وحده — الرد لا ينتظره.
+ * مُصدَّرة للاختبار العقدي بمهلة قصيرة.
+ */
+export async function withAiTimeout<T>(
+  run: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number = AI_ATTEMPT_TIMEOUT_MS,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new Error(`AI classification timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
+  });
+  try {
+    return await Promise.race([run(controller.signal), deadline]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
 async function classify(env: { AI: AiBinding; AI_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string }, prompt: string): Promise<AiPlan> {
   const today = new Date().toISOString().slice(0, 10);
   const instruction = buildAiClassificationPrompt(today, prompt);
@@ -378,7 +414,10 @@ async function classify(env: { AI: AiBinding; AI_TOKEN?: string; CLOUDFLARE_ACCO
   let bindingError: unknown;
   let raw: unknown;
   try {
-    raw = await env.AI.run(MODEL, input);
+    // ✅ (2026-12-23) الربط نفسه بلا مهلة كان يعلّق الطلب كله حتى
+    // مهلة العميل؛ الآن انقضاء المهلة خطأ كأي فشل ربط فيسقط إلى
+    // REST الاحتياطي بمهلته المستقلة.
+    raw = await withAiTimeout(() => env.AI.run(MODEL, input));
   } catch (error) {
     bindingError = error;
     raw = await runRestAi(env, input, error);
@@ -405,20 +444,25 @@ async function runRestAi(
   const token = env.AI_TOKEN?.trim();
   const accountId = env.CLOUDFLARE_ACCOUNT_ID?.trim();
   if (!token || !accountId) throw cause;
-  const res = await fetch(AI_REST_ENDPOINT_BUILDER(accountId, MODEL), {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify(input),
+  // ✅ (2026-12-23) إشارة AbortController تصل fetch فتُلغى الشبكة
+  // فعلاً عند انقضاء المهلة، وقراءة الجسم داخل المهلة نفسها.
+  const data = await withAiTimeout(async (signal) => {
+    const res = await fetch(AI_REST_ENDPOINT_BUILDER(accountId, MODEL), {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(input),
+      signal,
+    });
+    if (!res.ok) {
+      throw new Error(`AI REST fallback failed: ${res.status}`);
+    }
+    return (await res.json()) as {
+      result?: { choices?: { message?: { content?: unknown } }[] };
+    };
   });
-  if (!res.ok) {
-    throw new Error(`AI REST fallback failed: ${res.status}`);
-  }
-  const data = (await res.json()) as {
-    result?: { choices?: { message?: { content?: unknown } }[] };
-  };
   const content = data.result?.choices?.[0]?.message?.content;
   if (typeof content === 'string' && content.length > 0) return content;
   throw new Error('AI REST fallback returned no content');
@@ -674,9 +718,18 @@ export async function handleAiRequest(
   // أيضاً — لا ثقة عمياء بمفردات النموذج ولا بمدخلات العميل.
   let plan = body.plan ? normalizePlan(body.plan) : undefined;
   if (!plan) {
-    if (!body.prompt?.trim()) return jsonResponse({ error: 'prompt is required' }, 400);
+    const prompt = body.prompt?.trim();
+    if (!prompt) return jsonResponse({ error: 'prompt is required' }, 400);
+    // ✅ (2026-12-23) سقف الطول قبل النموذج — الرفض صريح للعميل
+    // (لا اقتطاع صامت يغيّر معنى الطلب) ولا كلفة نموذج على الإساءة.
+    if (prompt.length > MAX_AI_PROMPT_CHARS) {
+      return jsonResponse(
+        { error: `الطلب طويل جداً (الحد الأقصى ${MAX_AI_PROMPT_CHARS} حرف) — اختصره إلى عملية واحدة واضحة` },
+        400,
+      );
+    }
     try {
-      plan = normalizePlan(await classify(env, body.prompt.trim()));
+      plan = normalizePlan(await classify(env, prompt));
     } catch (error) {
       console.error('[AI] classification failed', error);
       return jsonResponse({ error: 'تعذر تحليل الطلب حالياً' }, 502);

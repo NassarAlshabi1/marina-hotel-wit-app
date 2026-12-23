@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.reports
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Booking
@@ -125,7 +126,8 @@ class GuestDetailReportViewModel @Inject constructor(
                         enhancedCalculation.buildNightlyBreakdown(booking).sumOf { it.finalRate }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        Log.w("GuestDetailReport", "فشل التفكيك الليلي للحجز ${booking.id}؛ يُستخدم التقدير الاحتياطي", e)
                         if (summary.nightsCount > 0 && roomRate > 0) {
                             summary.nightsCount * roomRate
                         } else summary.totalAmount

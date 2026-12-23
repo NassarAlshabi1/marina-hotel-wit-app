@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.guests
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
@@ -9,6 +10,7 @@ import com.marina.marina.data.local.dao.AuditLogsDao
 import com.marina.marina.data.local.dao.BookingNotesDao
 import com.marina.marina.data.local.dao.BookingPriceAdjustmentsDao
 import com.marina.marina.data.local.entity.AuditLogEntity
+import com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.data.repository.OutboxRepository
@@ -30,12 +32,14 @@ import com.marina.marina.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -134,6 +138,10 @@ class GuestsViewModel @Inject constructor(
 
     private var observeJob: Job? = null
 
+    private companion object {
+        const val TAG = "GuestsViewModel"
+    }
+
     init {
         observe()
     }
@@ -145,17 +153,31 @@ class GuestsViewModel @Inject constructor(
             roomsRepository.getAll(),
             adjustmentsDao.getAll()
         ) { bookings, rooms, adjustments ->
+            // فهرسة التعديلات النشطة مرة واحدة بدل مسحها لكل حجز
+            // O(حجوزات×تعديلات): بالمعرّف المحلي وبروابط UUID معاً،
+            // مع حفظ ترتيب المصدر وإزالة التكرار عند مطابقة الرابطين.
             val active = adjustments.filter { it.isActive && it.deletedAt == null }
+            val indexed = active.withIndex().toList()
+            val byLocalId = indexed.groupBy { it.value.bookingLocalId }
+            val byUuid = HashMap<String, MutableList<IndexedValue<BookingPriceAdjustmentEntity>>>()
+            for (entry in indexed) {
+                byUuid.getOrPut(entry.value.bookingLocalUuid) { mutableListOf() }.add(entry)
+                entry.value.bookingUuid?.let { uuid ->
+                    if (uuid != entry.value.bookingLocalUuid) {
+                        byUuid.getOrPut(uuid) { mutableListOf() }.add(entry)
+                    }
+                }
+            }
             val byBooking = bookings.associate { booking ->
                 val uuid = booking.localUuid.ifBlank { null }
-                booking.id to active.filter { adj ->
-                    adj.bookingLocalId == booking.id ||
-                        (uuid != null &&
-                            (adj.bookingLocalUuid == uuid || adj.bookingUuid == uuid))
-                }.map { it.toDomain() }
+                val matches = ArrayList(byLocalId[booking.id].orEmpty())
+                if (uuid != null) matches.addAll(byUuid[uuid].orEmpty())
+                booking.id to matches.distinctBy { it.index }
+                    .sortedBy { it.index }
+                    .map { it.value.toDomain() }
             }
             Triple(GuestGrouping.group(bookings), rooms, byBooking)
-        }.onEach { (guests, rooms, byBooking) ->
+        }.flowOn(Dispatchers.Default).onEach { (guests, rooms, byBooking) ->
             _state.value = _state.value.copy(
                 isLoading = false,
                 guests = guests,
@@ -689,8 +711,9 @@ class GuestsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 syncRepository.pushOnlyOutcome(silent = true)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // الرفع الفاشل يبقى في outbox للمحاولة التلقائية التالية.
+                Log.w(TAG, "فشل الرفع الفوري بعد كتابة الضيوف/تعديلات السعر", e)
             }
         }
     }

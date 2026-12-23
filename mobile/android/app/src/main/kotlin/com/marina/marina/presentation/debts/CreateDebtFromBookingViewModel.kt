@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.debts
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Booking
@@ -276,6 +277,7 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                 // رفع خلفي صامت: الدين حُفظ محلياً ولا انتظار شبكة.
                 viewModelScope.launch {
                     runCatching { syncRepository.pushOnly(silent = true) }
+                        .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("CreateDebt", "فشل رفع الدين الجديد؛ يبقى في outbox", it) }
                 }
                 _state.value = _state.value.copy(isProcessing = false, saved = true)
             } catch (e: Exception) {

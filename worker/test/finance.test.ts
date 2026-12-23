@@ -9,6 +9,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { env, SELF } from 'cloudflare:test';
 import { adminAuthHeader, resetDb, uniqueUuid } from './helpers';
+import { loadFinanceInput } from '../src/finance-data';
 
 let admin = '';
 
@@ -342,5 +343,85 @@ describe('finance snapshots — governance gate + approve flow', () => {
       { headers: { Authorization: admin } }
     );
     expect(res.status).toBe(404);
+  });
+});
+
+
+// ✅ (2026-12-23) نافذة التحميل: صفوف قديمة لا تُقرأ، لكن مجاميع
+// ما قبل النافذة تُبقي رصيد الافتتاح ورصيد الصندوق مطابقين
+// لقراءة كل التاريخ — بما فيه دفعة فاسدة التاريخ (تدخل رصيد
+// الصندوق الكلي وتخرج من رصيد الافتتاح المؤرخ كما كان دائماً).
+describe('finance windowed load (pre-window aggregates)', () => {
+  const dayOffset = (days: number) =>
+    dayKey(new Date(Date.now() + days * 86_400_000));
+
+  it('loader windows rows but carries exact pre-window totals', async () => {
+    const oldBooking = await seedBooking({
+      checkin: dayOffset(-800),
+      checkout: dayOffset(-797),
+      due: 90000,
+      paid: 90000,
+    });
+    // إقامة طويلة بدأت قبل النافذة وما زالت قائمة — يجب أن تُحمَّل.
+    const longStay = await seedBooking({
+      checkin: dayOffset(-400),
+      checkout: dayOffset(10),
+      due: 500000,
+      paid: 100000,
+    });
+    // حجز انتهى قبل النافذة لكن دفعة حديثة تشير إليه (تأخر تحصيل).
+    const latePaid = await seedBooking({
+      checkin: dayOffset(-300),
+      checkout: dayOffset(-290),
+      due: 60000,
+      paid: 60000,
+    });
+    await seedPayment({ amount: 300000, date: dayOffset(-800) });
+    await seedPayment({ amount: 7000, date: 'not-a-date' });
+    await seedPayment({ bookingUuid: latePaid, amount: 60000, date: dayOffset(-5) });
+    await seedExpense({ type: 'كهرباء', amount: 50000, date: dayOffset(-799) });
+    await seedExpense({ type: 'ديزل', amount: 20000, date: dayOffset(-1) });
+
+    const input = await loadFinanceInput(env.DB, dayOffset(-90));
+    // الصفوف: الحديثة فقط
+    expect(input.payments.map((p) => p.amount)).toEqual([60000]);
+    expect(input.expenses.map((e) => e.amount)).toEqual([20000]);
+    // الحجوزات: الطويلة والمرجعية بدفعة حديثة، لا المنتهية القديمة
+    const loaded = input.bookings.map((b) => b.booking_uuid);
+    expect(loaded).toContain(longStay);
+    expect(loaded).toContain(latePaid);
+    expect(loaded).not.toContain(oldBooking);
+    // المجاميع: الكلي يشمل الفاسد، والمؤرخ يستبعده
+    expect(input.preWindowPaymentsTotal).toBe(307000);
+    expect(input.preWindowPaymentsDatedTotal).toBe(300000);
+    expect(input.preWindowExpensesTotal).toBe(50000);
+    expect(input.preWindowExpensesDatedTotal).toBe(50000);
+  });
+
+  it('forecast opening and KPI cash balance keep full-history totals', async () => {
+    await seedRoom(2);
+    await seedPayment({ amount: 300000, date: dayOffset(-800) });
+    await seedPayment({ amount: 7000, date: 'not-a-date' });
+    await seedExpense({ type: 'كهرباء', amount: 50000, date: dayOffset(-799) });
+
+    const forecastRes = await SELF.fetch(
+      'https://example.com/api/finance/forecast?scenario=base',
+      { headers: { Authorization: admin } }
+    );
+    expect(forecastRes.status).toBe(200);
+    const forecast = (await forecastRes.json()) as { openingBalance: number };
+    // 300000 - 50000؛ الفاسدة التاريخ خارج الافتتاح المؤرخ
+    expect(forecast.openingBalance).toBeCloseTo(250000, 0);
+
+    const kpiRes = await SELF.fetch('https://example.com/api/finance/kpi', {
+      headers: { Authorization: admin },
+    });
+    expect(kpiRes.status).toBe(200);
+    const kpi = (await kpiRes.json()) as {
+      rows: Array<{ label: string; currentText: string }>;
+    };
+    const balance = kpi.rows.find((r) => r.label === 'الرصيد آخر الأسبوع');
+    // رصيد الصندوق الكلي: 300000 + 7000 - 50000
+    expect(balance?.currentText).toBe('257,000');
   });
 });

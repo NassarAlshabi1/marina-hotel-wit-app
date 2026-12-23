@@ -2,6 +2,7 @@ package com.marina.marina.ui.components
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -11,8 +12,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.marina.marina.ui.theme.MarinaSpacing
 
-/** Flutter themed ElevatedButton: 8dp corners, 20x14 padding, bold Cairo label. */
+/** One button primitive: control radius, token padding (16x12, as Dart),
+ * 44dp minimum touch height, bold Cairo label. */
 @Composable
 fun MarinaElevatedButton(
     onClick: () -> Unit,
@@ -23,11 +26,11 @@ fun MarinaElevatedButton(
 ) {
     Button(
         onClick = onClick,
-        modifier = modifier,
+        modifier = modifier.heightIn(min = 44.dp),
         enabled = enabled,
         colors = colors,
         shape = MaterialTheme.shapes.small,
-        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
+        contentPadding = PaddingValues(horizontal = MarinaSpacing.lg, vertical = MarinaSpacing.card)
     ) {
         ProvideTextStyle(MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)) {
             content()

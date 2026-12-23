@@ -1,5 +1,7 @@
 package com.marina.marina.presentation.debts
 
+import android.util.Log
+
 import com.marina.marina.ui.theme.AppTypography
 
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -171,7 +173,8 @@ internal fun debtsSafeIsoToDateString(value: String?): String {
     return try {
         if (value.length >= 10 && value.contains('-')) value.take(10)
         else HotelTimeEngine.formatIso(HotelTimeEngine.parseDate(value) ?: System.currentTimeMillis()).take(10)
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w("DebtsList", "تعذر تحويل تاريخ دين؛ يُستخدم تاريخ اليوم", e)
         today
     }
 }
@@ -817,7 +820,8 @@ private fun parsePaymentLogForDisplay(rawNote: String?): List<Triple<Double, Str
             val amount = obj.get("amount")?.asDouble ?: return@mapNotNull null
             Triple(amount, obj.get("date")?.asString ?: "", obj.get("note")?.asString ?: "")
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w("DebtsList", "تعذر قراءة سجل دفعات الدين؛ يُعامل فارغاً", e)
         emptyList()
     }
 }

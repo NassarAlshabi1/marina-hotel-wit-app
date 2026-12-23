@@ -30,10 +30,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import com.marina.marina.ui.theme.AppColors
+import com.marina.marina.ui.theme.MarinaRadius
+import com.marina.marina.ui.theme.MarinaSpacing
 
 /**
  * Unified card system (phase two). One card, four shapes by function:
- * section panels 16dp, list/stat cards 12dp, inner cells 8dp, hero 20dp.
+ * section panels 16dp, list/stat cards 12dp, inner cells 8dp, hero 16dp
+ * (radius capped at the panel token — no over-rounding).
  * Quiet 1dp border, no shadow by default; a caller may opt into a raised
  * elevation (owner directive 2026-12-16 for the payment screen cards).
  * Content padding stays with the caller: 16dp for sections, 12dp for lists.
@@ -42,7 +45,7 @@ enum class MarinaCardVariant(val cornerRadiusDp: Int) {
     Section(16),
     List(12),
     Cell(8),
-    Hero(20)
+    Hero(16)
 }
 
 /** Semantic tones shared by chips, stat cards and status surfaces. */
@@ -128,11 +131,11 @@ fun MarinaStatusChip(
 ) {
     Row(
         modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(MarinaRadius.control))
             .background(tone.container)
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(horizontal = MarinaSpacing.sm, vertical = MarinaSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(MarinaSpacing.xs)
     ) {
         if (icon != null) {
             Icon(
@@ -165,7 +168,7 @@ fun MarinaStatCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = if (large) 16.dp else 12.dp),
+                .padding(horizontal = MarinaSpacing.card, vertical = if (large) MarinaSpacing.lg else MarinaSpacing.card),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (icon != null) {
@@ -175,7 +178,7 @@ fun MarinaStatCard(
                     tint = tone.strong,
                     modifier = Modifier.size(20.dp)
                 )
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(MarinaSpacing.xs))
             }
             Text(
                 text = value,
@@ -267,13 +270,13 @@ fun MarinaRoomTile(
     onClick: (() -> Unit)? = null
 ) {
     val tileModifier = modifier
-        .clip(RoundedCornerShape(12.dp))
+        .clip(RoundedCornerShape(MarinaRadius.card))
         .background(containerColor)
     val content: @Composable () -> Unit = {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
+                .padding(horizontal = MarinaSpacing.sm, vertical = MarinaSpacing.sm),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {

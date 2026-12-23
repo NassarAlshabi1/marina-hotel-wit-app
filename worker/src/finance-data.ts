@@ -14,8 +14,59 @@ import type { FinanceInput } from './finance';
 
 // ─── تحميل مدخل التمويل من D1 ───────────────────────────────────
 
-export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
-  const [roomsRes, bookingsRes, paymentsRes, expensesRes, employeesRes, cashRes] =
+/**
+ * تعبير SQL: أول 10 أحرف مفتاح يوم تقويمي صالح فعلاً (yyyy-MM-dd).
+ * ما عداه (فارغ/فاسد/شهر 13/30 شباط…) يعالجه parseDate في
+ * finance.ts بتدوير JS أو التجاهل، فلا يُحسم بمقارنة نصية هنا:
+ * المدفوعات/المصروفات الفاسدة التاريخ تدخل مجموع ما قبل النافذة
+ * الكلي فقط (رصيد الصندوق يجمعها، وكل حساب مؤرخ يتجاهلها أصلاً)،
+ * والحجوزات فاسدة التاريخ تُحمَّل صفوفاً تحفظاً.
+ */
+function validDayKeySql(col: string): string {
+  const y = `CAST(substr(${col},1,4) AS INTEGER)`;
+  const m = `CAST(substr(${col},6,2) AS INTEGER)`;
+  const d = `CAST(substr(${col},9,2) AS INTEGER)`;
+  const leap = `(${y} % 4 = 0 AND (${y} % 100 <> 0 OR ${y} % 400 = 0))`;
+  return `(
+    substr(${col},1,10) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    AND ${m} BETWEEN 1 AND 12
+    AND ${d} BETWEEN 1 AND 31
+    AND NOT (${m} = 2 AND ${d} >= 30)
+    AND NOT (${m} = 2 AND ${d} = 29 AND NOT ${leap})
+    AND NOT (${m} IN (4,6,9,11) AND ${d} = 31)
+  )`;
+}
+
+/**
+ * ✅ (2026-12-23) نافذة تاريخية بدل قراءة الجداول كاملة: الصفوف
+ * من sinceKey (yyyy-MM-dd) فصاعداً، وما قبلها مجاميع SQL فقط
+ * (انظر FinanceInput في finance.ts) فتبقى الإجماليات الكلية —
+ * رصيد افتتاح النموذج ورصيد الصندوق التراكمي — مطابقة لقراءة
+ * كل التاريخ، بينما ينكمش ما يعبر الشبكة/الذاكرة مع نمو البيانات.
+ * على المستدعي (finance-routes) اختيار sinceKey يغطي كل حساباته
+ * المؤرخة: ملف التحصيل 90 يوماً، خارج النموذج 60 يوماً قبل بدايته،
+ * KPI آخر 28 يوماً، وأسابيع اللقطة في variance. بداية نموذج قديمة
+ * بأمر المستخدم توسّع النافذة تلقائياً فلا تنكسر الإجماليات.
+ *
+ * الحجوزات: تُحمَّل إن بدأت/انتهت داخل النافذة أو بعدها، أو بلا
+ * مغادرة صريحة ونهايتها المحسوبة (دخول+ليالٍ) داخلها، أو تاريخها
+ * فاسد، أو تشير إليها دفعة داخل النافذة (بحث دخولها لأيام تأخر
+ * التحصيل — دفعة متأخرة بعد مغادرة قديمة). حجز انتهى قبل النافذة
+ * لا يمس أي حساب: الإشغال/المستحق/المتبقي كلها بعد sinceKey.
+ * حركات الصندوق: داخل النافذة فقط — مستهلكها الوحيد KPI آخر
+ * 14 يوماً، ولا إجمالي كلياً يعتمدها.
+ * الغرف/الموظفون كاملون: عدّ/رواتب حالية وحجمها محدود بطبيعته.
+ */
+export async function loadFinanceInput(
+  db: D1Database,
+  sinceKey: string
+): Promise<FinanceInput> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(sinceKey)) {
+    throw new Error('invalid finance window start');
+  }
+  const payValid = validDayKeySql('payment_date');
+  const expValid = validDayKeySql('date');
+  const [roomsRes, bookingsRes, paymentsRes, expensesRes, employeesRes, cashRes, payAggRes, expAggRes] =
     await db.batch<
       | { c: number }[]
       | FinanceBookingRow[]
@@ -23,6 +74,7 @@ export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
       | FinanceExpenseRow[]
       | FinanceEmployeeRow[]
       | FinanceCashRow[]
+      | FinancePreWindowRow[]
     >([
       db
         .prepare('SELECT COUNT(*) AS c FROM rooms WHERE deleted_at IS NULL')
@@ -32,20 +84,45 @@ export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
           `SELECT local_uuid AS booking_uuid, checkin_date, checkout_date,
                   actual_checkout, status, calculated_nights,
                   total_due_cached, total_paid_cached
-           FROM bookings WHERE deleted_at IS NULL`
+           FROM bookings
+           WHERE deleted_at IS NULL AND (
+             (${validDayKeySql('checkin_date')} AND substr(checkin_date,1,10) >= ?1)
+             OR (${validDayKeySql('actual_checkout')} AND substr(actual_checkout,1,10) >= ?1)
+             OR (${validDayKeySql('checkout_date')} AND substr(checkout_date,1,10) >= ?1)
+             OR (
+               COALESCE(TRIM(actual_checkout),'') = ''
+               AND COALESCE(TRIM(checkout_date),'') = ''
+               AND ${validDayKeySql('checkin_date')}
+               AND date(substr(checkin_date,1,10),
+                        '+' || MAX(1, COALESCE(calculated_nights,1)) || ' days') >= ?1
+             )
+             OR NOT ${validDayKeySql('checkin_date')}
+             OR (COALESCE(TRIM(actual_checkout),'') <> '' AND NOT ${validDayKeySql('actual_checkout')})
+             OR (COALESCE(TRIM(checkout_date),'') <> '' AND NOT ${validDayKeySql('checkout_date')})
+             OR local_uuid IN (
+               SELECT booking_uuid_cache FROM payments
+               WHERE deleted_at IS NULL AND is_voided = 0
+                 AND booking_uuid_cache IS NOT NULL
+                 AND ${payValid} AND substr(payment_date,1,10) >= ?1
+             )
+           )`
         )
-        .bind(),
+        .bind(sinceKey),
       db
         .prepare(
           `SELECT booking_uuid_cache, amount, payment_date, payment_method, revenue_type
-           FROM payments WHERE deleted_at IS NULL AND is_voided = 0`
+           FROM payments
+           WHERE deleted_at IS NULL AND is_voided = 0
+             AND ${payValid} AND substr(payment_date,1,10) >= ?1`
         )
-        .bind(),
+        .bind(sinceKey),
       db
         .prepare(
-          'SELECT expense_type, amount, date FROM expenses WHERE deleted_at IS NULL'
+          `SELECT expense_type, amount, date FROM expenses
+           WHERE deleted_at IS NULL
+             AND ${expValid} AND substr(date,1,10) >= ?1`
         )
-        .bind(),
+        .bind(sinceKey),
       db
         .prepare(
           'SELECT basic_salary, status FROM employees WHERE deleted_at IS NULL'
@@ -54,9 +131,32 @@ export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
       db
         .prepare(
           `SELECT transaction_type, amount, transaction_time
-           FROM cash_transactions WHERE deleted_at IS NULL`
+           FROM cash_transactions
+           WHERE deleted_at IS NULL
+             AND ${validDayKeySql('transaction_time')}
+             AND substr(transaction_time,1,10) >= ?1`
         )
-        .bind(),
+        .bind(sinceKey),
+      // ما قبل النافذة (أو فاسد التاريخ): مجموعان — الكلي لرصيد
+      // الصندوق، والمؤرخ الصالح لرصيد افتتاح النموذج.
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(amount),0) AS total,
+                  COALESCE(SUM(CASE WHEN ${payValid} THEN amount ELSE 0 END),0) AS dated_total
+           FROM payments
+           WHERE deleted_at IS NULL AND is_voided = 0
+             AND NOT (${payValid} AND substr(payment_date,1,10) >= ?1)`
+        )
+        .bind(sinceKey),
+      db
+        .prepare(
+          `SELECT COALESCE(SUM(amount),0) AS total,
+                  COALESCE(SUM(CASE WHEN ${expValid} THEN amount ELSE 0 END),0) AS dated_total
+           FROM expenses
+           WHERE deleted_at IS NULL
+             AND NOT (${expValid} AND substr(date,1,10) >= ?1)`
+        )
+        .bind(sinceKey),
     ]);
 
   const rooms = roomsRes.results as unknown as { c: number }[];
@@ -65,6 +165,8 @@ export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
   const expenses = expensesRes.results as unknown as FinanceExpenseRow[];
   const employees = employeesRes.results as unknown as FinanceEmployeeRow[];
   const cash = cashRes.results as unknown as FinanceCashRow[];
+  const payAgg = (payAggRes.results as unknown as FinancePreWindowRow[])[0];
+  const expAgg = (expAggRes.results as unknown as FinancePreWindowRow[])[0];
 
   return {
     bookings: bookings.map((b) => ({
@@ -100,6 +202,11 @@ export async function loadFinanceInput(db: D1Database): Promise<FinanceInput> {
       transaction_time: String(t.transaction_time ?? ''),
     })),
     totalRooms: rooms[0]?.c ?? 0,
+    windowStart: sinceKey,
+    preWindowPaymentsTotal: Number(payAgg?.total ?? 0),
+    preWindowPaymentsDatedTotal: Number(payAgg?.dated_total ?? 0),
+    preWindowExpensesTotal: Number(expAgg?.total ?? 0),
+    preWindowExpensesDatedTotal: Number(expAgg?.dated_total ?? 0),
   };
 }
 
@@ -134,6 +241,10 @@ interface FinanceCashRow {
   transaction_type: string;
   amount: number;
   transaction_time: string;
+}
+interface FinancePreWindowRow {
+  total: number;
+  dated_total: number;
 }
 
 // ─── مستودع اللقطات الأسبوعية (finance_snapshots) ────────────────

@@ -244,6 +244,25 @@ export function classifyPushError(
 }
 
 /**
+ * ✅ (2026-12-23) نص خطأ العملية الآمن للعميل: رسالة D1 الخام تحمل
+ * SQL وأسماء مخطط داخلية، فلا تغادر الخادم (تُسجَّل console.error
+ * عند نقطة الالتقاط). العقد الذي يعتمد عليه العميل محفوظ حرفياً:
+ * status + constraint (بند #9) فيبقى تصنيف الرفض/إعادة المحاولة
+ * كما هو، ورسائل التحقق المقصودة للعميل (هوية UUID) تمر كما هي.
+ */
+export function publicPushErrorMessage(message: string): string {
+  const classified = classifyPushError(message);
+  if (classified) return `${classified.status}: ${classified.constraint}`;
+  if (
+    message.startsWith('Record is missing a valid local_uuid') ||
+    message.startsWith('local_uuid too long')
+  ) {
+    return message;
+  }
+  return 'internal_error: operation failed';
+}
+
+/**
  * Wire-only control fields consumed by the normalizers — never stored,
  * never reported as dropped (gap #20).
  */
@@ -803,7 +822,9 @@ export class Database {
         // and server logs point at the exact table to fix.
         const msg = String(err).slice(0, 300);
         console.error(`[SYNC/PULL] table ${table} failed, skipping:`, msg);
-        return { ent, rows: [], error: { entity: ent, error: msg } };
+        // ✅ (2026-12-23) اسم الكيان يكفي العميل لمنع تقدم المؤشر؛
+        // نص SQL الخام في السجل الخادمي أعلاه فقط.
+        return { ent, rows: [], error: { entity: ent, error: 'table pull failed' } };
       }
     };
 
@@ -880,9 +901,10 @@ export class Database {
           // فشل الإصلاح يُفسد الدورة تحفظياً: السم استُبعد من الصفحة
           // بالفعل، والمؤشر لا يتقدم (errors غير فارغة)، والعميل يعيد
           // المحاولة في دورته التالية حتى يُشفي الخادم.
+          console.error(`[SYNC/PULL] poison self-heal failed for ${ent}:`, String(err).slice(0, 200));
           errors.push({
             entity: ent,
-            error: `poison self-heal failed: ${String(err).slice(0, 200)}`,
+            error: 'poison self-heal failed',
           });
         }
       }
@@ -2918,9 +2940,11 @@ export class Database {
       }
       console.error(`[SYNC/PUSH] atomic op failed (${op.idempotencyKey}):`, msg.slice(0, 300));
       const classified = classifyPushError(msg);
+      // ✅ (2026-12-23) الخام سُجّل أعلاه؛ العميل يأخذ status/constraint
+      // ونصاً عاماً آمناً (publicPushErrorMessage) لا رسالة D1.
       return classified
-        ? { kind: 'failed', error: msg, status: classified.status, constraint: classified.constraint }
-        : { kind: 'failed', error: msg };
+        ? { kind: 'failed', error: publicPushErrorMessage(msg), status: classified.status, constraint: classified.constraint }
+        : { kind: 'failed', error: publicPushErrorMessage(msg) };
     }
   }
 

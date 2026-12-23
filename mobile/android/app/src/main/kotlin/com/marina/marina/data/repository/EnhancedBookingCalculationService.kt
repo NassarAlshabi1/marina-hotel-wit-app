@@ -1,5 +1,6 @@
 package com.marina.marina.data.repository
 
+import android.util.Log
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
@@ -613,7 +614,8 @@ class EnhancedBookingCalculationService @Inject constructor(
         if (json.isNullOrBlank()) return emptyList()
         return try {
             gson.fromJson(json, adjustmentsTokenType) ?: emptyList()
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("EnhancedCalc", "تعذر قراءة تعديلات السعر المطبقة المخزنة؛ تُعامل فارغة", e)
             emptyList()
         }
     }

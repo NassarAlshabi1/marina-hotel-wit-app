@@ -11,7 +11,8 @@
 // ═══════════════════════════════════════════════════════════════
 
 import { env } from 'cloudflare:test';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import worker, { type Env } from '../src/index';
 import {
   cleanupIdempotencyLog,
   handleScheduledCleanup,
@@ -203,5 +204,71 @@ describe('financial worst case — retry after the claim was cleaned', () => {
       .bind(payload.local_uuid)
       .first<{ c: number }>();
     expect(row?.c).toBe(1);
+  });
+});
+
+// ✅ (2026-12-23) سجلات cron منظمة JSON بحقل event حتى تُعدّ النجاحات
+// والفشل في Workers Logs — قبلها نص حر لا يُبحث ولا يُعدّ.
+describe('scheduled() structured maintenance logs', () => {
+  async function runScheduled(e: Env): Promise<void> {
+    let pending: Promise<unknown> | undefined;
+    const ctx = {
+      waitUntil: (p: Promise<unknown>) => {
+        pending = p;
+      },
+      passThroughOnException: () => {},
+    } as unknown as ExecutionContext;
+    const controller = {
+      cron: '17 3 * * *',
+      scheduledTime: Date.now(),
+      noRetry: () => {},
+    } as unknown as ScheduledController;
+    await worker.scheduled(controller, e, ctx);
+    await pending;
+  }
+
+  it('logs maintenance_cleanup_ok as JSON on success', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    try {
+      await runScheduled(env as Env);
+      const events = log.mock.calls
+        .map((c) => {
+          try {
+            return JSON.parse(String(c[0])) as { event?: string; cron?: string };
+          } catch {
+            return {};
+          }
+        })
+        .filter((o) => o.event === 'maintenance_cleanup_ok');
+      expect(events).toHaveLength(1);
+      expect(events[0].cron).toBe('17 3 * * *');
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('logs maintenance_cleanup_failed as JSON and does not throw on D1 failure', async () => {
+    const brokenDb = {
+      prepare: () => {
+        throw new Error('D1 unavailable (test)');
+      },
+    } as unknown as Env['DB'];
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await runScheduled({ ...env, DB: brokenDb } as Env);
+      const events = error.mock.calls
+        .map((c) => {
+          try {
+            return JSON.parse(String(c[0])) as { event?: string; error?: string };
+          } catch {
+            return {};
+          }
+        })
+        .filter((o) => o.event === 'maintenance_cleanup_failed');
+      expect(events).toHaveLength(1);
+      expect(events[0].error).toContain('D1 unavailable');
+    } finally {
+      error.mockRestore();
+    }
   });
 });

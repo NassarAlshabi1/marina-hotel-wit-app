@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.reports
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.data.local.dao.BookingsDao
@@ -216,7 +217,8 @@ class ReportsHubViewModel @Inject constructor(
                 )
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w("ReportsHub", "فشل تحميل مؤشرات التقارير المالية", e)
                 _state.value = _state.value.copy(
                     loadError = "تعذر تحميل مؤشرات التقارير. حاول التحديث مرة أخرى."
                 )

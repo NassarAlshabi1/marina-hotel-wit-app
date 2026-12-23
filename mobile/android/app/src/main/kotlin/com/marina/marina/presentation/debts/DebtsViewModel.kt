@@ -1,12 +1,12 @@
 package com.marina.marina.presentation.debts
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.marina.marina.data.repository.PaymentsRepositoryImpl
-import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.DebtsRepository
@@ -19,7 +19,6 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -92,6 +91,10 @@ class DebtsViewModel @Inject constructor(
 
     private val _state = MutableStateFlow(DebtsUiState())
     val state: StateFlow<DebtsUiState> = _state.asStateFlow()
+
+    private companion object {
+        const val TAG = "DebtsViewModel"
+    }
 
     init {
         debtsRepository.getAll().onEach { debts ->
@@ -360,9 +363,12 @@ class DebtsViewModel @Inject constructor(
         viewModelScope.launch {
             var phone = ""
             try {
-                val bookings: List<Booking> = bookingsRepository.getAll().firstOrNull() ?: emptyList()
-                phone = bookings.firstOrNull { it.id == debt.bookingLocalId }?.guestPhone ?: ""
-            } catch (_: Exception) {
+                // استعلام محدود بمعرّف حجز الدين بدل جلب كل الحجوزات لهاتف واحد.
+                phone = debt.bookingLocalId
+                    ?.let { bookingsRepository.getById(it)?.guestPhone }
+                    ?: ""
+            } catch (e: Exception) {
+                Log.w(TAG, "تعذر جلب هاتف نزيل الدين ${debt.id} لرسالة واتساب", e)
             }
 
             if (phone.isEmpty()) {
@@ -428,7 +434,8 @@ class DebtsViewModel @Inject constructor(
                     obj.get("note")?.asString ?: ""
                 )
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "تعذر قراءة سجل دفعات الدين من الملاحظة؛ يُعامل فارغاً", e)
             emptyList()
         }
     }
@@ -440,7 +447,8 @@ class DebtsViewModel @Inject constructor(
         if (existing.isNotEmpty()) {
             originalNote = try {
                 JsonParser.parseString(rawNote ?: "{}").asJsonObject.get("original_note")?.asString
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "تعذر قراءة الملاحظة الأصلية لسجل دفعات الدين", e)
                 null
             }
         } else if (!rawNote.isNullOrEmpty() && !rawNote.startsWith("{")) {
@@ -468,7 +476,8 @@ class DebtsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 syncRepository.pushOnly(silent = true)
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                Log.w(TAG, "فشل الرفع الفوري بعد كتابة دين؛ يبقى في outbox", e)
             }
         }
     }

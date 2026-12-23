@@ -199,6 +199,60 @@ function logRequest(method: string, path: string, status: number, durationMs: nu
   );
 }
 
+// ─── Health: فحص D1 خفيف مخزّن ────────────────────────────────
+// ✅ (2026-12-23) /health كان سطحياً (حياة Worker فقط) فيعلن «ok»
+// وD1 مقطوعة. الآن SELECT 1 حقيقي بمهلة 2 ثانية، لكن النقطة بلا
+// مصادقة وبلا تحديد معدل، فالنتيجة تُخزَّن 10 ثوانٍ في العزل
+// والفحوص المتزامنة تتشارك وعداً واحداً — سقف ضربات D1 من هذه
+// النقطة فحص واحد كل 10 ثوانٍ لكل عزل مهما كثر الطارقون.
+const HEALTH_D1_CACHE_MS = 10_000;
+const HEALTH_D1_TIMEOUT_MS = 2_000;
+let healthD1Cache: { at: number; ok: boolean; latencyMs: number } | null = null;
+let healthD1InFlight: Promise<{ ok: boolean; latencyMs: number }> | null = null;
+
+/** للاختبارات فقط: تصفير كاش /health حتى يُختبر مسار 503 المتدهور
+ *  والاسترداد منه دون انتظار نافذة الـ10 ثوانٍ. لا أثر إنتاجياً. */
+export function resetHealthD1CacheForTests(): void {
+  healthD1Cache = null;
+  healthD1InFlight = null;
+}
+
+async function checkD1Health(env: Env): Promise<{ ok: boolean; latencyMs: number }> {
+  const now = Date.now();
+  if (healthD1Cache && now - healthD1Cache.at < HEALTH_D1_CACHE_MS) {
+    return healthD1Cache;
+  }
+  if (!healthD1InFlight) {
+    healthD1InFlight = (async () => {
+      const started = Date.now();
+      try {
+        await Promise.race([
+          env.DB.prepare('SELECT 1 AS ok').first<{ ok: number }>(),
+          new Promise<never>((_resolve, reject) =>
+            setTimeout(
+              () => reject(new Error('D1 health check timed out')),
+              HEALTH_D1_TIMEOUT_MS
+            )
+          ),
+        ]);
+        return { ok: true, latencyMs: Date.now() - started };
+      } catch (err) {
+        // الخام للسجل فقط — الرد يحمل d1:'unreachable' بلا تفاصيل.
+        console.error('[HEALTH] D1 check failed:', err);
+        return { ok: false, latencyMs: Date.now() - started };
+      }
+    })()
+      .then((result) => {
+        healthD1Cache = { at: Date.now(), ...result };
+        return result;
+      })
+      .finally(() => {
+        healthD1InFlight = null;
+      });
+  }
+  return healthD1InFlight;
+}
+
 // ─── Main Worker ──────────────────────────────────────────────
 
 async function handleRequest(request: Request, env: Env): Promise<Response> {
@@ -217,8 +271,25 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     }
 
     // ─── Health check (no auth) ──────────────────────────────
+    // ✅ (2026-12-23) يشمل D1 الآن (checkD1Health المخزّن أعلاه):
+    // status:'ok' + d1:'ok' عند سلامة المسار كله، و503
+    // status:'degraded' + d1:'unreachable' عند قطع D1 — 503 ليست
+    // من حالات تدوير النطاق في العميل (403/404/520-530) فلا churn
+    // failover على عطل D1 مشترك بين النطاقين أصلاً. الحقول القديمة
+    // (status/timestamp/version) كما هي لعملاء قائمين.
     if (path === '/health' || path === '/') {
-      return json({ status: 'ok', timestamp: Date.now(), version: '1.0.0' }, 200, env);
+      const d1 = await checkD1Health(env);
+      return json(
+        {
+          status: d1.ok ? 'ok' : 'degraded',
+          d1: d1.ok ? 'ok' : 'unreachable',
+          d1_latency_ms: d1.latencyMs,
+          timestamp: Date.now(),
+          version: '1.0.0',
+        },
+        d1.ok ? 200 : 503,
+        env
+      );
     }
 
     // ─── Ping endpoint for network speed measurement (no auth, no rate limit) ──
@@ -387,7 +458,9 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         if (msg.includes('UNIQUE') && msg.includes('users.username')) {
           return json({ error: 'Username already exists' }, 409, env);
         }
-        return json({ error: 'Registration failed', detail: msg }, 500, env);
+        // ✅ (2026-12-23) الخطأ الخام (SQL) للسجل الخادمي فقط — الرد عام.
+        console.error('[AUTH/REGISTER] Error:', err);
+        return json({ error: 'Registration failed' }, 500, env);
       }
     }
 
@@ -446,9 +519,10 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
             env
           );
         } catch (err) {
+          console.error('[HEALTH/D1] Error:', err);
           logRequest(method, path, 503, Date.now() - startTime, clientIp);
           return json(
-            { status: 'error', d1: 'unreachable', detail: String(err) },
+            { status: 'error', d1: 'unreachable' },
             503,
             env
           );
@@ -513,7 +587,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           return json({ success: true, ...result, server_time: Math.floor(Date.now() / 1000) }, 200, env);
         } catch (err) {
           logRequest(method, path, 500, Date.now() - startTime, clientIp);
-          return json({ error: 'Normalization failed', detail: String(err) }, 500, env);
+          console.error('[ADMIN/NORMALIZE] Error:', err);
+          return json({ error: 'Normalization failed' }, 500, env);
         }
       }
 
@@ -532,7 +607,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           return json({ success: true, epoch }, 200, env);
         } catch (err) {
           logRequest(method, path, 500, Date.now() - startTime, clientIp);
-          return json({ error: 'Epoch rotation failed', detail: String(err) }, 500, env);
+          console.error('[ADMIN/ROTATE-EPOCH] Error:', err);
+          return json({ error: 'Epoch rotation failed' }, 500, env);
         }
       }
 
@@ -556,7 +632,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           return json({ success: true, ...result }, 200, env);
         } catch (err) {
           logRequest(method, path, 500, Date.now() - startTime, clientIp);
-          return json({ error: 'Recompute failed', detail: String(err) }, 500, env);
+          console.error('[ADMIN/RECOMPUTE-PAID-CACHE] Error:', err);
+          return json({ error: 'Recompute failed' }, 500, env);
         }
       }
 
@@ -594,7 +671,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           }, 200, env);
         } catch (err) {
           logRequest(method, path, 500, Date.now() - startTime, clientIp);
-          return json({ error: 'Stats failed', detail: String(err) }, 500, env);
+          console.error('[STATS] Error:', err);
+          return json({ error: 'Stats failed' }, 500, env);
         }
       }
 
@@ -636,7 +714,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           return json({ registered: true, deviceId: body.deviceId }, 200, env);
         } catch (err) {
           logRequest(method, path, 500, Date.now() - startTime, clientIp);
-          return json({ error: 'Device registration failed', detail: String(err) }, 500, env);
+          console.error('[DEVICES/REGISTER] Error:', err);
+          return json({ error: 'Device registration failed' }, 500, env);
         }
       }
 
@@ -656,7 +735,8 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           // ✅ Was previously unguarded — a missing devices table surfaced as
           // an opaque Cloudflare 500 without CORS headers.
           logRequest(method, path, 500, Date.now() - startTime, clientIp);
-          return json({ error: 'Device token fetch failed', detail: String(err) }, 500, env);
+          console.error('[DEVICES/TOKENS] Error:', err);
+          return json({ error: 'Device token fetch failed' }, 500, env);
         }
       }
 
@@ -773,14 +853,33 @@ export default {
   // والفشل هنا يُسجّل فقط: cron فاشل لا يعطل أي مسار خدمة، والتشغيل
   // القادم (بعد 24 ساعة) يكمل الحذف — الحذف رتيب ومتكرر الأمان.
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext): Promise<void> {
+    // ✅ (2026-12-23) سجل منظم JSON (كـ logRequest) حتى يُعدّ نجاح/فشل
+    // cron ويُبحث عنه في Workers Logs بحقل event — قبلها كان نصاً حراً
+    // لا يُعدّ. السلوك نفسه: الفشل يُسجّل فقط ولا يعطل أي مسار خدمة.
     ctx.waitUntil(
       handleScheduledCleanup(env)
         .then((r) =>
           console.log(
-            `[MAINTENANCE] idempotency_log cleanup: deleted=${r.deleted} chunks=${r.chunks} cutoff=${r.cutoff} retention=${r.retentionDays}d batch=${r.batchSize}`
+            JSON.stringify({
+              event: 'maintenance_cleanup_ok',
+              cron: controller.cron,
+              deleted: r.deleted,
+              chunks: r.chunks,
+              cutoff: r.cutoff,
+              retention_days: r.retentionDays,
+              batch_size: r.batchSize,
+            })
           )
         )
-        .catch((err) => console.error('[MAINTENANCE] idempotency_log cleanup failed:', err))
+        .catch((err) =>
+          console.error(
+            JSON.stringify({
+              event: 'maintenance_cleanup_failed',
+              cron: controller.cron,
+              error: err instanceof Error ? err.message : String(err),
+            })
+          )
+        )
     );
   },
 };

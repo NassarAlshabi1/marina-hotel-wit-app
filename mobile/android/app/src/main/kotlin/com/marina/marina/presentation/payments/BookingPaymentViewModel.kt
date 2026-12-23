@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.payments
 
+import android.util.Log
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -318,8 +319,9 @@ class BookingPaymentViewModel @Inject constructor(
                 derivedRefresh.refreshForBookingId(targetId, enqueueOutbox = false)
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 // إعادة حساب عرضية: فشلها لا يعطّل الشاشة (الحساب الحي قائم).
+                Log.w("BookingPayment", "فشلت إعادة حساب الحقول المشتقة للحجز $targetId", e)
             }
         }
     }

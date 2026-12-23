@@ -411,7 +411,9 @@ export async function handleLogin(
       },
     });
   } catch (err) {
-    return json({ error: 'Login failed', detail: String(err) }, 500);
+    // ✅ (2026-12-23) الخطأ الخام للسجل الخادمي فقط — الرد عام بلا SQL.
+    console.error('[AUTH/LOGIN] Error:', err);
+    return json({ error: 'Login failed' }, 500);
   }
 }
 

@@ -18,6 +18,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.unit.dp
 import com.marina.marina.ui.theme.AppTypography
+import com.marina.marina.ui.theme.MarinaRadius
+import com.marina.marina.ui.theme.MarinaSpacing
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,12 +104,12 @@ fun MarinaSnackbarHost(
         } else MaterialTheme.colorScheme.inverseOnSurface
         ProvideTextStyle(AppTypography.bodyMedium) {
             Snackbar(
-                modifier = Modifier.padding(if (typed?.floating == false) 0.dp else 16.dp),
-                shape = RoundedCornerShape(when {
-                    typed?.floating == false -> 0.dp
-                    typed?.icon != null -> 10.dp
-                    else -> 8.dp
-                }),
+                modifier = Modifier.padding(if (typed?.floating == false) 0.dp else MarinaSpacing.screen),
+                // One control radius for every floating snackbar (was 10dp
+                // with an icon, 8dp without — off-token drift).
+                shape = RoundedCornerShape(
+                    if (typed?.floating == false) 0.dp else MarinaRadius.control
+                ),
                 containerColor = container,
                 contentColor = foreground,
                 actionOnNewLine = visuals.actionLabel != null,
@@ -123,7 +125,7 @@ fun MarinaSnackbarHost(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     typed?.icon?.let {
                         Icon(it, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(MarinaSpacing.card))
                     }
                     Text(visuals.message, style = AppTypography.bodyMedium, modifier = Modifier.weight(1f))
                 }

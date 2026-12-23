@@ -240,7 +240,7 @@ val AppTypography = Typography(
         fontWeight = FontWeight.Normal,
         fontSize = 57.sp,
         lineHeight = 64.sp,
-        letterSpacing = (-0.25).sp,
+        letterSpacing = 0.sp, // Arabic: never tighten tracking
         color = Color.Unspecified
     ),
     displayMedium = TextStyle(fontFamily = CairoFamily, fontSize = 45.sp, lineHeight = 52.sp),
@@ -275,7 +275,7 @@ val AppTypography = Typography(
     ),
     titleMedium = TextStyle(
         fontFamily = CairoFamily,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 16.sp,
         lineHeight = 24.sp,
         color = Color.Unspecified
@@ -284,7 +284,7 @@ val AppTypography = Typography(
         fontFamily = CairoFamily,
         fontWeight = FontWeight.Bold,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
+        lineHeight = 22.sp,
         color = Color.Unspecified
     ),
     bodyLarge = TextStyle(
@@ -299,14 +299,14 @@ val AppTypography = Typography(
         fontFamily = CairoFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
+        lineHeight = 22.sp,
         color = Color.Unspecified
     ),
     bodySmall = TextStyle(
         fontFamily = CairoFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
+        lineHeight = 18.sp,
         color = Color.Unspecified
     ),
     labelLarge = TextStyle(
@@ -318,9 +318,9 @@ val AppTypography = Typography(
     ),
     labelMedium = TextStyle(
         fontFamily = CairoFamily,
-        fontWeight = FontWeight.Normal,
+        fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
+        lineHeight = 18.sp,
         color = Color.Unspecified
     ),
     labelSmall = TextStyle(
@@ -334,15 +334,46 @@ val AppTypography = Typography(
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
-// Reference radii: controls 8dp, cards 12dp, dashboard panels 16dp.
+// Design tokens (Agentman App Styleguide principles, adapted to Marina):
+// one token system, one primitive per role, dense information-first layout,
+// restraint over decoration. 4dp spacing grid; radius capped at 16dp so
+// dialogs/sheets/cards share one calm corner language (no over-rounding).
+// Room-status colors are NOT tokens here and stay exactly as the owner set.
 // ─────────────────────────────────────────────────────────────────────────────
 
+/** 4dp spacing grid: xs 4, sm 8, md 12, lg 16, xl 24. */
+object MarinaSpacing {
+    val xs = 4.dp
+    val sm = 8.dp
+    val md = 12.dp
+    val lg = 16.dp
+    val xl = 24.dp
+
+    // Semantic margins (priority: content first, chrome last): screens
+    // breathe at lg, sections separate at xl, dense lists/cards at md,
+    // related rows at sm. One name per role so margins stop drifting.
+    val screen = lg
+    val section = xl
+    val card = md
+    val listGap = sm
+    val inlineGap = xs
+}
+
+/** Radius scale: controls 8dp, cards 12dp, panels/dialogs/sheets 16dp. */
+object MarinaRadius {
+    val control = 8.dp
+    val card = 12.dp
+    val panel = 16.dp
+}
+
 val MarinaShapes = Shapes(
-    extraSmall = RoundedCornerShape(4.dp),
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(12.dp),
-    large = RoundedCornerShape(16.dp),
-    extraLarge = RoundedCornerShape(24.dp)
+    extraSmall = RoundedCornerShape(MarinaSpacing.xs),
+    small = RoundedCornerShape(MarinaRadius.control),
+    medium = RoundedCornerShape(MarinaRadius.card),
+    large = RoundedCornerShape(MarinaRadius.panel),
+    // Material3 dialogs/sheets read extraLarge: 16dp, not the 24dp default,
+    // so every AlertDialog in the app tightens without touching call sites.
+    extraLarge = RoundedCornerShape(MarinaRadius.panel)
 )
 
 val AppShapes = MarinaShapes.medium

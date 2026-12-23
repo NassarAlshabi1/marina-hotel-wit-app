@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.payments
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Booking
@@ -106,7 +107,8 @@ class PaymentsViewModel @Inject constructor(
                         notes = notes
                     )
                 )
-                viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
+                viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) }
+                        .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("Payments", "فشلت المزامنة بعد تسجيل دفعة؛ تبقى في outbox", it) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
                 _state.value = _state.value.copy(
                     isSaving = false,
                     message = "تم تسجيل الدفعة ${CurrencyFormatter.formatAmount(amount)} بنجاح",

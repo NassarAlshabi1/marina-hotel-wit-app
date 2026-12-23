@@ -104,7 +104,12 @@ describe('financial atomicity — payments exactly-once', () => {
     const body = (await res.json()) as PushResponseBody;
     expect(body.summary.failed).toBe(1);
     expect(body.results[0].success).toBe(false);
-    expect(String(body.results[0].error)).toContain('NOT NULL constraint failed');
+    // ✅ (2026-12-23) لا نص SQL خام للعميل: التصنيف العقدي
+    // status/constraint يبقى، والنص عام آمن.
+    expect(body.results[0].status).toBe('validation_error');
+    expect(String(body.results[0].constraint)).toContain('payments.amount');
+    expect(String(body.results[0].error)).not.toContain('NOT NULL constraint failed');
+    expect(String(body.results[0].error)).not.toContain('INSERT');
 
     expect(await countRows('payments', String(broken.local_uuid))).toBe(0);
     const claim = await env.DB.prepare('SELECT key FROM idempotency_log WHERE key = ?').bind(key).first();

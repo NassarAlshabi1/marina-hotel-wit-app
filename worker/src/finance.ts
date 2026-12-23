@@ -126,6 +126,23 @@ export interface FinanceInput {
   employees: EmployeeRow[];
   cashTransactions: CashTransactionRow[];
   totalRooms: number;
+  /**
+   * ✅ (2026-12-23) نافذة التحميل (finance-data.ts): الصفوف أعلاه
+   * من windowStart فصاعداً فقط، وما قبلها يصل مجاميع SQL لا صفوفاً
+   * حتى لا تُقرأ الجداول كاملة مع نمو التاريخ. المجاميع تحفظ
+   * الإجماليات الكلية حرفياً:
+   * - *Total: كل ما قبل النافذة (بما فيه تواريخ غير قابلة للتحليل)
+   *   — لرصيد الصندوق التراكمي في computeKpi الذي يجمع كل التاريخ.
+   * - *DatedTotal: ما قبل النافذة بتاريخ صالح فقط — لرصيد افتتاح
+   *   النموذج في buildForecast الذي يتجاهل التواريخ الفاسدة،
+   *   بشرط windowStart ≤ بداية النموذج (تضمنه finance-routes).
+   * غياب الحقول (مدخل مبني يدوياً/اختبار) = لا نافذة، مجاميع صفر.
+   */
+  windowStart?: string;
+  preWindowPaymentsTotal?: number;
+  preWindowPaymentsDatedTotal?: number;
+  preWindowExpensesTotal?: number;
+  preWindowExpensesDatedTotal?: number;
 }
 
 // ─── ملف التحصيل ────────────────────────────────────────────────
@@ -393,7 +410,15 @@ export function buildForecast(
   const startMs = start.getTime();
 
   // رصيد البداية: كل النقد قبل بداية النموذج (نفس منطق «الصندوق»)
-  let openingBalance = 0;
+  // ✅ (2026-12-23) ما قبل نافذة التحميل يدخل بمجموعه المؤرخ (كلّه
+  // قبل البداية متى كانت النافذة تبدأ قبلها — عقد finance-routes)؛
+  // إن بدأت النافذة بعد البداية استُبعد المجموع كلياً بدل احتساب
+  // صفوف لاحقة للبداية خطأً، والصفوف المحملة وحدها تحسم عندها.
+  let openingBalance =
+    !input.windowStart || input.windowStart <= toDayKey(start)
+      ? (input.preWindowPaymentsDatedTotal ?? 0) -
+        (input.preWindowExpensesDatedTotal ?? 0)
+      : 0;
   for (const p of input.payments) {
     const d = parseDate(p.payment_date);
     if (d && d.getTime() < startMs) openingBalance += p.amount;
@@ -755,7 +780,10 @@ export function computeKpi(
   prev.totalRoomsRef = input.totalRooms;
 
   // الرصيد النقدي الحالي (كل التاريخ) — نفس منطق «الصندوق»
-  let cashBalance = 0;
+  // ✅ (2026-12-23) مجاميع ما قبل النافذة (الكلية، بلا شرط تاريخ)
+  // تُبقي الرصيد مطابقاً لقراءة كل التاريخ رغم نافذة الصفوف.
+  let cashBalance =
+    (input.preWindowPaymentsTotal ?? 0) - (input.preWindowExpensesTotal ?? 0);
   for (const p of input.payments) cashBalance += p.amount;
   for (const e of input.expenses) cashBalance -= e.amount;
 

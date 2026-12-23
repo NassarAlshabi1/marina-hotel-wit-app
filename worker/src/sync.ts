@@ -5,7 +5,7 @@
 
 import { EXPENSE_KINDS } from './expense-kind';
 import type { Database, PushOperation, SyncRecord } from './database';
-import { classifyPushError, isValidEntity, SYNC_ENTITY_TABLES } from './database';
+import { classifyPushError, isValidEntity, publicPushErrorMessage, SYNC_ENTITY_TABLES } from './database';
 import type { AuthContext } from './auth';
 import type { RealtimeMessage } from './sync-lock';
 import {
@@ -491,7 +491,7 @@ export async function handlePull(
     });
   } catch (err) {
     console.error('[SYNC/PULL] Error:', err);
-    return jsonResponse({ error: 'Pull failed', detail: String(err) }, 500);
+    return jsonResponse({ error: 'Pull failed' }, 500);
   }
 }
 
@@ -550,7 +550,7 @@ export async function handleRecord(
     });
   } catch (err) {
     console.error('[SYNC/RECORD] Error:', err);
-    return jsonResponse({ error: 'Record fetch failed', detail: String(err) }, 500);
+    return jsonResponse({ error: 'Record fetch failed' }, 500);
   }
 }
 
@@ -876,7 +876,8 @@ export async function handlePush(
           ...(classified
             ? { status: classified.status, constraint: classified.constraint }
             : {}),
-          error: String(err),
+          // ✅ (2026-12-23) الخام في السجل أعلاه؛ الرد نص آمن فقط.
+          error: publicPushErrorMessage(String(err)),
         });
       }
     }
@@ -919,7 +920,7 @@ export async function handlePush(
     });
   } catch (err) {
     console.error('[SYNC/PUSH] Error:', err);
-    return jsonResponse({ error: 'Push failed', detail: String(err) }, 500);
+    return jsonResponse({ error: 'Push failed' }, 500);
   }
 }
 
@@ -946,7 +947,7 @@ export async function handleSyncLog(
     });
   } catch (err) {
     console.error('[SYNC/LOG] Error:', err);
-    return jsonResponse({ error: 'Failed to fetch sync log', detail: String(err) }, 500);
+    return jsonResponse({ error: 'Failed to fetch sync log' }, 500);
   }
 }
 
@@ -1090,8 +1091,9 @@ export async function handleMigrate(
       } catch (err) {
         const errMsg = String(err).slice(0, 300);
         const chunkNo = Math.floor(start / MIGRATE_CHUNK_SIZE) + 1;
+        // ✅ (2026-12-23) تفاصيل SQL في السجل التالي فقط — الرد عام.
         errors.push(
-          `Chunk ${chunkNo} (statements ${start + 1}-${start + chunk.length}) aborted atomically: ${errMsg}`
+          `Chunk ${chunkNo} (statements ${start + 1}-${start + chunk.length}) aborted atomically`
         );
         console.error(`[MIGRATE] Chunk ${chunkNo} failed:`, errMsg);
         break; // fail-fast — retry is safe (idempotent INSERTs)
@@ -1147,7 +1149,7 @@ export async function handleMigrate(
   } catch (err) {
     console.error('[MIGRATE] Error:', err);
     return jsonResponse(
-      { error: 'Migration failed', detail: String(err) },
+      { error: 'Migration failed' },
       500
     );
   }
@@ -1174,7 +1176,7 @@ export async function handleConflicts(
     });
   } catch (err) {
     console.error('[SYNC/CONFLICTS] Error:', err);
-    return jsonResponse({ error: 'Failed to fetch conflicts', detail: String(err) }, 500);
+    return jsonResponse({ error: 'Failed to fetch conflicts' }, 500);
   }
 }
 

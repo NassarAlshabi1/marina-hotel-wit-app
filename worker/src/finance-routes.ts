@@ -24,6 +24,7 @@ import {
   computeKpi,
   computeVariance,
   dayStart,
+  defaultForecastStart,
   parseDate,
   toDayKey,
   type ForecastResult,
@@ -94,13 +95,29 @@ function modelEndKey(startKey: string, weeksCount: number): string {
   return toDayKey(new Date(dayStart(s).getTime() + weeksCount * 7 * 86_400_000 - 86_400_000));
 }
 
+const DAY_MS = 86_400_000;
+
+/**
+ * ✅ (2026-12-23) بداية نافذة تحميل التمويل: تغطي ملف التحصيل
+ * (90 يوماً قبل اليوم) وخارج النموذج (60 يوماً قبل بدايته) معاً،
+ * فلا يحتاج أي حساب مؤرخ صفاً أقدم منها، وما قبلها مجاميع SQL
+ * تحفظ رصيدي الافتتاح والصندوق (finance-data.ts). بداية نموذج
+ * قديمة توسّع النافذة إلى ما قبلها بـ60 يوماً تلقائياً.
+ */
+function financeWindowStart(now: Date, forecastStart: Date): string {
+  const profileStart = dayStart(now).getTime() - 90 * DAY_MS;
+  const outflowStart = dayStart(forecastStart).getTime() - 60 * DAY_MS;
+  return toDayKey(new Date(Math.min(profileStart, outflowStart)));
+}
+
 async function buildLiveForecast(
   db: D1Database,
   scenario: ScenarioParams,
   opts: { forecastStart?: Date; weeksCount: number; coverageTargetWeeks: number }
 ): Promise<ForecastResult> {
-  const input = await loadFinanceInput(db);
   const now = new Date();
+  const start = opts.forecastStart ?? defaultForecastStart(now);
+  const input = await loadFinanceInput(db, financeWindowStart(now, start));
   const profile = analyzePaymentProfile(input, now);
   return buildForecast(input, scenario, profile, now, {
     forecastStart: opts.forecastStart,
@@ -143,8 +160,14 @@ export async function handleFinanceRequest(
 
     // ─── لوحة المؤشرات الأسبوعية ──────────────────────────────
     if (path === '/api/finance/kpi' && method === 'GET') {
-      const input = await loadFinanceInput(db);
       const now = new Date();
+      // نفس نافذة النموذج الافتراضي: KPI (28 يوماً) وملف التحصيل
+      // (90) وخارج الأسبوع الأول كلها داخلها، والرصيد التراكمي
+      // يكتمل بمجاميع ما قبل النافذة.
+      const input = await loadFinanceInput(
+        db,
+        financeWindowStart(now, defaultForecastStart(now))
+      );
 
       // نسبة التدفق المؤكد للأسبوع الأول من السيناريو الأساسي
       let confirmedRatio: number | null = null;
@@ -251,7 +274,12 @@ export async function handleFinanceRequest(
       } catch {
         return json({ error: 'Snapshot forecast payload corrupt' }, 500, origin);
       }
-      const input = await loadFinanceInput(db);
+      // الفعلي يحتاج صفوف أسابيع اللقطة نفسها مهما قدمت — النافذة
+      // تبدأ من أول أسبوع فيها، لا من اليوم.
+      const input = await loadFinanceInput(
+        db,
+        forecast.weeks[0]?.start ?? toDayKey(dayStart(new Date()))
+      );
       const result = computeVariance(
         snap.id,
         snap.label,
@@ -267,7 +295,7 @@ export async function handleFinanceRequest(
   } catch (err) {
     console.error('[FINANCE]', method, path, err);
     return json(
-      { error: 'Finance computation failed', detail: String(err) },
+      { error: 'Finance computation failed' },
       500,
       origin
     );

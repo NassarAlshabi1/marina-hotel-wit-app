@@ -9,7 +9,7 @@
 
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { buildAiClassificationPrompt, handleAiRequest, normalizePlan, type AiBinding } from '../src/ai';
+import { AI_ATTEMPT_TIMEOUT_MS, buildAiClassificationPrompt, handleAiRequest, MAX_AI_PROMPT_CHARS, normalizePlan, withAiTimeout, type AiBinding } from '../src/ai';
 import { resetDb, uniqueUuid } from './helpers';
 
 beforeEach(async () => {
@@ -596,6 +596,48 @@ describe('ai: validation and failure modes', () => {
     expect(res.status).toBe(400);
   });
 
+  // ✅ (2026-12-23) سقف طول البرومبت: يُرفض قبل النموذج فلا كلفة
+  // ولا تصنيف مشوّه بلصق ضخم، والحد نفسه مقبول.
+  it('prompt over the cap yields 400 without touching the model', async () => {
+    let calls = 0;
+    const countingAi: AiBinding = {
+      async run() {
+        calls += 1;
+        return { response: JSON.stringify({ kind: 'unsupported', explanation: 'x' }) };
+      },
+    };
+    const over = await handleAiRequest(
+      aiRequest({ prompt: 'س'.repeat(MAX_AI_PROMPT_CHARS + 1) }),
+      { DB: env.DB, AI: countingAi },
+      'admin',
+    );
+    expect(over.status).toBe(400);
+    expect(calls).toBe(0);
+    const atCap = await handleAiRequest(
+      aiRequest({ prompt: 'س'.repeat(MAX_AI_PROMPT_CHARS) }),
+      { DB: env.DB, AI: countingAi },
+      'admin',
+    );
+    expect(atCap.status).toBe(200);
+    expect(calls).toBe(1);
+  });
+
+  // ✅ (2026-12-23) مهلة التصنيف: وعد معلّق يُرفض عند الانقضاء
+  // وتُجهض إشارته (إلغاء fetch فعلي في مسار REST)، ومهلة المحاولة
+  // الواحدة تترك محاولتين دون مهلة قراءة العميل (60 ثانية).
+  it('withAiTimeout rejects a hung attempt and aborts its signal', async () => {
+    let seenSignal: AbortSignal | undefined;
+    await expect(
+      withAiTimeout((signal) => {
+        seenSignal = signal;
+        return new Promise<never>(() => {});
+      }, 10),
+    ).rejects.toThrow('timed out');
+    expect(seenSignal?.aborted).toBe(true);
+    expect(AI_ATTEMPT_TIMEOUT_MS * 2).toBeLessThan(60_000);
+    await expect(withAiTimeout(async () => 'ok', 1_000)).resolves.toBe('ok');
+  });
+
   it('unsupported intent returns the explanation, not an error status', async () => {
     const res = await handleAiRequest(
       aiRequest({ prompt: 'احذف كل البيانات' }),
@@ -812,10 +854,12 @@ describe('ai: REST fallback (AI_TOKEN secret)', () => {
     await seedRoom(uniqueUuid(), '501', 'شاغرة');
     let calledUrl: string | undefined;
     let calledAuth: string | undefined;
+    let calledSignal: AbortSignal | undefined;
     const fetchMock = vi.fn(
       async (input: unknown, init?: RequestInit) => {
         calledUrl = String(input);
         calledAuth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+        calledSignal = init?.signal ?? undefined;
         return new Response(
           JSON.stringify({
             result: {
@@ -844,6 +888,8 @@ describe('ai: REST fallback (AI_TOKEN secret)', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(calledUrl).toBe(restUrl);
     expect(calledAuth).toBe('Bearer cfut_test_token');
+    // ✅ (2026-12-23) مهلة AbortController تصل fetch فتُلغى الشبكة فعلاً.
+    expect(calledSignal).toBeInstanceOf(AbortSignal);
   });
 
   it('unparseable binding output is rescued by REST when the token exists', async () => {

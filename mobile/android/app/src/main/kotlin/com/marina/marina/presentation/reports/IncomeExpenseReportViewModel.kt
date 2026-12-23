@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.reports
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Expense
@@ -21,7 +22,11 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -116,6 +121,13 @@ class IncomeExpenseReportViewModel @Inject constructor(
     private val _state = MutableStateFlow(IncomeExpenseReportUiState())
     val state: StateFlow<IncomeExpenseReportUiState> = _state.asStateFlow()
 
+    private var fetchJob: Job? = null
+    private var regroupJob: Job? = null
+
+    private companion object {
+        const val TAG = "IncomeExpenseReport"
+    }
+
     init { fetch() }
 
     fun setRange(range: ReportDateRange) {
@@ -129,11 +141,16 @@ class IncomeExpenseReportViewModel @Inject constructor(
 
     fun setGroupBy(groupBy: String) {
         _state.value = _state.value.copy(groupBy = groupBy)
-        regroup()
+        // التجميع على قيود قد تكون كبيرة: خلفية لا Main، وإلغاء السابق.
+        regroupJob?.cancel()
+        regroupJob = viewModelScope.launch(Dispatchers.Default) { regroup() }
     }
 
     fun fetch() {
-        viewModelScope.launch {
+        // الجلب والتجميع المالي على خلفية لا Main؛ جلب جديد يلغي
+        // السابق فلا تكتب نتيجة نطاق قديم فوق الأحدث.
+        fetchJob?.cancel()
+        fetchJob = viewModelScope.launch(Dispatchers.Default) {
             try {
                 _state.value = _state.value.copy(
                     isLoading = true,
@@ -290,6 +307,7 @@ class IncomeExpenseReportViewModel @Inject constructor(
                 val unsettled = debts.filter { !it.isSettled }
                     .sumOf { BookingFinancials.wholeAmount(it.remainingAmount) }
 
+                ensureActive()
                 _state.value = _state.value.copy(
                     isLoading = false,
                     error = null,
@@ -311,6 +329,7 @@ class IncomeExpenseReportViewModel @Inject constructor(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                Log.w(TAG, "فشل تحميل تقرير الدخل والمصروفات", e)
                 _state.value = _state.value.copy(
                     isLoading = false,
                     error = REPORT_LOAD_ERROR,
@@ -328,7 +347,7 @@ class IncomeExpenseReportViewModel @Inject constructor(
             "yearly" -> current.entries.groupBy { entry -> entry.dateKey.take(4) }
             else -> current.entries.groupBy { entry -> entry.dateKey.take(10) }
         }.map { (key, list) ->
-            val label = groupLabel(key)
+            val label = groupLabel(key, current.groupBy)
             ReportGroup(
                 key = key,
                 label = label,
@@ -339,10 +358,17 @@ class IncomeExpenseReportViewModel @Inject constructor(
             )
         }.sortedByDescending { it.key }
 
-        _state.value = current.copy(groups = groups)
+        // لا تكتب تجميع لقطة قديمة فوق قيود/تجميع أحدث وصل أثناء الحساب.
+        _state.update { latest ->
+            if (latest.entries === current.entries && latest.groupBy == current.groupBy) {
+                latest.copy(groups = groups)
+            } else {
+                latest
+            }
+        }
     }
 
-    private fun groupLabel(key: String): String = when (_state.value.groupBy) {
+    private fun groupLabel(key: String, groupBy: String): String = when (groupBy) {
         "monthly" -> {
             val parts = key.split("-")
             "${arabicMonths[parts[1].toInt()]} ${parts[0]}"

@@ -8,22 +8,29 @@
 ```
 worker/
   src/
-    index.ts               ← Router + CORS + rate limit (D1) + Auth middleware
+    index.ts               ← Router + CORS + rate limit (D1) + Auth + /health + cron
     auth.ts                ← JWT HMAC-SHA256 + PBKDF2 (25k، versioned) + أدوار
+    access.ts              ← بوابات الأدوار المميزة وهويات أجهزة الاختبار
     sync.ts                ← pull / push / migrate / log / conflicts + SQL whitelist
-    database.ts            ← 22 كياناً + sync_clock أحادي + LWW/VC + PRAGMA whitelist
-    sync-lock.ts           ← SyncLockDO: أقفال 30s + WebSocket hub + cursors
-  schema.sql               ← مخطط D1 الكامل (30 جدولاً: 22 كياناً + 8 بنية تحتية)
-  migrations/
-    0002_inventory_blacklist.sql ← ترقيع الفجوة: inventory×2 + blacklist
-  test/                    ← vitest + @cloudflare/vitest-pool-workers (82 اختباراً)
-  wrangler.toml            ← إعدادات النشر (D1 + DO، بلا KV)
+    database.ts            ← كيانات المزامنة + sync_clock أحادي + LWW/VC + PRAGMA whitelist
+    sync-lock.ts           ← SyncLockDO: أقفال كيانات + cursors
+    realtime-hub.ts        ← RealtimeHubDO: WebSocket hub (Hibernation API)
+    ai.ts                  ← مساعد AI (Workers AI + REST fallback، مهلة وسقف prompt)
+    finance.ts / finance-data.ts / finance-routes.ts ← تقارير مالية بنافذة تاريخية
+    expense-kind.ts        ← تصنيف المصروفات
+    maintenance.ts         ← cron يومي: تنظيف idempotency_log (احتفاظ 30 يوماً)
+  schema.sql               ← مخطط D1 الأساسي (36 CREATE TABLE)
+  migrations/              ← 0002…0019 (آخرها 0019 ربط الجداول بالـUUID)
+  relay/                   ← جسر pages.dev (هوية العميل الحقيقية، RELAY_SECRET)
+  test/                    ← vitest + @cloudflare/vitest-pool-workers (31 ملفاً، 360+ اختباراً)
+  wrangler.toml            ← إعدادات النشر (D1 + DO×2 + AI + cron، بلا KV)
   vitest.config.ts
   tsconfig.json / tsconfig.test.json
 ```
 
-> ملاحظة: **لا يوجد R2 ولا storage.ts ولا مجلد flutter/ داخل هذا المستودع** —
-> عميل المزامنة هو `mobile/lib/services/cloudflare_*` في نفس المستودع.
+> ملاحظة: **لا يوجد R2 ولا storage.ts داخل هذا المستودع** — عميلا المزامنة
+> هما تطبيق Kotlin في `mobile/android/` (فرع `agent/android-cloudflare`)
+> وعميل Dart على فرعه الخاص، وكلاهما يكلّم هذا الـWorker.
 
 ## الإعداد
 
@@ -42,21 +49,70 @@ npm run db:migrate
 npm run db:migrate
 ```
 
-### 2. سر JWT
+### 2. الأسرار (Cloudflare Secrets — لا تُخزن في wrangler.toml أبداً)
 
 ```bash
-wrangler secret put JWT_SECRET
-# أدخل سلسلة عشوائية قوية — لا يُخزن في wrangler.toml أبداً
+wrangler secret put JWT_SECRET    # توقيع JWT؛ تدويره يُبطل كل التوكنات دفعة واحدة
+wrangler secret put AI_TOKEN      # Workers AI REST fallback في src/ai.ts
+wrangler secret put RELAY_SECRET  # جسر pages.dev — ⚠️ حيّ في الإنتاج وغير موجود
+                                  # في wrangler.toml: أي نشر يعيد بناء الربطات
+                                  # من الملف وحده سيفقده (انظر قائمة النشر أدناه)
 ```
 
 ### 3. النشر والتحقق
 
 ```bash
 npm install
-npx wrangler deploy --dry-run --outdir dist   # تحقق محلي
-npm run deploy                                 # نشر فعلي
-curl https://<worker>.workers.dev/health       # → {"status":"ok"}
+npm run typecheck && npm test                  # بوابة محلية إلزامية
+npx wrangler deploy --dry-run --outdir dist    # تحقق تجميع بلا نشر
+npm run deploy                                 # نشر فعلي (بأمر المالك فقط)
+curl https://api.adenmarina.dpdns.org/health   # النطاق الأساسي → {"status":"ok","d1":"ok",…}
+curl https://<worker>.workers.dev/health       # الاحتياطي — نفس الرد
 ```
+
+## قائمة نشر/تراجع Worker (إلزامية — لا تنشر من الذاكرة)
+
+النشر عبر API/الموصّل قد يستبدل الإعدادات القائمة بصمت؛ لذلك:
+
+- [ ] **keep_bindings**: أي نشر يجب أن يحفظ الربطات الـ14 القائمة كلها
+      (D1 `DB` + DO `SYNC_LOCK`/`REALTIME_HUB` + AI + 7 vars + الأسرار
+      الثلاثة `AI_TOKEN`/`JWT_SECRET`/`RELAY_SECRET`). لا تعيد بناء
+      الربطات من `wrangler.toml` وحده — `RELAY_SECRET` غير موجود فيه.
+- [ ] **cron** `17 3 * * *` (تنظيف idempotency_log) يبقى كما هو.
+- [ ] **ترحيلات DO** `v1` (SyncLockDO) و`v2` (RealtimeHubDO) تُحفظ؛
+      لا حذف ولا إعادة تسمية كلاسات.
+- [ ] **ترحيلات D1 قبل الـWorker** إن اعتمد الكود الجديد على مخطط جديد
+      (كما في 0019)؛ وافحص `PRAGMA table_info` على الحي قبل أي إعادة
+      تشغيل لترحيل يحوي `ADD COLUMN`.
+- [ ] **النطاقان**: `api.adenmarina.dpdns.org` أساسي (Custom Domain،
+      منطقة Active؛ النطاق الحر ينتهي 2027-09-28 والتجديد يفتح قبلها
+      بـ~120 يوماً) وworkers.dev احتياطي تلقائي في العميل. تحقق من
+      `/health` على الاثنين بعد النشر (200 + `d1:"ok"`).
+- [ ] **التراجع**: إعادة نشر النسخة السابقة من لوحة Cloudflare
+      (Workers → marina-hotel-api → Deployments → Rollback) بنفس
+      الربطات المحفوظة، ثم `/health` على النطاقين. ترحيلات D1
+      الإضافية لا تُراجع — الكود السابق يتجاهل الأعمدة الجديدة.
+- [ ] لا staging حالياً: النشر يذهب للإنتاج مباشرة، فبوابة
+      typecheck + الاختبارات الكاملة + dry-run هي خط الدفاع الوحيد.
+
+## التشغيل والمراقبة (runbook مختصر)
+
+- **`/health`** (بلا مصادقة): يفحص D1 فعلياً (`SELECT 1`، مهلة ثانيتين،
+  نتيجة مخزنة 10 ثوانٍ لكل عزل). سليم → 200 `status:"ok", d1:"ok"`؛
+  D1 مقطوعة → 503 `status:"degraded", d1:"unreachable"` بلا تفاصيل خام.
+  503 ليست من حالات تدوير النطاق في العميل فلا churn عند عطل مشترك.
+- **`/api/health/d1`** (بمصادقة): نفس الفحص + `latency_ms` وقدرة
+  `expense_kind` — يستدعيه التطبيق عند الفتح.
+- **السجلات**: طلبات JSON منظمة (`method/path/status/duration_ms`)،
+  وأحداث cron منظمة بحقل `event` (`maintenance_cleanup_ok` /
+  `maintenance_cleanup_failed`) قابلة للعدّ والبحث في Workers Logs.
+  فشل cron لا يعطل الخدمة؛ التشغيل التالي (24 ساعة) يكمل الحذف.
+- **لا تنبيهات خارجية بعد**: لا يوجد رصد آلي يوقظ أحداً عند 503 أو فشل
+  cron — الاكتشاف حالياً يدوي عبر `/health` والسجلات. إعداد تنبيه
+  (Cloudflare Notifications أو مراقب خارجي على `/health`) قرار مالك.
+- **عند تدهور `/health`**: جرّب النطاقين؛ إن تدهور الاثنان فالعطل في
+  D1/الـWorker لا في النطاق. راجع Workers Logs عن `[HEALTH]` و
+  `[UNHANDLED]`، ثم تراجع عن آخر نشر إن تزامن معه (أعلاه).
 
 ### 4. أول مستخدم (bootstrap)
 
@@ -72,7 +128,7 @@ curl -X POST https://<worker>.workers.dev/api/auth/register \
 
 ```bash
 npm install
-npm test          # 82 اختباراً عبر vitest-pool-workers + miniflare D1/DO محلي
+npm test          # 360+ اختباراً عبر vitest-pool-workers + miniflare D1/DO محلي
 npm run typecheck # tsc للـ src وللـ tests
 ```
 
@@ -80,10 +136,14 @@ npm run typecheck # tsc للـ src وللـ tests
 
 | Method | Path | Auth | الوصف |
 |--------|------|------|-------|
-| GET | `/health`, `/` | — | فحص حيوية |
+| GET | `/health`, `/` | — | فحص حيوية شامل D1 (200 ok / 503 degraded) |
+| GET | `/api/health/d1` | ✅ | فحص D1 + latency + قدرة expense_kind |
 | GET | `/api/ping` | — | قياس سرعة الشبكة (~1KB) |
 | POST | `/api/auth/register` | — (أول مستخدم فقط) ثم admin | bootstrap + إنشاء مستخدمين |
-| POST | `/api/auth/login` | — | دخول → JWT (24h) |
+| POST | `/api/auth/login` | — | دخول → JWT (بلا انتهاء تلقائي: `JWT_EXPIRY_HOURS=0`) |
+| POST | `/api/ai/query` | ✅ | مساعد AI (مهلة وسقف حجم prompt) |
+| GET/POST | `/api/finance/*` | ✅ | تقارير مالية بنافذة تاريخية |
+| POST | `/api/admin/sync/rotate-epoch` | admin | تدوير جيل المزامنة (أدناه) |
 | GET | `/api/sync/pull?cursor=0&limit=200&exclude_device=X` | ✅ | سحب دلتا + مرشح echo |
 | POST | `/api/sync/push` (gzip اختياري) | ✅ | دفع outbox ≤100 عملية |
 | POST | `/api/sync/migrate` (gzip) | ✅ | ترحيل SQL دفعي — INSERT whitelist ذرّية |
