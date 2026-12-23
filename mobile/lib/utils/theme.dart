@@ -383,7 +383,9 @@ ThemeData buildDarkTheme() {
       onSecondary: Color(0xFF0A0E2F),
       // نص ليلي أبيض ناصع بأمر المالك، صراحةً لا اعتمادًا على الافتراضي.
       onSurface: Colors.white, // ignore: avoid_redundant_argument_values
-      surfaceContainerHighest: Color(0xFF20233C), // = Kotlin dark surfaceVariant
+      surfaceContainerHighest: Color(
+        0xFF20233C,
+      ), // = Kotlin dark surfaceVariant
       // Near-pure white secondary text at night (owner: bright white).
       onSurfaceVariant: Color(0xFFF5F5FA),
       outline: Color(0xFF8A8AA8), // = Kotlin dark outline

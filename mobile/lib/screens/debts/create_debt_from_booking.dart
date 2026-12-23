@@ -479,16 +479,16 @@ class _CreateDebtFromBookingScreenState
   Future<double> _uncoveredCap(Booking booking) async {
     final db = ref.read(databaseProvider);
     final bookingUuid = booking.localUuid.trim();
-    final debts = await (db.select(db.debts)
-          ..where(
-            (t) =>
-                t.deletedAt.isNull() &
-                (bookingUuid.isEmpty
-                    ? t.bookingLocalId.equals(booking.id)
-                    : t.bookingLocalId.equals(booking.id) |
-                          t.bookingUuidCache.equals(bookingUuid)),
-          ))
-        .get();
+    final debts =
+        await (db.select(db.debts)..where(
+              (t) =>
+                  t.deletedAt.isNull() &
+                  (bookingUuid.isEmpty
+                      ? t.bookingLocalId.equals(booking.id)
+                      : t.bookingLocalId.equals(booking.id) |
+                            t.bookingUuidCache.equals(bookingUuid)),
+            ))
+            .get();
     final covered = debts
         .where((d) => d.isSettled != 1 && d.remainingAmount > 0)
         .fold<double>(
@@ -645,7 +645,7 @@ class _DebtData {
   /// سقف الدين الجديد: متبقي الحجز بعد تغطية ديونه القائمة.
   final double cap;
 
-  double get remaining => CurrencyFormatter.truncateAmount(total - paid)
-      .clamp(0, cap < 0 ? 0 : cap)
-      .toDouble();
+  double get remaining => CurrencyFormatter.truncateAmount(
+    total - paid,
+  ).clamp(0, cap < 0 ? 0 : cap).toDouble();
 }
