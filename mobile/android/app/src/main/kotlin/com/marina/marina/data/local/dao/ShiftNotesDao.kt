@@ -19,7 +19,8 @@ interface ShiftNotesDao {
     @Query("SELECT * FROM shift_notes WHERE deleted_at IS NULL AND created_by = 'user' ORDER BY created_at DESC")
     fun getAll(): Flow<List<ShiftNoteEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(note: ShiftNoteEntity): Long
 
     @Update

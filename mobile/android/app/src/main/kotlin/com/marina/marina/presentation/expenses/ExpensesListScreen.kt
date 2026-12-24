@@ -25,6 +25,7 @@ import com.marina.marina.domain.model.Employee
 import com.marina.marina.domain.model.Expense
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.presentation.common.CollectUiEvents
 import com.marina.marina.presentation.reports.ReportDateRange
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
@@ -63,12 +64,12 @@ fun ExpensesListScreen(
     // through the raw lookup and shown with a (مؤرشف) marker.
     var archivedEmployee by remember { mutableStateOf<Employee?>(null) }
 
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeMessage()
-        }
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showSnackbar(event.text)
     }
 
     LaunchedEffect(editingExpense?.id, state.availableEmployees) {
@@ -169,8 +170,8 @@ fun ExpensesListScreen(
 
                 when {
                     state.isLoading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    state.error != null -> Text(
-                        state.error!!,
+                    state.loadError != null -> Text(
+                        state.loadError!!,
                         style = AppTypography.bodyMedium,
                         color = AppColors.DangerColor,
                         modifier = Modifier.padding(16.dp)

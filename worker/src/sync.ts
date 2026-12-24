@@ -15,6 +15,11 @@ import {
   isPrivilegedRole,
   isTestDeviceIdentity,
 } from './access';
+import {
+  evaluateActorAccess,
+  validateActorShape,
+  type ActorAccountRow,
+} from './actor-access';
 
 /**
  * Best-effort realtime change notifier (plan phase 3): after a successful
@@ -167,6 +172,10 @@ function validatePushOperation(op: PushOperation): string | null {
   if (op.deviceId != null && (typeof op.deviceId !== 'string' || op.deviceId.length > PUSH_FIELD_LIMITS.deviceId)) {
     return `deviceId must be a string of at most ${PUSH_FIELD_LIMITS.deviceId} chars`;
   }
+  // actor اختياري (غيابه/null = سلوك حالي) لكن شكله الفاسد رفض
+  // صريح — تجاهله صامتاً كان سيعطّل فحص الصلاحية دون أن يعلم أحد.
+  const actorError = validateActorShape(op.actor);
+  if (actorError) return actorError;
   // ✅ الدمج الثلاثي: base اختيارية (غيابها أو null = LWW الحالي
   // لعملاء Dart/القدامى وعمليات الإنشاء/الحذف)؛ إن حضرت بقيمة
   // وجب أن تكون كائناً عادياً بحجم معقول — لقطة صف واحد لا
@@ -283,7 +292,8 @@ function stripSqlStrings(stmt: string): string {
  * (`INSERT INTO rooms WITH d AS (DELETE FROM users) SELECT …`),
  * subquery exfiltration (`VALUES ((SELECT password_hash FROM users))`),
  * ON CONFLICT DO UPDATE, etc. The migration client only ever sends
- * `INSERT [OR REPLACE] INTO t (cols) VALUES (literals…)` — literals only.
+ * `INSERT [OR IGNORE] INTO t (cols) VALUES (literals…)` — literals only
+ * (OR REPLACE is rejected below).
  * Word-boundary matching keeps identifiers like `updated_at`/`deleted_at`
  * safe (underscore is a word character, so no boundary after UPDATE/DELETE).
  */
@@ -296,6 +306,8 @@ export function isAllowedMigrateStatement(stmt: string, validTargets: Set<string
   if (!match || !target || !validTargets.has(target)) return false;
   // ✅ (2026-12-19) INSERT OR REPLACE مرفوض: كان يستبدل الصف كاملاً
   // متجاوزاً حراس الحداثة/النسخة ويحيي قبوراً خلف مؤشرات الأجهزة.
+  // وREPLACE في SQLite حذفٌ ثم إعادة إدراج: لو أُضيفت مفاتيح أجنبية
+  // ON DELETE CASCADE يوماً لمسح تحديثُ حجزٍ لياليه ودفعاته في D1.
   // الترحيل الآمن INSERT OR IGNORE (لا يمس قائماً/قبراً) أو إدراج
   // عادي يفشل صراحة عند التصادم.
   if (/^INSERT\s+OR\s+REPLACE\b/i.test(stmt)) return false;
@@ -613,7 +625,11 @@ export async function handlePush(
          * وبقيت نسخة الخادم — server_record يحملها ليتبنّاها. */
         | 'superseded'
         /** ✅ إحياء قبر بوارد أحدث (بند 5) — كتابة فعلية. */
-        | 'revived';
+        | 'revived'
+        /** ✅ actor حاضر وحسابه الحالي في D1 غائب/محذوف/معطّل أو
+         * بلا صلاحية العملية الحساسة — رفض دائم بلا كتابة،
+         * وإعادة المحاولة لن تمنح الصلاحية (actor-access.ts). */
+        | 'permission_revoked';
       /** ✅ بند 2: الصف الفائز كاملاً عند عدم تطبيق الوارد كما هو
        * (superseded/merged/duplicate/deleted/lost_race) — العميل
        * يتبنّاه فوراً فلا يبقى تباعد بلا مسار إغلاق. */
@@ -707,6 +723,45 @@ export async function handlePush(
             error: 'Test/emulator devices cannot register',
           });
           continue;
+        }
+
+        // ─── فحص actor: صلاحية منشئ العملية بحالته الحالية في D1 ──
+        // أجهزة المزامنة تدفع بحساب خدمة مدير فلا ترى بوابة الدور
+        // المستخدم البشري؛ عملية حساسة أُنشئت أوفلاين ثم سُحبت
+        // صلاحية صاحبها (أو عُطّل/حُذف حسابه) قبل إعادة الاتصال
+        // كانت تُقبل. غياب actor = السلوك الحالي تماماً (عملاء
+        // قدامى/admin مدمج بلا صف). الرفض بلا كتابة وبلا مطالبة
+        // idempotency — إعادة منح الصلاحية تجعل إعادة المحاولة
+        // بالمفتاح نفسه تنجح. وإعادة تشغيل عملية سبق التزامها
+        // بالمفتاح نفسه لا تُفحص أصلاً: نتيجتها المحفوظة تعود كما
+        // هي ولو سُحبت الصلاحية بعد الالتزام (فحص idempotency_log
+        // أولاً، وإعادة فحصه عند الرفض لسد سباق التزام متزامن).
+        if (op.actor != null) {
+          const priorClaim = await db.checkIdempotency(op.idempotencyKey);
+          if (!priorClaim.exists) {
+            const accountRow = await db.raw
+              .prepare(
+                'SELECT user_type, permissions, active, deleted_at ' +
+                  'FROM app_users WHERE local_uuid = ?'
+              )
+              .bind(op.actor.appUserUuid)
+              .first<ActorAccountRow>();
+            const verdict = evaluateActorAccess(accountRow ?? null, op);
+            if (!verdict.ok) {
+              const racedClaim = await db.checkIdempotency(op.idempotencyKey);
+              if (!racedClaim.exists) {
+                results.push({
+                  idempotencyKey: op.idempotencyKey,
+                  success: false,
+                  status: 'permission_revoked',
+                  error: verdict.error,
+                });
+                continue;
+              }
+              // التزمت العملية بالمفتاح نفسه أثناء الفحص — تسقط
+              // إلى التنفيذ الذري فيعيد نتيجتها المحفوظة (replay).
+            }
+          }
         }
 
         // ─── حارس يتيم الموظفين (قراءة فقط — قبل الخطة الذرية) ──
@@ -1063,8 +1118,8 @@ export async function handleMigrate(
     // Per-statement run() previously allowed partial imports (half a
     // multi-row INSERT committed) with no way for the client to know
     // which rows landed. On chunk failure we stop immediately — every
-    // statement is INSERT [OR IGNORE/REPLACE] (idempotent), so the
-    // client can safely retry the whole batch.
+    // statement is INSERT [OR IGNORE] (idempotent; OR REPLACE is
+    // rejected above), so the client can safely retry the batch.
     const MIGRATE_CHUNK_SIZE = 50;
     const d1Db = db.raw;
     let rowsInserted = 0;
@@ -1114,7 +1169,8 @@ export async function handleMigrate(
     }
 
     // ✅ (ملحق المراجعة 2026-09-17): تمريرة تطهير بعد الترحيل —
-    // INSERT OR REPLACE يحمل version العميل حرفياً (دليل حي: rooms
+    // الترحيل الخام يحمل version العميل حرفياً (تاريخياً عبر
+    // INSERT OR REPLACE المرفوض الآن؛ دليل حي: rooms
     // 1e12+n، وإعادة حقن 9999 في payments بتاريخ 2026-09-17 01:27 UTC
     // بلا أثر في sync_log). القيم فوق MAX_SANE_VERSION تُعاد إلى 1
     // بعد كل دفعة كي لا يُعاد تلويث الصفوف المصحَّحة يدوياً. الفشل هنا

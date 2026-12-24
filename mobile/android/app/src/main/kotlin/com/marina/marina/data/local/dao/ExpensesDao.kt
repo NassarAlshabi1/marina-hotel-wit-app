@@ -22,7 +22,8 @@ interface ExpensesDao {
     @Query("SELECT * FROM expenses WHERE expense_type LIKE :search AND deleted_at IS NULL ORDER BY date DESC")
     fun search(search: String): Flow<List<ExpenseEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(expense: ExpenseEntity): Long
 
     @Update

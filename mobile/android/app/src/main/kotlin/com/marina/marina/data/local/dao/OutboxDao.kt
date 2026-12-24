@@ -22,7 +22,8 @@ interface OutboxDao {
     @Query("SELECT * FROM outbox WHERE id = :id")
     suspend fun getById(id: Long): OutboxEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(outbox: OutboxEntity): Long
 
     @Update
@@ -156,7 +157,10 @@ interface OutboxDao {
      * getPendingPrimary لا يعيد إلا pending. تُستدعى عند إقلاع التطبيق
      * (AutoSyncEngine) لتُعاد كل المحجوزات إلى pending.
      */
-    @Query("UPDATE outbox SET processing_status = 'pending' WHERE processing_status = 'processing'")
+    @Query(
+        "UPDATE outbox SET processing_status = 'pending', processing_started_at = NULL, " +
+            "processing_worker = NULL WHERE processing_status = 'processing'"
+    )
     suspend fun recoverStaleProcessing(): Int
 
     /**
@@ -214,6 +218,18 @@ interface OutboxDao {
             "primary_last_error = NULL WHERE id = :id AND primary_processing_status = 'failed'"
     )
     suspend fun retryDeadLetter(id: Long): Int
+
+    /**
+     * تحديث حمولة صف مدفون وحده قبل إعادة محاولته اليدوية — لتجديد
+     * actor المحفوظ بجلسة من يعيد المحاولة بعد إعادة منح الصلاحية/
+     * الدخول (النسخة القديمة تُرفض permission_revoked مجدداً).
+     * محروس بحالة الدفن فلا يمس صفاً معلّقاً/قيد دفع.
+     */
+    @Query(
+        "UPDATE outbox SET payload = :payload WHERE id = :id " +
+            "AND primary_processing_status = 'failed'"
+    )
+    suspend fun updateDeadLetterPayload(id: Long, payload: String): Int
 
     /**
      * تجاهل صف dead-letter نهائياً بقرار مستخدم صريح — محروس بحالة

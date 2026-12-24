@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.presentation.common.CollectUiEvents
 import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
@@ -55,14 +56,17 @@ fun BookingCheckoutScreen(
     var showCompleteConfirm by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeMessage()
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        when (event) {
+            is BookingCheckoutEvent.Message ->
+                snackbarHostState.showSnackbar(event.text)
+            BookingCheckoutEvent.CheckedOut -> onCheckedOut()
         }
     }
-    LaunchedEffect(state.checkedOut) { if (state.checkedOut) onCheckedOut() }
 
     MarinaTheme {
         Scaffold(

@@ -13,15 +13,16 @@ import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.PushFailureException
 import com.marina.marina.data.remote.PushWireContract
 import com.marina.marina.data.remote.SyncPreferences
+import com.marina.marina.data.remote.WorkerPushActor
 import com.marina.marina.data.remote.WorkerPushResult
 import com.marina.marina.data.sync.ReconciliationAction
 import com.marina.marina.data.sync.SyncConflictGate
 import com.marina.marina.data.sync.SyncReconciliation
 import com.marina.marina.data.sync.runCatchingCancellable
+import com.marina.marina.domain.session.UserSessionManager
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -41,6 +42,14 @@ import kotlinx.coroutines.withContext
  *    بلا إعادة دفع أبدية؛ duplicate = تكرار حميد (نفس الهوية الطبيعية
  *    خادمياً) يُسلَّم ويُسجَّل تعارضاً مرئياً لا يُعاد (فجوة #9)؛ فشل
  *    الشبكة (P0-G) يعيد الصف pending للمحاولة القادمة.
+ *  • actor: كل عملية تحمل منشئها من جلسة app_users وقت الإدراج
+ *    (مفتاح محجوز في الحمولة — بلا تغيير مخطط) فيرفضها الخادم
+ *    permission_revoked بعد سحب الصلاحية/التعطيل؛ ذلك رفض دائم
+ *    مرئي (dead-letter + تعارض) بلا حرق محاولات، قابل لإعادة
+ *    محاولة يدوية بعد إعادة المنح/الدخول. admin المدمج بلا
+ *    cloudUserId بلا actor (توافق)، وغياب جلسة بشرية (WorkManager
+ *    بعد قطع الجلسة) لا يخترع هوية: يُرسل المنشئ المحفوظ كما هو،
+ *    والصف الإرثي بلا منشئ يُرسل بلا actor.
  */
 @Singleton
 class OutboxRepository @Inject constructor(
@@ -48,7 +57,11 @@ class OutboxRepository @Inject constructor(
     private val syncService: CloudflareSyncService,
     private val preferences: SyncPreferences,
     private val syncIngestorRegistry: SyncIngestorRegistry,
-    private val syncConflictsDao: SyncConflictsDao
+    private val syncConflictsDao: SyncConflictsDao,
+    // جلسة app_users الحالية لنسبة العملية لمنشئها وقت الإدراج.
+    // الافتراضي جلسة فارغة: البناء اليدوي في الاختبارات بلا جلسة
+    // (لا actor مخترعاً)، وHilt يحقن المفردة الحية في التطبيق.
+    private val sessionManager: UserSessionManager = UserSessionManager()
 ) {
     companion object {
         private const val WORKER_NAME = "outbox-processor"
@@ -105,9 +118,30 @@ class OutboxRepository @Inject constructor(
             return out
         }
 
-        /** رفض دائم (dead-letter): conflict/validation_error حصراً (#9). */
+        /**
+         * رفض دائم (dead-letter): conflict/validation_error (#9)
+         * وpermission_revoked — سحب الصلاحية لا يزول بإعادة الإرسال
+         * التلقائي، فلا إعادة أبدية ولا حرق محاولات؛ الصف يبقى
+         * مرئياً قابلاً لإعادة محاولة يدوية بعد إعادة المنح/الدخول.
+         */
         internal fun isPermanentStatus(status: String?): Boolean =
-            status == "validation_error" || status == "conflict"
+            status == "validation_error" || status == "conflict" ||
+                status == PERMISSION_REVOKED_STATUS
+
+        internal const val PERMISSION_REVOKED_STATUS = "permission_revoked"
+
+        /** رسالة عربية صريحة للمستخدم/السجل عند سحب الصلاحية. */
+        internal const val PERMISSION_REVOKED_MESSAGE =
+            "سُحبت صلاحية منفّذ هذه العملية أو عُطّل حسابه — لم تُرفع إلى الخادم، " +
+                "وبقيت محفوظة للمراجعة وإعادة المحاولة يدوياً بعد إعادة المنح أو تسجيل الدخول"
+
+        internal fun isPermissionRevokedStatus(status: String?): Boolean =
+            status == PERMISSION_REVOKED_STATUS
+
+        /** نص خطأ الصف/التعارض: الحالة أولاً للتشخيص ثم الرسالة العربية. */
+        internal fun permissionRevokedErrorText(result: WorkerPushResult): String =
+            "$PERMISSION_REVOKED_STATUS: $PERMISSION_REVOKED_MESSAGE" +
+                (result.error?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
 
         /**
          * خطأ عقد قابل للإصلاح بنشر/تحديث لا ببيانات الصف: base:null
@@ -143,9 +177,10 @@ class OutboxRepository @Inject constructor(
          * فشل عملية عابر خادمياً (بند 8): internal_error أو حالة
          * غير معروفة/غائبة — عطل خادم/عقد قد يزول بنشر أو زمن، فلا
          * يستهلك سقف الدفن ولا يُدفن مهما تكرر. الرفض الدائم وحده
-         * validation_error/conflict (وduplicate يُسلَّم) — انظر
-         * [isPermanentStatus]. المجهول يُعامل عابراً حمايةً للبيانات:
-         * تصعيد backoff وسقف WorkManager يمنعان الحلقة الساخنة.
+         * validation_error/conflict/permission_revoked (وduplicate
+         * يُسلَّم) — انظر [isPermanentStatus]. المجهول يُعامل عابراً
+         * حمايةً للبيانات: تصعيد backoff وسقف WorkManager يمنعان
+         * الحلقة الساخنة.
          */
         internal fun isTransientOpStatus(status: String?): Boolean =
             !isPermanentStatus(status) && !isDuplicateStatus(status)
@@ -169,7 +204,13 @@ class OutboxRepository @Inject constructor(
         val supersededCount: Int = 0,
         val transientFailure: Boolean = false,
         /** سبب الاتصال الدقيق عند فشل عابر (DNS/مهلة/TLS/HTTP). */
-        val failureReason: String? = null
+        val failureReason: String? = null,
+        /**
+         * عمليات رُفضت permission_revoked في هذه الدورة — إشارة
+         * SyncManager لطلب سحب دلتا فوراً حتى يصل app_users
+         * المحدّث فيعمل حارس الجلسة دون انتظار بث/دورة قادمة.
+         */
+        val permissionRevokedCount: Int = 0
     ) {
         val deliveredCount: Int get() = appliedCount + supersededCount
     }
@@ -208,6 +249,17 @@ class OutboxRepository @Inject constructor(
         adoptedAffectedBookingUuids += uuids
     }
 
+    /**
+     * actor الجلسة البشرية الحالية: حساب app_users وحده
+     * (cloudUserId + credentialsVersion)؛ admin المدمج بلا
+     * cloudUserId وغياب الجلسة (WorkManager بعد القطع/قبل
+     * الاستعادة) = null بلا أي هوية مخترعة.
+     */
+    private fun currentSessionActor(): WorkerPushActor? =
+        sessionManager.currentUser.value?.let { user ->
+            PushWireContract.actorOf(user.cloudUserId, user.credentialsVersion)
+        }
+
     fun getPending(): Flow<List<OutboxEntity>> = outboxDao.getPendingPrimary()
 
     fun pendingCount(): Flow<Int> = outboxDao.pendingCount()
@@ -235,6 +287,17 @@ class OutboxRepository @Inject constructor(
         wirePayload.remove("id")
         wirePayload.remove("server_id")
         wirePayload.remove("serverId")
+        // نسبة العملية لمنشئها وقت الإدراج: actor جلسة app_users
+        // الحالية يُحفظ بمفتاح محجوز ويستخرجه PushWireContract عند
+        // الإرسال. admin المدمج/غياب جلسة بشرية = بلا actor (لا
+        // اختراع هوية)، وأي actor وارد في الحمولة يُستبدل/يُحذف فلا
+        // يبقى منشئ سابق عالقاً بعد تجميع تعديل مستخدم آخر (#17:
+        // الدمج يُبقي الأحدث، فالعملية المجمّعة تُنسب لآخر معدِّل).
+        wirePayload.remove(PushWireContract.ACTOR_PAYLOAD_KEY)
+        currentSessionActor()?.let { actor ->
+            wirePayload[PushWireContract.ACTOR_PAYLOAD_KEY] =
+                PushWireContract.actorPayloadValue(actor)
+        }
         // ✅ الدمج الثلاثي: لقطة ما قبل التعديل تُحفظ داخل الحمولة
         // بمفتاح محجوز ويستخرجها PushWireContract عند الدفع إلى حقل
         // `base` في العملية (للتحديث فقط). بلا لقطة يبقى LWW الحالي.
@@ -477,8 +540,14 @@ class OutboxRepository @Inject constructor(
         }
 
         val deviceId = preferences.getDeviceId().orEmpty().ifEmpty { "unknown-origin" }
+        // actor احتياطي وقت الإرسال للصفوف بلا منشئ محفوظ فقط
+        // (إرثية/مستعادة) — حدّه: تُنسب للجلسة الحالية. المنشئ
+        // المحفوظ وقت الإدراج يغلب دائماً، وغياب جلسة بشرية
+        // (WorkManager بعد القطع) يبقي الإرثي بلا actor.
+        val fallbackActor = currentSessionActor()
         var applied = 0
         var superseded = 0
+        var permissionRevoked = 0
         var failureReason: String? = null
 
         try {
@@ -505,7 +574,7 @@ class OutboxRepository @Inject constructor(
             val operations = mutableListOf<com.marina.marina.data.remote.WorkerPushOperation>()
             for (row in batch) {
                 try {
-                    operations += PushWireContract.buildOperation(row, deviceId)
+                    operations += PushWireContract.buildOperation(row, deviceId, fallbackActor)
                     sendable += row
                 } catch (corrupt: com.marina.marina.data.sync.SyncJsonValues.PayloadCorruptException) {
                     val errorText = "payload_corrupt: ${corrupt.message}"
@@ -685,20 +754,45 @@ class OutboxRepository @Inject constructor(
                                 // key. Never fetch a generic pull page here: the row may
                                 // be outside that page, and retrying it can create an
                                 // unbounded rejection/reconciliation loop on small devices.
-                                val errorText = "${opResult.status}" +
-                                    (opResult.constraint?.let { " ($it)" } ?: "") +
-                                    ": ${opResult.error ?: "rejected"}"
-                                // ✅ P0.5 (PLAN_SYNC_FIELDS_CALCULATIONS.md §3-DoD):
-                                // تسوية الرفض الدائم (LOCAL_ADOPT/SERVER_ADOPT/MANUAL)
-                                // بحارس حدّي يمنع الحلقة: بعد 3 محاولات bump يصبح
-                                // القرار MANUAL نهائياً — وفشل جلب النسخة الخادمية
-                                // يعني MANUAL (السلوك السابق) كما هو.
-                                val reconciled = reconcilePermanentRejection(row, deviceId, errorText)
-                                if (!reconciled) {
-                                    recordConflict(row, opResult.status ?: "rejected", errorText)
+                                if (isPermissionRevokedStatus(opResult.status)) {
+                                    // سحب صلاحية المنفّذ: رفض دائم مرئي
+                                    // بلا تسوية تلقائية (LOCAL_ADOPT
+                                    // كان سيعيد الإرسال بهوية الجلسة
+                                    // الحالية وSERVER_ADOPT يطمس
+                                    // التعديل المحلي) وبلا حرق
+                                    // محاولات — العيب في الصلاحية لا
+                                    // في الصف. يبقى dead-letter +
+                                    // تعارضاً مرئياً، وإعادة المحاولة
+                                    // اليدوية بعد إعادة المنح/الدخول
+                                    // تجدّد actor (retryDeadLetter).
+                                    val errorText = permissionRevokedErrorText(opResult)
+                                    Log.w(
+                                        "OutboxRepository",
+                                        "$errorText (${row.entity}/${row.localUuid})"
+                                    )
+                                    recordConflict(
+                                        row, PERMISSION_REVOKED_STATUS, errorText
+                                    )
+                                    outboxDao.unrecordHttpAttempt(row.id)
+                                    outboxDao.markDeadLetterPrimary(row.id, errorText)
+                                    outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
+                                    permissionRevoked++
+                                } else {
+                                    val errorText = "${opResult.status}" +
+                                        (opResult.constraint?.let { " ($it)" } ?: "") +
+                                        ": ${opResult.error ?: "rejected"}"
+                                    // ✅ P0.5 (PLAN_SYNC_FIELDS_CALCULATIONS.md §3-DoD):
+                                    // تسوية الرفض الدائم (LOCAL_ADOPT/SERVER_ADOPT/MANUAL)
+                                    // بحارس حدّي يمنع الحلقة: بعد 3 محاولات bump يصبح
+                                    // القرار MANUAL نهائياً — وفشل جلب النسخة الخادمية
+                                    // يعني MANUAL (السلوك السابق) كما هو.
+                                    val reconciled = reconcilePermanentRejection(row, deviceId, errorText)
+                                    if (!reconciled) {
+                                        recordConflict(row, opResult.status ?: "rejected", errorText)
+                                    }
+                                    outboxDao.markDeadLetterPrimary(row.id, errorText)
+                                    outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
                                 }
-                                outboxDao.markDeadLetterPrimary(row.id, errorText)
-                                outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
                             }
                             else -> {
                                 // خطأ عابر خادمي (internal_error/حالة
@@ -739,19 +833,32 @@ class OutboxRepository @Inject constructor(
             )
         }
 
-        } catch (cancelled: CancellationException) {
-            // إلغاء الدورة (إيقاف نظام/خدمة) لا يترك صفوفاً محجوزة
-            // processing عالقة: تُعاد pending فوراً في سياق غير قابل
-            // للإلغاء، ثم يُعاد رمي الإلغاء كما هو.
+        } catch (failure: Throwable) {
+            // إلغاء الدورة (إيقاف نظام/خدمة) أو أي فشل غير متوقع
+            // يقطعها بعد الحجز (تسوية/تسجيل تعارض/خطأ برمجي) لا
+            // يترك صفوفاً محجوزة processing عالقة تستبعدها الدورة
+            // التالية: تُعاد pending فوراً في سياق غير قابل للإلغاء
+            // وحده (NonCancellable بلا تبديل dispatcher — التبديل
+            // يعيد رمي الإلغاء عند العودة فيُسقط ما بعد الكتابة)،
+            // ثم يُعاد رمي الفشل الأصلي كما هو. إعادة الرفع بنفس
+            // مفتاح idempotency آمنة ولو كان الطلب وصل الخادم.
+            // فشل الاسترداد نفسه يُسجَّل ولا يطمس الفشل الأصلي،
+            // واسترداد بداية الدورة التالية يلتقط ما بقي.
             withContext(NonCancellable) {
                 runCatching { recoverStaleProcessing() }
+                    .onFailure {
+                        Log.w("OutboxRepository", "تعذر استرداد processing بعد قطع الدورة", it)
+                    }
             }
-            throw cancelled
+            throw failure
         }
 
         // Fully delivered rows can finally leave the queue.
         outboxDao.cleanupDelivered()
-        return DrainOutcome(applied, superseded, lastDrainHadTransientFailure, failureReason)
+        return DrainOutcome(
+            applied, superseded, lastDrainHadTransientFailure, failureReason,
+            permissionRevokedCount = permissionRevoked
+        )
     }
 
     /**
@@ -794,8 +901,37 @@ class OutboxRepository @Inject constructor(
      */
     fun getDeadLetter(): Flow<List<OutboxEntity>> = outboxDao.getDeadLetterPrimary()
 
-    /** Retry a dead-letter row by resetting it to pending for re-push. */
-    suspend fun retryDeadLetter(id: Long): Int = outboxDao.retryDeadLetter(id)
+    /**
+     * Retry a dead-letter row by resetting it to pending for re-push.
+     *
+     * إعادة المحاولة قرار يدوي صريح ممن يجلس الآن: actor المحفوظ
+     * يُجدَّد بجلسة المعيد (بعد إعادة منح الصلاحية/الدخول تغيّرت
+     * credentialsVersion فالنسخة القديمة تُرفض permission_revoked
+     * مجدداً)، وadmin المدمج يعيدها بلا actor. بلا جلسة بشرية
+     * يبقى المنشئ المحفوظ كما هو — لا اختراع ولا تجريد هوية.
+     * حمولة تالفة لا تُمس (دفنها الموثّق يبقى كما هو).
+     */
+    suspend fun retryDeadLetter(id: Long): Int {
+        val sessionUser = sessionManager.currentUser.value
+        if (sessionUser != null) {
+            val row = outboxDao.getById(id)
+            if (row != null) {
+                val payload = runCatching {
+                    com.marina.marina.data.sync.SyncJsonValues
+                        .parseObjectStrict(row.payload).toMutableMap()
+                }.getOrNull()
+                if (payload != null) {
+                    payload.remove(PushWireContract.ACTOR_PAYLOAD_KEY)
+                    currentSessionActor()?.let { actor ->
+                        payload[PushWireContract.ACTOR_PAYLOAD_KEY] =
+                            PushWireContract.actorPayloadValue(actor)
+                    }
+                    outboxDao.updateDeadLetterPayload(id, gson.toJson(payload))
+                }
+            }
+        }
+        return outboxDao.retryDeadLetter(id)
+    }
 
     /**
      * تجاهل صف dead-letter نهائياً (قرار مستخدم صريح من شاشة الصحة):
@@ -806,7 +942,7 @@ class OutboxRepository @Inject constructor(
      */
     suspend fun discardDeadLetter(id: Long): Int = outboxDao.discardDeadLetter(id)
 
-    /** الرفض الدائم (dead-letter): conflict/validation_error (#9). */
+    /** الرفض الدائم (dead-letter): conflict/validation_error/permission_revoked. */
     private fun isPermanentRejection(result: WorkerPushResult): Boolean =
         result.success != true && isPermanentStatus(result.status) &&
             !isRecoverableContractError(result)

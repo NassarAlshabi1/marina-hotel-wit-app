@@ -28,7 +28,8 @@ interface CashTransactionsDao {
     @Query("SELECT COALESCE(SUM(amount), 0) FROM cash_transactions WHERE transaction_type = :type AND deleted_at IS NULL")
     suspend fun sumByType(type: String): Double
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: CashTransactionEntity): Long
 
     @Update

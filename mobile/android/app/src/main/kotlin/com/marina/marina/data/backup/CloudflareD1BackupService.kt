@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
 import com.marina.marina.data.remote.CloudflareConfig
+import com.marina.marina.di.safePreferencesCorruptionHandler
+import com.marina.marina.di.safePreferencesData
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -37,7 +39,8 @@ import javax.inject.Singleton
  * (نفس مفتاح Flutter cf_d1_api_token).
  */
 private val Context.d1BackupDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "cf_d1_backup_settings"
+    name = "cf_d1_backup_settings",
+    corruptionHandler = safePreferencesCorruptionHandler("cf_d1_backup_settings")
 )
 
 /** نظير CloudflareD1Settings في Dart — مفاتيح cf_d1_* نفسها. */
@@ -70,7 +73,8 @@ class D1BackupSettingsStore @Inject constructor(
 
     /** القيم الحالية: من DataStore مع افتراضيات الحساب المعروفة. */
     suspend fun load(): D1Connection {
-        val prefs = context.d1BackupDataStore.data.first()
+        val prefs = context.d1BackupDataStore
+            .safePreferencesData("cf_d1_backup_settings").first()
         return D1Connection(
             accountId = prefs[ACCOUNT_ID] ?: KNOWN_ACCOUNT_ID,
             databaseId = prefs[DATABASE_ID] ?: KNOWN_DATABASE_ID,
@@ -80,7 +84,8 @@ class D1BackupSettingsStore @Inject constructor(
     }
 
     val deviceLabelFlow: Flow<String> =
-        context.d1BackupDataStore.data.map { it[DEVICE_LABEL] ?: "" }
+        context.d1BackupDataStore.safePreferencesData("cf_d1_backup_settings")
+            .map { it[DEVICE_LABEL] ?: "" }
 
     /** حفظ الإعدادات — التوكن يذهب للتخزين المشفّر (نظير FlutterSecureStorage). */
     suspend fun save(connection: D1Connection) {

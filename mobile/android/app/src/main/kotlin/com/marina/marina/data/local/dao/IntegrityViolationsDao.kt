@@ -18,7 +18,8 @@ interface IntegrityViolationsDao {
     @Query("SELECT * FROM integrity_violations WHERE id = :id")
     suspend fun getById(id: Long): IntegrityViolationEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: IntegrityViolationEntity): Long
 
     @Query("DELETE FROM integrity_violations WHERE id = :id")

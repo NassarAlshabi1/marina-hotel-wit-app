@@ -26,7 +26,13 @@ data class PushOutcome(
     /** سبب فشل صريح يصلح للعرض كما هو. */
     val failureMessage: String? = null,
     /** سبب الاتصال الدقيق (DNS/مهلة/TLS/HTTP) عند فشل عابر. */
-    val failureReason: String? = null
+    val failureReason: String? = null,
+    /**
+     * عمليات رفضها الخادم permission_revoked (سُحبت صلاحية
+     * منفّذها) وبقيت dead-letter مرئية — ليست مسلَّمة ولا فشلاً
+     * عابراً؛ SyncManager يسحب دلتا بعدها ليعمل حارس الجلسة فوراً.
+     */
+    val permissionRevokedCount: Int = 0
 ) {
     val deliveredCount: Int get() = appliedCount + supersededCount
 

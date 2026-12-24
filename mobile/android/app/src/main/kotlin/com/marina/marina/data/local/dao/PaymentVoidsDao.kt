@@ -25,7 +25,8 @@ interface PaymentVoidsDao {
     @Query("SELECT * FROM payment_voids WHERE booking_uuid = :bookingUuid AND deleted_at IS NULL ORDER BY id DESC")
     suspend fun getByBooking(bookingUuid: String): List<PaymentVoidEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: PaymentVoidEntity): Long
 
     @Update

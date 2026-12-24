@@ -13,6 +13,7 @@ import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
+import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
@@ -20,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** Dart _DebtData (create_debt_from_booking.dart l.554-567). */
@@ -35,6 +37,12 @@ data class DebtComputation(
     val remaining: Double
         get() = BookingFinancials.wholeAmount(total - paid)
             .coerceIn(0.0, cap.coerceAtLeast(0.0))
+}
+
+sealed interface CreateDebtEvent {
+    data class Error(val text: String) : CreateDebtEvent
+    data class SavedMessage(val amount: Double) : CreateDebtEvent
+    data object Saved : CreateDebtEvent
 }
 
 /**
@@ -57,7 +65,7 @@ data class CreateDebtUiState(
     val notes: String = "",
     /** للرجوع دون حفظ عند وجود تغييرات — Dart _hasUnsavedChanges l.519-523. */
     val saved: Boolean = false,
-    val error: String? = null
+    val events: UiEventQueue<CreateDebtEvent> = UiEventQueue()
 ) {
     val hasUnsavedChanges: Boolean
         get() = selectedBooking != null || computation != null ||
@@ -75,7 +83,15 @@ class CreateDebtFromBookingViewModel @Inject constructor(
     private val _state = MutableStateFlow(CreateDebtUiState())
     val state: StateFlow<CreateDebtUiState> = _state.asStateFlow()
 
+    /** إعادة التركيب/التدوير لا تعيد تحميل النموذج ولا تمسح أحداثه. */
+    private var loadedBookingId: Long? = null
+    private var loadingBookingId: Long? = null
+
     fun load(preselectedBookingId: Long) {
+        if (loadedBookingId == preselectedBookingId ||
+            loadingBookingId == preselectedBookingId
+        ) return
+        loadingBookingId = preselectedBookingId
         viewModelScope.launch {
             try {
                 // Dart l.101-169 — كل حجز ليس checked_out أو cancelled.
@@ -101,10 +117,20 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                     selectableBookings = selectable,
                     selectedBooking = selected,
                     fromDate = selected?.checkinDate?.take(10) ?: "",
-                    toDate = selected?.let { resolveCheckout(it) } ?: ""
+                    toDate = selected?.let { resolveCheckout(it) } ?: "",
+                    events = _state.value.events
                 )
+                loadedBookingId = preselectedBookingId
             } catch (e: Exception) {
-                _state.value = CreateDebtUiState(isLoading = false, error = e.message)
+                _state.value = CreateDebtUiState(
+                    isLoading = false,
+                    events = _state.value.events
+                )
+                e.message?.let { enqueueError(it) }
+            } finally {
+                if (loadingBookingId == preselectedBookingId) {
+                    loadingBookingId = null
+                }
             }
         }
     }
@@ -149,12 +175,12 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                 val from = HotelTimeEngine.parseDate(_state.value.fromDate)
                 val to = HotelTimeEngine.parseDate(_state.value.toDate)
                 if (from == null || to == null) {
-                    _state.value = _state.value.copy(isComputing = false, error = "فترة غير صالحة")
+                    enqueueError("فترة غير صالحة") { it.copy(isComputing = false) }
                     return@launch
                 }
                 val nights = TimeUnit.MILLISECONDS.toDays(to - from).toInt()
                 if (nights <= 0) {
-                    _state.value = _state.value.copy(isComputing = false, error = "فترة غير صالحة")
+                    enqueueError("فترة غير صالحة") { it.copy(isComputing = false) }
                     return@launch
                 }
                 // ريالات صحيحة: متوسط مقتطع وإجمالي مقتطع، وسقف بمتبقي
@@ -191,18 +217,27 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                     paid = paidWhole,
                     cap = cap
                 )
-                _state.value = _state.value.copy(
-                    isComputing = false,
-                    error = if (cap <= 0.0) {
-                        "متبقي هذا الحجز مغطى بدين قائم أو لا متبقي عليه"
+                _state.update { current ->
+                    val updated = current.copy(
+                        isComputing = false,
+                        computation = computation,
+                        amountText = CurrencyFormatter.formatAmount(computation.remaining)
+                    )
+                    if (cap <= 0.0) {
+                        updated.copy(
+                            events = current.events.enqueue(
+                                CreateDebtEvent.Error(
+                                    "متبقي هذا الحجز مغطى بدين قائم أو لا متبقي عليه"
+                                )
+                            )
+                        )
                     } else {
-                        null
-                    },
-                    computation = computation,
-                    amountText = CurrencyFormatter.formatAmount(computation.remaining)
-                )
+                        updated
+                    }
+                }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isComputing = false, error = e.message)
+                _state.update { it.copy(isComputing = false) }
+                e.message?.let { enqueueError(it) }
             }
         }
     }
@@ -213,9 +248,7 @@ class CreateDebtFromBookingViewModel @Inject constructor(
      */
     fun createDebt() {
         if (userSessionManager.currentUser.value?.canPerform("debts", "create") != true) {
-            _state.value = _state.value.copy(
-                error = "ليست لديك صلاحية إنشاء دين — راجع مدير النظام"
-            )
+            enqueueError("ليست لديك صلاحية إنشاء دين — راجع مدير النظام")
             return
         }
         val booking = _state.value.selectedBooking ?: return
@@ -224,12 +257,12 @@ class CreateDebtFromBookingViewModel @Inject constructor(
 
         val amount = CurrencyFormatter.parseAmount(_state.value.amountText)
         if (amount == null || amount <= 0 || !BookingFinancials.isWholeAmount(amount)) {
-            _state.value = _state.value.copy(error = "يرجى إدخال مبلغ صحيح بريالات كاملة")
+            enqueueError("يرجى إدخال مبلغ صحيح بريالات كاملة")
             return
         }
         if (amount > computation.remaining) {
-            _state.value = _state.value.copy(
-                error = "المبلغ يتجاوز متبقي الحجز غير المغطى بدين قائم " +
+            enqueueError(
+                "المبلغ يتجاوز متبقي الحجز غير المغطى بدين قائم " +
                     "(${CurrencyFormatter.formatAmount(computation.remaining)} ريال)"
             )
             return
@@ -249,10 +282,9 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                         .coerceAtLeast(0.0) - coveredNow
                     ).coerceAtLeast(0.0)
                 if (amount > capNow) {
-                    _state.value = _state.value.copy(
-                        isProcessing = false,
-                        error = "متبقي الحجز صار مغطى بدين قائم — أعد الحساب"
-                    )
+                    enqueueError("متبقي الحجز صار مغطى بدين قائم — أعد الحساب") {
+                        it.copy(isProcessing = false)
+                    }
                     return@launch
                 }
                 val today = HotelTimeEngine.currentHotelDayKey()
@@ -279,15 +311,50 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                     runCatching { syncRepository.pushOnly(silent = true) }
                         .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("CreateDebt", "فشل رفع الدين الجديد؛ يبقى في outbox", it) }
                 }
-                _state.value = _state.value.copy(isProcessing = false, saved = true)
+                _state.update {
+                    it.copy(
+                        isProcessing = false,
+                        saved = true,
+                        events = it.events.enqueueAll(
+                            listOf(
+                                CreateDebtEvent.SavedMessage(amount),
+                                CreateDebtEvent.Saved
+                            )
+                        )
+                    )
+                }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isProcessing = false, error = "حدث خطأ: ${e.message}")
+                enqueueError("حدث خطأ: ${e.message}") {
+                    it.copy(isProcessing = false)
+                }
             }
         }
     }
 
-    fun consumeError() {
-        _state.value = _state.value.copy(error = null)
+    private fun enqueueError(
+        text: String,
+        transform: (CreateDebtUiState) -> CreateDebtUiState = { it }
+    ) {
+        _state.update { current ->
+            transform(current).copy(
+                events = current.events.enqueue(CreateDebtEvent.Error(text))
+            )
+        }
+    }
+
+    /** استهلاك بالهوية عند بدء المعالجة؛ لا يمسح حدثًا أحدث. */
+    fun consumeEvent(id: Long): Boolean {
+        var consumed = false
+        _state.update { current ->
+            if (current.events.pending.any { it.id == id }) {
+                consumed = true
+                current.copy(events = current.events.consume(id))
+            } else {
+                consumed = false
+                current
+            }
+        }
+        return consumed
     }
 
     /** Dart _resolveCheckout (l.503-517): actual → planned → now. */

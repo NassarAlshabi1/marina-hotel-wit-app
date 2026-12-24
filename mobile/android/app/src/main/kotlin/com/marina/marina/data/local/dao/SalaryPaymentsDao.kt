@@ -25,7 +25,8 @@ interface SalaryPaymentsDao {
     @Query("SELECT * FROM salary_payments WHERE cycle_id = :cycleId AND deleted_at IS NULL ORDER BY id DESC")
     suspend fun getByCycle(cycleId: Long): List<SalaryPaymentEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: SalaryPaymentEntity): Long
 
     @Update

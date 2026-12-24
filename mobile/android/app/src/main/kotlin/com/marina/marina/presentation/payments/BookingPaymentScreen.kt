@@ -79,6 +79,7 @@ import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.presentation.common.CollectUiEvents
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaStatusChip
@@ -232,39 +233,51 @@ fun BookingPaymentScreen(
 
     LaunchedEffect(Unit) { viewModel.setAdmin(isAdmin) }
 
-    // سناك-بار النتائج — ألوان Dart (أخضر/أحمر/برتقالي) + إجراء اختياري.
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message ?: return@LaunchedEffect
-        snackbarTone = state.tone
-        val result = snackbarHostState.showSnackbar(
-            message = msg,
-            actionLabel = state.action,
-            duration = if (state.action != null) SnackbarDuration.Long else SnackbarDuration.Short
-        )
-        if (result == SnackbarResult.ActionPerformed && state.action == "عرض الديون") {
-            onOpenDebts()
-        }
-        viewModel.consumeMessage()
-    }
-
-    // Dart يرسل واتساب تلقائياً؛ لا خدمة واتساب في Kotlin — يُعرض كإجراء سناك-بار.
-    LaunchedEffect(state.whatsappMessage) {
-        state.whatsappMessage?.let { msg ->
-            val phone = state.booking?.let { BookingFinancials.cleanAndFormatPhone(it.guestPhone) }
-            if (phone.isNullOrBlank()) {
-                viewModel.consumeMessage()
-            } else {
+    // أحداث ما بعد الحفظ تسلسليًا وبالهوية: رسالة النتيجة، ثم واتساب،
+    // ثم التنقل. الاستهلاك عند بدء كل حدث يمنع التكرار عند التدوير،
+    // ولا يمسح حدثًا أحدث وصل أثناء عرض Snackbar.
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        when (event) {
+            is BookingPaymentEvent.Message -> {
+                snackbarTone = event.tone
+                val result = snackbarHostState.showSnackbar(
+                    message = event.text,
+                    actionLabel = event.action,
+                    duration = if (event.action != null) {
+                        SnackbarDuration.Long
+                    } else {
+                        SnackbarDuration.Short
+                    }
+                )
+                if (result == SnackbarResult.ActionPerformed &&
+                    event.action == "عرض الديون"
+                ) {
+                    onOpenDebts()
+                }
+            }
+            is BookingPaymentEvent.WhatsApp -> {
+                // Dart يرسل واتساب تلقائياً؛ لا خدمة واتساب في Kotlin —
+                // يُعرض كإجراء سناك-بار.
                 val send = snackbarHostState.showSnackbar(
                     message = "تم التسجيل — إرسال رسالة واتساب للنزيل؟",
                     actionLabel = "إرسال",
                     duration = SnackbarDuration.Short
                 ) == SnackbarResult.ActionPerformed
-                if (send) PdfExporter.openWhatsAppText(context, phone, msg)
-                viewModel.consumeMessage()
+                if (send) {
+                    PdfExporter.openWhatsAppText(
+                        context,
+                        event.phone,
+                        event.message
+                    )
+                }
             }
+            BookingPaymentEvent.Finished -> onBack()
         }
     }
-    LaunchedEffect(state.finished) { if (state.finished) onBack() }
 
     // Dart PopScope(canPop: !_isSaving) — منع الرجوع أثناء الحفظ.
     BackHandler(enabled = state.isSaving) { showSavingBlock = true }

@@ -21,6 +21,7 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelDayTicker
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SingleFlightGuard
+import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +29,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+sealed interface BookingCheckoutEvent {
+    data class Message(val text: String, val isError: Boolean = false) :
+        BookingCheckoutEvent
+    data object CheckedOut : BookingCheckoutEvent
+}
 
 /**
  * دفع الحجز — 1:1 port of `booking_checkout_screen.dart` (build l.188-260):
@@ -47,9 +55,9 @@ data class CheckoutUiState(
     val payments: List<Payment> = emptyList(),
     val roomPrice: Double = 0.0,
     val isProcessing: Boolean = false,
+    /** حالة إتمام دائمة تمنع تكرار العملية أثناء عرض رسالة النجاح. */
     val checkedOut: Boolean = false,
-    val message: String? = null,
-    val error: String? = null,
+    val events: UiEventQueue<BookingCheckoutEvent> = UiEventQueue(),
     /** آخر حدّ 14:01 بثّه HotelDayTicker — تغيّره يجبر إعادة العرض والحساب الحي. */
     val hotelDayBoundaryMillis: Long = 0L
 ) {
@@ -215,8 +223,7 @@ class BookingCheckoutViewModel @Inject constructor(
                 payments = payments,
                 nights = nights,
                 adjustments = adjustments,
-                roomPrice = price,
-                error = null
+                roomPrice = price
             )
         }.launchIn(viewModelScope)
 
@@ -257,19 +264,45 @@ class BookingCheckoutViewModel @Inject constructor(
         }
     }
 
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null, error = null)
+    private fun enqueueMessage(
+        text: String,
+        isError: Boolean = false,
+        transform: (CheckoutUiState) -> CheckoutUiState = { it }
+    ) {
+        _state.update { current ->
+            transform(current).copy(
+                events = current.events.enqueue(
+                    BookingCheckoutEvent.Message(text, isError)
+                )
+            )
+        }
+    }
+
+    /** استهلاك بالهوية عند بدء المعالجة؛ لا يمسح حدثًا أحدث. */
+    fun consumeEvent(id: Long): Boolean {
+        var consumed = false
+        _state.update { current ->
+            if (current.events.pending.any { it.id == id }) {
+                consumed = true
+                current.copy(events = current.events.consume(id))
+            } else {
+                consumed = false
+                current
+            }
+        }
+        return consumed
     }
 
     /** Dart `_addPayment` (l.442-654) — no serverBookingId, revenue type selectable. */
     fun addPayment(amount: Double, method: String, revenueType: String, notes: String?) {
+        if (_state.value.checkedOut) return
         val booking = _state.value.booking ?: return
         if (amount <= 0) {
-            _state.value = _state.value.copy(message = "يرجى إدخال مبلغ صحيح")
+            enqueueMessage("يرجى إدخال مبلغ صحيح")
             return
         }
         if (amount % 1.0 != 0.0) {
-            _state.value = _state.value.copy(message = "المبلغ يجب أن يكون بدون كسور")
+            enqueueMessage("المبلغ يجب أن يكون بدون كسور")
             return
         }
         if (!operationGuard.tryAcquire()) return
@@ -288,12 +321,13 @@ class BookingCheckoutViewModel @Inject constructor(
                 )
                 viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) }
                         .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("BookingCheckout", "فشلت المزامنة بعد كتابة مالية؛ تبقى في outbox", it) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
-                _state.value = _state.value.copy(
-                    isProcessing = false,
-                    message = "تم إضافة الدفعة بنجاح"
-                )
+                enqueueMessage("تم إضافة الدفعة بنجاح") {
+                    it.copy(isProcessing = false)
+                }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isProcessing = false, error = "حدث خطأ: ${e.message}")
+                enqueueMessage("حدث خطأ: ${e.message}", isError = true) {
+                    it.copy(isProcessing = false)
+                }
             } finally {
                 operationGuard.release()
             }
@@ -307,9 +341,11 @@ class BookingCheckoutViewModel @Inject constructor(
      * شاشة مدفوعات الحجز فلا التفاف من المدفوعات الرئيسية.
      */
     fun completeCheckout() {
+        if (_state.value.checkedOut) return
         if (userSessionManager.currentUser.value?.canCheckoutBookings != true) {
-            _state.value = _state.value.copy(
-                error = "ليست لديك صلاحية تسجيل المغادرة — راجع مدير النظام"
+            enqueueMessage(
+                "ليست لديك صلاحية تسجيل المغادرة — راجع مدير النظام",
+                isError = true
             )
             return
         }
@@ -355,18 +391,28 @@ class BookingCheckoutViewModel @Inject constructor(
                 }
                 viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) }
                         .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("BookingCheckout", "فشلت المزامنة بعد كتابة مالية؛ تبقى في outbox", it) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
-                _state.value = _state.value.copy(
-                    isProcessing = false,
-                    checkedOut = true,
-                    message = if (result.refundAmount > 0) {
-                        "تم إتمام الحجز ورد ${CurrencyFormatter.formatAmount(result.refundAmount)} " +
-                            "ريال نقداً للنزيل"
-                    } else {
-                        "تم إتمام الحجز بنجاح"
-                    }
-                )
+                val successMessage = if (result.refundAmount > 0) {
+                    "تم إتمام الحجز ورد ${CurrencyFormatter.formatAmount(result.refundAmount)} " +
+                        "ريال نقداً للنزيل"
+                } else {
+                    "تم إتمام الحجز بنجاح"
+                }
+                _state.update {
+                    it.copy(
+                        isProcessing = false,
+                        checkedOut = true,
+                        events = it.events.enqueueAll(
+                            listOf(
+                                BookingCheckoutEvent.Message(successMessage),
+                                BookingCheckoutEvent.CheckedOut
+                            )
+                        )
+                    )
+                }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(isProcessing = false, error = "حدث خطأ: ${e.message}")
+                enqueueMessage("حدث خطأ: ${e.message}", isError = true) {
+                    it.copy(isProcessing = false)
+                }
             } finally {
                 operationGuard.release()
             }

@@ -30,7 +30,8 @@ interface HotelDayLedgerDao {
     @Query("SELECT * FROM hotel_day_ledger WHERE hotel_day_key = :hotelDayKey LIMIT 1")
     suspend fun getByHotelDayKeyIncludingDeleted(hotelDayKey: String): HotelDayLedgerEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: HotelDayLedgerEntity): Long
 
     @Update

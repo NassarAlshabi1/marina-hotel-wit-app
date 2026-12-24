@@ -8,6 +8,7 @@ import com.marina.marina.data.local.entity.SyncQuarantineEntity
 
 @Dao
 interface SyncQuarantineDao {
+    // REPLACE مقصود ومحصور: put بالمفتاح المركّب (entity, recordKey) وحده — أحدث حجر يغلب، بلا قيد فريد آخر ولا أبناء.
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(row: SyncQuarantineEntity)
 

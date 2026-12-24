@@ -28,7 +28,8 @@ interface BlacklistEntriesDao {
     @Query("SELECT * FROM blacklist_entries WHERE deleted_at IS NULL AND active = 1 AND (name LIKE :pattern OR phone LIKE :pattern OR national_id LIKE :pattern OR nationality LIKE :pattern) ORDER BY id DESC")
     fun searchActive(pattern: String): Flow<List<BlacklistEntryEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: BlacklistEntryEntity): Long
 
     @Update

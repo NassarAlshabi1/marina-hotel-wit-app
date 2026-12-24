@@ -35,7 +35,8 @@ interface RoomsDao {
     @Query("SELECT * FROM rooms WHERE deleted_at IS NULL AND (room_number LIKE :search OR type LIKE :search OR status LIKE :search) ORDER BY room_number")
     fun search(search: String): Flow<List<RoomEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(room: RoomEntity): Long
 
     @Update

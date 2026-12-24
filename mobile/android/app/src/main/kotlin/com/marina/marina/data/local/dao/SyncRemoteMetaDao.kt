@@ -18,6 +18,7 @@ interface SyncRemoteMetaDao {
     @Query("SELECT * FROM sync_remote_meta WHERE collection = :collection AND doc_id = :docId LIMIT 1")
     suspend fun get(collection: String, docId: String): SyncRemoteMetaEntity?
 
+    // REPLACE مقصود ومحصور: upsert بالمفتاح المركّب (collection, doc_id) وحده، بلا قيد فريد آخر ولا أبناء.
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: SyncRemoteMetaEntity)
 

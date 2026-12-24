@@ -39,7 +39,52 @@ object PushWireContract {
      */
     const val UPLOAD_BOOKING_TOTALS_KEY = "__upload_booking_totals"
 
-    fun buildOperation(row: OutboxEntity, deviceId: String): WorkerPushOperation {
+    /**
+     * مفتاح محجوز داخل حمولة outbox يحمل منشئ العملية وقت الإدراج
+     * `{appUserUuid, credentialsVersion}` (نسبة لمنشئها لا لمن
+     * يرفعها لاحقاً — WorkManager بعد قطع الجلسة يرسل المنشئ
+     * المحفوظ كما هو). يُستخرج هنا إلى حقل `actor` في العملية
+     * ولا يسافر داخل `data` أبداً. غيابه = admin مدمج بلا
+     * cloudUserId أو صف إرثي/مستعاد بلا منشئ معروف.
+     */
+    const val ACTOR_PAYLOAD_KEY = "__actor"
+
+    /**
+     * actor من هوية جلسة: uuid فارغ/غائب (admin المدمج) = لا
+     * actor إطلاقاً — لا تُخترع هوية. النسخة تُرسل كما هي ولو 0
+     * (حساب إرثي) ليقارنها الخادم بالحية عنده.
+     */
+    fun actorOf(appUserUuid: String?, credentialsVersion: Int): WorkerPushActor? =
+        appUserUuid?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { WorkerPushActor(it, credentialsVersion) }
+
+    /** صيغة تخزين actor داخل حمولة outbox تحت [ACTOR_PAYLOAD_KEY]. */
+    fun actorPayloadValue(actor: WorkerPushActor): Map<String, Any> = mapOf(
+        "appUserUuid" to actor.appUserUuid,
+        "credentialsVersion" to actor.credentialsVersion
+    )
+
+    /** قراءة actor المحفوظ؛ شكل ناقص/تالف = غائب (لا اختراع). */
+    internal fun parseStoredActor(value: Any?): WorkerPushActor? {
+        val map = value as? Map<*, *> ?: return null
+        val uuid = (map["appUserUuid"] as? String)?.trim()
+            ?.takeIf { it.isNotEmpty() } ?: return null
+        val version = (map["credentialsVersion"] as? Number)?.toInt() ?: return null
+        return WorkerPushActor(uuid, version)
+    }
+
+    /**
+     * @param fallbackActor actor الجلسة الحالية وقت الإرسال —
+     * يُستعمل فقط لصف بلا منشئ محفوظ (إرثي/مستعاد/أُدرج قبل
+     * استعادة الجلسة)؛ حدّه المعلن: عملية من مستخدم سابق على
+     * الجهاز نفسه بلا actor محفوظ تُنسب للجلسة الحالية. الصف
+     * ذو المنشئ المحفوظ لا يُعاد نسبه أبداً.
+     */
+    fun buildOperation(
+        row: OutboxEntity,
+        deviceId: String,
+        fallbackActor: WorkerPushActor? = null
+    ): WorkerPushOperation {
         val entity = canonicalEntity(row.entity)
         val operation = mapOperation(row.op)
         // ✅ الدمج الثلاثي: لقطة base تُستخرج من الحمولة المخزنة ولا
@@ -49,6 +94,9 @@ object PushWireContract {
         val uploadBookingTotals = entity == "bookings" &&
             isTruthyMarker(rawPayload.remove(UPLOAD_BOOKING_TOTALS_KEY))
         val rawBase = rawPayload.remove(BASE_PAYLOAD_KEY) as? Map<*, *>
+        // منشئ العملية المحفوظ وقت الإدراج يغلب جلسة الإرسال دائماً.
+        val actor = parseStoredActor(rawPayload.remove(ACTOR_PAYLOAD_KEY))
+            ?: fallbackActor
         val base = if (operation == "update" && rawBase != null) {
             normalizeBase(entity, rawBase)
         } else {
@@ -128,7 +176,8 @@ object PushWireContract {
             vectorClock = vectorClock,
             updatedAt = clientTimestampSeconds(row.clientTs),
             deviceId = deviceId.ifBlank { "unknown-origin" },
-            base = base
+            base = base,
+            actor = actor
         )
     }
 
@@ -154,6 +203,7 @@ object PushWireContract {
         normalized.remove("server_id")
         normalized.remove(BASE_PAYLOAD_KEY)
         normalized.remove(UPLOAD_BOOKING_TOTALS_KEY)
+        normalized.remove(ACTOR_PAYLOAD_KEY)
         return normalized.takeIf { it.isNotEmpty() }
     }
 

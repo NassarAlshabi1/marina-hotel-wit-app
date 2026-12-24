@@ -29,7 +29,8 @@ interface SalaryWithdrawalsDao {
     @Query("SELECT COALESCE(SUM(amount), 0) FROM salary_withdrawals WHERE deleted_at IS NULL AND withdrawal_type = :type AND employee_id = :employeeId")
     suspend fun getTotalForEmployeeByType(employeeId: Long, type: String): Double
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(withdrawal: SalaryWithdrawalEntity): Long
 
     @Update

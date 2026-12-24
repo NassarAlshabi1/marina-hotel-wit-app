@@ -47,7 +47,6 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -64,6 +63,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.IconButton
 import com.marina.marina.domain.model.Booking
+import com.marina.marina.presentation.common.CollectUiEvents
 import com.marina.marina.presentation.common.can
 import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.domain.util.CurrencyFormatter
@@ -110,14 +110,16 @@ fun BookingsListScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     // سناك-بار الرسائل — ألوان Dart: أحمر للخطأ، برتقالي داكن للتحذير.
-    LaunchedEffect(state.snackbar) {
-        val snack = state.snackbar ?: return@LaunchedEffect
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { snack ->
         snackbarHostState.showSnackbar(
             message = snack.text,
             duration = if (snack.isError) SnackbarDuration.Long else SnackbarDuration.Short,
             withDismissAction = true
         )
-        viewModel.consumeSnackbar()
     }
 
     Scaffold(

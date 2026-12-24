@@ -83,6 +83,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.presentation.common.CollectUiEvents
 import com.marina.marina.presentation.common.can
 import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.domain.model.BlacklistEntry
@@ -159,21 +160,21 @@ fun BookingEditScreen(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(state.saved) {
-        if (state.saved) onSaved()
-    }
-
-    // ─── السناك-بار ─────────────────────────────────────────────────────
-    // تنبيه Blacklist لم يعد سناك-بار بعد الحفظ (فحص #1): حوار تأكيد
-    // قبل الحفظ أدناه، وزر متابعته إقرار موثّق.
-    LaunchedEffect(state.snackbar) {
-        val event = state.snackbar ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(
-            message = event.text,
-            duration = SnackbarDuration.Short,
-            withDismissAction = true
-        )
-        viewModel.consumeSnackbar()
+    // أحداث ما بعد الحفظ بالهوية: تُستهلك عند بدء المعالجة، فيظهر تحذير
+    // توثيق الإقرار قبل التنقل، ولا يتكرر أي منهما عند التدوير.
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        when (event) {
+            is BookingEditEvent.Snackbar -> snackbarHostState.showSnackbar(
+                message = event.snackbar.text,
+                duration = SnackbarDuration.Short,
+                withDismissAction = true
+            )
+            BookingEditEvent.Saved -> onSaved()
+        }
     }
 
     // ─── حقول النموذج ───────────────────────────────────────────────────

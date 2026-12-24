@@ -2804,4 +2804,194 @@ class SyncIngestorRegistryTest {
         assertEquals(1, registry.ingestPage(listOf(untagged)).applied)
         assertTrue(db.hotelDayLedgerDao().getByLocalUuid("ledger-untagged") != null)
     }
+
+    // ─── REPLACE لا يحذف أبناء ولا صفاً آخر (تدقيق REPLACE) ───
+
+    /**
+     * تحديث حجز وارد بسحب دلتا (الأبناء لم تتغير فلا تُعاد) يجب أن
+     * يحدّث الصف في مكانه: id المحلي ثابت، والليالي والمدفوعات
+     * المرتبطة رقمياً وصف outbox المعلّق تبقى كما هي. INSERT OR
+     * REPLACE كان يحذف صف الحجز ويعيد إدراجه، وأي تعارض قيد فريد
+     * كان يحذف صفاً آخر صامتاً.
+     */
+    @Test
+    fun pulledBookingUpdatePreservesNightsPaymentsAndPendingOutbox() = runBlocking {
+        val bookingUuid = "replace-guard-booking"
+        val bookingId = db.bookingsDao().insert(
+            BookingEntity(
+                roomNumber = "RG-101", guestName = "قبل التحديث",
+                guestPhone = "700", guestNationality = "يمني",
+                checkinDate = "2026-12-20T14:01:00", status = "نشط",
+                localUuid = bookingUuid,
+                createdAt = 1_000L, updatedAt = 1_000L,
+                lastModified = 1_000L, version = 1
+            )
+        )
+        val nightId = db.bookingNightsDao().insert(
+            BookingNightEntity(
+                bookingLocalId = bookingId, hotelDayKey = "2026-12-20",
+                nightStart = "2026-12-20 14:00", nightEnd = "2026-12-21 12:00",
+                nightlyRate = 10_000.0, bookingUuidCache = bookingUuid,
+                localUuid = "replace-guard-night",
+                createdAt = 1_000L, updatedAt = 1_000L, lastModified = 1_000L
+            )
+        )
+        val paymentId = db.paymentsDao().insert(
+            com.marina.marina.data.local.entity.PaymentEntity(
+                bookingLocalId = bookingId, amount = 10_000.0,
+                paymentDate = "2026-12-20", paymentMethod = "cash",
+                revenueType = "room", bookingUuidCache = bookingUuid,
+                localUuid = "replace-guard-payment",
+                createdAt = 1_000L, updatedAt = 1_000L, lastModified = 1_000L
+            )
+        )
+        val outboxId = db.outboxDao().insert(
+            com.marina.marina.data.local.entity.OutboxEntity(
+                entity = "bookings", op = "update", localUuid = bookingUuid,
+                payload = "{}", clientTs = 1_000L
+            )
+        )
+
+        val report = registry.ingestPage(listOf(
+            mapOf<String, Any>(
+                "_entity" to "bookings", "id" to 777,
+                "local_uuid" to bookingUuid,
+                "room_number" to "RG-101", "guest_name" to "بعد التحديث",
+                "guest_phone" to "700", "guest_nationality" to "يمني",
+                "checkin_date" to "2026-12-20T14:01:00", "status" to "نشط",
+                "created_at" to 1_000L, "updated_at" to 2_000L,
+                "last_modified" to 2_000L, "version" to 2
+            )
+        ))
+
+        assertEquals(1, report.applied)
+        val booking = requireNotNull(db.bookingsDao().getByLocalUuid(bookingUuid))
+        assertEquals("id المحلي لا يتغير بتحديث وارد", bookingId, booking.id)
+        assertEquals("بعد التحديث", booking.guestName)
+        val nights = db.bookingNightsDao().getByBooking(bookingId)
+        assertEquals(1, nights.size)
+        assertEquals(nightId, nights.single().id)
+        assertEquals(bookingId, nights.single().bookingLocalId)
+        val payments = db.paymentsDao().getByBookingOnce(bookingId)
+        assertEquals(1, payments.size)
+        assertEquals(paymentId, payments.single().id)
+        assertEquals(bookingId, payments.single().bookingLocalId)
+        assertTrue(
+            "صف outbox المعلّق لا يُحذف ولا يُستبدل بتحديث وارد",
+            db.outboxDao().getPendingPrimary().first().any { it.id == outboxId }
+        )
+    }
+
+    /**
+     * أب متزامن آخر (صنف مخزون) كان يُكتب بـREPLACE: تحديثه الوارد
+     * يبقي id المحلي وحركاته المرتبطة رقمياً (item_id) كما هي.
+     */
+    @Test
+    fun pulledInventoryItemUpdatePreservesTransactionsAndLocalId() = runBlocking {
+        val itemUuid = "replace-guard-item"
+        val itemId = db.inventoryDao().insertItem(
+            com.marina.marina.data.local.entity.InventoryItemEntity(
+                name = "منشفة", currentQuantity = 5.0,
+                localUuid = itemUuid,
+                createdAt = 1_000L, updatedAt = 1_000L,
+                lastModified = 1_000L, version = 1
+            )
+        )
+        val txId = db.inventoryDao().insertTransaction(
+            com.marina.marina.data.local.entity.InventoryTransactionEntity(
+                itemId = itemId, transactionType = "in", quantity = 5.0,
+                itemLocalUuid = itemUuid, transactionTime = 1_000L,
+                localUuid = "replace-guard-tx",
+                createdAt = 1_000L, updatedAt = 1_000L, lastModified = 1_000L
+            )
+        )
+
+        val report = registry.ingestPage(listOf(
+            mapOf<String, Any>(
+                "_entity" to "inventory_items", "id" to 888,
+                "local_uuid" to itemUuid, "name" to "منشفة كبيرة",
+                "current_quantity" to 7.0,
+                "created_at" to 1_000L, "updated_at" to 2_000L,
+                "last_modified" to 2_000L, "version" to 2
+            )
+        ))
+
+        assertEquals(1, report.applied)
+        val item = requireNotNull(db.inventoryDao().getItemByLocalUuid(itemUuid))
+        assertEquals(itemId, item.id)
+        assertEquals("منشفة كبيرة", item.name)
+        assertEquals(1, db.inventoryDao().getMovementCount(itemId))
+        val tx = requireNotNull(db.inventoryDao().getTransactionByLocalUuid("replace-guard-tx"))
+        assertEquals(txId, tx.id)
+        assertEquals(itemId, tx.itemId)
+    }
+
+    /**
+     * تعارض قيد فريد مع صف آخر يظهر صراحة (فشل + حجر) ولا يحذف
+     * الصف الآخر: تحديث عنصر قائمة مخصص لاسم يملكه عنصر آخر كان
+     * بـREPLACE يحذف صاحب الاسم صامتاً. وإدراج DAO مكرر الهوية
+     * يرمي بدل استبدال الأصل.
+     */
+    @Test
+    fun uniqueConstraintConflictSurfacesExplicitlyAndDeletesNothing() = runBlocking {
+        val dao = db.customListsDao()
+        val ownerId = dao.insert(
+            com.marina.marina.data.local.entity.CustomListItemEntity(
+                listKey = "rg-list", name = "مشغول",
+                localUuid = "replace-guard-owner",
+                createdAt = 1_000L, updatedAt = 1_000L, lastModified = 1_000L
+            )
+        )
+        val moverId = dao.insert(
+            com.marina.marina.data.local.entity.CustomListItemEntity(
+                listKey = "rg-list", name = "متحرك",
+                localUuid = "replace-guard-mover",
+                createdAt = 1_000L, updatedAt = 1_000L, lastModified = 1_000L
+            )
+        )
+
+        val report = registry.ingestPage(listOf(
+            mapOf<String, Any>(
+                "_entity" to "custom_list_items",
+                "local_uuid" to "replace-guard-mover",
+                "list_key" to "rg-list", "name" to "مشغول",
+                "created_at" to 1_000L, "updated_at" to 2_000L,
+                "last_modified" to 2_000L, "version" to 2
+            )
+        ))
+
+        assertEquals(0, report.applied)
+        assertEquals(1, report.failed)
+        assertTrue(db.syncQuarantineDao().getAll().isNotEmpty())
+        val owner = requireNotNull(dao.getByLocalUuid("replace-guard-owner"))
+        assertEquals(ownerId, owner.id)
+        assertEquals("مشغول", owner.name)
+        val mover = requireNotNull(dao.getByLocalUuid("replace-guard-mover"))
+        assertEquals(moverId, mover.id)
+        assertEquals("متحرك", mover.name)
+
+        db.roomsDao().insert(
+            RoomEntity(
+                roomNumber = "RG-DUP", type = "single", price = 1.0,
+                status = "available", localUuid = "replace-guard-room"
+            )
+        )
+        val duplicateRoom = runCatching {
+            db.roomsDao().insert(
+                RoomEntity(
+                    roomNumber = "RG-DUP-2", type = "single", price = 2.0,
+                    status = "available", localUuid = "replace-guard-room"
+                )
+            )
+        }
+        assertTrue(
+            "إدراج مكرر local_uuid يرمي صراحة",
+            duplicateRoom.exceptionOrNull() is
+                android.database.sqlite.SQLiteConstraintException
+        )
+        assertEquals(
+            "RG-DUP",
+            requireNotNull(db.roomsDao().getByLocalUuid("replace-guard-room")).roomNumber
+        )
+    }
 }

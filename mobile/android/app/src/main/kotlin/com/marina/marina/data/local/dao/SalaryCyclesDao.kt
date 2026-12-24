@@ -28,7 +28,8 @@ interface SalaryCyclesDao {
     @Query("SELECT * FROM salary_cycles WHERE cycle_key = :cycleKey AND deleted_at IS NULL LIMIT 1")
     suspend fun getByKey(cycleKey: String): SalaryCycleEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: SalaryCycleEntity): Long
 
     @Update

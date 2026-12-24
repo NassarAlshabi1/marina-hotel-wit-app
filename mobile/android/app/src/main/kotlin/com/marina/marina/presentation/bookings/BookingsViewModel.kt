@@ -10,6 +10,7 @@ import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.presentation.blacklist.BlacklistAlertService
+import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
@@ -75,7 +77,7 @@ data class BookingsUiState(
     val isSyncing: Boolean = false,
     val rows: List<BookingRowUi> = emptyList(),
     val error: String? = null,
-    val snackbar: BookingsSnackbar? = null
+    val events: UiEventQueue<BookingsSnackbar> = UiEventQueue()
 )
 
 @HiltViewModel
@@ -261,16 +263,16 @@ class BookingsViewModel @Inject constructor(
                 when {
                     !result.isError -> Unit // بلا سناك-بار نجاح (Dart showSuccessSnackbar: false)
                     result.lastMessage.isBlank() ->
-                        _state.value = _state.value.copy(
-                            snackbar = BookingsSnackbar("المزامنة قيد التنفيذ بالفعل", isWarning = true)
+                        enqueueSnackbar(
+                            BookingsSnackbar("المزامنة قيد التنفيذ بالفعل", isWarning = true)
                         )
-                    else -> _state.value = _state.value.copy(
-                        snackbar = BookingsSnackbar("⚠️ فشلت المزامنة: ${result.lastMessage}", isError = true)
+                    else -> enqueueSnackbar(
+                        BookingsSnackbar("⚠️ فشلت المزامنة: ${result.lastMessage}", isError = true)
                     )
                 }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    snackbar = BookingsSnackbar("❌ خطأ أثناء المزامنة: $e", isError = true)
+                enqueueSnackbar(
+                    BookingsSnackbar("❌ خطأ أثناء المزامنة: $e", isError = true)
                 )
             }
         }
@@ -286,8 +288,8 @@ class BookingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 val result = syncRepository.syncNow()
-                _state.value = _state.value.copy(
-                    snackbar = if (!result.isError) {
+                enqueueSnackbar(
+                    if (!result.isError) {
                         BookingsSnackbar(
                             if (result.pushedCount == 0 && result.pulledCount == 0) {
                                 "لا توجد تغييرات جديدة"
@@ -303,20 +305,35 @@ class BookingsViewModel @Inject constructor(
                     }
                 )
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    snackbar = BookingsSnackbar("فشل في المزامنة: $e", isError = true)
+                enqueueSnackbar(
+                    BookingsSnackbar("فشل في المزامنة: $e", isError = true)
                 )
             }
         }
     }
 
-    /** رسالة سناك-بار عامة (تُستهلك مرة واحدة). */
+    /** رسالة سناك-بار عامة بهوية مستقلة حتى لو تكرر نصها. */
     fun showSnackbar(text: String, isError: Boolean = false, isWarning: Boolean = false) {
-        _state.value = _state.value.copy(snackbar = BookingsSnackbar(text, isError, isWarning))
+        enqueueSnackbar(BookingsSnackbar(text, isError, isWarning))
     }
 
-    fun consumeSnackbar() {
-        _state.value = _state.value.copy(snackbar = null)
+    private fun enqueueSnackbar(snackbar: BookingsSnackbar) {
+        _state.update { it.copy(events = it.events.enqueue(snackbar)) }
+    }
+
+    /** استهلاك بالهوية عند بدء المعالجة؛ لا يمسح حدثًا أحدث. */
+    fun consumeEvent(id: Long): Boolean {
+        var consumed = false
+        _state.update { current ->
+            if (current.events.pending.any { it.id == id }) {
+                consumed = true
+                current.copy(events = current.events.consume(id))
+            } else {
+                consumed = false
+                current
+            }
+        }
+        return consumed
     }
 
     /** Dart _formatDate (bookings_list.dart l.757-764) — dd/MM/yyyy. */

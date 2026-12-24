@@ -18,7 +18,8 @@ interface AppSessionsDao {
     @Query("SELECT * FROM app_sessions WHERE id = :id")
     suspend fun getById(id: Long): AppSessionEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: AppSessionEntity): Long
 
     @Query("DELETE FROM app_sessions WHERE id = :id")

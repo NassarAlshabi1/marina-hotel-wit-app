@@ -1423,7 +1423,7 @@ class SyncIngestorRegistry @Inject constructor(
                     // لهذا الصف تعديل محلي لم يُرفع بعد (outbox غير مُسلَّم)،
                     // فالاستبدال التالي يُسقط ذلك التعديل صامتاً بلا أي أثر.
                     recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
-                    // استبدال الصف المحلي نفسه (REPLACE بذات المفتاح).
+                    // تحديث الصف المحلي نفسه في مكانه (ذات id المحلي، بلا حذف/إعادة إدراج).
                     val affected = affectedBookingUuids(entity, existing, remote)
                     val applied = preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id)
                     store(
@@ -2004,60 +2004,132 @@ class SyncIngestorRegistry @Inject constructor(
         return remote
     }
 
+    /**
+     * كتابة وارد السحب لكل الكيانات المتزامنة: إدراج للجديد فقط
+     * (id == 0) وتحديث في المكان للصف القائم (id المحلي معروف من
+     * copyWithId بعد الجلب بالـUUID/المفتاح الطبيعي). لا REPLACE
+     * إطلاقاً هنا: INSERT OR REPLACE يحذف الصف القائم ثم يعيد
+     * إدراجه، فتعارض قيد فريد (local_uuid أو مفتاح طبيعي كـ
+     * hotel_day_key/(list_key,name)/device_id) كان يحذف صفاً آخر
+     * صامتاً، وإعادة الإدراج بـid جديد تيتّم الأبناء المرتبطين
+     * رقمياً (ليالي/مدفوعات الحجز لا تُعاد في سحب دلتا لم تتغير
+     * فيه). insert كل DAO صار ABORT، فأي تعارض غير متوقع (UUID
+     * قائم بلا id معروف، أو مفتاح طبيعي لصف آخر) يرمي فيُحجر
+     * الوارد بحمولته (ApplyOutcome.Failed) بدل فقد صامت،
+     * و@Update نفسه ABORT عند تعارض قيد فريد مع صف آخر.
+     */
     private suspend fun store(entity: String, value: BaseSyncEntity) {
         when (entity) {
-            "rooms" -> roomsDao.insert(value as com.marina.marina.data.local.entity.RoomEntity)
-            // تحديث في المكان للصف القائم (id محلي معروف من
-            // copyWithId) وإدراج للجديد فقط — كالليالي أدناه:
-            // insert الحجوزات/المدفوعات صار ABORT لا REPLACE (حتى
-            // لا تطمس إعادة إدراج بنفس الهوية الأصلية صامتاً)، فإدراج
-            // تحديث وارد فوق صف قائم كان سيرمي قيداً ويُحجر التحديث.
-            // تعارض غير متوقع (UUID قائم بلا id معروف) يرمي فيُحجر
-            // الوارد بحمولته بدل فقد صامت.
+            "rooms" -> {
+                val row = value as com.marina.marina.data.local.entity.RoomEntity
+                if (row.id == 0L) roomsDao.insert(row) else roomsDao.update(row)
+            }
             "bookings" -> {
-                val booking = value as com.marina.marina.data.local.entity.BookingEntity
-                if (booking.id == 0L) bookingsDao.insert(booking)
-                else bookingsDao.update(booking)
+                val row = value as com.marina.marina.data.local.entity.BookingEntity
+                if (row.id == 0L) bookingsDao.insert(row) else bookingsDao.update(row)
             }
             "payments" -> {
-                val payment = value as com.marina.marina.data.local.entity.PaymentEntity
-                if (payment.id == 0L) paymentsDao.insert(payment)
-                else paymentsDao.update(payment)
+                val row = value as com.marina.marina.data.local.entity.PaymentEntity
+                if (row.id == 0L) paymentsDao.insert(row) else paymentsDao.update(row)
             }
-            "expenses" -> expensesDao.insert(value as com.marina.marina.data.local.entity.ExpenseEntity)
-            "employees" -> employeesDao.insert(value as com.marina.marina.data.local.entity.EmployeeEntity)
-            "debts" -> debtsDao.insert(value as com.marina.marina.data.local.entity.DebtEntity)
-            "booking_notes" -> bookingNotesDao.insert(value as com.marina.marina.data.local.entity.BookingNoteEntity)
-            // تحديث في المكان للصف القائم (id محلي معروف) وإدراج
-            // للجديد فقط: insert الليالي ABORT لا REPLACE حتى لا يحذف
-            // تعارضُ القيد الفريد الجزئي صفاً حياً آخر صامتاً؛ تعارض
-            // غير متوقع يرمي فيُحجر الوارد بحمولته (ApplyOutcome.Failed)
-            // بدل فقد صامت.
+            "expenses" -> {
+                val row = value as com.marina.marina.data.local.entity.ExpenseEntity
+                if (row.id == 0L) expensesDao.insert(row) else expensesDao.update(row)
+            }
+            "employees" -> {
+                val row = value as com.marina.marina.data.local.entity.EmployeeEntity
+                if (row.id == 0L) employeesDao.insert(row) else employeesDao.update(row)
+            }
+            "debts" -> {
+                val row = value as com.marina.marina.data.local.entity.DebtEntity
+                if (row.id == 0L) debtsDao.insert(row) else debtsDao.update(row)
+            }
+            "booking_notes" -> {
+                val row = value as com.marina.marina.data.local.entity.BookingNoteEntity
+                if (row.id == 0L) bookingNotesDao.insert(row) else bookingNotesDao.update(row)
+            }
             "booking_nights" -> {
-                val night = value as com.marina.marina.data.local.entity.BookingNightEntity
-                if (night.id == 0L) bookingNightsDao.insert(night)
-                else bookingNightsDao.update(night)
+                val row = value as com.marina.marina.data.local.entity.BookingNightEntity
+                if (row.id == 0L) bookingNightsDao.insert(row) else bookingNightsDao.update(row)
             }
-            "booking_price_adjustments" -> bookingPriceAdjustmentsDao.insert(value as com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity)
-            "guest_infos" -> guestInfosDao.insert(value as com.marina.marina.data.local.entity.GuestInfoEntity)
-            "shift_notes" -> shiftNotesDao.insert(value as com.marina.marina.data.local.entity.ShiftNoteEntity)
-            "salary_cycles" -> salaryCyclesDao.insert(value as com.marina.marina.data.local.entity.SalaryCycleEntity)
-            "salary_payments" -> salaryPaymentsDao.insert(value as com.marina.marina.data.local.entity.SalaryPaymentEntity)
-            "salary_withdrawals" -> salaryWithdrawalsDao.insert(value as com.marina.marina.data.local.entity.SalaryWithdrawalEntity)
-            "salary_carry_over_logs" -> salaryCarryOverLogsDao.insert(value as com.marina.marina.data.local.entity.SalaryCarryOverLogEntity)
-            "app_users" -> appUsersDao.insert(value as com.marina.marina.data.local.entity.AppUserEntity)
-            "devices" -> devicesDao.insert(value as com.marina.marina.data.local.entity.DeviceInfoEntity)
-            "cash_transactions" -> cashTransactionsDao.insert(value as com.marina.marina.data.local.entity.CashTransactionEntity)
-            "audit_logs" -> auditLogsDao.insert(value as com.marina.marina.data.local.entity.AuditLogEntity)
-            "payment_voids" -> paymentVoidsDao.insert(value as com.marina.marina.data.local.entity.PaymentVoidEntity)
-            "price_adjustments" -> priceAdjustmentsDao.insert(value as com.marina.marina.data.local.entity.PriceAdjustmentEntity)
-            "inventory_items" -> inventoryDao.insertItem(value as com.marina.marina.data.local.entity.InventoryItemEntity)
-            "inventory_transactions" -> inventoryDao.insertTransaction(value as com.marina.marina.data.local.entity.InventoryTransactionEntity)
-            "blacklist" -> blacklistEntriesDao.insert(value as com.marina.marina.data.local.entity.BlacklistEntryEntity)
-            "hotel_day_ledger" -> hotelDayLedgerDao.insert(value as HotelDayLedgerEntity)
-            "custom_list_items" -> db.customListsDao().insert(
-                value as com.marina.marina.data.local.entity.CustomListItemEntity
-            )
+            "booking_price_adjustments" -> {
+                val row = value as com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
+                if (row.id == 0L) bookingPriceAdjustmentsDao.insert(row) else bookingPriceAdjustmentsDao.update(row)
+            }
+            "guest_infos" -> {
+                val row = value as com.marina.marina.data.local.entity.GuestInfoEntity
+                if (row.id == 0L) guestInfosDao.insert(row) else guestInfosDao.update(row)
+            }
+            "shift_notes" -> {
+                val row = value as com.marina.marina.data.local.entity.ShiftNoteEntity
+                if (row.id == 0L) shiftNotesDao.insert(row) else shiftNotesDao.update(row)
+            }
+            "salary_cycles" -> {
+                val row = value as com.marina.marina.data.local.entity.SalaryCycleEntity
+                if (row.id == 0L) salaryCyclesDao.insert(row) else salaryCyclesDao.update(row)
+            }
+            "salary_payments" -> {
+                val row = value as com.marina.marina.data.local.entity.SalaryPaymentEntity
+                if (row.id == 0L) salaryPaymentsDao.insert(row) else salaryPaymentsDao.update(row)
+            }
+            "salary_withdrawals" -> {
+                val row = value as com.marina.marina.data.local.entity.SalaryWithdrawalEntity
+                if (row.id == 0L) salaryWithdrawalsDao.insert(row) else salaryWithdrawalsDao.update(row)
+            }
+            "salary_carry_over_logs" -> {
+                val row = value as com.marina.marina.data.local.entity.SalaryCarryOverLogEntity
+                if (row.id == 0L) salaryCarryOverLogsDao.insert(row) else salaryCarryOverLogsDao.update(row)
+            }
+            "app_users" -> {
+                val row = value as com.marina.marina.data.local.entity.AppUserEntity
+                if (row.id == 0L) appUsersDao.insert(row) else appUsersDao.update(row)
+            }
+            "devices" -> {
+                val row = value as com.marina.marina.data.local.entity.DeviceInfoEntity
+                if (row.id == 0L) devicesDao.insert(row) else devicesDao.update(row)
+            }
+            "cash_transactions" -> {
+                val row = value as com.marina.marina.data.local.entity.CashTransactionEntity
+                if (row.id == 0L) cashTransactionsDao.insert(row) else cashTransactionsDao.update(row)
+            }
+            "audit_logs" -> {
+                val row = value as com.marina.marina.data.local.entity.AuditLogEntity
+                if (row.id == 0L) auditLogsDao.insert(row) else auditLogsDao.update(row)
+            }
+            "payment_voids" -> {
+                val row = value as com.marina.marina.data.local.entity.PaymentVoidEntity
+                if (row.id == 0L) paymentVoidsDao.insert(row) else paymentVoidsDao.update(row)
+            }
+            "price_adjustments" -> {
+                val row = value as com.marina.marina.data.local.entity.PriceAdjustmentEntity
+                if (row.id == 0L) priceAdjustmentsDao.insert(row) else priceAdjustmentsDao.update(row)
+            }
+            "inventory_items" -> {
+                val row = value as com.marina.marina.data.local.entity.InventoryItemEntity
+                if (row.id == 0L) inventoryDao.insertItem(row) else inventoryDao.updateItem(row)
+            }
+            "inventory_transactions" -> {
+                val row = value as com.marina.marina.data.local.entity.InventoryTransactionEntity
+                if (row.id == 0L) inventoryDao.insertTransaction(row) else inventoryDao.updateTransaction(row)
+            }
+            "blacklist" -> {
+                val row = value as com.marina.marina.data.local.entity.BlacklistEntryEntity
+                if (row.id == 0L) blacklistEntriesDao.insert(row) else blacklistEntriesDao.update(row)
+            }
+            "hotel_day_ledger" -> {
+                val row = value as com.marina.marina.data.local.entity.HotelDayLedgerEntity
+                if (row.id == 0L) hotelDayLedgerDao.insert(row) else hotelDayLedgerDao.update(row)
+            }
+            "custom_list_items" -> {
+                val row = value as com.marina.marina.data.local.entity.CustomListItemEntity
+                if (row.id == 0L) {
+                    db.customListsDao().insert(row)
+                } else if (db.customListsDao().update(row) == 0) {
+                    // update بلا صف يعني أن الصف القائم اختفى بين الجلب
+                    // والكتابة — فشل صريح يُحجر، لا نجاح وهمي بلا كتابة.
+                    throw IllegalStateException("custom_list_items update matched no row: ${row.localUuid}")
+                }
+            }
             // بلا فرع else كان كيان يمر من entityClass ولا يمر هنا
             // يُبتلع صامتاً ويُحسب «مطبقاً» — الآن يفشل فيُحجر بحمولته.
             else -> throw IllegalStateException("unsupported_entity_store: $entity")

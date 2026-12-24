@@ -84,7 +84,9 @@ async function checkRateLimit(
 
   try {
     // Use D1 for rate limiting (no daily write limit, unlike KV)
-    // INSERT OR REPLACE atomically increments the counter
+    // INSERT … ON CONFLICT(client_id, window_start) DO UPDATE
+    // atomically increments the counter (never REPLACE: that would
+    // delete+reinsert the row instead of updating it in place)
     const result = await db.raw.prepare(
       'INSERT INTO rate_limits (client_id, window_start, count) VALUES (?, ?, 1) ' +
       'ON CONFLICT (client_id, window_start) DO UPDATE SET count = count + 1 ' +

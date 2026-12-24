@@ -124,7 +124,22 @@ data class WorkerPushOperation(
      * LWW تعديلاً بصمت. غيابها (null) يبقي حسم LWW الحالي، وهو حال
      * عملاء Dart/القدامى ومواقع تحديث لا تملك لقطة سابقة.
      */
-    @SerializedName("base") val base: Map<String, Any>? = null
+    @SerializedName("base") val base: Map<String, Any>? = null,
+    /**
+     * منفّذ العملية من حساب `app_users` (عقد سحب الصلاحية): الخادم
+     * يقارن الهوية و[WorkerPushActor.credentialsVersion] بالحساب
+     * الحي فيرفض بعد التعطيل/تغيير الاعتمادات بنتيجة
+     * `success:false, status:'permission_revoked'`. غيابه (null)
+     * توافقٌ لحساب admin المدمج بلا cloudUserId وللصفوف الإرثية
+     * بلا منشئ معروف — لا تُخترع هوية أبداً.
+     */
+    @SerializedName("actor") val actor: WorkerPushActor? = null
+)
+
+/** هوية منفّذ عملية الرفع كما يشترطها عقد Worker حرفياً. */
+data class WorkerPushActor(
+    @SerializedName("appUserUuid") val appUserUuid: String,
+    @SerializedName("credentialsVersion") val credentialsVersion: Int
 )
 
 data class WorkerPushRequest(
@@ -154,6 +169,14 @@ object WorkerPushOperationSerializer : JsonSerializer<WorkerPushOperation> {
         out.addProperty("updatedAt", src.updatedAt)
         src.deviceId?.let { out.addProperty("deviceId", it) }
         src.base?.let { out.add("base", context.serialize(it)) }
+        // actor الغائب يُحذف من السلك (لا null) كـbase/deviceId —
+        // admin المدمج والصفوف الإرثية بلا منشئ معروف يبقيان متوافقين.
+        src.actor?.let { actor ->
+            out.add("actor", JsonObject().apply {
+                addProperty("appUserUuid", actor.appUserUuid)
+                addProperty("credentialsVersion", actor.credentialsVersion)
+            })
+        }
         return out
     }
 }
@@ -191,6 +214,8 @@ data class WorkerPushResult(
     /**
      * تصنيف الرفض: validation_error | conflict | duplicate (فجوة #9:
      * نفس الهوية الطبيعية موجودة خادمياً — تكرار حميد لا يُعاد) |
+     * permission_revoked (سُحبت صلاحية actor/عُطّل حسابه — رفض دائم
+     * مرئي قابل لإعادة محاولة يدوية بعد إعادة المنح) |
      * internal_error | deleted (F1: التعديل خسر لصالح tombstone).
      */
     @SerializedName("status") val status: String?,

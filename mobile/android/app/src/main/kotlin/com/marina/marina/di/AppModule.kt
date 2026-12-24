@@ -22,8 +22,11 @@ import okhttp3.OkHttpClient
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
+// معالج فساد: ملف فاسد يُستبدل بتفضيلات فارغة مسجّلة بدل انهيار
+// الإقلاع، دون مساس بـRoom/outbox (انظر DataStoreCorruption.kt).
 val Context.dataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "marina_sync_prefs"
+    name = "marina_sync_prefs",
+    corruptionHandler = safePreferencesCorruptionHandler("marina_sync_prefs")
 )
 
 @Module

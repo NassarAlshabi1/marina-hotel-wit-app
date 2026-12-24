@@ -163,8 +163,36 @@ class SyncManager @Inject constructor(
             appliedCount = drain.appliedCount,
             supersededCount = drain.supersededCount,
             transientFailure = drain.transientFailure,
-            failureReason = drain.failureReason
+            failureReason = drain.failureReason,
+            permissionRevokedCount = drain.permissionRevokedCount
         )
+    }
+
+    /**
+     * سحب دلتا فوري بعد رفض permission_revoked: يصل app_users
+     * المحدّث (تعطيل/نسخة اعتمادات جديدة) فيقطع حارس الجلسة
+     * (AppUserSessionGuard عبر observeAccounts) أو يجدّدها فوراً
+     * دون انتظار بث Realtime أو دورة قادمة. أفضل جهد داخل قفل
+     * العملية الحالي: بوابة السحب (عمليات محلية غير مؤكدة) أو
+     * فشل الشبكة يؤجلانه للدورة التالية بلا إخفاء الرفض نفسه.
+     *
+     * @return true إن اكتمل السحب فعلاً.
+     */
+    private suspend fun pullAfterPermissionRevoked(): Boolean {
+        if (pullGateBlockCount() > 0) return false
+        return try {
+            val pulled = pullDelta(deltaOnly = true)
+            if (pulled >= 0) {
+                preferences.saveLastPullTs(System.currentTimeMillis())
+                true
+            } else {
+                false
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            false
+        }
     }
 
     override suspend fun fullPull(): Int = runOwned(onBusy = { -1 }) { performFullPull() }
@@ -301,6 +329,10 @@ class SyncManager @Inject constructor(
             return lastOperationState
         }
         if (outcome.isFailure) {
+            // رفض سحب صلاحية وصل قبل الفشل العابر: سحب دلتا فوري
+            // (أفضل جهد) حتى يعمل حارس الجلسة بلا انتظار دورة قادمة.
+            // في المسار الناجح مرحلة السحب أدناه تغطيه أصلاً.
+            if (outcome.permissionRevokedCount > 0) pullAfterPermissionRevoked()
             // فشل شبكة كامل يُسمّى فشلاً ولا يُحفظ وقت «آخر رفع» (#1).
             finishWithError(
                 "فشل الرفع: ${outcome.failureReason ?: "تعذر الاتصال بالخادم"} — بقيت التغييرات معلّقة وستُرفع تلقائياً عند عودة الإنترنت",
@@ -444,6 +476,10 @@ class SyncManager @Inject constructor(
             finishWithError(message, operation = "push")
             return PushOutcome(failureMessage = message)
         }
+        // مسار الرفع وحده لا يسحب عادةً — إلا بعد permission_revoked:
+        // سحب دلتا فوري (أفضل جهد، داخل القفل نفسه) ليصل app_users
+        // المحدّث فيقطع حارس الجلسة/يجدّدها الآن لا عند بث قادم.
+        if (outcome.permissionRevokedCount > 0) pullAfterPermissionRevoked()
         if (outcome.isFailure) {
             // شبكة مقطوعة: فشل صريح، ولا وقت «آخر رفع» كأنه نجح (#1).
             val message = "فشل الرفع: ${outcome.failureReason ?: "تعذر الاتصال بالخادم"} — بقيت التغييرات معلّقة وستُرفع تلقائياً عند عودة الإنترنت"
@@ -459,6 +495,12 @@ class SyncManager @Inject constructor(
                 append("تم رفع ${outcome.appliedCount} تغيير")
                 if (outcome.supersededCount > 0) {
                     append(" — ${outcome.supersededCount} لم تُطبَّق (بقيت نسخة الخادم)")
+                }
+                if (outcome.permissionRevokedCount > 0) {
+                    append(
+                        " — ${outcome.permissionRevokedCount} لم تُرفع: سُحبت صلاحية منفّذها" +
+                            " وبقيت محفوظة للمراجعة وإعادة المحاولة يدوياً بعد إعادة المنح"
+                    )
                 }
                 if (outcome.isPartialTransient) {
                     append(" — وتعذر رفع الباقي: ${outcome.failureReason ?: "تعذر الاتصال بالخادم"}")

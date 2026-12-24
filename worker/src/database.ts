@@ -10,6 +10,7 @@ import {
   sanitizeAuditPayload,
   sanitizeRecordForRole,
 } from './access';
+import type { PushActor } from './actor-access';
 
 // ─── Types ────────────────────────────────────────────────────
 
@@ -64,6 +65,17 @@ export interface PushOperation {
    * يدمج حقلاً بحقل بدل أن يطمس last_write_wins تعديلاً بصمت.
    */
   base?: Record<string, unknown>;
+  /**
+   * منشئ العملية البشري على الجهاز (app_users.local_uuid + نسخة
+   * اعتماداته لحظة الإنشاء) — اختياري ومتوافق خلفياً: غيابه/‏null
+   * = السلوك الحالي تماماً (عملاء قدامى وحساب admin المدمج بلا
+   * صف). حضوره يجعل handlePush يعيد فحص الحساب بحالته الحالية في
+   * D1 قبل التنفيذ (actor-access.ts) فيرفض عملية حساسة سُحبت
+   * صلاحية صاحبها أثناء الأوفلاين بـstatus:'permission_revoked'.
+   * لا يدخل بصمة idempotency (entity/operation/data/base فقط)
+   * فإعادة التشغيل بالمفتاح نفسه تعيد نتيجتها ولو تغيّر actor.
+   */
+  actor?: PushActor | null;
 }
 
 // ─── Entity table mapping ─────────────────────────────────────
@@ -1683,15 +1695,29 @@ export class Database {
     const placeholders = columns.map(() => '?').join(', ');
     const values = columns.map((col) => cleanRecord[col]);
 
-    // Use INSERT OR IGNORE for idempotency (duplicate local_uuid = skip)
-    // but check the actual row count to detect silent failures
+    // ✅ Explicit conflict arbiter = the sync UUID only. Never
+    // INSERT OR REPLACE here: REPLACE deletes the conflicting row and
+    // reinserts it, which would fire ON DELETE CASCADE on children
+    // (booking_nights/payments) if FKs are ever added to D1 — a
+    // booking "update" must never be able to wipe its children.
+    // Bare INSERT OR IGNORE is also wrong: it silently swallows a
+    // collision on a DIFFERENT unique key (rooms.room_number,
+    // booking_nights booking_uuid+day, …) and merges two distinct
+    // records. ON CONFLICT(local_uuid) DO NOTHING makes duplicate
+    // UUID an idempotent skip while every other unique/NOT NULL
+    // violation throws explicitly (classified by classifyPushError).
     const insertResult = await this.db
-      .prepare(`INSERT OR IGNORE INTO ${table} (${columns.join(', ')}) VALUES (${placeholders})`)
+      .prepare(
+        `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${placeholders}) ` +
+          'ON CONFLICT(local_uuid) DO NOTHING'
+      )
       .bind(...values)
       .run();
 
-    // If no rows were written, check if the record already exists
-    // (idempotent skip) or if there was a silent constraint violation
+    // If no rows were written, the local_uuid already exists
+    // (idempotent skip). The plain-INSERT retry below is defensive
+    // only: with the explicit arbiter above, any other constraint
+    // violation has already thrown instead of being ignored.
     if (insertResult.meta.changes === 0) {
       const existing = await this.db
         .prepare(`SELECT local_uuid FROM ${table} WHERE local_uuid = ?`)
@@ -2215,19 +2241,47 @@ export class Database {
             'a new edit must carry a new idempotencyKey',
         };
       }
+      const pendingResolved = await this.resolvePendingReplay(
+        op,
+        table,
+        prior.response,
+        fingerprint,
+        deviceId,
+        role
+      );
+      if (pendingResolved) return pendingResolved;
       return { kind: 'replayed', response: prior.response };
     }
+    // ✅ (2026-12-24) مطالبة pending لفروع الطفرة المحروسة: المطالبة
+    // تُكتب في الـbatch نفسه قبل معرفة نتيجة الطفرة (0 صف عند خسارة
+    // سباق)، فحملها ردّ نجاح نهائياً كان يعني أن فشل تصحيحها بعد
+    // الالتزام يجعل إعادة المحاولة بالمفتاح نفسه تردّ نجاحاً لم يحدث
+    // فيحذف العميل صف outbox لم يصل D1. الآن تحمل _idem_state:'pending'
+    // وبصمة الانتقال (version+updated_at اللذين تكتبهما الطفرة وحدها)،
+    // ولا يخرج تأكيد نجاح إلا بعد التزام الـbatch وتثبيت الرد النهائي؛
+    // وإعادة تشغيل pending تُحسم بفحص الصف نفسه (resolvePendingReplay).
+    let pendingTransition: { version: number; updated_at: number } | null =
+      null;
     const claim = (
       entityId: string,
       response: Record<string, unknown>,
-      guard?: { sql: string; binds: unknown[] }
-    ): D1PreparedStatement =>
-      this.claimStatement(
+      guard?: { sql: string; binds: unknown[] },
+      pending?: { version: number; updated_at: number }
+    ): D1PreparedStatement => {
+      if (pending) pendingTransition = pending;
+      return this.claimStatement(
         op,
         entityId,
-        { ...response, _idem_fp: fingerprint },
+        {
+          ...response,
+          _idem_fp: fingerprint,
+          ...(pending
+            ? { _idem_state: 'pending', _idem_transition: pending }
+            : {}),
+        },
         guard
       );
+    };
     // ✅ (بند 6) حارس انتقال للنتائج بلا كتابة: المطالبة نفسها مشروطة
     // ببقاء الصف كما خُطط له (version+updated_at+deleted_at) داخل
     // الـbatch الذري — تغيّر الصف بين التخطيط والالتزام يجعل
@@ -2354,7 +2408,10 @@ export class Database {
             : {}),
         };
         statements = [
-          claim(entityId, responsePayload),
+          claim(entityId, responsePayload, undefined, {
+            version: decision.newVersion,
+            updated_at: serverUpdatedAt,
+          }),
           this.db
             .prepare(
               `UPDATE ${table} SET ${build.setClauses}, deleted_at = NULL ` +
@@ -2639,7 +2696,10 @@ export class Database {
             // plan and commit makes this a 0-row no-op (verified post-commit
             // via batch results → conflict recorded, current row returned).
             statements = [
-              claim(entityId, responsePayload),
+              claim(entityId, responsePayload, undefined, {
+                version: decision.newVersion,
+                updated_at: serverUpdatedAt,
+              }),
               this.db
                 .prepare(
                   softDeleteAt != null
@@ -2781,7 +2841,10 @@ export class Database {
             // ✅ بند 1: الحارس بالنسخة الفعلية لا المطهَّرة (غرف
             // ملوثة 1e12 كانت تخسر كل حذف)، والكتابة sanitize+1.
             statements = [
-              claim(entityId, responsePayload),
+              claim(entityId, responsePayload, undefined, {
+                version: newVersion,
+                updated_at: serverUpdatedAt,
+              }),
               this.db
                 .prepare(
                   // ✅ 0019 (gap #21): last_modified stamped on delete too.
@@ -2852,12 +2915,18 @@ export class Database {
       // means a racing writer won between plan and commit. (المطالبات
       // المحروسة عولجت أعلاه؛ هنا الطفرة نفسها هي الحارس.)
       const mutationResult = batchResults[1];
-      if (
-        !claimGuarded &&
-        mutationResult &&
-        typeof (mutationResult as { meta?: { changes?: number } }).meta?.changes === 'number' &&
-        (mutationResult as { meta: { changes: number } }).meta.changes === 0
-      ) {
+      const mutationChanges = (
+        mutationResult as { meta?: { changes?: number } } | undefined
+      )?.meta?.changes;
+      // طفرة محروسة بلا meta.changes = نتيجة لا يمكن التحقق منها؛
+      // تأكيد النجاح هنا تخمين. نرمي فيخرج فشل صريح وتبقى المطالبة
+      // pending، فتحسم إعادة المحاولة بالمفتاح نفسه من الصف نفسه.
+      if (pendingTransition && typeof mutationChanges !== 'number') {
+        throw new Error(
+          'D1 batch result missing meta.changes — mutation outcome unverifiable'
+        );
+      }
+      if (!claimGuarded && mutationChanges === 0) {
         const current = await this.db
           .prepare(`SELECT * FROM ${table} WHERE local_uuid = ?`)
           .bind(entityId)
@@ -2916,6 +2985,18 @@ export class Database {
         return { kind: 'noop', entityId, note: 'lost_race_optimistic_guard', response: lostRaceResponse };
       }
 
+      // ✅ تثبيت الرد النهائي قبل تأكيد النجاح: فشل هذا التحديث يرمي
+      // فيخرج فشل صريح (لا تأكيد)، وتبقى المطالبة pending فتحسمها
+      // إعادة المحاولة ببصمة الانتقال — الطفرة ملتزمة في D1 أصلاً.
+      if (pendingTransition) {
+        await this.db
+          .prepare('UPDATE idempotency_log SET response = ? WHERE key = ?')
+          .bind(
+            JSON.stringify({ ...responsePayload, _idem_fp: fingerprint }),
+            op.idempotencyKey
+          )
+          .run();
+      }
       return { kind: 'applied', entityId, response: responsePayload };
     } catch (err) {
       const msg = String(err);
@@ -2935,6 +3016,15 @@ export class Database {
                 'a new edit must carry a new idempotencyKey',
             };
           }
+          const pendingResolved = await this.resolvePendingReplay(
+            op,
+            table,
+            saved.response,
+            fingerprint,
+            deviceId,
+            role
+          );
+          if (pendingResolved) return pendingResolved;
           return { kind: 'replayed', response: saved.response };
         }
       }
@@ -2946,6 +3036,131 @@ export class Database {
         ? { kind: 'failed', error: publicPushErrorMessage(msg), status: classified.status, constraint: classified.constraint }
         : { kind: 'failed', error: publicPushErrorMessage(msg) };
     }
+  }
+
+  /**
+   * ✅ (2026-12-24) حسم مطالبة pending عند إعادة التشغيل بالمفتاح نفسه.
+   * المطالبة كُتبت مع الطفرة المحروسة في batch واحد قبل معرفة نتيجتها،
+   * وتصحيحها/تثبيتها بعد الالتزام فشل أو انقطع الرد قبل وصوله.
+   * الحسم من الصف نفسه لا من الرد المخطط:
+   * - الصف يحمل بصمة الانتقال (version+updated_at الفريد) ⇒ الطفرة
+   *   التزمت فعلاً ⇒ تأكيد النجاح المخطط مشروع (والتثبيت محاولة فقط).
+   * - غير ذلك ⇒ الطفرة لم تُطبَّق (خسارة سباق أو تعديل لاحق تجاوزها)
+   *   ⇒ lost_race صريح مع الصف الفائز، أو deleted إن كان حذفاً والقبر
+   *   قائماً — لا نجاح لم يحدث أبداً.
+   * يعيد null إن لم تكن المطالبة pending أصلاً.
+   */
+  private async resolvePendingReplay(
+    op: PushOperation,
+    table: string,
+    savedResponse: unknown,
+    fingerprint: string,
+    deviceId: string,
+    role?: string
+  ): Promise<
+    | { kind: 'replayed'; response: unknown }
+    | null
+  > {
+    const saved = (savedResponse ?? {}) as Record<string, unknown>;
+    if (saved._idem_state !== 'pending') return null;
+    const transition = saved._idem_transition as
+      | { version?: unknown; updated_at?: unknown }
+      | undefined;
+    const entityId = String(saved.entityId ?? '');
+    const row = entityId
+      ? await this.db
+          .prepare(`SELECT * FROM ${table} WHERE local_uuid = ?`)
+          .bind(entityId)
+          .first<SyncRecord>()
+      : null;
+    const {
+      _idem_state: _state,
+      _idem_transition: _transition,
+      ...planned
+    } = saved;
+    const committed =
+      row !== null &&
+      transition !== undefined &&
+      Number(row.version) === Number(transition.version) &&
+      Number(row.updated_at) === Number(transition.updated_at);
+    let finalResponse: Record<string, unknown>;
+    if (committed) {
+      finalResponse = { ...planned, _idem_fp: fingerprint };
+    } else if (op.operation === 'delete' && row && row.deleted_at != null) {
+      finalResponse = {
+        entity: op.entity,
+        entityId,
+        operation: 'delete',
+        status: 'deleted',
+        deleted: true,
+        record: {
+          ...sanitizeRecordForRole(row as Record<string, unknown>, role),
+          _entity: op.entity,
+        },
+        _idem_fp: fingerprint,
+      };
+    } else {
+      finalResponse = {
+        entity: op.entity,
+        entityId,
+        operation: op.operation,
+        status: 'lost_race',
+        ...(row
+          ? {
+              record: {
+                ...sanitizeRecordForRole(
+                  row as Record<string, unknown>,
+                  role
+                ),
+                _entity: op.entity,
+              },
+            }
+          : {}),
+        _idem_fp: fingerprint,
+      };
+    }
+    // تثبيت الحسم في المطالبة محاولة مُنتظَرة لا شرط للتأكيد: التأكيد
+    // هنا مبني على فحص الصف الملتزم في D1 نفسه، وفشل التثبيت يعني
+    // فقط أن إعادة تشغيل لاحقة ستعيد الحسم نفسه من الصف.
+    let claimFinalized = false;
+    try {
+      await this.db
+        .prepare('UPDATE idempotency_log SET response = ? WHERE key = ?')
+        .bind(JSON.stringify(finalResponse), op.idempotencyKey)
+        .run();
+      claimFinalized = true;
+    } catch (err) {
+      console.error(
+        `[SYNC/PUSH] pending claim finalize failed (${op.idempotencyKey}):`,
+        err
+      );
+    }
+    // سجل تعارض lost_race مرة واحدة: لا يُكتب إلا بعد تثبيت المطالبة،
+    // فلا تتكرر كتابته مع كل إعادة تشغيل pending.
+    if (
+      claimFinalized &&
+      !committed &&
+      finalResponse.status === 'lost_race'
+    ) {
+      try {
+        await this.saveConflict(
+          op.entity,
+          entityId,
+          row,
+          op.data,
+          row?.vector_clock ?? '{}',
+          op.vectorClock,
+          'lost_race_optimistic_guard',
+          deviceId
+        );
+      } catch (err) {
+        console.error(
+          `[SYNC/PUSH] pending lost_race conflict log failed (${op.idempotencyKey}):`,
+          err
+        );
+      }
+    }
+    return { kind: 'replayed', response: finalResponse };
   }
 
   /** The claim row — plain INSERT so a duplicate key aborts the whole batch. */
@@ -3323,7 +3538,8 @@ export class Database {
 
   /**
    * ✅ (ملحق مراجعة 2026-09-17 — تمريرة ما بعد الترحيل الخام):
-   * `handleMigrate` ينفّذ `INSERT OR REPLACE` بقيم أعمدة العميل حرفياً،
+   * `handleMigrate` كان ينفّذ `INSERT OR REPLACE` (مرفوض منذ
+   * 2026-12-19؛ الباقي INSERT [OR IGNORE]) بقيم أعمدة العميل حرفياً،
    * بما فيها `version` — محصّنٌ من التطهير الذاتي الذي يفعله
    * `updateRecord`/`deleteRecord` عبر `sanitizeVersion()` (الحقن الأصلي
    * لجدول `rooms` جاء من هنا: 1e12+n، ودليل حي 2026-09-17 01:27 UTC

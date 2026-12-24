@@ -17,6 +17,7 @@ import com.marina.marina.domain.util.ArabicNameMatcher
 import com.marina.marina.domain.util.BlacklistAckPolicy
 import com.marina.marina.domain.util.BlacklistNameMatcher
 import com.marina.marina.presentation.blacklist.BlacklistAlertService
+import com.marina.marina.presentation.common.UiEventQueue
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.data.repository.BookingFinanceOperations
 import com.marina.marina.domain.util.HotelTimeEngine
@@ -32,6 +33,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /** All booking-editor form fields (Dart booking_edit.dart full guest model). */
@@ -63,6 +65,12 @@ data class BookingEditSnackbar(
     val kind: BookingEditSnackKind = BookingEditSnackKind.RED
 )
 
+/** أحداث عابرة: Snackbar أولًا، ثم تنقل الحفظ مرة واحدة. */
+sealed interface BookingEditEvent {
+    data class Snackbar(val snackbar: BookingEditSnackbar) : BookingEditEvent
+    data object Saved : BookingEditEvent
+}
+
 data class BookingEditUiState(
     val isLoading: Boolean = false,
     val isEdit: Boolean = false,
@@ -87,7 +95,7 @@ data class BookingEditUiState(
     /** مؤشر حالة المزامنة في AppBar — Dart _buildSyncIndicator (l.875-931). */
     val isSyncing: Boolean = false,
     val pendingSyncCount: Int = 0,
-    val snackbar: BookingEditSnackbar? = null
+    val events: UiEventQueue<BookingEditEvent> = UiEventQueue()
 )
 
 @HiltViewModel
@@ -157,8 +165,23 @@ class BookingEditViewModel @Inject constructor(
         return if (hour in 9..13) "مؤقت" else "محجوزة"
     }
 
-    fun consumeSnackbar() {
-        _state.value = _state.value.copy(snackbar = null)
+    /** استهلاك بالهوية عند بدء المعالجة؛ لا يمسح حدثًا أحدث. */
+    fun consumeEvent(id: Long): Boolean {
+        var consumed = false
+        _state.update { current ->
+            if (current.events.pending.any { it.id == id }) {
+                consumed = true
+                current.copy(events = current.events.consume(id))
+            } else {
+                consumed = false
+                current
+            }
+        }
+        return consumed
+    }
+
+    private fun enqueueEvent(event: BookingEditEvent) {
+        _state.update { it.copy(events = it.events.enqueue(event)) }
     }
 
     /**
@@ -192,12 +215,14 @@ class BookingEditViewModel @Inject constructor(
     }
 
     private fun saveInternal(form: BookingEditForm, blacklistConfirmed: Boolean) {
-        if (_state.value.isSaving) return // Dart _isSaving double-tap guard.
+        if (_state.value.isSaving || _state.value.saved) return // Dart _isSaving double-tap guard.
         if (!saveGuard.tryAcquire()) return
         viewModelScope.launch {
           try {
             fun snack(text: String, kind: BookingEditSnackKind) {
-                _state.value = _state.value.copy(snackbar = BookingEditSnackbar(text, kind))
+                enqueueEvent(
+                    BookingEditEvent.Snackbar(BookingEditSnackbar(text, kind))
+                )
             }
             // ✅ تحقق النموذج — Dart l.565-577: نفس الرسالة الحمراء.
             if (form.guestName.trim().isEmpty() || form.guestIdNumber.trim().isEmpty()) {
@@ -445,21 +470,42 @@ class BookingEditViewModel @Inject constructor(
                 // قبل الإغلاق — المزامنة خلفية صامتة ومراقب outbox
                 // وWorkManager يرفعان عند عودة الإنترنت.
                 launch { runCatching { syncRepository.syncNow(silent = true) } }
-                _state.value = _state.value.copy(isSaving = false, saved = true)
+                _state.update {
+                    it.copy(
+                        isSaving = false,
+                        saved = true,
+                        events = it.events.enqueue(BookingEditEvent.Saved)
+                    )
+                }
             } catch (e: IllegalStateException) {
                 // خطأ منطقي (مثل: حجز مزدوج لنفس الغرفة) — Dart StateError l.849-858.
-                _state.value = _state.value.copy(
-                    isSaving = false,
-                    snackbar = BookingEditSnackbar(
-                        e.message ?: "فشل حفظ الحجز",
-                        kind = BookingEditSnackKind.RED_DARK
+                _state.update {
+                    it.copy(
+                        isSaving = false,
+                        events = it.events.enqueue(
+                            BookingEditEvent.Snackbar(
+                                BookingEditSnackbar(
+                                    e.message ?: "فشل حفظ الحجز",
+                                    kind = BookingEditSnackKind.RED_DARK
+                                )
+                            )
+                        )
                     )
-                )
+                }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    isSaving = false,
-                    snackbar = BookingEditSnackbar("فشل حفظ الحجز: $e", kind = BookingEditSnackKind.RED_DARK)
-                )
+                _state.update {
+                    it.copy(
+                        isSaving = false,
+                        events = it.events.enqueue(
+                            BookingEditEvent.Snackbar(
+                                BookingEditSnackbar(
+                                    "فشل حفظ الحجز: $e",
+                                    kind = BookingEditSnackKind.RED_DARK
+                                )
+                            )
+                        )
+                    )
+                }
             }
           } finally {
             saveGuard.release()

@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.presentation.common.CollectUiEvents
 import com.marina.marina.presentation.common.can
 import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.ui.components.MarinaCard
@@ -110,19 +111,26 @@ fun CreateDebtFromBookingScreen(
 
     LaunchedEffect(bookingId) { viewModel.load(bookingId) }
 
-    LaunchedEffect(state.error) {
-        val error = state.error ?: return@LaunchedEffect
-        snackbarColor = FlutterRed
-        snackbarHostState.showSnackbar(error, duration = SnackbarDuration.Short)
-        viewModel.consumeError()
-    }
-
-    LaunchedEffect(state.saved) {
-        if (state.saved) {
-            val amount = CurrencyFormatter.parseAmount(state.amountText) ?: 0.0
-            snackbarColor = FlutterGreen
-            snackbarHostState.showSnackbar("تم إنشاء الدين بمبلغ ${CurrencyFormatter.formatAmount(amount)}")
-            onSaved()
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        when (event) {
+            is CreateDebtEvent.Error -> {
+                snackbarColor = FlutterRed
+                snackbarHostState.showSnackbar(
+                    event.text,
+                    duration = SnackbarDuration.Short
+                )
+            }
+            is CreateDebtEvent.SavedMessage -> {
+                snackbarColor = FlutterGreen
+                snackbarHostState.showSnackbar(
+                    "تم إنشاء الدين بمبلغ ${CurrencyFormatter.formatAmount(event.amount)}"
+                )
+            }
+            CreateDebtEvent.Saved -> onSaved()
         }
     }
 

@@ -10,6 +10,7 @@ import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
+import com.marina.marina.presentation.common.UiEventQueue
 import com.marina.marina.presentation.reports.ReportDateRange
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -25,7 +26,10 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+data class ExpensesMessage(val text: String, val isError: Boolean = false)
 
 /**
  * Expenses screen state — mirrors the Dart screen behaviour in
@@ -52,8 +56,9 @@ data class ExpensesUiState(
     val canDelete: Boolean = false,
     /** سلفة/سحب موظف (مصروف «رواتب») بمفتاح employees.withdraw أو المدير. */
     val canWithdrawEmployee: Boolean = false,
-    val error: String? = null,
-    val message: String? = null
+    /** خطأ تحميل دائم في جسم الشاشة، لا حدث Snackbar عابر. */
+    val loadError: String? = null,
+    val events: UiEventQueue<ExpensesMessage> = UiEventQueue()
 ) {
     /**
      * Dart _expenseTypes (l.99-105): the dynamic catalog minus سلفة (its
@@ -166,14 +171,14 @@ class ExpensesViewModel @Inject constructor(
                     expenseType = snapshot.type,
                     search = snapshot.search.trim().takeIf { it.isNotBlank() }
                 )
-                _state.value = _state.value.copy(isLoading = false, expenses = rows, error = null)
+                _state.value = _state.value.copy(isLoading = false, expenses = rows, loadError = null)
                 emit(rows)
             }
         }.catch { e ->
             // Dart snapshot.hasError branch (l.137-141).
             _state.value = _state.value.copy(
                 isLoading = false,
-                error = "حدث خطأ أثناء تحميل المصروفات: ${e.message}"
+                loadError = "حدث خطأ أثناء تحميل المصروفات: ${e.message}"
             )
         }.launchIn(viewModelScope)
     }
@@ -206,8 +211,25 @@ class ExpensesViewModel @Inject constructor(
         reloadTrigger.value++
     }
 
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null, error = null)
+    private fun enqueueMessage(text: String, isError: Boolean = false) {
+        _state.update {
+            it.copy(events = it.events.enqueue(ExpensesMessage(text, isError)))
+        }
+    }
+
+    /** استهلاك بالهوية عند بدء المعالجة؛ لا يمسح رسالة أحدث ولا خطأ التحميل. */
+    fun consumeEvent(id: Long): Boolean {
+        var consumed = false
+        _state.update { current ->
+            if (current.events.pending.any { it.id == id }) {
+                consumed = true
+                current.copy(events = current.events.consume(id))
+            } else {
+                consumed = false
+                current
+            }
+        }
+        return consumed
     }
 
     /**
@@ -242,9 +264,7 @@ class ExpensesViewModel @Inject constructor(
         if (selectedType == SALARY_TYPE &&
             userSessionManager.currentUser.value?.canWithdrawEmployee != true
         ) {
-            _state.value = _state.value.copy(
-                message = "ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام"
-            )
+            enqueueMessage("ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام")
             return
         }
         // المنتهية خدمته لا يُنشأ له مصروف رواتب جديد ولا يُبدَّل إليه
@@ -254,9 +274,7 @@ class ExpensesViewModel @Inject constructor(
             !StatusUtils.isEmployeeActive(employee.status) &&
             existing?.relatedId != employee.id
         ) {
-            _state.value = _state.value.copy(
-                message = "الموظف منتهية خدمته — لا يمكن تسجيل راتب أو سلفة له"
-            )
+            enqueueMessage("الموظف منتهية خدمته — لا يمكن تسجيل راتب أو سلفة له")
             return
         }
         viewModelScope.launch {
@@ -296,11 +314,11 @@ class ExpensesViewModel @Inject constructor(
                     )
                 }
                 autoExpandFilterIfNeeded(hotelDayKey)
-                _state.value = _state.value.copy(message = "تم حفظ المصروف بنجاح")
+                enqueueMessage("تم حفظ المصروف بنجاح")
                 refresh()
             } catch (e: Exception) {
                 // Dart l.1383-1393.
-                _state.value = _state.value.copy(error = "فشل حفظ المصروف: ${e.message}")
+                enqueueMessage("فشل حفظ المصروف: ${e.message}", isError = true)
             }
         }
     }
@@ -314,10 +332,10 @@ class ExpensesViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 expensesRepository.softDelete(expense.id)
-                _state.value = _state.value.copy(message = "تم حذف المصروف بنجاح")
+                enqueueMessage("تم حذف المصروف بنجاح")
                 refresh()
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل حذف المصروف: ${e.message}")
+                enqueueMessage("فشل حذف المصروف: ${e.message}", isError = true)
             }
         }
     }

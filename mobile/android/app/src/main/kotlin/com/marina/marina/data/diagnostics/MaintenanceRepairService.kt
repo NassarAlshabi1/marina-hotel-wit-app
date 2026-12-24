@@ -154,7 +154,7 @@ class MaintenanceRepairService internal constructor(
                     }
                     checkSession(approved.actor, approved.session)
                     currentCoroutineContext().ensureActive()
-                    db.autoFixRunsDao().insert(run.copy(id = runId, status = "completed",
+                    db.autoFixRunsDao().update(run.copy(id = runId, status = "completed",
                         completedAtEpoch = System.currentTimeMillis(), fixesApplied = approved.plan.entries.size.toLong(),
                         metadata = Gson().toJson(mapOf("actorId" to approved.actor.id, "backup" to receipt.name,
                             "sha256" to receipt.sha256, "scope" to "local_uuid_cache_only"))))
@@ -166,7 +166,7 @@ class MaintenanceRepairService internal constructor(
                         // Cancellation can race with the return AFTER SQLite committed.
                         // Never overwrite the transaction's completed audit with "failed".
                         if (db.autoFixRunsDao().getById(runId)?.status != "completed") {
-                            db.autoFixRunsDao().insert(run.copy(id = runId,
+                            db.autoFixRunsDao().update(run.copy(id = runId,
                                 status = if (error is CancellationException) "interrupted" else "failed",
                                 completedAtEpoch = System.currentTimeMillis(),
                                 errorMessage = "لم يعتمد أي إصلاح: ${error.javaClass.simpleName}"))

@@ -8,6 +8,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import com.marina.marina.di.safePreferencesCorruptionHandler
+import com.marina.marina.di.safePreferencesData
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -23,7 +25,8 @@ import javax.inject.Singleton
  * سجلًا نشطًا يسقط (انتهاء التنبيه).
  */
 private val Context.blacklistAlertDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "blacklist_alerts"
+    name = "blacklist_alerts",
+    corruptionHandler = safePreferencesCorruptionHandler("blacklist_alerts")
 )
 
 @Singleton
@@ -45,7 +48,8 @@ class BlacklistAlertStore @Inject constructor(
     }
 
     val alertsJsonFlow: Flow<String?> =
-        context.blacklistAlertDataStore.data.map { it[ALERTS_JSON] }
+        context.blacklistAlertDataStore.safePreferencesData("blacklist_alerts")
+            .map { it[ALERTS_JSON] }
 
     suspend fun saveAlerts(alerts: List<PersistedAlert>) {
         val jsonStr = Gson().toJson(alerts)

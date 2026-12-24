@@ -24,6 +24,7 @@ import com.marina.marina.domain.util.HotelDayTicker
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.domain.util.StatusUtils
+import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -103,6 +105,20 @@ data class PaymentReceiptUi(
     val paymentDateText: String? = null
 )
 
+sealed interface BookingPaymentEvent {
+    data class Message(
+        val text: String,
+        val tone: MsgTone,
+        val action: String? = null
+    ) : BookingPaymentEvent
+
+    /** الهاتف يُلتقط مع الحدث حتى لا يعتمد على حجز تغيّر لاحقًا. */
+    data class WhatsApp(val phone: String, val message: String) :
+        BookingPaymentEvent
+
+    data object Finished : BookingPaymentEvent
+}
+
 data class BookingPaymentUiState(
     val isLoading: Boolean = false,
     val booking: Booking? = null,
@@ -114,12 +130,9 @@ data class BookingPaymentUiState(
     val debtRemaining: Double = 0.0,
     val isAdmin: Boolean = false,
     val isSaving: Boolean = false,
-    val tone: MsgTone = MsgTone.INFO,
-    /** سناك-بار إجراء اختياري (مثل «عرض الديون»). */
-    val action: String? = null,
-    val error: String? = null,
-    val message: String? = null,
+    /** حالة إتمام دائمة تمنع عملية مالية ثانية أثناء رسائل ما بعد المغادرة. */
     val finished: Boolean = false,
+    val events: UiEventQueue<BookingPaymentEvent> = UiEventQueue(),
     /** إيصال الدفعة المنتظر عرضه (Dart receipt dialog). */
     val receipt: PaymentReceiptUi? = null,
     /** Pending auto-extension proposal awaiting user confirmation. */
@@ -128,8 +141,6 @@ data class BookingPaymentUiState(
     val surplusChoice: SurplusChoice? = null,
     /** حوار معاينة التفاوض على سعر الغرفة مفتوح حالياً بهذه القيم. */
     val negotiatedRatePrompt: NegotiatedRatePrompt? = null,
-    /** رسالة واتساب تُعرض كإجراء سناك-بار بعد نجاح العملية. */
-    val whatsappMessage: String? = null,
     /** آخر حدّ 14:01 بثّه HotelDayTicker — تغيّره يجبر إعادة العرض والحساب الحي. */
     val hotelDayBoundaryMillis: Long = 0L
 ) {
@@ -281,13 +292,15 @@ class BookingPaymentViewModel @Inject constructor(
                 nights = nights,
                 adjustments = adjustments,
                 roomPrice = price,
-                debtRemaining = debtRemaining,
-                error = null
+                debtRemaining = debtRemaining
             )
             // حالة مطابقة لا تُنشر: لا إعادة تركيب بلا تغيير مرئي.
             if (next != _state.value) _state.value = next
         }.catch { error ->
-            _state.value = _state.value.copy(isLoading = false, error = "تعذر تحميل بيانات الدفع: ${error.message}")
+            enqueueMessage(
+                "تعذر تحميل بيانات الدفع: ${error.message}",
+                MsgTone.INFO
+            ) { it.copy(isLoading = false) }
         }.flowOn(Dispatchers.Default).launchIn(viewModelScope)
 
         // نبضة حدّ اليوم الفندقي 14:01 (HotelDayTicker — نظير
@@ -326,8 +339,58 @@ class BookingPaymentViewModel @Inject constructor(
         }
     }
 
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null, error = null, action = null, whatsappMessage = null)
+    private fun enqueueMessage(
+        text: String,
+        tone: MsgTone,
+        action: String? = null,
+        transform: (BookingPaymentUiState) -> BookingPaymentUiState = { it }
+    ) {
+        enqueueEvents(
+            listOf(BookingPaymentEvent.Message(text, tone, action)),
+            transform
+        )
+    }
+
+    private fun enqueueEvents(
+        events: List<BookingPaymentEvent>,
+        transform: (BookingPaymentUiState) -> BookingPaymentUiState = { it }
+    ) {
+        _state.update { current ->
+            transform(current).copy(
+                events = current.events.enqueueAll(events)
+            )
+        }
+    }
+
+    /** ترتيب ما بعد المغادرة ثابت: الرسالة، واتساب، ثم التنقل مرة واحدة. */
+    private fun finishedEvents(
+        message: String,
+        booking: Booking,
+        whatsappMessage: String?
+    ): List<BookingPaymentEvent> {
+        val phone = BookingFinancials.cleanAndFormatPhone(booking.guestPhone)
+        return buildList {
+            add(BookingPaymentEvent.Message(message, MsgTone.SUCCESS))
+            if (phone.isNotBlank() && !whatsappMessage.isNullOrBlank()) {
+                add(BookingPaymentEvent.WhatsApp(phone, whatsappMessage))
+            }
+            add(BookingPaymentEvent.Finished)
+        }
+    }
+
+    /** استهلاك بالهوية عند بدء المعالجة؛ لا يمسح حدثًا أحدث. */
+    fun consumeEvent(id: Long): Boolean {
+        var consumed = false
+        _state.update { current ->
+            if (current.events.pending.any { it.id == id }) {
+                consumed = true
+                current.copy(events = current.events.consume(id))
+            } else {
+                consumed = false
+                current
+            }
+        }
+        return consumed
     }
 
     fun consumeReceipt() {
@@ -364,13 +427,14 @@ class BookingPaymentViewModel @Inject constructor(
         revenueType: String = "room",
         isCumulativeBalance: Boolean = false
     ) {
+        if (_state.value.finished) return
         val booking = _state.value.booking ?: return
         if (amount <= 0) {
-            _state.value = _state.value.copy(message = "يرجى إدخال مبلغ صحيح", tone = MsgTone.INFO)
+            enqueueMessage("يرجى إدخال مبلغ صحيح", MsgTone.INFO)
             return
         }
         if (!BookingFinancials.isWholeAmount(amount)) {
-            _state.value = _state.value.copy(message = "المبلغ يجب أن يكون بدون كسور", tone = MsgTone.INFO)
+            enqueueMessage("المبلغ يجب أن يكون بدون كسور", MsgTone.INFO)
             return
         }
         if (!operationGuard.tryAcquire()) return
@@ -407,10 +471,7 @@ class BookingPaymentViewModel @Inject constructor(
                     )
                 }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    error = "تعذّر تسجيل الدفعة: ${e.message}",
-                    tone = MsgTone.ERROR
-                )
+                enqueueMessage("تعذّر تسجيل الدفعة: ${e.message}", MsgTone.ERROR)
             } finally {
                 operationGuard.release()
             }
@@ -423,6 +484,7 @@ class BookingPaymentViewModel @Inject constructor(
      * الماضية: دفتر [4000,10000] وفائض 8000 ← ليلة واحدة.
      */
     fun chooseExtendStay() {
+        if (_state.value.finished) return
         val choice = _state.value.surplusChoice ?: return
         val booking = _state.value.booking ?: return
         val summary = _state.value.summary
@@ -437,10 +499,10 @@ class BookingPaymentViewModel @Inject constructor(
         if (extraNights == null || extraNights <= 0) {
             // سعر الليلة القادمة صفر (خصم 100% مستمر) أو غير محدد:
             // يبقى الحوار مفتوحاً ليختار الرصيد التراكمي بدل التمديد.
-            _state.value = _state.value.copy(
-                message = "لا يمكن حساب ليالي التمديد بسعر الليلة القادمة — " +
+            enqueueMessage(
+                "لا يمكن حساب ليالي التمديد بسعر الليلة القادمة — " +
                     "يمكن إبقاء الفائض رصيداً تراكمياً",
-                tone = MsgTone.WARN
+                MsgTone.WARN
             )
             return
         }
@@ -462,6 +524,7 @@ class BookingPaymentViewModel @Inject constructor(
      * ([BookingFinancials.shouldPromptForSurplus]).
      */
     fun chooseKeepAsCumulativeBalance() {
+        if (_state.value.finished) return
         val choice = _state.value.surplusChoice ?: return
         val booking = _state.value.booking ?: return
         if (!operationGuard.tryAcquire()) return
@@ -478,11 +541,9 @@ class BookingPaymentViewModel @Inject constructor(
                     choice.revenueType, isPendingBalance = false
                 )
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    isSaving = false,
-                    error = "تعذّر تسجيل الدفعة: ${e.message}",
-                    tone = MsgTone.ERROR
-                )
+                enqueueMessage("تعذّر تسجيل الدفعة: ${e.message}", MsgTone.ERROR) {
+                    it.copy(isSaving = false)
+                }
             } finally {
                 operationGuard.release()
             }
@@ -495,27 +556,25 @@ class BookingPaymentViewModel @Inject constructor(
      * الليلي والزيادة) لا بسعر الغرفة الخام.
      */
     fun chooseNegotiateRate() {
+        if (_state.value.finished) return
         val choice = _state.value.surplusChoice ?: return
         val booking = _state.value.booking ?: return
         val summary = _state.value.summary
         val nightsCount = summary?.nightsCount ?: 0
         if (summary == null || nightsCount <= 0) {
-            _state.value = _state.value.copy(
-                surplusChoice = null,
-                message = "لا يمكن التفاوض — الليالي غير محسوبة",
-                tone = MsgTone.WARN
-            )
+            enqueueMessage("لا يمكن التفاوض — الليالي غير محسوبة", MsgTone.WARN) {
+                it.copy(surplusChoice = null)
+            }
             return
         }
         viewModelScope.launch {
             // ✅ حرس الحالة: التفاوض للحجوزات النشطة غير المسجَّل مغادرتها فقط
             // (Dart l.2273-2283).
             if (!booking.actualCheckout.isNullOrBlank() || !StatusUtils.isBookingActive(booking.status)) {
-                _state.value = _state.value.copy(
-                    surplusChoice = null,
-                    message = "لا يمكن التفاوض على سعر الغرفة — الحجز غير نشط أو مسجّل مغادرته",
-                    tone = MsgTone.WARN
-                )
+                enqueueMessage(
+                    "لا يمكن التفاوض على سعر الغرفة — الحجز غير نشط أو مسجّل مغادرته",
+                    MsgTone.WARN
+                ) { it.copy(surplusChoice = null) }
                 return@launch
             }
             _state.value = _state.value.copy(
@@ -542,6 +601,7 @@ class BookingPaymentViewModel @Inject constructor(
      * قبل إنشاء الدفعة، كلاهما في معاملة واحدة منطقياً هنا أيضاً).
      */
     fun confirmNegotiatedRateAndPay(increasePerNight: Int) {
+        if (_state.value.finished) return
         val prompt = _state.value.negotiatedRatePrompt ?: return
         val booking = _state.value.booking ?: return
         if (!operationGuard.tryAcquire()) return
@@ -558,11 +618,9 @@ class BookingPaymentViewModel @Inject constructor(
                 )
                 emitPaymentSuccess(booking, prompt.amount, prompt.method, notes = prompt.notes)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    isSaving = false,
-                    error = "تعذّر اعتماد السعر الجديد: ${e.message}",
-                    tone = MsgTone.ERROR
-                )
+                enqueueMessage("تعذّر اعتماد السعر الجديد: ${e.message}", MsgTone.ERROR) {
+                    it.copy(isSaving = false)
+                }
             } finally {
                 operationGuard.release()
             }
@@ -571,6 +629,7 @@ class BookingPaymentViewModel @Inject constructor(
 
     /** تأكيد حوار «تسجيل دفعة مع تمديد» — تمديد + دفعة (Dart l.1698-1767). */
     fun confirmExtensionAndPay() {
+        if (_state.value.finished) return
         val proposal = _state.value.extensionProposal ?: return
         val booking = _state.value.booking ?: return
         if (!operationGuard.tryAcquire()) return
@@ -599,11 +658,9 @@ class BookingPaymentViewModel @Inject constructor(
                 )
                 emitPaymentSuccess(updated, proposal.amount, proposal.method, notes = proposal.notes)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    isSaving = false,
-                    error = "تعذّر تسجيل الدفعة: ${e.message}",
-                    tone = MsgTone.ERROR
-                )
+                enqueueMessage("تعذّر تسجيل الدفعة: ${e.message}", MsgTone.ERROR) {
+                    it.copy(isSaving = false)
+                }
             } finally {
                 operationGuard.release()
             }
@@ -613,9 +670,9 @@ class BookingPaymentViewModel @Inject constructor(
     /** حارس مغادرة: bookings.checkout الصريح أو bookings.update الفعلي أو المدير. */
     private fun rejectCheckout(): Boolean {
         if (userSessionManager.currentUser.value?.canCheckoutBookings == true) return false
-        _state.value = _state.value.copy(
-            error = "ليست لديك صلاحية تسجيل المغادرة — راجع مدير النظام",
-            tone = MsgTone.ERROR_DARK
+        enqueueMessage(
+            "ليست لديك صلاحية تسجيل المغادرة — راجع مدير النظام",
+            MsgTone.ERROR_DARK
         )
         return true
     }
@@ -627,6 +684,7 @@ class BookingPaymentViewModel @Inject constructor(
      * الإكمال وتحرير الغرفة، وبمنع رد مزدوج داخل المعاملة.
      */
     fun completeCheckout() {
+        if (_state.value.finished) return
         if (rejectCheckout()) return
         val booking = _state.value.booking ?: return
         if (!operationGuard.tryAcquire()) return
@@ -652,24 +710,22 @@ class BookingPaymentViewModel @Inject constructor(
                     } else null,
                     totalDueAtCheckout = if (credit > 0) summary?.totalAmount else null
                 )
-                _state.value = _state.value.copy(
-                    message = if (result.refundAmount > 0) {
-                        "تم تسجيل المغادرة ورد ${CurrencyFormatter.formatAmount(result.refundAmount)} " +
-                            "ريال نقداً للنزيل وتحرير الغرفة"
-                    } else {
-                        "تم تسجيل المغادرة بنجاح وتحرير الغرفة"
-                    },
-                    tone = MsgTone.SUCCESS,
-                    finished = true,
-                    whatsappMessage = if (result.refundAmount > 0) {
-                        buildRefundWhatsAppMessage(result.refundAmount, null)
-                    } else null
-                )
+                enqueueEvents(
+                    finishedEvents(
+                        message = if (result.refundAmount > 0) {
+                            "تم تسجيل المغادرة ورد ${CurrencyFormatter.formatAmount(result.refundAmount)} " +
+                                "ريال نقداً للنزيل وتحرير الغرفة"
+                        } else {
+                            "تم تسجيل المغادرة بنجاح وتحرير الغرفة"
+                        },
+                        booking = booking,
+                        whatsappMessage = if (result.refundAmount > 0) {
+                            buildRefundWhatsAppMessage(result.refundAmount, null)
+                        } else null
+                    )
+                ) { it.copy(finished = true) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    error = "فشل تسجيل المغادرة: ${e.message}",
-                    tone = MsgTone.ERROR_DARK
-                )
+                enqueueMessage("فشل تسجيل المغادرة: ${e.message}", MsgTone.ERROR_DARK)
             } finally {
                 operationGuard.release()
             }
@@ -681,6 +737,7 @@ class BookingPaymentViewModel @Inject constructor(
      * يُسجّل كدفعة سالبة، وتُحرَّر الغرفة.
      */
     fun processEarlyCheckout(refundAmount: Double, unusedNights: Int, actualNights: Int) {
+        if (_state.value.finished) return
         if (rejectCheckout()) return
         val booking = _state.value.booking ?: return
         if (!operationGuard.tryAcquire()) return
@@ -712,25 +769,24 @@ class BookingPaymentViewModel @Inject constructor(
                         )
                     } else null
                 )
-                if (refund > 0) {
-                    _state.value = _state.value.copy(
-                        message = "تم تسجيل مغادرة مبكرة — المردود: " +
-                            "${CurrencyFormatter.formatAmount(refund)} ($unusedNights $nightsWord)",
-                        tone = MsgTone.SUCCESS,
-                        finished = true,
-                        whatsappMessage = buildRefundWhatsAppMessage(refund, unusedNights)
+                enqueueEvents(
+                    finishedEvents(
+                        message = if (refund > 0) {
+                            "تم تسجيل مغادرة مبكرة — المردود: " +
+                                "${CurrencyFormatter.formatAmount(refund)} ($unusedNights $nightsWord)"
+                        } else {
+                            "تم تسجيل المغادرة بنجاح وتحرير الغرفة"
+                        },
+                        booking = booking,
+                        whatsappMessage = if (refund > 0) {
+                            buildRefundWhatsAppMessage(refund, unusedNights)
+                        } else null
                     )
-                } else {
-                    _state.value = _state.value.copy(
-                        message = "تم تسجيل المغادرة بنجاح وتحرير الغرفة",
-                        tone = MsgTone.SUCCESS,
-                        finished = true
-                    )
-                }
+                ) { it.copy(finished = true) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    error = "فشل تسجيل المغادرة المبكرة: ${e.message}",
-                    tone = MsgTone.ERROR_DARK
+                enqueueMessage(
+                    "فشل تسجيل المغادرة المبكرة: ${e.message}",
+                    MsgTone.ERROR_DARK
                 )
             } finally {
                 operationGuard.release()
@@ -743,13 +799,14 @@ class BookingPaymentViewModel @Inject constructor(
      *  [AuthUser.canVoidPayments]: مفتاح payments.void الصريح أو الدور
      *  الإداري القديم أو المدير (نفس حارس الشاشة والمستودع). */
     fun cancelTodayPayments() {
+        if (_state.value.finished) return
         if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
                 if (userSessionManager.currentUser.value?.canVoidPayments != true) {
-                    _state.value = _state.value.copy(
-                        error = "ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام",
-                        tone = MsgTone.ERROR_DARK
+                    enqueueMessage(
+                        "ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام",
+                        MsgTone.ERROR_DARK
                     )
                     return@launch
                 }
@@ -760,21 +817,15 @@ class BookingPaymentViewModel @Inject constructor(
                     _state.value.payments, hotelDay
                 )
                 if (todays.isEmpty()) {
-                    _state.value = _state.value.copy(message = "لا توجد دفعات اليوم", tone = MsgTone.INFO)
+                    enqueueMessage("لا توجد دفعات اليوم", MsgTone.INFO)
                     return@launch
                 }
                 todays.forEach {
                     paymentsRepository.softDelete(it.id, "دفعة يوم فندقي محتسبة بالخطأ")
                 }
-                _state.value = _state.value.copy(
-                    message = "تم إلغاء ${todays.size} دفعة بنجاح",
-                    tone = MsgTone.SUCCESS
-                )
+                enqueueMessage("تم إلغاء ${todays.size} دفعة بنجاح", MsgTone.SUCCESS)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    error = "فشل إلغاء الدفعات: ${e.message}",
-                    tone = MsgTone.ERROR_DARK
-                )
+                enqueueMessage("فشل إلغاء الدفعات: ${e.message}", MsgTone.ERROR_DARK)
             } finally {
                 operationGuard.release()
             }
@@ -787,10 +838,11 @@ class BookingPaymentViewModel @Inject constructor(
      * إنشاء دين من المدفوعات لمن لا يملك دخول الديون/إضافتها.
      */
     fun createDebtFromRemainingBalance() {
+        if (_state.value.finished) return
         if (userSessionManager.currentUser.value?.canPerform("debts", "create") != true) {
-            _state.value = _state.value.copy(
-                error = "ليست لديك صلاحية إنشاء دين — راجع مدير النظام",
-                tone = MsgTone.ERROR_DARK
+            enqueueMessage(
+                "ليست لديك صلاحية إنشاء دين — راجع مدير النظام",
+                MsgTone.ERROR_DARK
             )
             return
         }
@@ -802,10 +854,7 @@ class BookingPaymentViewModel @Inject constructor(
                 // وإنشاء بلا تكرار داخل معاملة المستودع.
                 val remaining = calculateCurrentTotals().remaining
                 if (remaining <= 0) {
-                    _state.value = _state.value.copy(
-                        message = "لا يوجد مبلغ متبقٍّ لإنشاء دين",
-                        tone = MsgTone.INFO
-                    )
+                    enqueueMessage("لا يوجد مبلغ متبقٍّ لإنشاء دين", MsgTone.INFO)
                     return@launch
                 }
                 val nowIso = HotelTimeEngine.formatIso(System.currentTimeMillis())
@@ -828,25 +877,22 @@ class BookingPaymentViewModel @Inject constructor(
                     ),
                     bookingRemaining = remaining
                 )
-                _state.value = if (result.created) {
-                    _state.value.copy(
-                        message = "✅ تم إنشاء دين بقيمة ${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(result.createdAmount))} " +
+                if (result.created) {
+                    enqueueMessage(
+                        "✅ تم إنشاء دين بقيمة ${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(result.createdAmount))} " +
                             "وإضافته إلى قائمة الديون",
-                        tone = MsgTone.WARN,
+                        MsgTone.WARN,
                         action = "عرض الديون"
                     )
                 } else {
-                    _state.value.copy(
-                        message = "يوجد دين قائم يغطي المتبقي (${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(result.alreadyCoveredAmount))}) — لم يُنشأ دين مكرر",
-                        tone = MsgTone.INFO,
+                    enqueueMessage(
+                        "يوجد دين قائم يغطي المتبقي (${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(result.alreadyCoveredAmount))}) — لم يُنشأ دين مكرر",
+                        MsgTone.INFO,
                         action = "عرض الديون"
                     )
                 }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    error = "فشل إنشاء الدين: ${e.message}",
-                    tone = MsgTone.ERROR
-                )
+                enqueueMessage("فشل إنشاء الدين: ${e.message}", MsgTone.ERROR)
             } finally {
                 operationGuard.release()
             }
@@ -860,30 +906,28 @@ class BookingPaymentViewModel @Inject constructor(
      * يُضاف إلى الخصم الحالي مع discountType='total'.
      */
     fun applyAdminDiscount(amount: Double) {
+        if (_state.value.finished) return
         if (userSessionManager.currentUser.value?.canDiscountPayments != true) {
-            _state.value = _state.value.copy(
-                error = "ليست لديك صلاحية الخصم — راجع مدير النظام",
-                tone = MsgTone.ERROR_DARK
+            enqueueMessage(
+                "ليست لديك صلاحية الخصم — راجع مدير النظام",
+                MsgTone.ERROR_DARK
             )
             return
         }
         val booking = _state.value.booking ?: return
         val summary = _state.value.summary ?: return
         if (!BookingFinancials.isWholeAmount(amount)) {
-            _state.value = _state.value.copy(
-                message = "⚠️ مبلغ الخصم يجب أن يكون بدون كسور",
-                tone = MsgTone.ERROR
-            )
+            enqueueMessage("⚠️ مبلغ الخصم يجب أن يكون بدون كسور", MsgTone.ERROR)
             return
         }
         if (amount <= 0) {
-            _state.value = _state.value.copy(message = "⚠️ المبلغ غير صالح", tone = MsgTone.ERROR)
+            enqueueMessage("⚠️ المبلغ غير صالح", MsgTone.ERROR)
             return
         }
         if (amount > summary.remainingAmount) {
-            _state.value = _state.value.copy(
-                message = "⚠️ مبلغ الخصم يتجاوز المتبقي (${CurrencyFormatter.formatAmount(summary.displayRemainingAmount)})",
-                tone = MsgTone.ERROR
+            enqueueMessage(
+                "⚠️ مبلغ الخصم يتجاوز المتبقي (${CurrencyFormatter.formatAmount(summary.displayRemainingAmount)})",
+                MsgTone.ERROR
             )
             return
         }
@@ -894,11 +938,11 @@ class BookingPaymentViewModel @Inject constructor(
             summary, _state.value.nights
         )
         if (amount > maxDiscount) {
-            _state.value = _state.value.copy(
-                message = "⚠️ قاعدة الفندق: لا ليالٍ مجانية — أقصى خصم إضافي " +
+            enqueueMessage(
+                "⚠️ قاعدة الفندق: لا ليالٍ مجانية — أقصى خصم إضافي " +
                     "${CurrencyFormatter.formatAmount(maxDiscount)} ريال " +
                     "(يبقى ريال واحد على الأقل لكل ليلة)",
-                tone = MsgTone.ERROR
+                MsgTone.ERROR
             )
             return
         }
@@ -909,16 +953,13 @@ class BookingPaymentViewModel @Inject constructor(
                 // ليلة واحدة (1000×5 + 500 = 5500).
                 val newDiscount = BookingFinancials.adminDiscountTotal(booking, amount)
                 bookingsRepository.update(booking.copy(discount = newDiscount, discountType = "total"))
-                _state.value = _state.value.copy(
-                    message = "✅ تم خصم ${CurrencyFormatter.formatAmount(amount)} من الليالي الفعلية. " +
+                enqueueMessage(
+                    "✅ تم خصم ${CurrencyFormatter.formatAmount(amount)} من الليالي الفعلية. " +
                         "المتبقي الجديد: ${CurrencyFormatter.formatAmount(BookingFinancials.remainingAfterPayment(summary.remainingAmount, amount).coerceAtLeast(0.0))}",
-                    tone = MsgTone.SUCCESS
+                    MsgTone.SUCCESS
                 )
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    error = "فشل تطبيق الخصم: ${e.message}",
-                    tone = MsgTone.ERROR
-                )
+                enqueueMessage("فشل تطبيق الخصم: ${e.message}", MsgTone.ERROR)
             } finally {
                 operationGuard.release()
             }
@@ -1081,23 +1122,37 @@ class BookingPaymentViewModel @Inject constructor(
         // متبقٍّ موقّع: الرصيد التراكمي الدائن يظهر سالباً لا صفراً.
         val remaining = BookingFinancials.wholeAmount(calculateCurrentTotals().remaining)
         val phone = BookingFinancials.cleanAndFormatPhone(booking.guestPhone)
-        _state.value = _state.value.copy(
-            isSaving = false,
-            message = "تم حفظ الدفعة محلياً بقيمة ${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(amount))}",
-            tone = MsgTone.INFO,
-            receipt = PaymentReceiptUi(
-                amount = BookingFinancials.wholeAmount(amount),
-                methodLabel = PayMethodUi.fromDb(method).label,
-                remaining = remaining,
-                paymentId = paymentId,
-                notes = notes?.takeIf { it.isNotBlank() },
-                receivedBy = userSessionManager.currentUser.value?.name,
-                paymentDateText = HotelTimeEngine.formatIso(System.currentTimeMillis())
-            ),
-            whatsappMessage = if (phone.isNotBlank()) {
-                buildPaymentWhatsAppMessage(amount, remaining)
-            } else null
-        )
+        val whatsappMessage = if (phone.isNotBlank()) {
+            buildPaymentWhatsAppMessage(amount, remaining)
+        } else null
+        enqueueEvents(
+            buildList {
+                add(
+                    BookingPaymentEvent.Message(
+                        "تم حفظ الدفعة محلياً بقيمة ${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(amount))}",
+                        MsgTone.INFO
+                    )
+                )
+                if (phone.isNotBlank() && !whatsappMessage.isNullOrBlank()) {
+                    add(BookingPaymentEvent.WhatsApp(phone, whatsappMessage))
+                }
+            }
+        ) {
+            it.copy(
+                isSaving = false,
+                receipt = PaymentReceiptUi(
+                    amount = BookingFinancials.wholeAmount(amount),
+                    methodLabel = PayMethodUi.fromDb(method).label,
+                    remaining = remaining,
+                    paymentId = paymentId,
+                    notes = notes?.takeIf { note -> note.isNotBlank() },
+                    receivedBy = userSessionManager.currentUser.value?.name,
+                    paymentDateText = HotelTimeEngine.formatIso(
+                        System.currentTimeMillis()
+                    )
+                )
+            )
+        }
     }
 
     /** Dart `_calculateCurrentTotals` (l.1492-1569). */

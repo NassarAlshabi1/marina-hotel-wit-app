@@ -27,7 +27,8 @@ interface InventoryDao {
     @Query("SELECT * FROM inventory_items WHERE name = :name AND deleted_at IS NULL LIMIT 1")
     suspend fun getItemByName(name: String): InventoryItemEntity?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertItem(item: InventoryItemEntity): Long
 
     @Update
@@ -64,8 +65,13 @@ interface InventoryDao {
     @Query("SELECT COALESCE(SUM(quantity), 0) FROM inventory_transactions WHERE deleted_at IS NULL AND item_id = :itemId AND transaction_type = :type")
     suspend fun getTotalQuantityByType(itemId: Long, type: String): Double
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertTransaction(tx: InventoryTransactionEntity): Long
+
+    /** تحديث في المكان لصف حركة قائم (سحب وارد) — لا حذف/إعادة إدراج. */
+    @Update
+    suspend fun updateTransaction(tx: InventoryTransactionEntity)
 
     @Transaction
     suspend fun insertTransactionAndUpdateBalance(tx: InventoryTransactionEntity, newQuantity: Double) {

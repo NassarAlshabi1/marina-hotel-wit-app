@@ -7,6 +7,8 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.marina.marina.di.safePreferencesCorruptionHandler
+import com.marina.marina.di.safePreferencesData
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -21,7 +23,8 @@ import javax.inject.Singleton
  * local_backup_format.
  */
 private val Context.backupDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "backup_settings"
+    name = "backup_settings",
+    corruptionHandler = safePreferencesCorruptionHandler("backup_settings")
 )
 
 @Singleton
@@ -35,7 +38,8 @@ class BackupSettingsStore @Inject constructor(
     }
 
     val lastBackupTime: Flow<Long?> =
-        context.backupDataStore.data.map { it[LAST_BACKUP_TIME]?.takeIf { v -> v > 0 } }
+        context.backupDataStore.safePreferencesData("backup_settings")
+            .map { it[LAST_BACKUP_TIME]?.takeIf { v -> v > 0 } }
 
     // Dead accessors removed (audit item 24): lastBackupPath, backupFormat
     // and setFormat had no callers anywhere in main/test. The stored keys

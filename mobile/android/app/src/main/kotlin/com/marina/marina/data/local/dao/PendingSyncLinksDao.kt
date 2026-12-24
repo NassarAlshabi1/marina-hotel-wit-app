@@ -8,6 +8,7 @@ import com.marina.marina.data.local.entity.PendingSyncLinkEntity
 
 @Dao
 interface PendingSyncLinksDao {
+    // REPLACE مقصود ومحصور: put بالمفتاح المركّب (entity, localUuid) وحده — أحدث حمولة مؤجلة تغلب، بلا قيد فريد آخر ولا أبناء.
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun put(row: PendingSyncLinkEntity)
 

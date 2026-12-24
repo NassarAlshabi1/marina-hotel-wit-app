@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.Flow
  */
 @Dao
 interface FinanceSnapshotsDao {
+    // REPLACE مقصود ومحصور: upsert بمفتاح PK وحده، بلا قيد فريد آخر ولا أبناء ولا مستدعٍ إنتاجي.
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(snapshot: FinanceSnapshotEntity)
 

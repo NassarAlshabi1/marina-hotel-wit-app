@@ -21,6 +21,7 @@ import com.marina.marina.data.repository.SyncIngestorRegistry
 import com.marina.marina.di.DatabaseModule
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import java.lang.reflect.Proxy
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -29,6 +30,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -93,12 +95,13 @@ class SyncCoreGapsTest {
         db.close()
     }
 
-    private fun outboxRepository(): OutboxRepository {
+    private fun outboxRepository(pushFailure: Throwable? = null): OutboxRepository {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val workerApi = Proxy.newProxyInstance(
             CloudflareWorkerApi::class.java.classLoader,
             arrayOf(CloudflareWorkerApi::class.java)
         ) { _, method, _ ->
+            if (method.name == "push" && pushFailure != null) throw pushFailure
             throw AssertionError("Unexpected network call in local test: ${method.name}")
         } as CloudflareWorkerApi
         return OutboxRepository(
@@ -198,6 +201,47 @@ class SyncCoreGapsTest {
         assertEquals(1, repo.recoverTimedOutProcessing(now))
         assertEquals("pending", dao.getById(stale)!!.processingStatus)
         assertEquals("processing", dao.getById(fresh)!!.processingStatus)
+    }
+
+    // قطع الدورة بعد الحجز (إلغاء أو فشل غير متوقع) يعيد الصف
+    // pending فوراً فلا يبقى processing عالقاً تستبعده الدورة التالية.
+    @Test
+    fun cancelledPushReturnsClaimedRowToPending() = runBlocking {
+        assertPushFailureReturnsClaimedRowToPending(
+            CancellationException("cycle cancelled")
+        )
+    }
+
+    @Test
+    fun unexpectedPushFailureReturnsClaimedRowToPending() = runBlocking {
+        assertPushFailureReturnsClaimedRowToPending(
+            AssertionError("unexpected reconciliation failure")
+        )
+    }
+
+    private suspend fun assertPushFailureReturnsClaimedRowToPending(
+        failure: Throwable
+    ) {
+        preferences.saveAuthToken("test-worker-token")
+        val dao = db.outboxDao()
+        val id = dao.insert(
+            OutboxEntity(
+                entity = "rooms", op = "update", localUuid = "room-cut-cycle",
+                payload = """{"local_uuid":"room-cut-cycle","price":120}""",
+                clientTs = 1L, idempotencyKey = "cut-cycle-key"
+            )
+        )
+        try {
+            outboxRepository(pushFailure = failure).processPendingDetailed()
+            fail("push failure must propagate")
+        } catch (thrown: Throwable) {
+            assertEquals(failure, thrown)
+        }
+        val row = dao.getById(id)!!
+        assertEquals("pending", row.processingStatus)
+        assertNull(row.processingStartedAt)
+        assertNull(row.processingWorker)
+        assertFalse(row.deliveredToPrimary)
     }
 
     @Test

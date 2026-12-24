@@ -28,7 +28,8 @@ interface GuestInfosDao {
     @Query("SELECT * FROM guest_infos WHERE room_number = :roomNumber AND deleted_at IS NULL ORDER BY id DESC")
     suspend fun getByRoom(roomNumber: String): List<GuestInfoEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
+    @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: GuestInfoEntity): Long
 
     @Update
