@@ -76,3 +76,5 @@ presentation  ->  domain  <-  data
   closed; there is no destructive fallback. See `docs/financial-integrity-fixes.md`.
 
 <!-- CI rerun marker 2026-12-23: launch probe recheck -->
+
+<!-- CI rerun 2026-12-24: unit-test failure diagnosis -->
