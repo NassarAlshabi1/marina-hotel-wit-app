@@ -334,6 +334,7 @@ class SyncSafetyLayer {
     }
 
     final existingColumns = await _tableColumns(db, tableName);
+    final primaryKeyColumns = await _tablePrimaryKeyColumns(db, tableName);
 
     await db.batch((batch) {
       for (final row in rows) {
@@ -380,9 +381,40 @@ class SyncSafetyLayer {
             'ON CONFLICT(local_uuid) $conflictAction',
             values,
           );
-        } else {
+        } else if (primaryKeyColumns.isNotEmpty &&
+            primaryKeyColumns.every(columns.contains)) {
+          // جدول بلا local_uuid: ON CONFLICT(primary key) DO UPDATE —
+          // تحديث في المكان يحفظ الصف وأبناءه. INSERT OR REPLACE كان
+          // يحذف الصف المتعارض ثم يعيد إدراجه، فيحذف صمتاً صفاً آخر
+          // عند تعارض unique غير المفتاح الأساسي داخل اللقطة، ويهدد
+          // أبناء الأب (auto_fix_runs/sync_log) عند تفعيل FK. تعارض
+          // unique آخر الآن يرمي خطأً صريحاً يوقف الاستعادة بدل فقد
+          // صامت.
+          final updates = columns
+              .where((column) => !primaryKeyColumns.contains(column))
+              .map(
+                (column) =>
+                    '"${column.replaceAll('"', '""')}" = '
+                    'excluded."${column.replaceAll('"', '""')}"',
+              )
+              .join(', ');
+          final pk = primaryKeyColumns
+              .map((column) => '"${column.replaceAll('"', '""')}"')
+              .join(', ');
+          final firstPk = '"${primaryKeyColumns.first.replaceAll('"', '""')}"';
+          final conflictAction = updates.isEmpty
+              ? 'DO UPDATE SET $firstPk = excluded.$firstPk'
+              : 'DO UPDATE SET $updates';
           batch.customStatement(
-            'INSERT OR REPLACE INTO "$tableName" ($columnNames) '
+            'INSERT INTO "$tableName" ($columnNames) VALUES ($placeholders) '
+            'ON CONFLICT($pk) $conflictAction',
+            values,
+          );
+        } else {
+          // بلا هوية مفتاح أساسي في الصف: إدراج عادي — أي تعارض
+          // unique يظهر خطأً صريحاً بدل حذف صف قائم بالاستبدال.
+          batch.customStatement(
+            'INSERT INTO "$tableName" ($columnNames) '
             'VALUES ($placeholders)',
             values,
           );
@@ -395,6 +427,20 @@ class SyncSafetyLayer {
   Future<Set<String>> _tableColumns(AppDatabase db, String tableName) async {
     final result = await db.customSelect('PRAGMA table_info($tableName)').get();
     return result.map((r) => r.data['name'] as String).toSet();
+  }
+
+  /// أعمدة المفتاح الأساسي بترتيبها داخل المفتاح (PRAGMA table_info:
+  /// pk هو موضع العمود 1-based داخل المفتاح، و0 لغير المفتاح).
+  Future<List<String>> _tablePrimaryKeyColumns(
+    AppDatabase db,
+    String tableName,
+  ) async {
+    final result = await db.customSelect('PRAGMA table_info($tableName)').get();
+    final pkColumns =
+        result.where((r) => (r.data['pk'] as int? ?? 0) > 0).toList()..sort(
+          (a, b) => (a.data['pk'] as int).compareTo(b.data['pk'] as int),
+        );
+    return pkColumns.map((r) => r.data['name'] as String).toList();
   }
 
   String _normalizeColumnName(String key) {

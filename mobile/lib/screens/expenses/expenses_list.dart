@@ -15,10 +15,12 @@ import '../../services/analytics_service.dart';
 import '../../services/local_db.dart';
 import '../../services/salary_entitlement_service.dart';
 import '../../services/salary_expense_service.dart';
+import '../../services/whatsapp_service.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/root_save_notifications.dart';
 
 class ExpensesListScreen extends ConsumerStatefulWidget {
   const ExpensesListScreen({super.key});
@@ -74,6 +76,10 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
   String? _selectedFilterType;
   late Stream<List<Expense>> _expensesStream;
   int _streamVersion = 0;
+
+  /// قفل إرسال واحد لإضافة/تعديل/حذف المصروف: حواران متوازيان
+  /// كانا يحفظان العملية نفسها مرتين.
+  bool _saveInFlight = false;
   static const String _salaryType = 'رواتب';
   static const String _salaryWithdrawAction = 'سحب من الراتب';
   static const String _salaryDeductionAction = 'خصم من الراتب';
@@ -888,6 +894,18 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
 
   /// حذف مصروف مع تأكيد
   Future<void> _deleteExpense(Expense expense) async {
+    if (_saveInFlight) {
+      return;
+    }
+    _saveInFlight = true;
+    try {
+      await _deleteExpenseInner(expense);
+    } finally {
+      _saveInFlight = false;
+    }
+  }
+
+  Future<void> _deleteExpenseInner(Expense expense) async {
     if (!(ref
             .read(authProvider)
             .currentUser
@@ -900,6 +918,14 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       }
       return;
     }
+    // التقاط الهوية والخدمات قبل أي await؛ النتيجة تصل جذرياً مرة
+    // واحدة حتى لو فُكّت الشاشة أثناء التأكيد أو الحذف.
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'expenses_delete',
+    );
+    final repo = ref.read(expensesRepoProvider);
+    final salaryRepo = ref.read(salaryWithdrawalsRepoProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -924,43 +950,54 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     if (confirmed != true) return;
 
     try {
-      final repo = ref.read(expensesRepoProvider);
-      final salaryRepo = ref.read(salaryWithdrawalsRepoProvider);
-
       // ✅ إصلاح: حذف سحب الراتب أولاً ثم المصروف — لحماية تكامل البيانات
       // إذا فشل حذف المصروف، سحب الراتب يبقى مرتبطاً (آمن)
       // إذا فشل حذف سحب الراتب بعد حذف المصروف، نحاول مرة أخرى
       await salaryRepo.deleteByExpenseId(expense.id);
       await repo.delete(expense.id);
 
-      markDataChanged();
-      unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
+      if (mounted) {
+        markDataChanged();
+      }
+      unawaited(syncManager.pushLocalChanges());
 
       if (mounted) {
         _refreshExpensesStream();
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _refreshExpensesStream();
         });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم حذف المصروف بنجاح'),
-            backgroundColor: Colors.green,
-            duration: Duration(seconds: 2),
-          ),
-        );
       }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: saveEventId,
+        message: 'تم حذف المصروف بنجاح',
+        backgroundColor: Colors.green,
+        duration: const Duration(seconds: 2),
+      );
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('فشل حذف المصروف: $e'),
-          backgroundColor: Colors.red.shade900,
-        ),
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'فشل حذف المصروف: $e',
+        backgroundColor: Colors.red.shade900,
       );
     }
   }
 
   Future<void> _edit({Expense? existing, List<Employee>? employees}) async {
+    if (_saveInFlight) {
+      return;
+    }
+    _saveInFlight = true;
+    try {
+      await _editInner(existing: existing, employees: employees);
+    } finally {
+      _saveInFlight = false;
+    }
+  }
+
+  Future<void> _editInner({
+    Expense? existing,
+    List<Employee>? employees,
+  }) async {
     final action = existing == null ? 'create' : 'update';
     if (!(ref.read(authProvider).currentUser?.canPerform('expenses', action) ??
         false)) {
@@ -977,6 +1014,23 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       }
       return;
     }
+    // التقاط الهوية والخدمات قبل أي await؛ النتيجة تصل جذرياً مرة
+    // واحدة حتى لو فُكّت الشاشة أثناء الحوار أو الحفظ، ولا يُلمس
+    // ref بعد فكّها فيبدو الحفظ الناجح فشلاً.
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      existing == null ? 'expenses_create' : 'expenses_update',
+    );
+    final repo = ref.read(expensesRepoProvider);
+    final salaryRepo = ref.read(salaryWithdrawalsRepoProvider);
+    // ✅ الخدمة الذرية (§6.1) — المسار الوحيد للتسديد النقدي
+    // (منطق refactor/performance-fixes-v2).
+    final salaryExpenseService = ref.read(salaryExpenseServiceProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
+    final database = ref.read(databaseProvider);
+    final employeesRepo = ref.read(employeesRepoProvider);
+    final whatsappService = ref.read(whatsappServiceProvider);
+    final canWithdrawEmployee =
+        ref.read(authProvider).currentUser?.canWithdrawEmployee ?? false;
     final description = TextEditingController(
       text: existing?.description ?? '',
     );
@@ -1018,7 +1072,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       }
 
       final List<Employee> allEmployees =
-          employees ?? await ref.read(employeesRepoProvider).watchAll().first;
+          employees ?? await employeesRepo.watchAll().first;
       // ✅ إزالة التكرار: عند المزامنة بين أجهزة متعددة، قد يصل نفس الموظف
       // (نفس localUuid) بـ id محلي مختلف (autoIncrement). كذلك قد يوجد
       // نفس الاسم بـ localUuid مختلف (سجل مكرر فعلاً).
@@ -1055,9 +1109,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       final missingEmployeeId = selectedEmployeeId;
       if (missingEmployeeId != null &&
           !availableEmployees.any((e) => e.id == missingEmployeeId)) {
-        final db = ref.read(databaseProvider);
-        archivedEmployee = await (db.select(
-          db.employees,
+        archivedEmployee = await (database.select(
+          database.employees,
         )..where((tbl) => tbl.id.equals(missingEmployeeId))).getSingleOrNull();
       }
 
@@ -1315,27 +1368,16 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         return;
       }
 
-      final repo = ref.read(expensesRepoProvider);
-      final salaryRepo = ref.read(salaryWithdrawalsRepoProvider);
-      // ✅ الخدمة الذرية (§6.1) — المسار الوحيد للتسديد النقدي
-      // (منطق refactor/performance-fixes-v2).
-      final salaryExpenseService = ref.read(salaryExpenseServiceProvider);
       final parsedAmount = CurrencyFormatter.parseAmount(amount.text) ?? 0;
       final trimmedDescription = description.text.trim();
       final trimmedDate = DateFormat('yyyy-MM-dd').format(selectedDate);
       final isSalaryExpense = selectedType == _salaryType;
-      if (isSalaryExpense &&
-          !(ref.read(authProvider).currentUser?.canWithdrawEmployee ?? false)) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام',
-              ),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
+      if (isSalaryExpense && !canWithdrawEmployee) {
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:no_withdraw_permission',
+          message: 'ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام',
+          backgroundColor: Colors.red,
+        );
         return;
       }
       final isLoanRepaymentAction = dialogSalaryAction == _salaryRepayAction;
@@ -1397,21 +1439,22 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                 cashRepaymentOnly: true,
               ),
             );
-            markDataChanged();
-            unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
+            if (mounted) {
+              markDataChanged();
+            }
+            unawaited(syncManager.pushLocalChanges());
             if (mounted) {
               _refreshExpensesStream();
               WidgetsBinding.instance.addPostFrameCallback((_) {
                 if (mounted) _refreshExpensesStream();
               });
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text('تم تسجيل تسديد السلفة نقدياً'),
-                  backgroundColor: Colors.green,
-                  duration: Duration(seconds: 2),
-                ),
-              );
             }
+            RootSaveNotifications.instance.showMessageOnce(
+              eventId: saveEventId,
+              message: 'تم تسجيل تسديد السلفة نقدياً',
+              backgroundColor: Colors.green,
+              duration: const Duration(seconds: 2),
+            );
             return;
           }
 
@@ -1523,8 +1566,10 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           }
         }
 
-        markDataChanged();
-        unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
+        if (mounted) {
+          markDataChanged();
+        }
+        unawaited(syncManager.pushLocalChanges());
 
         // ✅ إصلاح: توسيع الفلتر تلقائياً إذا كان hotelDayKey للمصروف المحفوظ
         // يختلف عن نطاق الفلتر الحالي — لضمان ظهور المصروف الجديد دائماً
@@ -1561,8 +1606,20 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           });
         }
 
-        // إرسال رسالة واتساب للموظف عند تسجيل مصروف راتب
-        if (isSalaryExpense && selectedEmployeeId != null && mounted) {
+        // إشارة نجاح جذرية مرة واحدة (لم تكن للمصروف العادي إشارة
+        // أصلاً، فكان الموظف قد يعيد الإدخال إن فُكّت الشاشة).
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: saveEventId,
+          message: existing == null
+              ? 'تم حفظ المصروف بنجاح'
+              : 'تم تعديل المصروف بنجاح',
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 2),
+        );
+
+        // إرسال رسالة واتساب للموظف عند تسجيل مصروف راتب — بخدمات
+        // ملتقطة قبل الحفظ، فلا يضيع إن فُكّت الشاشة أثناءه.
+        if (isSalaryExpense && selectedEmployeeId != null) {
           final waAction = dialogSalaryAction == _salaryAdvanceAction
               ? _salaryAdvanceAction
               : savedType;
@@ -1573,18 +1630,17 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
               amount: parsedAmount,
               date: trimmedDate,
               employees: availableEmployees,
+              whatsappService: whatsappService,
+              database: database,
+              saveEventId: saveEventId,
             ),
           );
         }
       } catch (e) {
-        if (!mounted) {
-          return;
-        }
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل حفظ المصروف: $e'),
-            backgroundColor: Colors.red.shade900,
-          ),
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:error',
+          message: 'فشل حفظ المصروف: $e',
+          backgroundColor: Colors.red.shade900,
         );
       }
     } finally {
@@ -1601,6 +1657,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     required double amount,
     required String date,
     required List<Employee> employees,
+    required WhatsAppService whatsappService,
+    required AppDatabase database,
+    required String saveEventId,
   }) async {
     try {
       // البحث عن الموظف للحصول على رقم الهاتف والاسم
@@ -1614,8 +1673,6 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         return;
       }
 
-      final whatsappService = ref.read(whatsappServiceProvider);
-
       // تنظيف وتنسيق رقم الهاتف — البادئة الافتراضية 967 (اليمن)
       final String cleanedPhone = _cleanAndFormatPhone(phone);
 
@@ -1628,9 +1685,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
       // حساب الراتب المتبقي
       String remainingText = '';
       try {
-        final entitlementService = SalaryEntitlementService(
-          ref.read(databaseProvider),
-        );
+        final entitlementService = SalaryEntitlementService(database);
         final entitlement = await entitlementService
             .calculateEmployeeEntitlement(employee);
         remainingText =
@@ -1661,28 +1716,22 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         message: message.toString(),
       );
 
-      if (mounted) {
-        if (result.quotaMessage != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(result.quotaMessage!),
-              backgroundColor: Colors.orange,
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                result.success
-                    ? 'تم إرسال إشعار واتساب لـ ${employee.name}'
-                    : 'تعذّر إرسال إشعار واتساب لـ ${employee.name}',
-              ),
-              backgroundColor: result.success ? Colors.green : Colors.orange,
-              duration: const Duration(seconds: 3),
-            ),
-          );
-        }
+      if (result.quotaMessage != null) {
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:whatsapp_quota',
+          message: result.quotaMessage!,
+          backgroundColor: Colors.orange,
+          duration: const Duration(seconds: 3),
+        );
+      } else {
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:whatsapp_result',
+          message: result.success
+              ? 'تم إرسال إشعار واتساب لـ ${employee.name}'
+              : 'تعذّر إرسال إشعار واتساب لـ ${employee.name}',
+          backgroundColor: result.success ? Colors.green : Colors.orange,
+          duration: const Duration(seconds: 3),
+        );
       }
     } catch (e) {
       dlog(() => 'WhatsApp salary notification error: $e');

@@ -21,6 +21,7 @@ import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_date_helper.dart';
 import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/root_save_notifications.dart';
 import '../../utils/time.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
 
@@ -662,6 +663,19 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
   }
 
   Future<void> _addPayment(BuildContext context) async {
+    // منع الإرسال المزدوج: حواران متوازيان كانا يسجلان دفعتين.
+    if (_isProcessing) {
+      return;
+    }
+    // التقاط الهوية والخدمات قبل أي await؛ النتيجة تصل جذرياً مرة
+    // واحدة حتى لو فُكّت الشاشة أثناء الحوار أو الحفظ.
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_checkout_add_payment',
+    );
+    final paymentsRepo = ref.read(paymentsRepoProvider);
+    final bookingId = widget.booking.id;
+    final roomNumber = widget.booking.roomNumber;
+    setState(() => _isProcessing = true);
     final amountController = TextEditingController();
     final notesController = TextEditingController();
     String selectedMethod = 'نقدي';
@@ -808,74 +822,76 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
           amountController.text,
         );
         if (parsedAmount == null || parsedAmount <= 0) {
-          // ignore: use_build_context_synchronously
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('يرجى إدخال مبلغ صحيح'),
-              backgroundColor: Colors.red,
-            ),
+          RootSaveNotifications.instance.showMessageOnce(
+            eventId: '$saveEventId:invalid_amount',
+            message: 'يرجى إدخال مبلغ صحيح',
+            backgroundColor: Colors.red,
           );
           return;
         }
         if (parsedAmount % 1 != 0) {
-          // ignore: use_build_context_synchronously
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('المبلغ يجب أن يكون بدون كسور'),
-              backgroundColor: Colors.red,
-            ),
+          RootSaveNotifications.instance.showMessageOnce(
+            eventId: '$saveEventId:fractional_amount',
+            message: 'المبلغ يجب أن يكون بدون كسور',
+            backgroundColor: Colors.red,
           );
           return;
         }
         final double amount = parsedAmount;
 
-        setState(() => _isProcessing = true);
-
         try {
-          final paymentsRepo = ref.read(paymentsRepoProvider);
           await paymentsRepo.create(
-            bookingLocalId: widget.booking.id,
-            roomNumber: widget.booking.roomNumber,
+            bookingLocalId: bookingId,
+            roomNumber: roomNumber,
             amount: amount,
             paymentDate: Time.nowPaymentIso(),
             notes: notesController.text.isEmpty ? null : notesController.text,
             paymentMethod: selectedMethod,
             revenueType: selectedType,
           );
-          markDataChanged();
-          // ✅ مزامنة فورية بعد الحفظ
-          unawaited(syncNow());
+          if (mounted) {
+            markDataChanged();
+            // ✅ مزامنة فورية بعد الحفظ
+            unawaited(syncNow());
+          }
 
-          // ignore: use_build_context_synchronously
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
+          RootSaveNotifications.instance.showOnce(
+            eventId: saveEventId,
+            snackBar: SnackBar(
               content: const Text('تم إضافة الدفعة بنجاح'),
               backgroundColor: Colors.green,
               duration: const Duration(seconds: 5),
               action: SnackBarAction(
                 label: 'إغلاق',
                 textColor: Colors.white,
-                onPressed: () =>
-                    ScaffoldMessenger.of(context).hideCurrentSnackBar(),
+                onPressed: () => rootScaffoldMessengerKey.currentState
+                    ?.hideCurrentSnackBar(),
               ),
             ),
           );
         } catch (e) {
-          // ignore: use_build_context_synchronously
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('حدث خطأ: $e'), backgroundColor: Colors.red),
+          RootSaveNotifications.instance.showMessageOnce(
+            eventId: '$saveEventId:error',
+            message: 'حدث خطأ: $e',
+            backgroundColor: Colors.red,
           );
-        } finally {
-          if (mounted) setState(() => _isProcessing = false);
         }
       }
     } finally {
+      // بعد فك الشاشة يكون الـ ValueNotifier قد تخلّص منه؛ لمسه يرمي.
+      if (mounted) {
+        setState(() => _isProcessing = false);
+      }
       amountController.dispose();
       notesController.dispose();
     }
   }
 
   Future<void> _completeCheckout(BuildContext context) async {
+    // منع الإرسال المزدوج عبر حوارَي تأكيد متوازيين.
+    if (_isProcessing) {
+      return;
+    }
     if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -885,37 +901,47 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
       );
       return;
     }
-    final result = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => Directionality(
-        textDirection: ui.TextDirection.rtl,
-        child: AlertDialog(
-          title: const Text('تأكيد إتمام الحجز'),
-          content: const Text(
-            'هل أنت متأكد من إتمام هذا الحجز؟ سيتم تحديث حالة الحجز إلى "مكتمل" وحالة الغرفة إلى "شاغرة".',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.of(ctx).pop(true),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-              child: const Text('إتمام'),
-            ),
-          ],
-        ),
-      ),
+    // التقاط المسار والهوية وقاعدة البيانات قبل أي await.
+    final routeCapture = SaveRouteCapture.of(context);
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_checkout_complete',
     );
+    final database = ref.read(databaseProvider);
+    final bookingId = widget.booking.id;
+    final checkinDate = widget.booking.checkinDate;
+    setState(() => _isProcessing = true);
+    try {
+      final result = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => Directionality(
+          textDirection: ui.TextDirection.rtl,
+          child: AlertDialog(
+            title: const Text('تأكيد إتمام الحجز'),
+            content: const Text(
+              'هل أنت متأكد من إتمام هذا الحجز؟ سيتم تحديث حالة الحجز إلى "مكتمل" وحالة الغرفة إلى "شاغرة".',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('إلغاء'),
+              ),
+              ElevatedButton(
+                onPressed: () => Navigator.of(ctx).pop(true),
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                child: const Text('إتمام'),
+              ),
+            ],
+          ),
+        ),
+      );
 
-    if ((result ?? false) && mounted) {
-      setState(() => _isProcessing = true);
+      if (!(result ?? false)) {
+        return;
+      }
 
       try {
         final nowIso = Time.nowIso();
-        final checkin =
-            DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
+        final checkin = DateTime.tryParse(checkinDate) ?? DateTime.now();
         final nowDate = DateTime.parse(nowIso);
         final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
 
@@ -927,9 +953,9 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
         // المغادرة + ردّ الرصيد الدائن ذرياً (لا ردّ مزدوج).
         final checkoutResult =
             await CheckoutRefundService(
-              ref.read(databaseProvider),
+              database,
             ).completeCheckoutWithCreditRefund(
-              bookingId: widget.booking.id,
+              bookingId: bookingId,
               actualCheckout: nowIso,
               calculatedNights: actualNights,
               refundNote: 'رد نقدي — رصيد دائن عند المغادرة',
@@ -937,43 +963,42 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
         if (checkoutResult.updated == 0) {
           throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
         }
-        markDataChanged();
-        // ✅ مزامنة فورية بعد الحفظ
-        unawaited(syncNow());
+        if (mounted) {
+          markDataChanged();
+          // ✅ مزامنة فورية بعد الحفظ
+          unawaited(syncNow());
+        }
 
-        if (mounted) {
-          // ignore: use_build_context_synchronously
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                checkoutResult.refundAmount > 0
-                    ? 'تم إتمام الحجز — رُدّ رصيد دائن ${checkoutResult.refundAmount} نقداً'
-                    : 'تم إتمام الحجز بنجاح',
-              ),
-              backgroundColor: Colors.green,
-              duration: const Duration(seconds: 5),
-              action: SnackBarAction(
-                label: 'إغلاق',
-                textColor: Colors.white,
-                onPressed: () =>
-                    ScaffoldMessenger.of(context).hideCurrentSnackBar(),
-              ),
+        RootSaveNotifications.instance.showOnce(
+          eventId: saveEventId,
+          snackBar: SnackBar(
+            content: Text(
+              checkoutResult.refundAmount > 0
+                  ? 'تم إتمام الحجز — رُدّ رصيد دائن ${checkoutResult.refundAmount} نقداً'
+                  : 'تم إتمام الحجز بنجاح',
             ),
-          );
-          // ignore: use_build_context_synchronously
-          Navigator.of(context).pop();
-        }
+            backgroundColor: Colors.green,
+            duration: const Duration(seconds: 5),
+            action: SnackBarAction(
+              label: 'إغلاق',
+              textColor: Colors.white,
+              onPressed: () =>
+                  rootScaffoldMessengerKey.currentState?.hideCurrentSnackBar(),
+            ),
+          ),
+        );
+        routeCapture.popIfCurrent();
       } catch (e) {
-        if (mounted) {
-          // ignore: use_build_context_synchronously
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('حدث خطأ: $e'), backgroundColor: Colors.red),
-          );
-        }
-      } finally {
-        if (mounted) {
-          setState(() => _isProcessing = false);
-        }
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:error',
+          message: 'حدث خطأ: $e',
+          backgroundColor: Colors.red,
+        );
+      }
+    } finally {
+      // بعد فك الشاشة يكون الـ ValueNotifier قد تخلّص منه؛ لمسه يرمي.
+      if (mounted) {
+        setState(() => _isProcessing = false);
       }
     }
   }

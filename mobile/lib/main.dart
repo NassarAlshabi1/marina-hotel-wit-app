@@ -78,6 +78,8 @@ import 'utils/hotel_day_ticker.dart';
 import 'utils/id.dart';
 import 'utils/performance_config.dart';
 import 'utils/responsive.dart';
+import 'utils/root_save_notifications.dart';
+import 'utils/safe_prefs.dart';
 import 'utils/theme.dart';
 import 'utils/weak_device_optimizer.dart';
 
@@ -93,7 +95,11 @@ Future<void> main() async {
     const legacyKey = 'appwrite_sync_enabled';
     if (prefs.containsKey(legacyKey)) {
       if (!prefs.containsKey('sync_enabled')) {
-        await prefs.setBool('sync_enabled', prefs.getBool(legacyKey) ?? true);
+        // قيمة قديمة فاسدة النوع لا تعلّق الترحيل عند كل إقلاع.
+        await prefs.setBool(
+          'sync_enabled',
+          prefs.safeBool(legacyKey, fallback: true),
+        );
       }
       await prefs.remove(legacyKey);
     }
@@ -562,9 +568,10 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         // Delta Sync يضمن وصول التغييرات عبر $updatedAt filter.
         // Realtime WebSocket (عند تفعيله) يوفر إشعارات فورية بين الأدوار.
         final syncPrefs = await SharedPreferences.getInstance();
-        final intervalMinutes =
-            syncPrefs.getInt(SyncConstants.autoSyncIntervalPrefKey) ??
-            SyncConstants.autoSyncIntervalDefaultMinutes;
+        final intervalMinutes = syncPrefs.safeInt(
+          SyncConstants.autoSyncIntervalPrefKey,
+          fallback: SyncConstants.autoSyncIntervalDefaultMinutes,
+        );
         final clampedMinutes = intervalMinutes.clamp(
           SyncConstants.autoSyncIntervalMinMinutes,
           SyncConstants.autoSyncIntervalMaxMinutes,
@@ -628,7 +635,7 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         var deviceId = syncManager.currentDeviceId;
         if (deviceId == null) {
           final prefs = await SharedPreferences.getInstance();
-          deviceId = prefs.getString('appwrite_realtime_device_id');
+          deviceId = prefs.safeString('appwrite_realtime_device_id');
           if (deviceId == null) {
             deviceId = IdGen.uuid();
             await prefs.setString('appwrite_realtime_device_id', deviceId);
@@ -975,6 +982,10 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         builder: (context, ref, _) {
           final isDark = ref.watch(themeSettingsProvider);
           return MaterialApp(
+            // قناة إشعارات ما بعد الحفظ الجذرية: تبقى إشارة النجاح
+            // قابلة للعرض حتى لو فُكّت شاشة الحفظ أثناء await.
+            scaffoldMessengerKey: rootScaffoldMessengerKey,
+            navigatorKey: rootNavigatorKey,
             title: 'مارينا هوتيل',
             theme: buildTheme(),
             darkTheme: buildDarkTheme(),
@@ -989,8 +1000,13 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
             // ✅ يغطي كل المسارات (بما فيها الشاشات المدفوعة عبر Navigator
             // خارج AdminLayout): على الشاشات الواسعة يُقصّر عرض المحتوى
             // ويُمركزه — لا أثر على مسار الهاتف (<768).
-            builder: (context, child) =>
-                ResponsiveContent(child: child ?? const SizedBox.shrink()),
+            builder: (context, child) {
+              // تفريغ أي إشعار حفظ وصل قبل ارتباط الجذر.
+              RootSaveNotifications.instance.scheduleFlush();
+              return ResponsiveContent(
+                child: child ?? const SizedBox.shrink(),
+              );
+            },
             home: const RootRouter(),
           );
         },
@@ -1382,8 +1398,18 @@ Future<bool> _executeSyncCompletionTask(
 ) async {
   try {
     final prefs = await SharedPreferences.getInstance();
-    final hasPendingPush = prefs.getBool(kSyncPendingPushFlag) ?? false;
-    final hasPendingPull = prefs.getBool(kSyncPendingPullFlag) ?? false;
+    // علم معلّق فاسد ⇒ محاولة مزامنة (الـoutbox محفوظ أصلاً)،
+    // لا تخطٍّ صامت قد يحبس رفعاً معلّقاً.
+    final hasPendingPush = prefs.safeBool(
+      kSyncPendingPushFlag,
+      fallback: false,
+      corruptFallback: true,
+    );
+    final hasPendingPull = prefs.safeBool(
+      kSyncPendingPullFlag,
+      fallback: false,
+      corruptFallback: true,
+    );
 
     if (!hasPendingPush && !hasPendingPull) {
       developer.log(
@@ -1394,7 +1420,7 @@ Future<bool> _executeSyncCompletionTask(
     }
 
     // ✅ فحص المدة — إذا تجاوزت kMaxSyncDuration، نُلغي (المزامنة الدورية ستلتقط لاحقاً)
-    final startTimeMs = prefs.getInt(kSyncStartTimeKey) ?? 0;
+    final startTimeMs = prefs.safeInt(kSyncStartTimeKey, fallback: 0, min: 0);
     if (startTimeMs > 0) {
       final elapsedMs = DateTime.now().millisecondsSinceEpoch - startTimeMs;
       if (elapsedMs > kMaxSyncDuration.inMilliseconds) {
@@ -1460,7 +1486,7 @@ Future<bool> _executeAutoSyncTask(
 ) async {
   try {
     final prefs = await SharedPreferences.getInstance();
-    final cloudflareEnabled = prefs.getBool('sync_enabled') ?? true;
+    final cloudflareEnabled = prefs.safeBool('sync_enabled', fallback: true);
 
     if (!cloudflareEnabled) {
       developer.log(

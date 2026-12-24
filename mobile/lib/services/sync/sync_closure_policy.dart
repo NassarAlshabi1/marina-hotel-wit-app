@@ -23,6 +23,111 @@ const String basePayloadKey = '__base';
 /// مزامنة عادية/تعديل حجز عادي بلا رفع ليالٍ).
 const String uploadBookingTotalsKey = '__upload_booking_totals';
 
+/// مفتاح محجوز داخل حمولة outbox يحمل منفّذ العملية (actor) وقت
+/// إدراجها: `{appUserUuid, credentialsVersion}` من جلسة
+/// `app_users` الحالية. لا يسافر داخل `data` أبداً؛ يُستخرج عند
+/// الرفع إلى حقل `actor` في العملية نفسها، فيرفض الخادم العملية
+/// بـ`permission_revoked` إن سُحبت صلاحية المنفّذ أو عُطّل حسابه
+/// أو تغيّرت نسخة اعتماداته بعد الإدراج (العمل أوفلاين بالجلسة
+/// والصلاحيات الأخيرة قرار مالك، والسحب يسري عند الاتصال).
+/// غيابه = لا هوية بشرية متزامنة (admin ثابت بلا `cloud_user_id`
+/// أو بلا جلسة) — لا تُخترع هوية ولا يُرسل `actor: null`.
+const String actorPayloadKey = '__actor';
+
+/// منفّذ عملية رفع كما يفهمه عقد Worker: هوية حساب `app_users`
+/// المتزامن ونسخة اعتماداته لحظة نسبة العملية إليه.
+class PushActor {
+  const PushActor({
+    required this.appUserUuid,
+    required this.credentialsVersion,
+  });
+
+  final String appUserUuid;
+  final int credentialsVersion;
+
+  /// صيغة السلك في حقل `actor` بعملية الرفع — نفسها المخزنة تحت
+  /// [actorPayloadKey] في حمولة outbox.
+  Map<String, dynamic> toJson() => <String, dynamic>{
+    'appUserUuid': appUserUuid,
+    'credentialsVersion': credentialsVersion,
+  };
+
+  /// من JSON جلسة `app_users` المحفوظة (`current_user`):
+  /// `cloud_user_id` + `credentials_version`. يعيد null عند غياب
+  /// أيٍّ منهما أو فسادهما — admin الثابت بلا `cloud_user_id`
+  /// بلا actor، ونسخة 0 لقطة قبل عقد النسخة/حساب محلي صرف
+  /// (حارس الجلسة يختم النسخة الحالية عند الإبقاء، فلا تُقدَّم
+  /// نسخة مجهولة كأنها معلومة).
+  static PushActor? fromSessionJson(Map<String, dynamic>? session) {
+    if (session == null) return null;
+    final uuid = session['cloud_user_id']?.toString().trim() ?? '';
+    final version = (session['credentials_version'] as num?)?.toInt() ?? 0;
+    if (uuid.isEmpty || version <= 0) return null;
+    return PushActor(appUserUuid: uuid, credentialsVersion: version);
+  }
+
+  /// من قيمة [actorPayloadKey] المخزنة في حمولة outbox — تحقق
+  /// صارم: حمولة تالفة/ناقصة تعني بلا actor لا هوية مخترعة.
+  static PushActor? fromPayloadValue(Object? value) {
+    if (value is! Map) return null;
+    final uuid = value['appUserUuid']?.toString().trim() ?? '';
+    final version = (value['credentialsVersion'] as num?)?.toInt() ?? 0;
+    if (uuid.isEmpty || version <= 0) return null;
+    return PushActor(appUserUuid: uuid, credentialsVersion: version);
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is PushActor &&
+      other.appUserUuid == appUserUuid &&
+      other.credentialsVersion == credentialsVersion;
+
+  @override
+  int get hashCode => Object.hash(appUserUuid, credentialsVersion);
+
+  @override
+  String toString() => 'PushActor($appUserUuid, v$credentialsVersion)';
+}
+
+/// ختم منفّذ العملية في حمولة outbox وقت الإدراج. بلا [actor]
+/// (ثابت/بلا جلسة) تمر الحمولة كما هي ويُشطب أي ختم وارد من
+/// المنتج — النسبة من الجلسة وحدها لا من حمولة البيانات.
+Map<String, dynamic> stampPushActor(
+  Map<String, dynamic> payload,
+  PushActor? actor,
+) {
+  if (actor == null) {
+    if (!payload.containsKey(actorPayloadKey)) return payload;
+    return Map<String, dynamic>.from(payload)..remove(actorPayloadKey);
+  }
+  return <String, dynamic>{...payload, actorPayloadKey: actor.toJson()};
+}
+
+/// حماية نسبة العملية لمنشئها عند دمج تعديل لاحق فوق عملية
+/// معلّقة (coalescing): ختم المنشئ الأصلي يبقى ولو عدّلها
+/// مستخدم آخر أو admin ثابت بعدها — العملية المدمجة تُنسب
+/// لمنشئها وقت الإدراج. عملية بلا ختم سابق تأخذ ختم اللاحقة.
+Map<String, dynamic> preservePushActor(
+  Map<String, dynamic> existingPayload,
+  Map<String, dynamic> incomingPayload,
+) {
+  final existing = PushActor.fromPayloadValue(
+    existingPayload[actorPayloadKey],
+  );
+  if (existing == null) return incomingPayload;
+  return <String, dynamic>{
+    ...incomingPayload,
+    actorPayloadKey: existing.toJson(),
+  };
+}
+
+/// رسالة الرفض الدائم لسحب الصلاحية — عربية واضحة تظهر في
+/// dead-letter وسجل التعارضات ومركز أخطاء المزامنة.
+const String permissionRevokedPushMessage =
+    'رُفض الرفع: سُحبت صلاحية الحساب المنفِّذ أو عُطّل أو تغيّرت '
+    'بيانات دخوله (permission_revoked) — العملية محفوظة في '
+    'المراجعة اليدوية ويمكن إعادة محاولتها بعد إعادة المنح';
+
 /// الحقول المحسوبة للحجز بأسماء السلك — نظير
 /// `HotelTimeEngine.bookingComputedFields` في Kotlin بعد تحويلها
 /// snake_case. لا تسافر إلا بعلامة [uploadBookingTotalsKey].
@@ -113,6 +218,7 @@ const Set<String> nonSubstantiveFields = <String>{
   'idempotency_key',
   basePayloadKey,
   uploadBookingTotalsKey,
+  actorPayloadKey,
   // مشتقة الحجز — تُعاد حسابها محلياً ولا تُرفع.
   'total_due_cached',
   'total_paid_cached',
@@ -181,6 +287,14 @@ enum PushFailureKind {
   /// رفض دائم صريح (validation) — dead-letter من أول مرة.
   permanent,
 
+  /// سحب صلاحية/تعطيل حساب المنفّذ (`permission_revoked`) —
+  /// رفض دائم مرئي كـ[permanent]: dead-letter + تعارض من أول
+  /// مرة، لا حذف صامت ولا إعادة لا نهائية، ويبقى قابلاً لإعادة
+  /// يدوية بعد إعادة المنح. مميَّز عن [permanent] لرسالته
+  /// العربية ولطلب delta pull يصل به `app_users` فيعمل حارس
+  /// الجلسة فوراً.
+  permissionRevoked,
+
   /// تعارض إصدار — يبقى قابلاً لإعادة المحاولة/التسوية، لا يُدفن.
   conflict,
 
@@ -197,6 +311,12 @@ final RegExp _permanentPattern = RegExp(
 PushFailureKind classifyPushFailure({String? status, String? error}) {
   final s = (status ?? '').toLowerCase();
   final e = error ?? '';
+  // سحب الصلاحية أولاً: نص خطأ الخادم قد يحمل كلمات validation/
+  // conflict، والحالة الصريحة هي العقد.
+  if (s == 'permission_revoked' ||
+      e.toLowerCase().contains('permission_revoked')) {
+    return PushFailureKind.permissionRevoked;
+  }
   if (s == 'validation_error' ||
       e.toLowerCase().contains('validation') ||
       _permanentPattern.hasMatch(e)) {

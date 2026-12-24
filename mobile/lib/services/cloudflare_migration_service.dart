@@ -419,7 +419,13 @@ class CloudflareMigrationService {
       valuesClauses.add('(${values.join(', ')})');
     }
 
-    final insertVerb = hasLocalUuid ? 'INSERT INTO' : 'INSERT OR REPLACE INTO';
+    // بلا local_uuid لا هوية مستقرة للـ upsert: إدراج عادي فيظهر أي
+    // تعارض unique في D1 خطأً صريحاً. INSERT OR REPLACE كان يحذف
+    // الصف المتعارض في D1 ثم يعيد إدراجه — حذف صامت لصف آخر (وربما
+    // أبنائه إن وُجدت FK متسلسلة) بدل إيقاف الترحيل عند التعارض.
+    // كل كيانات migrationOrder الحالية تحمل local_uuid، فهذا الفرع
+    // حماية لأي جدول مستقبلي بلا UUID.
+    const insertVerb = 'INSERT INTO';
     final updates = d1Columns
         .where((column) => column != 'local_uuid' && column != 'id')
         .map((column) => '"$column" = excluded."$column"')

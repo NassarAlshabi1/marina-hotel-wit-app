@@ -33,6 +33,7 @@ import 'sync/fk_rules.dart';
 import 'sync/payload_normalizer.dart';
 import 'sync/pull_apply_rules.dart';
 import 'sync/pull_quarantine.dart';
+import 'sync/push_actor.dart';
 import 'sync/sync_closure_policy.dart';
 import 'sync_core/smart_conflict_resolver.dart';
 import 'sync_enums.dart';
@@ -1236,10 +1237,13 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // والتقارير مستقلة، والفشل المجمّع يُبنى من كلا الطرفين.
     String? pushError;
     String? pullError;
+    var permissionRevokedOnPush = false;
     try {
       if (push) {
         try {
-          recordsPushed = await _pushOutbox(forceRetry: forceRetry);
+          final pushOutcome = await _pushOutbox(forceRetry: forceRetry);
+          recordsPushed = pushOutcome.pushed;
+          permissionRevokedOnPush = pushOutcome.permissionRevoked;
         } catch (e) {
           pushError = e.toString();
           logError(
@@ -1250,9 +1254,15 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           );
         }
       }
-      if (pull) {
+      // ✅ سحب صلاحية وصل برفض الرفع: delta pull فوري ولو كانت
+      // الدورة رفعاً فقط، ليصل app_users المحدّث فيعمل حارس
+      // الجلسة ويقطعها الآن لا عند الدورة التالية. دلتا حصراً
+      // عند فرضه (لا full bootstrap من رفض رفع).
+      if (pull || permissionRevokedOnPush) {
         try {
-          recordsPulled = await _pullChanges(deltaOnly: deltaOnly);
+          recordsPulled = await _pullChanges(
+            deltaOnly: deltaOnly || !pull,
+          );
         } catch (e) {
           pullError = e.toString();
           // _pullChanges يسجّل أخطاءه بنفسه (شبكة/HTTP/JSON) —
@@ -1332,8 +1342,13 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   }
 
   // ─── Push outbox to D1 ──────────────────────────────────────
-  Future<int> _pushOutbox({bool forceRetry = false}) async {
-    if (_db == null) return 0;
+  /// يعيد عدد المرفوع وهل رفض الخادم عملية بسحب صلاحية
+  /// (`permission_revoked`) — المستدعي يطلب عندها delta pull
+  /// فورياً ليصل `app_users` ويعمل حارس الجلسة.
+  Future<({int pushed, bool permissionRevoked})> _pushOutbox({
+    bool forceRetry = false,
+  }) async {
+    if (_db == null) return (pushed: 0, permissionRevoked: false);
 
     // ✅ (fix R1) احترام تهدئة 429 — نفحص قبل أي reclaim حتى لا تبقى
     // السجلات عالقة في حالة processing طوال فترة التهدئة.
@@ -1343,10 +1358,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       debugPrint(
         '⏳ Push: rate-limit cooldown نشط — تخطي الدفعة ($remaining(s) متبقية)',
       );
-      return 0;
+      return (pushed: 0, permissionRevoked: false);
     }
 
     int totalPushed = 0;
+    var permissionRevoked = false;
 
     final outboxDao = OutboxDao(_db!);
 
@@ -1359,7 +1375,13 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // للأبد ولا يفرّغ العداد. failed ≤ 5 محاولات تُعاد أيضاً إلى pending
     // — الضغط على الزر طلب صريح من المستخدم بإعادة المحاولة.
     try {
-      await outboxDao.reclaimForPush();
+      // الرفع مُسلسَل بقفل _syncInProgress ومسار الرفع الحالي لا
+      // يحجز processing أصلاً، فأي صف processing عند بداية الدورة
+      // يتيم من دورة انقطعت/أُلغيت — يُسترد فوراً بلا انتظار عتبة
+      // 30 ثانية كانت تتخطاه فيُختتم الرفع ناجحاً بصفر ويبقى
+      // عالقاً حتى محفّز لاحق قد لا يأتي. إعادة الإرسال بنفس
+      // مفتاح idempotency آمنة ولو وصل الطلب السابق الخادم.
+      await outboxDao.reclaimForPush(retryProcessingImmediately: true);
     } catch (e) {
       // فشل الاسترجاع لا يجوز أن يمنع رفع السجلات السليمة
       debugPrint('⚠️ reclaimForPush failed (push continues): $e');
@@ -1447,6 +1469,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
 
       final outcome = await _pushBatch(pending);
       totalPushed += outcome.pushed;
+      permissionRevoked = permissionRevoked || outcome.permissionRevoked;
       failedThisCall.addAll(outcome.failedIds);
 
       // إذا فشل الرفع (0 سجل مرفوع), توقف — ستبقى العالقة
@@ -1457,7 +1480,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       );
     }
 
-    return totalPushed;
+    return (pushed: totalPushed, permissionRevoked: permissionRevoked);
   }
 
   /// رفع دفعة واحدة من outbox
@@ -1469,15 +1492,23 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   ///   - 401/403 → خطأ auth، لا نلمس السجل (سينجح بعد re-auth)
   ///   - 5xx / network → فشل مؤقت، إعادة المحاولة لاحقاً
   ///
-  /// يعيد (pushed, failedIds): failedIds هي السجلات التي فُصل حالها
-  /// في هذه الدفعة (failed/dead) — تحجرها الحلقة المستدعية من إعادة
-  /// اختيارها في نفس الاستدعاء (مراجعة #14).
-  Future<({int pushed, Set<int> failedIds})> _pushBatch(
+  /// يعيد (pushed, failedIds, permissionRevoked): failedIds هي
+  /// السجلات التي فُصل حالها في هذه الدفعة (failed/dead) —
+  /// تحجرها الحلقة المستدعية من إعادة اختيارها في نفس الاستدعاء
+  /// (مراجعة #14)؛ وpermissionRevoked يعني رفضاً بسحب صلاحية
+  /// يستدعي delta pull فورياً عند المستدعي.
+  Future<({int pushed, Set<int> failedIds, bool permissionRevoked})> _pushBatch(
     List<OutboxData> pending,
   ) async {
-    if (pending.isEmpty) return (pushed: 0, failedIds: const <int>{});
+    if (pending.isEmpty) {
+      return (pushed: 0, failedIds: const <int>{}, permissionRevoked: false);
+    }
 
     final outboxDao = OutboxDao(_db!);
+    // actor احتياطي للصفوف الإرثية بلا ختم إدراج: جلسة الإرسال
+    // الحالية (حدّ معلن في buildPushOperation). المختومة تبقى
+    // منسوبة لمنشئها، وبلا جلسة/ثابت بلا cloud_user_id بلا actor.
+    final fallbackActor = await currentPushActor();
 
     final operations = <Map<String, dynamic>>[];
     for (final item in pending) {
@@ -1492,6 +1523,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           item,
           resolveRowVectorClock: _rowVectorClock,
           deviceId: _deviceId,
+          fallbackActor: fallbackActor,
         ),
       );
     }
@@ -1625,6 +1657,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final workerRejections = <String>[];
     // ✅ (مراجعة #14) السجلات التي فُصل حالها في هذه الدفعة.
     final failedIds = <int>{};
+    var permissionRevoked = false;
 
     // ✅ (مراجعة 2026-09-09 #3) فهرسة الدفعة بمفتاح idempotencyKey:
     // كانت firstFirst بـ orElse: () => pending.first — ناتج خادمي لمفتاح
@@ -1695,14 +1728,18 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           outboxItem.localUuid,
         );
       } else {
-        workerRejections.add(
-          '${opStatus ?? "unknown"} | $key | ${errorMsg ?? "بدون تفاصيل"}',
-        );
-        // ✅ تصنيف الفشل (تكافؤ Kotlin): الدائم الصريح وحده يُدفن
-        // dead-letter. التعارض والعابر (5xx/شبكة/غير معروف) يبقيان
-        // failed بمحاولة وطابع فشل لbackoff — لا دفن مهما تكررا،
-        // فانقطاع طويل لا يحوّل تعديلاً سليماً إلى فقد صامت.
+        // ✅ تصنيف الفشل (تكافؤ Kotlin): الدائم الصريح وسحب
+        // الصلاحية وحدهما يُدفنان dead-letter مرئياً. التعارض
+        // والعابر (5xx/شبكة/غير معروف) يبقيان failed بمحاولة
+        // وطابع فشل لbackoff — لا دفن مهما تكررا، فانقطاع طويل
+        // لا يحوّل تعديلاً سليماً إلى فقد صامت.
         final kind = classifyPushFailure(status: opStatus, error: errorMsg);
+        workerRejections.add(
+          kind == PushFailureKind.permissionRevoked
+              ? 'permission_revoked | $key | $permissionRevokedPushMessage'
+              : '${opStatus ?? "unknown"} | $key | '
+                    '${errorMsg ?? "بدون تفاصيل"}',
+        );
         final nextAttempts = outboxItem.attempts + 1;
         switch (kind) {
           case PushFailureKind.permanent:
@@ -1715,6 +1752,17 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
               outboxItem,
               errorMsg ?? 'Permanent validation error',
             );
+          case PushFailureKind.permissionRevoked:
+            // رفض دائم مرئي كvalidation_error: dead-letter +
+            // تعارض بالرسالة العربية، لا حذف صامت ولا إعادة
+            // تلقائية — الإحياء اليدوي بعد إعادة المنح يعيد
+            // ختم actor بجلسة المُحيي (reviveFromDead).
+            permissionRevoked = true;
+            final message = errorMsg == null || errorMsg.trim().isEmpty
+                ? permissionRevokedPushMessage
+                : '$permissionRevokedPushMessage — $errorMsg';
+            await outboxDao.setDead(outboxItem.id, message, nextAttempts);
+            await _recordDeadLetterConflict(outboxItem, message);
           case PushFailureKind.conflict:
             await outboxDao.setError(
               outboxItem.id,
@@ -1775,7 +1823,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       );
     }
     debugPrint('📤 Pushed $successCount/${pending.length} operations');
-    return (pushed: successCount, failedIds: failedIds);
+    return (
+      pushed: successCount,
+      failedIds: failedIds,
+      permissionRevoked: permissionRevoked,
+    );
   }
 
   // ─── أساس الدمج الثلاثي + دورة حياة تعارضات dead-letter ───
@@ -1791,7 +1843,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     try {
       final clean = Map<String, dynamic>.from(data)
         ..remove(basePayloadKey)
-        ..remove(uploadBookingTotalsKey);
+        ..remove(uploadBookingTotalsKey)
+        ..remove(actorPayloadKey);
       await _db!.customStatement(
         'INSERT INTO ancestor_cache (entity, local_uuid, data_json, captured_at) '
         'VALUES (?, ?, ?, ?) '
@@ -1870,12 +1923,37 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       final latestLog = await _db!
           .customSelect('SELECT id FROM sync_log ORDER BY id DESC LIMIT 1')
           .getSingleOrNull();
+      // ✅ FK log_id إلزامي: قاعدة بلا أي sync_log بعد (أول رفض
+      // رفع قبل أول دورة مسجلة) كان إدراج التعارض يفشل FK فيضيع
+      // سجل dead-letter المرئي بصمت. يُنشأ سجل مزامنة لهذا
+      // التعارض نفسه كما في مسار تعارضات السحب.
+      var logId = latestLog?.data['id'] as int?;
+      if (logId == null) {
+        final createdAt = DateTime.now().toUtc().toIso8601String();
+        logId = await _db!
+            .into(_db!.syncLog)
+            .insert(
+              SyncLogCompanion.insert(
+                syncId:
+                    'push_conflict_${entity}_$localUuid'
+                    '_${DateTime.now().millisecondsSinceEpoch}',
+                direction: 'push',
+                deviceId: _deviceId ?? 'unknown-origin',
+                metadata: jsonEncode({'resolution': resolution}),
+                operations: const Value('[]'),
+                checksumMatched: const Value(0),
+                status: const Value('failed'),
+                createdAt: createdAt,
+                completedAt: Value(createdAt),
+              ),
+            );
+      }
       await _db!.customStatement(
         'INSERT INTO sync_conflicts '
         '(log_id, table_name, uuid, resolution, local_payload, remote_payload, created_at) '
         'VALUES (?, ?, ?, ?, ?, ?, ?)',
         [
-          latestLog?.data['id'] ?? 0,
+          logId,
           entity,
           localUuid,
           resolution,

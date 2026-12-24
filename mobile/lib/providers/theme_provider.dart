@@ -3,6 +3,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/safe_prefs.dart';
+
 class ThemeSettingsNotifier extends StateNotifier<bool> {
   ThemeSettingsNotifier() : super(false) {
     _load();
@@ -11,8 +13,13 @@ class ThemeSettingsNotifier extends StateNotifier<bool> {
   static const _kDarkMode = 'dark_mode_enabled';
 
   Future<void> _load() async {
-    final prefs = await SharedPreferences.getInstance();
-    state = prefs.getBool(_kDarkMode) ?? false;
+    // قيمة فاسدة النوع كانت ترمي هنا بلا ملتقط عند أول إطار.
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      state = prefs.safeBool(_kDarkMode, fallback: false);
+    } catch (_) {
+      state = false;
+    }
   }
 
   Future<void> setDarkMode(bool enabled) async {

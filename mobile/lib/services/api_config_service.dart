@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/env.dart';
+import '../utils/safe_prefs.dart';
 
 class ApiConfig {
   const ApiConfig({
@@ -18,16 +19,26 @@ class ApiConfig {
   });
 
   factory ApiConfig.fromJson(Map<String, dynamic> json) {
+    // حقول فاسدة النوع ترجع افتراضياتها بدل رمي يُسقط الإعداد كله.
+    int timeout(Object? v, int fallback) =>
+        v is num && v.isFinite && v > 0 ? v.toInt() : fallback;
+    final rawHeaders = json['customHeaders'];
     return ApiConfig(
-      baseUrl: json['baseUrl'] as String? ?? '',
-      apiKey: json['apiKey'] as String?,
-      connectTimeout: json['connectTimeout'] as int? ?? 15,
-      receiveTimeout: json['receiveTimeout'] as int? ?? 20,
-      enableLogging: json['enableLogging'] as bool? ?? false,
-      useSsl: json['useSsl'] as bool? ?? true,
-      customHeaders: Map<String, String>.from(
-        (json['customHeaders'] ?? <String, dynamic>{}) as Map,
-      ),
+      baseUrl:
+          json['baseUrl'] is String && (json['baseUrl'] as String).isNotEmpty
+          ? json['baseUrl'] as String
+          : Env.baseApiUrl,
+      apiKey: json['apiKey'] is String ? json['apiKey'] as String : null,
+      connectTimeout: timeout(json['connectTimeout'], 15),
+      receiveTimeout: timeout(json['receiveTimeout'], 20),
+      enableLogging: json['enableLogging'] == true,
+      useSsl: json['useSsl'] != false,
+      customHeaders: rawHeaders is Map
+          ? {
+              for (final e in rawHeaders.entries)
+                if (e.value is String) e.key.toString(): e.value as String,
+            }
+          : const {},
     );
   }
   final String baseUrl;
@@ -91,7 +102,7 @@ class ApiConfigService {
 
   Future<void> initialize() async {
     final prefs = await SharedPreferences.getInstance();
-    final configJson = prefs.getString(_configKey);
+    final configJson = prefs.safeString(_configKey);
     if (configJson != null) {
       try {
         final json = jsonDecode(configJson) as Map<String, dynamic>;
@@ -106,14 +117,25 @@ class ApiConfigService {
 
   Future<void> _loadServerList() async {
     final prefs = await SharedPreferences.getInstance();
-    final serverListJson = prefs.getString(_serverListKey);
+    final serverListJson = prefs.safeString(_serverListKey);
     if (serverListJson != null) {
       try {
         final list = jsonDecode(serverListJson) as List;
         _serverList.clear();
-        _serverList.addAll(
-          list.map((e) => ServerInfo.fromJson(e as Map<String, dynamic>)),
-        );
+        // عنصر فاسد واحد يُتخطى وحده ولا يُسقط القائمة كلها.
+        for (final e in list) {
+          try {
+            if (e is Map) {
+              _serverList.add(
+                ServerInfo.fromJson(
+                  e.map((k, v) => MapEntry(k.toString(), v)),
+                ),
+              );
+            }
+          } catch (err) {
+            dlog(() => 'تخطي سيرفر محفوظ فاسد: $err');
+          }
+        }
       } catch (e) {
         dlog(() => 'خطأ في تحميل قائمة السيرفرات: $e');
       }
@@ -213,13 +235,16 @@ class ServerInfo {
   });
 
   factory ServerInfo.fromJson(Map<String, dynamic> json) {
+    String str(Object? v) => v is String ? v : '';
     return ServerInfo(
-      id: json['id'] as String,
-      name: json['name'] as String,
-      url: json['url'] as String,
-      apiKey: json['apiKey'] as String?,
-      addedAt: DateTime.parse(json['addedAt'] as String),
-      isDefault: json['isDefault'] as bool? ?? false,
+      id: str(json['id']),
+      name: str(json['name']),
+      url: str(json['url']),
+      apiKey: json['apiKey'] is String ? json['apiKey'] as String : null,
+      addedAt:
+          DateTime.tryParse(str(json['addedAt'])) ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      isDefault: json['isDefault'] == true,
     );
   }
   final String id;

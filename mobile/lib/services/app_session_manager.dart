@@ -8,6 +8,7 @@ import 'package:workmanager/workmanager.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/id.dart';
+import '../utils/safe_prefs.dart';
 import 'appwrite_sync_manager.dart';
 import 'local_db.dart';
 
@@ -130,8 +131,11 @@ class AppSessionManager {
     try {
       dlog('🔄 [AppOpen] Checking for automatic Appwrite pull...');
       final prefs = await SharedPreferences.getInstance();
-      final appwriteEnabled = prefs.getBool('sync_enabled') ?? true;
-      final syncOnStartup = prefs.getBool('appwrite_sync_on_startup') ?? true;
+      final appwriteEnabled = prefs.safeBool('sync_enabled', fallback: true);
+      final syncOnStartup = prefs.safeBool(
+        'appwrite_sync_on_startup',
+        fallback: true,
+      );
 
       if (!appwriteEnabled || !syncOnStartup) {
         dlog(
@@ -149,7 +153,7 @@ class AppSessionManager {
       final nowMs = now.millisecondsSinceEpoch;
 
       // قراءة آخر وقت سحب (0 إذا لم يوجد)
-      final lastPullMs = prefs.getInt(lastPullKey) ?? 0;
+      final lastPullMs = prefs.safeInt(lastPullKey, fallback: 0, min: 0);
 
       if (lastPullMs > 0) {
         final lastPullTime = DateTime.fromMillisecondsSinceEpoch(lastPullMs);

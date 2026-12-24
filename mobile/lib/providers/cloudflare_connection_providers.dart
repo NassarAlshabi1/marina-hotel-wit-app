@@ -9,6 +9,7 @@ import '../services/cloudflare_sync_manager.dart';
 import '../services/connectivity_service.dart';
 import '../services/daos/outbox_dao.dart';
 import '../services/local_db.dart';
+import '../utils/safe_prefs.dart';
 import 'appwrite_providers.dart' show connectionStatusProvider;
 import 'repository_providers.dart' show databaseProvider;
 
@@ -55,8 +56,13 @@ final autoSyncSnapshotProvider = FutureProvider.autoDispose<AutoSyncSnapshot>((
   final prefs = await SharedPreferences.getInstance();
   final manager = CloudflareSyncManager.instance;
   return AutoSyncSnapshot(
-    enabled: prefs.getBool(kCloudflareAutoSyncEnabledKey) ?? true,
-    intervalMinutes: prefs.getInt(kCloudflareAutoSyncIntervalKey) ?? 15,
+    enabled: prefs.safeBool(kCloudflareAutoSyncEnabledKey, fallback: true),
+    intervalMinutes: prefs.safeInt(
+      kCloudflareAutoSyncIntervalKey,
+      fallback: 15,
+      min: 1,
+      max: 120,
+    ),
     engineRunning: manager.isAutoSyncRunning,
   );
 });

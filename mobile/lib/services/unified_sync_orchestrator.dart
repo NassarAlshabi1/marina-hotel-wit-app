@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'analytics_service.dart';
 import 'appwrite_sync_manager.dart' show AppwriteSyncManager, SyncStatus;
 import 'connectivity_service.dart';
@@ -219,7 +220,7 @@ class UnifiedSyncOrchestrator {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final cloudflareEnabled = prefs.getBool('sync_enabled') ?? true;
+      final cloudflareEnabled = prefs.safeBool('sync_enabled', fallback: true);
 
       if (!cloudflareEnabled) {
         dlog(() => 'ℹ️ مزامنة Cloudflare معطلة - تخطي الرفع التلقائي');
@@ -276,13 +277,17 @@ class UnifiedSyncOrchestrator {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final cloudflareEnabled = prefs.getBool('sync_enabled') ?? true;
+      final cloudflareEnabled = prefs.safeBool('sync_enabled', fallback: true);
 
       var success = true;
 
       if (cloudflareEnabled) {
         success =
-            await _syncAppwrite(push: push, pull: pull, silent: effectiveSilent) &&
+            await _syncAppwrite(
+              push: push,
+              pull: pull,
+              silent: effectiveSilent,
+            ) &&
             success;
       }
 
@@ -404,7 +409,8 @@ class UnifiedSyncOrchestrator {
     // في main.dart:_startRealtimeSync عبر bootResult.isSuccess (تعليق
     // 2026-09-14 أعلى تلك الدالة).
     final wasBusy = _syncing;
-    final cloudflareEnabled = prefs?.getBool('sync_enabled') ?? true;
+    final cloudflareEnabled =
+        prefs?.safeBool('sync_enabled', fallback: true) ?? true;
 
     // push دائماً true؛ pull محكوم بشرط الساعة أعلاه — دورة واحدة
     // متسلسلة كما كانت (رفع ثم سحب عند اجتماع الشرطين).
@@ -437,7 +443,7 @@ class UnifiedSyncOrchestrator {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (!(prefs.getBool('sync_enabled') ?? true)) return true;
+      if (!prefs.safeBool('sync_enabled', fallback: true)) return true;
 
       final gate = AppOpenPullGate.check(prefs);
       if (!gate.shouldPull) return true;

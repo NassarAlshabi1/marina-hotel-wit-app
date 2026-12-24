@@ -4394,17 +4394,22 @@ mixin CloudflareLegacyDocumentSync {
       final chunk = entries.sublist(i, end);
 
       try {
-        // ✅ insertOrReplace (نفس نمط BaseRepository.batchUpsertFromJson):
-        // للسجل الموجود حوّلنا id للمعرف المحلي فوق → REPLACE يحدّث الصف
-        // الصحيح؛ للجديد يُدرج — وتعارض unique(local_uuid) أو
-        // unique(booking_local_id, hotel_day_key) يُحل بالاستبدال (نفس
-        // دلالة "طبّق البعيد كاملاً" — الحذف الناعم القديم يُزال أيضاً).
+        // ✅ ON CONFLICT(local_uuid) DO UPDATE — تحديث في المكان يحفظ
+        // id المحلي ولا يحذف الصف أبداً. insertOrReplace كان يحذف ثم
+        // يعيد الإدراج: تعارض unique(booking_local_id, hotel_day_key)
+        // مع ليلة أخرى (uuid مختلف) كان يحذف تلك الليلة صمتاً، وتعـارض
+        // FK/حذف الأب يهدد الأبناء. الآن تعارض المفتاح المركّب يرمي
+        // خطأً صريحاً فيسقط الـ chunk للـ fallback صف-بصف أدناه
+        // (upsertFromJson يعيد ربط الهوية بالصف القائم بدل حذفه).
         await database.batch((b) {
           for (final e in chunk) {
             b.insert(
               database.bookingNights,
               e.companion,
-              mode: drift.InsertMode.insertOrReplace,
+              onConflict: drift.DoUpdate(
+                (_) => e.companion,
+                target: [database.bookingNights.localUuid],
+              ),
             );
           }
         });

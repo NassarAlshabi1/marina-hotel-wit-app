@@ -545,10 +545,24 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
         continue;
       }
 
+      // جداول بلا local_uuid: ON CONFLICT(primary key) DO UPDATE —
+      // تحديث في المكان يحفظ الصف وأبناءه (مثل auto_fix_runs ←
+      // integrity_violations وsync_log ← sync_conflicts). لا
+      // insertOrReplace أبداً: حذف ثم إعادة إدراج قد يحذف صفاً آخر
+      // عند تعارض unique غير المفتاح الأساسي، أو يفشل/يُيتّم الأبناء
+      // عند حذف أب. تعارض unique آخر يرمي خطأً صريحاً فيُعزل الصف في
+      // الـ fallback أدناه بدل حذف صف مختلف صمتاً.
+      final pkTarget = table.$primaryKey.toList();
       try {
-        await db.batch(
-          (b) => b.insertAll(table, chunk, mode: InsertMode.insertOrReplace),
-        );
+        await db.batch((b) {
+          for (final comp in chunk) {
+            b.insert(
+              table,
+              comp,
+              onConflict: DoUpdate((_) => comp, target: pkTarget),
+            );
+          }
+        });
         inserted += chunk.length;
       } catch (e, st) {
         // ✅ fallback: عند فشل chunk كامل، نتراجع للإدراج صف-بصف
@@ -563,7 +577,12 @@ class BaseRepository<D extends DataClass, C extends UpdateCompanion<D>> {
 
         for (final comp in chunk) {
           try {
-            await db.into(table).insert(comp, mode: InsertMode.insertOrReplace);
+            await db
+                .into(table)
+                .insert(
+                  comp,
+                  onConflict: DoUpdate((_) => comp, target: pkTarget),
+                );
             inserted++;
           } catch (e2) {
             developer.log(

@@ -17,6 +17,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 import 'dart:convert';
+import 'dart:io' show GZipCodec;
 
 import 'package:drift/drift.dart' hide isNull;
 import 'package:drift/native.dart';
@@ -26,6 +27,7 @@ import 'package:marina_hotel_mobile/screens/settings/error_tracker_screen.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/services/payment_session_context.dart';
 import 'package:marina_hotel_mobile/services/sync_enums.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -96,6 +98,11 @@ class _FakeWorkerClient extends http.BaseClient {
   final Map<String, dynamic>? pushBody;
   int _served = 0;
 
+  /// عمليات آخر دفعة رفع كما وصلت على السلك (بعد فك gzip).
+  List<Map<String, dynamic>> lastPushOperations = const [];
+  int pushCount = 0;
+  int pullCount = 0;
+
   http.StreamedResponse _json(Map<String, dynamic> body) =>
       http.StreamedResponse(
         Stream.value(utf8.encode(jsonEncode(body))),
@@ -117,9 +124,17 @@ class _FakeWorkerClient extends http.BaseClient {
       });
     }
     if (request.method == 'POST' && path.endsWith('/api/sync/push')) {
+      pushCount++;
+      final bytes = await request.finalize().toBytes();
+      final decoded = jsonDecode(utf8.decode(GZipCodec().decode(bytes)));
+      lastPushOperations = [
+        for (final op in (decoded as Map)['operations'] as List)
+          Map<String, dynamic>.from(op as Map),
+      ];
       return _json(pushBody ?? {'results': <dynamic>[]});
     }
     if (request.method == 'GET' && path.endsWith('/api/sync/pull')) {
+      pullCount++;
       if (_served >= pullPages.length) {
         throw StateError('pull exhausted after ${pullPages.length} pages');
       }
@@ -152,10 +167,12 @@ void main() {
       'cloudflare_sync_local_override': true,
     });
     ErrorTrackerStore.instance.clear();
+    PaymentSessionContext.clear();
     db = AppDatabase.forTesting(NativeDatabase.memory());
   });
 
   tearDown(() async {
+    PaymentSessionContext.clear();
     await db.close();
   });
 
@@ -389,6 +406,154 @@ void main() {
       );
     },
   );
+
+  test(
+    'permission_revoked: actor على السلك ودفن مرئي وسحب دلتا فوري '
+    'ولو كانت الدورة رفعاً فقط',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'cloudflare_sync_local_override': true,
+        'current_user': jsonEncode({
+          'username': 'reception',
+          'cloud_user_id': 'actor-uuid-1',
+          'credentials_version': 3,
+        }),
+      });
+      PaymentSessionContext.start(
+        userId: 1,
+        userName: 'reception',
+        cloudUserId: 'actor-uuid-1',
+      );
+      final outboxId = await OutboxDao(db).merge(
+        entity: 'rooms',
+        op: 'update',
+        localUuid: 'rm-revoked',
+        payload: const <String, dynamic>{
+          'room_number': 'RN-REVOKED',
+          'status': 'available',
+        },
+        clientTs: 1700001000,
+      );
+      final key = await db
+          .customSelect(
+            'SELECT idempotency_key FROM outbox WHERE id = ?',
+            variables: [Variable<int>(outboxId)],
+          )
+          .getSingle()
+          .then((row) => row.read<String>('idempotency_key'));
+
+      final client = _FakeWorkerClient(
+        pullPages: [_emptyPullPage()],
+        pushBody: {
+          'results': [
+            {
+              'idempotencyKey': key,
+              'success': false,
+              'status': 'permission_revoked',
+              'error': 'actor credentials version mismatch',
+            },
+          ],
+        },
+      );
+      final manager = await makeManager(client);
+
+      // دورة رفع فقط: رفض سحب الصلاحية يفرض delta pull ليصل
+      // app_users ويعمل حارس الجلسة فوراً.
+      await manager.sync(pull: false);
+
+      expect(client.pushCount, 1);
+      expect(client.lastPushOperations, hasLength(1));
+      final operation = client.lastPushOperations.single;
+      expect(operation['actor'], {
+        'appUserUuid': 'actor-uuid-1',
+        'credentialsVersion': 3,
+      });
+      expect(
+        (operation['data'] as Map).containsKey('__actor'),
+        isFalse,
+        reason: 'actor لا يسافر داخل data',
+      );
+      expect(client.pullCount, 1, reason: 'delta pull فوري بعد الرفض');
+
+      // دفن مرئي لا حذف صامت: الصف dead برسالة عربية وتعـارض
+      // dead_letter مقابل له.
+      final row = await db.select(db.outbox).getSingle();
+      expect(row.processingStatus, 'dead');
+      expect(row.lastError, contains('سُحبت صلاحية'));
+      expect(row.lastError, contains('permission_revoked'));
+      final conflicts = await db
+          .customSelect(
+            'SELECT resolution FROM sync_conflicts '
+            'WHERE table_name = ? AND uuid = ?',
+            variables: [
+              const Variable<String>('rooms'),
+              const Variable<String>('rm-revoked'),
+            ],
+          )
+          .get();
+      expect(conflicts, hasLength(1));
+      expect(
+        conflicts.single.read<String>('resolution'),
+        contains('dead_letter'),
+      );
+      expect(
+        conflicts.single.read<String>('resolution'),
+        contains('سُحبت صلاحية'),
+      );
+      expect(
+        _hasEntry(category: ErrorCategory.worker, source: 'worker:push'),
+        isTrue,
+      );
+
+      // لا إعادة تلقائية لا نهائية: دورة رفع ثانية لا تعيد إرسال
+      // المدفون ولا تطلب سحباً جديداً.
+      await manager.sync(pull: false);
+      expect(client.pushCount, 1);
+      expect(client.pullCount, 1);
+    },
+  );
+
+  test('admin ثابت بلا cloud_user_id: عملية الرفع بلا actor', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'cloudflare_sync_local_override': true,
+      'current_user': jsonEncode({
+        'username': 'admin',
+        'cloud_user_id': null,
+        'credentials_version': 0,
+      }),
+    });
+    PaymentSessionContext.start(userId: 1, userName: 'admin');
+    final outboxId = await OutboxDao(db).merge(
+      entity: 'rooms',
+      op: 'update',
+      localUuid: 'rm-admin-push',
+      payload: const <String, dynamic>{
+        'room_number': 'RN-ADMIN',
+        'status': 'available',
+      },
+      clientTs: 1700001100,
+    );
+    final key = await db
+        .customSelect(
+          'SELECT idempotency_key FROM outbox WHERE id = ?',
+          variables: [Variable<int>(outboxId)],
+        )
+        .getSingle()
+        .then((row) => row.read<String>('idempotency_key'));
+    final client = _FakeWorkerClient(
+      pushBody: {
+        'results': [
+          {'idempotencyKey': key, 'success': true, 'status': 'ok'},
+        ],
+      },
+    );
+    final manager = await makeManager(client);
+    await manager.sync(pull: false);
+
+    expect(client.lastPushOperations, hasLength(1));
+    expect(client.lastPushOperations.single.containsKey('actor'), isFalse);
+    expect(await db.select(db.outbox).get(), isEmpty);
+  });
 
   test('عدّاد سجل القراءة: دفتر النظافة لا يسرّب سجلات بين الاختبارات', () {
     // setUp يصفّر المخزن — يضمن أن clear() يعمل وأن الاختبارات معزولة.

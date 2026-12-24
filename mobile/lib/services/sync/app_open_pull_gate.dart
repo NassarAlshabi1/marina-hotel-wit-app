@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../utils/app_logger.dart';
+import '../../utils/safe_prefs.dart';
 import '../sync_constants.dart';
 
 /// نتيجة فحص بوابة سحب فتح التطبيق: القرار + الحقول التشخيصية اللازمة
@@ -34,9 +36,36 @@ abstract final class AppOpenPullGate {
     // Prefer the timestamp written by the pull engine itself so manual,
     // foreground, realtime, and background pulls share one hourly window.
     // Fall back to the legacy app-open key for existing installations.
-    final lastPullEpochMs =
-        prefs.getInt(SyncConstants.lastPullWallClockKey) ??
-        prefs.getInt(SyncConstants.lastAppOpenPullKey);
+    // قراءة آمنة: نوع فاسد كان يرمي هنا في مسار الإقلاع/العودة.
+    final storedMs = prefs.safeInt(
+      SyncConstants.lastPullWallClockKey,
+      fallback: -1,
+    );
+    final lastPullEpochMs = storedMs >= 0
+        ? storedMs
+        : () {
+            final legacy = prefs.safeInt(
+              SyncConstants.lastAppOpenPullKey,
+              fallback: -1,
+            );
+            return legacy >= 0 ? legacy : null;
+          }();
+    // طابع مستقبلي بعيد (فساد/ساعة جهاز) كان يقمع السحب التلقائي
+    // إلى الأبد لأن elapsed سالب — يُعامل كأنه لا سحب سابق.
+    if (lastPullEpochMs != null &&
+        lastPullEpochMs >
+            effectiveNow.millisecondsSinceEpoch +
+                const Duration(minutes: 5).inMilliseconds) {
+      AppLogger.warning(
+        'طابع آخر سحب مستقبلي فاسد — سيُسحب الآن',
+        tag: 'PREFS',
+      );
+      return (
+        shouldPull: true,
+        elapsedSinceLastPull: Duration.zero,
+        remainingUntilNextPull: Duration.zero,
+      );
+    }
     if (lastPullEpochMs == null) {
       return (
         shouldPull: true,

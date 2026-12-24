@@ -6,6 +6,7 @@ import 'package:drift/drift.dart' show Variable;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
+import '../utils/safe_prefs.dart';
 import 'app_user_session_guard.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
@@ -412,7 +413,7 @@ class AuthLocalStore {
 
   Future<Map<String, dynamic>> _loadCustomAccounts() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kCustomAccounts);
+    final raw = prefs.safeString(_kCustomAccounts);
     if (raw == null || raw.isEmpty) {
       return {};
     }
@@ -662,10 +663,12 @@ class AuthLocalStore {
     // نسخة الاعتماد الفعّالة: صف app_users المتزامن هو المرجع إن
     // وُجد، وإلا نسخة الحساب السحابي نفسه (من الكاش الآمن أوفلاين
     // قبل أي سحب) — إسقاطها إلى 0 كان يفقد لقطة الجلسة نسختها.
+    final rawCredVersion = account['credentials_version'];
     final effectiveCredentialsVersion =
         synced?.credentialsVersion ??
-        (account['credentials_version'] as num?)?.toInt() ??
-        0;
+        (rawCredVersion is num
+            ? rawCredVersion.toInt()
+            : int.tryParse(rawCredVersion?.toString() ?? '') ?? 0);
 
     // تحميل الصلاحيات: admin = all, cloud = من JSON, local = من SharedPreferences
     List<String> perms;
@@ -674,7 +677,8 @@ class AuthLocalStore {
     } else if (account['is_cloud'] == true) {
       // مستخدم سحابي — الصلاحيات من الحقل JSON
       try {
-        final permsJson = account['permissions_json'] as String? ?? '[]';
+        final rawPermsJson = account['permissions_json'];
+        final permsJson = rawPermsJson is String ? rawPermsJson : '[]';
         final parsed = jsonDecode(permsJson);
         perms = (parsed as List).map((e) => e.toString()).toList();
       } catch (e, st) {
@@ -890,7 +894,7 @@ class AuthLocalStore {
     await _saveCustomAccounts(accounts);
 
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kPermissionsMap);
+    final raw = prefs.safeString(_kPermissionsMap);
     if (raw != null) {
       try {
         final decoded = jsonDecode(raw);
@@ -1270,7 +1274,8 @@ class AuthLocalStore {
 
   Future<int?> getCredentialsVersion() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_kCredVersion);
+    final v = prefs.safeInt(_kCredVersion, fallback: -1, min: 0);
+    return v < 0 ? null : v;
   }
 
   SyncedAppUserAccount? _syncedFromRow(Map<String, dynamic> d) {
@@ -1392,7 +1397,8 @@ class AuthLocalStore {
       final currentUser = await loadCurrentUser();
       if (currentUser == null) return true;
       final username = currentUser['username']?.toString() ?? '';
-      if (username.isEmpty) return true;
+      // جلسة محفوظة بلا اسم مستخدم = لقطة فاسدة، لا جلسة صالحة.
+      if (username.trim().isEmpty) return false;
       if (!DatabaseManager.isInitialized) return true;
 
       // لقطة قديمة بلا نسخة داخل JSON: النسخة المحفوظة منفصلة
@@ -1423,7 +1429,10 @@ class AuthLocalStore {
           if (userJson.toString() != currentUser.toString()) {
             await saveCurrentUser(userJson);
           }
-          final version = (userJson['credentials_version'] as num?)?.toInt();
+          final rawVersion = userJson['credentials_version'];
+          final version = rawVersion is num
+              ? rawVersion.toInt()
+              : int.tryParse(rawVersion?.toString() ?? '');
           if (version != null) await saveCredentialsVersion(version);
           return true;
       }
@@ -1533,7 +1542,7 @@ class AuthLocalStore {
 
   Future<Map<String, dynamic>?> loadCurrentUser() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kCurrentUser);
+    final raw = prefs.safeString(_kCurrentUser);
     if (raw == null || raw.isEmpty) return null;
     try {
       final json = jsonDecode(raw);
@@ -1570,7 +1579,13 @@ class AuthLocalStore {
 
   Future<bool> getRememberMe() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_kRememberMe) ?? true;
+    // الغائب تاريخياً = جلسة محفوظة (true)، لكن قيمة فاسدة النوع
+    // يجب ألا تمنح جلسة: الفاسد = false فيُطلب دخول جديد.
+    return prefs.safeBool(
+      _kRememberMe,
+      fallback: true,
+      corruptFallback: false,
+    );
   }
 
   Future<void> setAuthType(AuthType type) async {
@@ -1580,7 +1595,7 @@ class AuthLocalStore {
 
   Future<AuthType> getAuthType() async {
     final prefs = await SharedPreferences.getInstance();
-    final typeStr = prefs.getString(_kAuthType);
+    final typeStr = prefs.safeString(_kAuthType);
     if (typeStr == null) return AuthType.local;
     return AuthType.values.firstWhere(
       (e) => e.name == typeStr,
@@ -1596,7 +1611,8 @@ class AuthLocalStore {
       final cloudAccounts = await loadCloudAccounts();
       final cloudAccount = cloudAccounts[username];
       if (cloudAccount != null) {
-        final permsJson = cloudAccount['permissions_json'] as String? ?? '[]';
+        final rawPermsJson = cloudAccount['permissions_json'];
+        final permsJson = rawPermsJson is String ? rawPermsJson : '[]';
         final parsed = jsonDecode(permsJson);
         if (parsed is List && parsed.isNotEmpty) {
           return parsed.map((e) => e.toString()).toList();
@@ -1613,7 +1629,7 @@ class AuthLocalStore {
 
     // 2️⃣ fallback: الصلاحيات المحلية
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kPermissionsMap);
+    final raw = prefs.safeString(_kPermissionsMap);
     if (raw == null) return _fixedPermissions[username] ?? <String>[];
     try {
       final map = jsonDecode(raw);
@@ -1637,7 +1653,7 @@ class AuthLocalStore {
 
   Future<bool> setPermissions(String username, List<String> permissions) async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kPermissionsMap);
+    final raw = prefs.safeString(_kPermissionsMap);
     Map<String, dynamic> map = {};
     if (raw != null) {
       try {
@@ -1877,7 +1893,7 @@ class AuthLocalStore {
     final custom = await _loadCustomAccounts();
     names.addAll(custom.keys.map((e) => e));
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_kPermissionsMap);
+    final raw = prefs.safeString(_kPermissionsMap);
     if (raw != null) {
       try {
         final decoded = jsonDecode(raw);
@@ -1926,8 +1942,8 @@ class AuthLocalStore {
   Future<String?> _getDeviceId() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getString('appwrite_device_id') ??
-          prefs.getString('appwrite_realtime_device_id');
+      return prefs.safeString('appwrite_device_id') ??
+          prefs.safeString('appwrite_realtime_device_id');
     } catch (_) {
       return null;
     }

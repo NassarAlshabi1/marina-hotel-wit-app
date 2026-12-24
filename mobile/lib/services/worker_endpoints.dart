@@ -29,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/env.dart';
+import '../utils/safe_prefs.dart';
 
 class WorkerEndpoints {
   WorkerEndpoints._();
@@ -113,8 +114,9 @@ class WorkerEndpoints {
     try {
       final sp = prefs ?? await SharedPreferences.getInstance();
       _prefsRef = sp;
-      _customUrl = _sanitize(sp.getString(customUrlKey));
-      _activeOverride = _sanitize(sp.getString(activeUrlKey));
+      // قراءة آمنة لكل مفتاح على حدة: فساد أحدهما لا يُسقط الآخر.
+      _customUrl = _sanitize(sp.safeString(customUrlKey));
+      _activeOverride = _sanitize(sp.safeString(activeUrlKey));
       // نطاق مخصّص موجود = إشارة أن المدمج غير موثوق (سبب وضعه أصلاً).
       // ابدأ الجلسة عليه؛ الفشل يصحّح التثبيت تلقائياً عبر التدوير،
       // والنجاح على المدمج يعيده sticky خلال الجلسة.

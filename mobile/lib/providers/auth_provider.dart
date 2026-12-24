@@ -5,8 +5,10 @@ import '../services/appwrite_realtime_sync.dart';
 import '../services/app_user_session_guard.dart';
 import '../services/auth_local_store.dart' show AuthLocalStore, AuthType;
 import '../services/payment_session_context.dart';
+import '../services/permission_catalog.dart';
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 
 class AuthUser {
   const AuthUser({
@@ -30,16 +32,29 @@ class AuthUser {
     } else {
       parsedId = 0;
     }
+    // لقطة جلسة فاسدة الحقول: نصوص غير نصية تُهمل، صلاحيات غير
+    // قائمة = لا صلاحيات، ومفاتيح غريبة تُنقّى بالكتالوج — لا رمي
+    // يعلّق الاستعادة ولا صلاحية افتراضية من قيمة فاسدة.
+    String str(Object? v) => v is String ? v : '';
+    final rawVersion = json['credentials_version'];
     return AuthUser(
       id: parsedId,
-      username: (json['username'] ?? '').toString(),
-      fullName: (json['full_name'] ?? json['name'] ?? '').toString(),
-      userType: (json['user_type'] ?? '').toString(),
-      cloudUserId: json['cloud_user_id']?.toString(),
+      username: str(json['username']).trim(),
+      fullName: str(json['full_name']).isNotEmpty
+          ? str(json['full_name'])
+          : str(json['name']),
+      userType: str(json['user_type']),
+      cloudUserId: json['cloud_user_id'] is String
+          ? json['cloud_user_id'] as String
+          : null,
       permissions: rawPerms is List
-          ? rawPerms.map((e) => e.toString()).toList()
+          ? PermissionCatalog.sanitize(
+              rawPerms.whereType<String>(),
+            )
           : const <String>[],
-      credentialsVersion: (json['credentials_version'] as num?)?.toInt() ?? 0,
+      credentialsVersion: rawVersion is num
+          ? rawVersion.toInt()
+          : int.tryParse(rawVersion?.toString() ?? '') ?? 0,
     );
   }
   final int id;
@@ -334,6 +349,26 @@ class AuthNotifier extends StateNotifier<AuthState> {
   }
 
   Future<void> restoreSession() async {
+    // أي فساد تخزين/تحليل أثناء الاستعادة ينتهي بشاشة دخول، لا
+    // بتعليق isRestoring ولا بجلسة افتراضية — وقاعدة البيانات
+    // والـoutbox لا يُمسان.
+    try {
+      await _restoreSessionInner();
+    } catch (e, st) {
+      AppLogger.warning(
+        'تعذرت استعادة الجلسة (تخزين محلي فاسد؟) — دخول جديد',
+        tag: 'AUTH',
+        error: e,
+        stackTrace: st,
+      );
+      PaymentSessionContext.clear();
+      if (mounted) {
+        state = const AuthState(isAuthenticated: false);
+      }
+    }
+  }
+
+  Future<void> _restoreSessionInner() async {
     state = state.copyWith(isRestoring: true);
 
     final rememberMe = await _store.getRememberMe();
@@ -351,6 +386,17 @@ class AuthNotifier extends StateNotifier<AuthState> {
     }
 
     final user = AuthUser.fromJson(json);
+    if (user.username.isEmpty) {
+      // لقطة بلا هوية = فاسدة؛ لا تُستعاد كمصادَقة بأي صلاحية.
+      AppLogger.warning(
+        'لقطة جلسة بلا اسم مستخدم — رُفضت الاستعادة',
+        tag: 'AUTH',
+      );
+      await _store.clearSession();
+      PaymentSessionContext.clear();
+      state = const AuthState(isAuthenticated: false);
+      return;
+    }
     final authType = await _store.getAuthType();
 
     // ✅ (v2 من فرع الأداء) حارس إبطال الجلسات القديمة للمدير الافتراضي:
@@ -358,8 +404,11 @@ class AuthNotifier extends StateNotifier<AuthState> {
     // التحديث تُبطل ويُطلب تسجيل دخول جديد.
     if (user.username == 'admin' && _store.isFixedAccount(user.username)) {
       final prefs = await SharedPreferences.getInstance();
-      final savedCredentialVersion =
-          prefs.getInt(_localAdminCredentialVersionKey) ?? 0;
+      final savedCredentialVersion = prefs.safeInt(
+        _localAdminCredentialVersionKey,
+        fallback: 0,
+        min: 0,
+      );
       if (savedCredentialVersion != _localAdminCredentialVersion) {
         await _store.clearSession();
         await prefs.setInt(
@@ -506,8 +555,8 @@ class AuthNotifier extends StateNotifier<AuthState> {
 
       final prefs = await SharedPreferences.getInstance();
       final deviceId =
-          prefs.getString('appwrite_device_id') ??
-          prefs.getString('appwrite_realtime_device_id');
+          prefs.safeString('appwrite_device_id') ??
+          prefs.safeString('appwrite_realtime_device_id');
       if (deviceId == null) {
         return;
       }

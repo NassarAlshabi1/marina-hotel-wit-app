@@ -26,7 +26,10 @@ import '../../services/checkout_refund_service.dart';
 import '../../services/enhanced_booking_calculation_service.dart';
 import '../../services/local_db.dart' as db;
 import '../../services/payment_session_context.dart';
+import '../../services/repositories/payments_repository.dart';
+import '../../services/repositories/rooms_repository.dart';
 import '../../services/stay_balance_calculator.dart';
+import '../../services/whatsapp_service.dart';
 import '../../utils/booking_night_coverage.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/date_parser.dart';
@@ -36,6 +39,7 @@ import '../../utils/hotel_date_helper.dart';
 import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/loading_snackbar.dart';
+import '../../utils/root_save_notifications.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
 import 'payment_history_screen.dart';
@@ -77,6 +81,28 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   /// (منطق refactor/performance-fixes-v2 — إعادة الضغط تستبدل actualCheckout
   /// بوقت أحدث فتمدد الليالي وتضخّم الفاتورة).
   bool _checkoutOperationInFlight = false;
+
+  /// قفل إرسال موحّد لكل عمليات الحفظ في الشاشة (دفعة، مغادرة،
+  /// تمديد، خصم، دين، إلغاء، تفاوض): عملية واحدة في كل مرة، فلا
+  /// تتقاطع حوارات حفظ متوازية وتكرر الكتابة.
+  bool _saveOperationInFlight = false;
+
+  bool _tryBeginSaveOperation() {
+    if (_saveOperationInFlight ||
+        _isSavingPayment ||
+        _checkoutOperationInFlight) {
+      return false;
+    }
+    _saveOperationInFlight = true;
+    return true;
+  }
+
+  void _endSaveOperation() {
+    _saveOperationInFlight = false;
+  }
+
+  bool get _saveOperationBusy =>
+      _saveOperationInFlight || _isSavingPayment || _checkoutOperationInFlight;
   late String _currentGuestPhone;
   // ✅ أداء: ValueNotifier بدلاً من bool + setState — يمنع إعادة بناء الشاشة كاملة
   final _isSavingPaymentNotifier = ValueNotifier<bool>(false);
@@ -1297,6 +1323,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     String? presetNotes,
     bool isPendingBalance = false,
   ]) {
+    if (_saveOperationBusy) {
+      return;
+    }
     final amountController = TextEditingController(
       text: presetAmount != null ? presetAmount.toString() : '',
     );
@@ -1403,6 +1432,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                         cardDigitsController.text,
                         bankController.text,
                         isPendingBalance: isPendingBalance,
+                        dialogContext: context,
                       ),
                 child: _isSavingPayment
                     ? const SizedBox(
@@ -1429,20 +1459,22 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   Future<void> _sendPaymentConfirmation(
     double amountPaidNow,
     double remaining,
-    String cleanedPhone,
-  ) async {
+    String cleanedPhone, {
+    required WhatsAppService whatsappService,
+    required String guestName,
+    required String roomNumber,
+    required String saveEventId,
+  }) async {
     if (cleanedPhone.isEmpty) {
       return;
     }
 
-    final whatsappService = ref.read(whatsappServiceProvider);
-
     final message = StringBuffer()
-      ..writeln('عزيزي ${widget.booking.guestName}')
+      ..writeln('عزيزي $guestName')
       ..writeln(
         'تم استلام دفعتك بقيمة ${_formatAmountForMessage(amountPaidNow)} ريال',
       )
-      ..writeln('رقم الغرفة: ${widget.booking.roomNumber}')
+      ..writeln('رقم الغرفة: $roomNumber')
       ..writeln('المبلغ المتبقي: ${_formatAmountForMessage(remaining)} ريال')
       ..writeln('شكراً لاختيارك فندق مارينا')
       ..write('للاستفسار: 9677734587456');
@@ -1452,20 +1484,18 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         phoneE164: cleanedPhone,
         message: message.toString(),
       );
-      if (result.quotaMessage != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(result.quotaMessage!),
-            backgroundColor: Colors.orange,
-          ),
+      if (result.quotaMessage != null) {
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:whatsapp_quota',
+          message: result.quotaMessage!,
+          backgroundColor: Colors.orange,
         );
       }
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذّر إرسال رسالة واتساب')),
-        );
-      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:whatsapp_failed',
+        message: 'تعذّر إرسال رسالة واتساب',
+      );
     }
   }
 
@@ -1612,6 +1642,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
   /// نافذة دفع الليالي اليومية
   void _showDailyPaymentDialog(int nights, double amount) {
+    if (_saveOperationBusy) {
+      return;
+    }
     final notesController = TextEditingController(
       text: nights == 1 ? 'دفع ليلة إضافية واحدة' : 'دفع $nights ليالي إضافية',
     );
@@ -1661,8 +1694,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               child: const Text('إلغاء'),
             ),
             ElevatedButton(
-              onPressed: () =>
-                  _processDailyPayment(amount, notesController.text, nights),
+              onPressed: () => _processDailyPayment(
+                amount,
+                notesController.text,
+                nights,
+                dialogContext: context,
+              ),
               style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
               child: const Text('تسجيل الدفعة'),
             ),
@@ -1679,92 +1716,130 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   Future<void> _processDailyPayment(
     double amount,
     String notes,
-    int nights,
-  ) async {
-    final paymentsRepo = ref.read(paymentsRepoProvider);
-
-    await paymentsRepo.create(
-      bookingLocalId: widget.booking.id,
-      serverBookingId: widget.booking.serverBookingId,
-      roomNumber: widget.booking.roomNumber,
-      amount: amount,
-      paymentDate: Time.nowPaymentIso(),
-      notes: notes.isEmpty
-          ? 'دفع $nights ${nights == 1 ? 'ليلة' : 'ليالي'} إضافية'
-          : notes,
-      paymentMethod: 'نقدي', // افتراضي، يمكن تحسينه لاحقاً
-      revenueType: 'room', // رسوم غرفة للليالي الإضافية
-    );
-
-    // ✅ رفع فوري للدفعة اليومية (إلغاء يوم إضافي / دفع ليلة إضافية).
-    // قبل الإصلاح: لم يكن هناك push بعد هذه الدالة، فكانت التغييرات
-    // تنتظر debounce الافتراضي (15s) أو مغادرة الشاشة.
-    unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
-
-    Navigator.pop(context);
-
-    // حساب المتبقي الجديد
-    final roomsRepo = ref.read(roomsRepoProvider);
-    final room = await roomsRepo.watchByNumber(widget.booking.roomNumber).first;
-    final double roomRate = room?.price ?? 0;
-    final checkin =
-        DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
-    final actualCheckout = widget.booking.actualCheckout == null
-        ? null
-        : DateTime.tryParse(widget.booking.actualCheckout!);
-    final database = ref.read(databaseProvider);
-    final storedNights =
-        await (database.select(database.bookingNights)
-              ..where((n) => n.bookingLocalId.equals(widget.booking.id))
-              ..where((n) => n.deletedAt.isNull())
-              ..orderBy([(n) => OrderingTerm.asc(n.hotelDayKey)]))
-            .get();
-    // ✅ حساب موحد للإقامة (منطق refactor/performance-fixes-v2): قبل
-    // الإصلاح كان المجموع = عدد الليالي × سعر الغرفة الأساسي فقط، فكان
-    // يتجاهل الليالي المخزّنة بأسعارها الفعلية (تفاوض/خصم/تعديلات).
-    final stayCalculation = _calculateStay(
-      checkin: checkin,
-      actualCheckout: actualCheckout,
-      nights: storedNights,
-      roomRate: roomRate,
-      discount: widget.booking.discount,
-      discountType: widget.booking.discountType,
-      discountStartDate: _parseDateTime(widget.booking.discountStartDate),
-    );
-    final currentTotal = stayCalculation.totalAmount;
-    final allPayments = await paymentsRepo
-        .paymentsByBooking(widget.booking.id)
-        .first;
-    final totalPaid = allPayments
-        .where((p) => !p.isVoided && !p.isPendingBalance)
-        .fold<double>(0, (s, p) => s + p.amount);
-    // Keep negative balances: they represent a credit/overpayment owed to the guest.
-    final double newRemaining = currentTotal - totalPaid;
-
-    // إرسال رسالة واتساب
-    final cleanedPhone = _cleanAndFormatPhone(_currentGuestPhone);
-    if (cleanedPhone.isNotEmpty) {
-      await _sendExtendedStayPaymentConfirmation(
-        amount,
-        newRemaining,
-        cleanedPhone,
-        nights,
-      );
-    }
-
-    if (!mounted) {
+    int nights, {
+    BuildContext? dialogContext,
+  }) async {
+    if (!_tryBeginSaveOperation()) {
       return;
     }
+    try {
+      await _processDailyPaymentInner(
+        amount,
+        notes,
+        nights,
+        dialogContext: dialogContext,
+      );
+    } finally {
+      _endSaveOperation();
+    }
+  }
 
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(
-          'تم تسجيل دفع $nights ${nights == 1 ? 'ليلة' : 'ليالي'} إضافية - ${_currencyFmt.format(amount)}',
-        ),
+  Future<void> _processDailyPaymentInner(
+    double amount,
+    String notes,
+    int nights, {
+    BuildContext? dialogContext,
+  }) async {
+    // التقاط مسار الحوار والهوية والخدمات قبل أي await؛ النتيجة تصل
+    // جذرياً مرة واحدة حتى لو فُكّت الشاشة أثناء الحفظ، وإغلاق الحوار
+    // لا يغلق الشاشة إن كان المستخدم قد أغلقه بنفسه.
+    final routeCapture = SaveRouteCapture.of(dialogContext ?? context);
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_payment_daily',
+    );
+    final booking = widget.booking;
+    final paymentsRepo = ref.read(paymentsRepoProvider);
+    final roomsRepo = ref.read(roomsRepoProvider);
+    final database = ref.read(databaseProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
+    final whatsappService = ref.read(whatsappServiceProvider);
+    final guestPhone = _currentGuestPhone;
+
+    try {
+      await paymentsRepo.create(
+        bookingLocalId: booking.id,
+        serverBookingId: booking.serverBookingId,
+        roomNumber: booking.roomNumber,
+        amount: amount,
+        paymentDate: Time.nowPaymentIso(),
+        notes: notes.isEmpty
+            ? 'دفع $nights ${nights == 1 ? 'ليلة' : 'ليالي'} إضافية'
+            : notes,
+        paymentMethod: 'نقدي', // افتراضي، يمكن تحسينه لاحقاً
+        revenueType: 'room', // رسوم غرفة للليالي الإضافية
+      );
+
+      // ✅ رفع فوري للدفعة اليومية (إلغاء يوم إضافي / دفع ليلة إضافية).
+      // قبل الإصلاح: لم يكن هناك push بعد هذه الدالة، فكانت التغييرات
+      // تنتظر debounce الافتراضي (15s) أو مغادرة الشاشة.
+      unawaited(syncManager.pushLocalChanges());
+
+      routeCapture.popIfCurrent();
+
+      // حساب المتبقي الجديد
+      final room = await roomsRepo.watchByNumber(booking.roomNumber).first;
+      final double roomRate = room?.price ?? 0;
+      final checkin = DateTime.tryParse(booking.checkinDate) ?? DateTime.now();
+      final actualCheckout = booking.actualCheckout == null
+          ? null
+          : DateTime.tryParse(booking.actualCheckout!);
+      final storedNights =
+          await (database.select(database.bookingNights)
+                ..where((n) => n.bookingLocalId.equals(booking.id))
+                ..where((n) => n.deletedAt.isNull())
+                ..orderBy([(n) => OrderingTerm.asc(n.hotelDayKey)]))
+              .get();
+      // ✅ حساب موحد للإقامة (منطق refactor/performance-fixes-v2): قبل
+      // الإصلاح كان المجموع = عدد الليالي × سعر الغرفة الأساسي فقط، فكان
+      // يتجاهل الليالي المخزّنة بأسعارها الفعلية (تفاوض/خصم/تعديلات).
+      final stayCalculation = _calculateStay(
+        checkin: checkin,
+        actualCheckout: actualCheckout,
+        nights: storedNights,
+        roomRate: roomRate,
+        discount: booking.discount,
+        discountType: booking.discountType,
+        discountStartDate: _parseDateTime(booking.discountStartDate),
+      );
+      final currentTotal = stayCalculation.totalAmount;
+      final allPayments = await paymentsRepo
+          .paymentsByBooking(booking.id)
+          .first;
+      final totalPaid = allPayments
+          .where((p) => !p.isVoided && !p.isPendingBalance)
+          .fold<double>(0, (s, p) => s + p.amount);
+      // Keep negative balances: they represent a credit/overpayment owed to the guest.
+      final double newRemaining = currentTotal - totalPaid;
+
+      // إرسال رسالة واتساب
+      final cleanedPhone = _cleanAndFormatPhone(guestPhone);
+      if (cleanedPhone.isNotEmpty) {
+        await _sendExtendedStayPaymentConfirmation(
+          amount,
+          newRemaining,
+          cleanedPhone,
+          nights,
+          whatsappService: whatsappService,
+          guestName: booking.guestName,
+          roomNumber: booking.roomNumber,
+          saveEventId: saveEventId,
+        );
+      }
+
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: saveEventId,
+        message:
+            'تم تسجيل دفع $nights ${nights == 1 ? 'ليلة' : 'ليالي'} إضافية - ${_currencyFmt.format(amount)}',
         backgroundColor: Colors.green,
         duration: const Duration(seconds: 3),
-      ),
-    );
+      );
+    } catch (e) {
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'تعذّر تسجيل الدفعة: $e',
+        backgroundColor: Colors.red,
+      );
+    }
   }
 
   /// رسالة واتساب للدفع اليومي/الليالي الإضافية
@@ -1772,17 +1847,19 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     double amountPaidNow,
     double remaining,
     String cleanedPhone,
-    int nightsPaid,
-  ) async {
+    int nightsPaid, {
+    required WhatsAppService whatsappService,
+    required String guestName,
+    required String roomNumber,
+    required String saveEventId,
+  }) async {
     if (cleanedPhone.isEmpty) {
       return;
     }
 
-    final whatsappService = ref.read(whatsappServiceProvider);
-
     String message =
-        'عزيزي ${widget.booking.guestName}، تم استلام دفعة بقيمة: ${_formatAmountForMessage(amountPaidNow)} ريال\n';
-    message += 'رقم الغرفة: ${widget.booking.roomNumber}\n';
+        'عزيزي $guestName، تم استلام دفعة بقيمة: ${_formatAmountForMessage(amountPaidNow)} ريال\n';
+    message += 'رقم الغرفة: $roomNumber\n';
     message +=
         'دفع $nightsPaid ${nightsPaid == 1 ? 'ليلة إضافية' : 'ليالي إضافية'}\n';
     message += 'المبلغ المتبقي: ${_formatAmountForMessage(remaining)} ريال\n';
@@ -1794,20 +1871,18 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         phoneE164: cleanedPhone,
         message: message,
       );
-      if (result.quotaMessage != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(result.quotaMessage!),
-            backgroundColor: Colors.orange,
-          ),
+      if (result.quotaMessage != null) {
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:whatsapp_quota',
+          message: result.quotaMessage!,
+          backgroundColor: Colors.orange,
         );
       }
     } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('تعذّر إرسال رسالة واتساب')),
-        );
-      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:whatsapp_failed',
+        message: 'تعذّر إرسال رسالة واتساب',
+      );
     }
   }
 
@@ -1816,27 +1891,30 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     required DateTime now,
   }) => Time.effectiveStayEnd(actualCheckout: actualCheckout, now: now);
 
-  Future<_PaymentTotals> _calculateCurrentTotals({DateTime? asOf}) async {
-    final roomsRepo = ref.read(roomsRepoProvider);
-    final paymentsRepo = ref.read(paymentsRepoProvider);
-    final dbInstance = ref.read(databaseProvider);
+  Future<_PaymentTotals> _calculateCurrentTotals({
+    required RoomsRepository roomsRepo,
+    required PaymentsRepository paymentsRepo,
+    required db.AppDatabase database,
+    required db.Booking booking,
+    DateTime? asOf,
+  }) async {
+    final dbInstance = database;
     final derivedService = BookingDerivedFieldsService(dbInstance);
     final calculationMoment = asOf ?? DateTime.now();
 
     // الحساب التمهيدي للعرض/التحقق لا يمثل عملية حفظ؛ لا تنشئ Outbox هنا.
     await derivedService.refreshForBookingId(
-      widget.booking.id,
+      booking.id,
       now: calculationMoment,
       enqueueOutbox: false,
     );
 
-    final room = await roomsRepo.watchByNumber(widget.booking.roomNumber).first;
+    final room = await roomsRepo.watchByNumber(booking.roomNumber).first;
     final double roomRate = room?.price ?? 0;
 
-    final checkin =
-        DateTime.tryParse(widget.booking.checkinDate) ?? calculationMoment;
-    final actualCheckout = widget.booking.actualCheckout != null
-        ? DateTime.tryParse(widget.booking.actualCheckout!)
+    final checkin = DateTime.tryParse(booking.checkinDate) ?? calculationMoment;
+    final actualCheckout = booking.actualCheckout != null
+        ? DateTime.tryParse(booking.actualCheckout!)
         : null;
     final effectiveCheckout = _effectiveCheckoutDate(
       actualCheckout: actualCheckout,
@@ -1849,21 +1927,21 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
     final rawNights =
         await (dbInstance.select(dbInstance.bookingNights)
-              ..where((n) => n.bookingLocalId.equals(widget.booking.id))
+              ..where((n) => n.bookingLocalId.equals(booking.id))
               ..where((n) => n.deletedAt.isNull()))
             .get();
     final nights =
         BookingNightCoverage.completeForStay(
           nights: rawNights,
-          bookingLocalId: widget.booking.id,
-          bookingUuid: widget.booking.localUuid,
+          bookingLocalId: booking.id,
+          bookingUuid: booking.localUuid,
           checkin: checkin,
           expectedNights: actualNights,
         ) ??
         const <db.BookingNight>[];
-    final discount = widget.booking.discount;
-    final discountType = widget.booking.discountType;
-    final discountStartDate = _parseDateTime(widget.booking.discountStartDate);
+    final discount = booking.discount;
+    final discountType = booking.discountType;
+    final discountStartDate = _parseDateTime(booking.discountStartDate);
 
     final double nightTotal = nights.isNotEmpty
         ? nights.fold<double>(
@@ -1899,9 +1977,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               )
               .toDouble()
         : nightTotal;
-    final payments = await paymentsRepo
-        .paymentsByBooking(widget.booking.id)
-        .first;
+    final payments = await paymentsRepo.paymentsByBooking(booking.id).first;
     // الرصيد الفعلي المتّسق مع المحرك الموحد (منطق
     // refactor/performance-fixes-v2): الدفعات الفعلية فقط — غير الملغاة
     // وغير المعلّقة. قبل الإصلاح كان هذا المسار يجمع كل الدفعات بما فيها
@@ -1925,21 +2001,69 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     String cardDigits,
     String bank, {
     bool isPendingBalance = false,
+    BuildContext? dialogContext,
+  }) async {
+    if (!_tryBeginSaveOperation()) {
+      return;
+    }
+    try {
+      await _processPaymentInner(
+        method,
+        amountText,
+        notes,
+        reference,
+        cardDigits,
+        bank,
+        isPendingBalance: isPendingBalance,
+        dialogContext: dialogContext,
+      );
+    } finally {
+      _endSaveOperation();
+    }
+  }
+
+  Future<void> _processPaymentInner(
+    PaymentMethod method,
+    String amountText,
+    String notes,
+    String reference,
+    String cardDigits,
+    String bank, {
+    bool isPendingBalance = false,
+    BuildContext? dialogContext,
   }) async {
     if (_isSavingPayment) {
       return;
     }
 
+    // التقاط مسار الحوار والهوية والخدمات والقيم قبل أي await؛
+    // النتيجة تصل جذرياً مرة واحدة حتى لو فُكّت الشاشة أثناء الحفظ،
+    // وإغلاق الحوار لا يغلق الشاشة إن أُغلق الحوار يدوياً قبله.
+    final routeCapture = SaveRouteCapture.of(dialogContext ?? context);
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_payment_save',
+    );
+    final booking = widget.booking;
+    final paymentsRepo = ref.read(paymentsRepoProvider);
+    final bookingsRepo = ref.read(bookingsRepoProvider);
+    final roomsRepo = ref.read(roomsRepoProvider);
+    final database = ref.read(databaseProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
+    final whatsappService = ref.read(whatsappServiceProvider);
+    final phoneText = _phoneController.text;
+
     final parsedAmount = CurrencyFormatter.parseAmount(amountText);
     if (parsedAmount == null || parsedAmount <= 0) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('يرجى إدخال مبلغ صحيح')));
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:invalid_amount',
+        message: 'يرجى إدخال مبلغ صحيح',
+      );
       return;
     }
     if (parsedAmount % 1 != 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('المبلغ يجب أن يكون بدون كسور')),
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:fractional_amount',
+        message: 'المبلغ يجب أن يكون بدون كسور',
       );
       return;
     }
@@ -1947,12 +2071,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
     _isSavingPayment = true;
 
-    final paymentsRepo = ref.read(paymentsRepoProvider);
-    final bookingsRepo = ref.read(bookingsRepoProvider);
-
     try {
       final paymentMoment = DateTime.now();
-      final totals = await _calculateCurrentTotals(asOf: paymentMoment);
+      final totals = await _calculateCurrentTotals(
+        asOf: paymentMoment,
+        roomsRepo: roomsRepo,
+        paymentsRepo: paymentsRepo,
+        database: database,
+        booking: booking,
+      );
 
       // ════════════════════════════════════════════════════════════════
       // معالجة الفائض (قراءة + حوار تأكيد) — قبل الـ transaction
@@ -2009,28 +2136,23 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           // التمديد بالسعر الحدي المستقبلي (فرق مستحق المحرك قبل/بعد
           // الليالي المضافة) لا بمتوسط الماضي: الخصم الكلي مجمّد فلا
           // يخفّض سعر التمديد، وتعديلات المستقبل تسري من أيامها.
-          final dbInstance = ref.read(databaseProvider);
+          final dbInstance = database;
           final currentCheckout =
-              DateTime.tryParse(widget.booking.checkoutDate ?? '') ??
+              DateTime.tryParse(booking.checkoutDate ?? '') ??
               paymentMoment.add(const Duration(days: 1));
           try {
             extraNights = await EnhancedBookingCalculationService(dbInstance)
                 .calculateSurplusExtensionNights(
-                  widget.booking,
+                  booking,
                   currentCheckout: currentCheckout,
                   surplus: surplus.truncate(),
                 );
           } catch (_) {
-            if (mounted) {
-              ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(
-                  content: Text(
-                    'لا يمكن حساب الليالي الإضافية — السعر الحدي غير محدد',
-                  ),
-                  backgroundColor: Colors.red,
-                ),
-              );
-            }
+            RootSaveNotifications.instance.showMessageOnce(
+              eventId: '$saveEventId:extension_unpriced',
+              message: 'لا يمكن حساب الليالي الإضافية — السعر الحدي غير محدد',
+              backgroundColor: Colors.red,
+            );
             return;
           }
           if (extraNights <= 0) {
@@ -2069,7 +2191,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    widget.booking.checkoutDate?.trim().isNotEmpty == true
+                    booking.checkoutDate?.trim().isNotEmpty == true
                         ? 'سيتم تحديث تاريخ المغادرة وإضافة الليالي الجديدة'
                         : 'سيتم إضافة الليالي الجديدة دون تحديد مغادرة مخططة',
                     style: const TextStyle(color: Colors.grey, fontSize: 12),
@@ -2100,7 +2222,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           newCheckout = currentCheckout.add(
             Duration(days: extraNights),
           );
-          newExpectedNights = widget.booking.expectedNights + extraNights;
+          newExpectedNights = booking.expectedNights + extraNights;
           needsExtension = true;
         }
       }
@@ -2110,8 +2232,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // تمديد الحجز + تحديث الهاتف + إنشاء الدفعة
       // لو التطبيق انهار في المنتصف → كل العمليات تتراجع معاً
       // ═══════════════════════════════════════════════════════
-      final cleanedPhone = _cleanAndFormatPhone(_phoneController.text);
-      final database = ref.read(databaseProvider);
+      final cleanedPhone = _cleanAndFormatPhone(phoneText);
       var duplicateNegotiation = false;
       await database.transaction(() async {
         // 1) اعتماد السعر المتفاوض عليه (إن اختير) — قبل تسجيل الدفعة حتى
@@ -2120,7 +2241,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         if (needsNegotiatedRate) {
           final result = await BookingPriceAdjustmentService(database)
               .applyNegotiatedRateAdjustment(
-                bookingLocalUuid: widget.booking.localUuid,
+                bookingLocalUuid: booking.localUuid,
                 amount: negotiatedPreview!.increase,
                 type: AdjustmentType.surcharge,
                 appliedBy: PaymentSessionContext.userName ?? 'admin',
@@ -2135,24 +2256,29 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         // 2) تمديد الحجز (إذا لزم)
         if (needsExtension) {
           await bookingsRepo.update(
-            widget.booking.id,
+            booking.id,
             // لا ننشئ checkout_date تلقائياً للحجز الذي تُرك بلا تاريخ
             // مخطط. يبقى تاريخ المغادرة التلقائية المحسوب من المدفوعات
             // منفصلاً عن الحقل اليدوي في الحجز.
-            checkoutDate: widget.booking.checkoutDate?.trim().isNotEmpty == true
+            checkoutDate: booking.checkoutDate?.trim().isNotEmpty == true
                 ? _formatDateTime(newCheckout ?? DateTime.now())
                 : null,
             expectedNights: newExpectedNights,
-            notes: widget.booking.notes != null
-                ? '${widget.booking.notes}\nتمديد تلقائي: $extraNights ${extraNights == 1 ? 'ليلة' : 'ليالي'}'
+            notes: booking.notes != null
+                ? '${booking.notes}\nتمديد تلقائي: $extraNights ${extraNights == 1 ? 'ليلة' : 'ليالي'}'
                 : 'تمديد تلقائي: $extraNights ${extraNights == 1 ? 'ليلة' : 'ليالي'}',
           );
           // إعادة حساب المبالغ بعد التمديد (قراءة داخل الـ tx)
-          await _calculateCurrentTotals();
+          await _calculateCurrentTotals(
+            roomsRepo: roomsRepo,
+            paymentsRepo: paymentsRepo,
+            database: database,
+            booking: booking,
+          );
         }
 
         // 3) تحديث رقم الهاتف الضيف
-        await bookingsRepo.update(widget.booking.id, guestPhone: cleanedPhone);
+        await bookingsRepo.update(booking.id, guestPhone: cleanedPhone);
         if (mounted) {
           setState(() {
             _currentGuestPhone = cleanedPhone;
@@ -2169,9 +2295,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
         // 4) إنشاء الدفعة
         await paymentsRepo.create(
-          bookingLocalId: widget.booking.id,
-          serverBookingId: widget.booking.serverBookingId,
-          roomNumber: widget.booking.roomNumber,
+          bookingLocalId: booking.id,
+          serverBookingId: booking.serverBookingId,
+          roomNumber: booking.roomNumber,
           amount: amount,
           paymentDate: Time.nowPaymentIso(),
           notes: keepAsCredit || totals.remaining - amount < 0
@@ -2187,20 +2313,16 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // نهاية الـ Transaction — كل العمليات ناجحة أو لا شيء
       // ═══════════════════════════════════════════════════════
       if (duplicateNegotiation) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'هذا التفاوض سُجل مسبقًا؛ لم تُسجل دفعة مكررة. حدّث المبلغ وحاول مجددًا.',
-              ),
-              backgroundColor: Colors.orange,
-            ),
-          );
-        }
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:duplicate_negotiation',
+          message:
+              'هذا التفاوض سُجل مسبقًا؛ لم تُسجل دفعة مكررة. حدّث المبلغ وحاول مجددًا.',
+          backgroundColor: Colors.orange,
+        );
         return;
       }
 
-      unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
+      unawaited(syncManager.pushLocalChanges());
 
       double newRemaining = totals.remaining - amount;
       if (needsNegotiatedRate && negotiatedPreview != null) {
@@ -2213,10 +2335,18 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       if (cleanedPhone.isNotEmpty) {
         // إرسال رسالة الواتساب قبل إغلاق الشاشة لضمان وجود السياق (Context)
         // واستخدام رقم الهاتف الذي تم تنظيفه وتحديثه
-        await _sendPaymentConfirmation(amount, newRemaining, cleanedPhone);
+        await _sendPaymentConfirmation(
+          amount,
+          newRemaining,
+          cleanedPhone,
+          whatsappService: whatsappService,
+          guestName: booking.guestName,
+          roomNumber: booking.roomNumber,
+          saveEventId: saveEventId,
+        );
       }
 
-      Navigator.pop(context);
+      routeCapture.popIfCurrent();
 
       if (mounted) {
         setState(() {
@@ -2228,7 +2358,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
       final receipt = Payment(
         id: DateTime.now().millisecondsSinceEpoch.toString(),
-        bookingId: widget.booking.localUuid,
+        bookingId: booking.localUuid,
         amount: amount,
         method: method,
         status: PaymentStatus.completed,
@@ -2242,32 +2372,25 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         updatedAt: DateTime.now(),
       );
 
-      _showReceiptDialog(receipt);
-
-      if (!mounted) {
-        return;
+      // حوار الإيصال يحتاج الشاشة حية؛ إشارة النجاح الجذرية لا تحتاجها.
+      if (mounted) {
+        _showReceiptDialog(receipt);
       }
 
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('تم تسجيل دفعة بقيمة ${_currencyFmt.format(amount)}'),
-          duration: const Duration(seconds: 3),
-        ),
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: saveEventId,
+        message: 'تم تسجيل دفعة بقيمة ${_currencyFmt.format(amount)}',
+        duration: const Duration(seconds: 3),
       );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('تعذّر تسجيل الدفعة: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'تعذّر تسجيل الدفعة: $e',
+        backgroundColor: Colors.red,
+      );
     } finally {
+      // بعد فك الشاشة يكون الـ ValueNotifier قد تخلّص منه؛ لمسه يرمي.
       if (mounted) {
-        _isSavingPayment = false;
-      } else {
         _isSavingPayment = false;
       }
     }
@@ -2614,27 +2737,53 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     required db.Booking booking,
     required double baseRoomRate,
   }) async {
-    final current = await ref
-        .read(bookingsRepoProvider)
-        .watchOne(booking.id)
-        .first;
+    if (!_tryBeginSaveOperation()) {
+      return;
+    }
+    try {
+      await _showRoomRateNegotiationDialogInner(
+        booking: booking,
+        baseRoomRate: baseRoomRate,
+      );
+    } finally {
+      _endSaveOperation();
+    }
+  }
+
+  Future<void> _showRoomRateNegotiationDialogInner({
+    required db.Booking booking,
+    required double baseRoomRate,
+  }) async {
+    // التقاط الهوية والخدمات قبل أي await؛ النتيجة تصل جذرياً مرة
+    // واحدة حتى لو فُكّت الشاشة أثناء الحوار أو الحفظ.
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_payment_rate_negotiation',
+    );
+    final bookingsRepo = ref.read(bookingsRepoProvider);
+    final roomsRepo = ref.read(roomsRepoProvider);
+    final paymentsRepo = ref.read(paymentsRepoProvider);
+    final database = ref.read(databaseProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
+    final current = await bookingsRepo.watchOne(booking.id).first;
     if (current == null ||
         current.actualCheckout?.trim().isNotEmpty == true ||
         !StatusUtils.isBookingActive(current)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('لا يمكن تعديل سعر حجز غير نشط أو مسجل المغادرة'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:inactive_booking',
+        message: 'لا يمكن تعديل سعر حجز غير نشط أو مسجل المغادرة',
+        backgroundColor: Colors.orange,
+      );
       return;
     }
 
     final now = DateTime.now();
-    final totals = await _calculateCurrentTotals(asOf: now);
-    final database = ref.read(databaseProvider);
+    final totals = await _calculateCurrentTotals(
+      asOf: now,
+      roomsRepo: roomsRepo,
+      paymentsRepo: paymentsRepo,
+      database: database,
+      booking: current,
+    );
     final service = BookingPriceAdjustmentService(database);
     final activeAdjustments = await service.getActiveAdjustments(
       current.localUuid,
@@ -2659,18 +2808,14 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               ..where((night) => night.deletedAt.isNull()))
             .get();
     if (nights.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('لا توجد ليالٍ محسوبة لتعديل سعرها')),
-        );
-      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:no_nights',
+        message: 'لا توجد ليالٍ محسوبة لتعديل سعرها',
+      );
       return;
     }
 
-    final payments = await ref
-        .read(paymentsRepoProvider)
-        .paymentsByBooking(current.id)
-        .first;
+    final payments = await paymentsRepo.paymentsByBooking(current.id).first;
     // الدفعات الفعلية فقط (غير الملغاة وغير المعلّقة) — منطق
     // refactor/performance-fixes-v2، حتى لا يبدو الحجز مدفوعاً أكثر من
     // الواقع فتُرفض تعديلات السعر الخافضة بلا سبب أو تُحسب بقايا خاطئة.
@@ -2849,43 +2994,57 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
     if (input == null) return;
 
-    var wasDuplicate = false;
-    await database.transaction(() async {
-      final result = await service.applyNegotiatedRateAdjustment(
-        bookingLocalUuid: current.localUuid,
-        amount: input!.amount,
-        type: input.type,
-        appliedBy: PaymentSessionContext.userName ?? 'admin',
-        now: now,
-      );
-      wasDuplicate = result.isDuplicate;
-    });
-    if (wasDuplicate) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('هذا التعديل سُجل مسبقًا')),
+    try {
+      var wasDuplicate = false;
+      await database.transaction(() async {
+        final result = await service.applyNegotiatedRateAdjustment(
+          bookingLocalUuid: current.localUuid,
+          amount: input!.amount,
+          type: input.type,
+          appliedBy: PaymentSessionContext.userName ?? 'admin',
+          now: now,
         );
+        wasDuplicate = result.isDuplicate;
+      });
+      if (wasDuplicate) {
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:duplicate',
+          message: 'هذا التعديل سُجل مسبقًا',
+        );
+        return;
       }
-      return;
-    }
 
-    unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
-    final updatedTotals = await _calculateCurrentTotals(asOf: now);
-    if (mounted) {
-      setState(() => _remainingAmount = updatedTotals.remaining);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+      unawaited(syncManager.pushLocalChanges());
+      final updatedTotals = await _calculateCurrentTotals(
+        asOf: now,
+        roomsRepo: roomsRepo,
+        paymentsRepo: paymentsRepo,
+        database: database,
+        booking: current,
+      );
+      if (mounted) {
+        setState(() => _remainingAmount = updatedTotals.remaining);
+      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: saveEventId,
+        message:
             'تم اعتماد ${input.type == AdjustmentType.surcharge ? 'الزيادة' : 'التخفيض'} '
             'التفاوضي وتحديث مستحقات الحجز',
-          ),
-          backgroundColor: Colors.green,
-        ),
+        backgroundColor: Colors.green,
+      );
+    } catch (e) {
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'تعذّر تعديل سعر الغرفة: $e',
+        backgroundColor: Colors.red,
       );
     }
   }
 
   void _showReceiptDialog(Payment payment) {
+    if (!mounted) {
+      return;
+    }
     unawaited(
       showDialog<void>(
         context: context,
@@ -2994,7 +3153,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     required db.Booking booking,
     required List<db.BookingNight> nights,
   }) async {
-    if (!mounted) return;
+    if (!mounted || _saveOperationBusy) return;
     if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -3140,6 +3299,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
   /// نافذة المغادرة المبكرة مع حساب المردود
   Future<void> _showEarlyCheckoutDialog(BookingPaymentSummary summary) async {
+    if (_saveOperationBusy) return;
     if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -3363,6 +3523,25 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     int unusedNights,
     int actualNights,
   ) async {
+    if (!_tryBeginSaveOperation()) {
+      return;
+    }
+    try {
+      await _processEarlyCheckoutInner(
+        previewRefundAmount,
+        unusedNights,
+        actualNights,
+      );
+    } finally {
+      _endSaveOperation();
+    }
+  }
+
+  Future<void> _processEarlyCheckoutInner(
+    int previewRefundAmount,
+    int unusedNights,
+    int actualNights,
+  ) async {
     var refundAmount = previewRefundAmount;
     // ✅ P1 (double-checkout، منطق refactor/performance-fixes-v2): نفس
     // قفل وحرس _processCheckout — إعادة ضغط «تأكيد المغادرة والمردود»
@@ -3373,40 +3552,43 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       return;
     }
     _checkoutOperationInFlight = true;
+    // التقاط المسار والهوية والخدمات قبل أي await؛ النتيجة تصل
+    // جذرياً مرة واحدة حتى لو فُكّت الشاشة أثناء المغادرة.
+    final routeCapture = SaveRouteCapture.of(context);
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_payment_early_checkout',
+    );
+    final booking = widget.booking;
+    final bookingsRepo = ref.read(bookingsRepoProvider);
+    final database = ref.read(databaseProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
+    final whatsappService = ref.read(whatsappServiceProvider);
+    final guestPhone = _currentGuestPhone;
     try {
-      final bookingsRepo = ref.read(bookingsRepoProvider);
-
       // ✅ P1: قراءة الحالة الحية — لا مغادرة لحجز مكتمل مسبقاً.
-      final current = await bookingsRepo.watchOne(widget.booking.id).first;
+      final current = await bookingsRepo.watchOne(booking.id).first;
       if (current == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('الحجز غير موجود — ربما حُذف'),
-              backgroundColor: Colors.red,
-              duration: Duration(seconds: 3),
-            ),
-          );
-        }
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:not_found',
+          message: 'الحجز غير موجود — ربما حُذف',
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        );
         return;
       }
       if (_isAlreadyCheckedOut(current) ||
           !StatusUtils.isBookingActive(current)) {
         dlog(
           () =>
-              '🛡️ [EarlyCheckout] الحجز ${widget.booking.id} مسجل مغادرته '
+              '🛡️ [EarlyCheckout] الحجز ${booking.id} مسجل مغادرته '
               'مسبقاً (actualCheckout=${current.actualCheckout}) — رفض',
         );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'هذا الحجز مسجل مغادرته بالفعل${_isAlreadyCheckedOut(current) ? ' بتاريخ ${current.actualCheckout!.split(' ').first}' : ''} — لا يمكن تسجيلها مرتين',
-              ),
-              backgroundColor: Colors.orange.shade900,
-            ),
-          );
-        }
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:already_checked_out',
+          message:
+              'هذا الحجز مسجل مغادرته بالفعل${_isAlreadyCheckedOut(current) ? ' بتاريخ ${current.actualCheckout!.split(' ').first}' : ''} — لا يمكن تسجيلها مرتين',
+          backgroundColor: Colors.orange.shade900,
+        );
         return;
       }
 
@@ -3420,9 +3602,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // الحتمية تمنع رداً ثانياً. مبلغ الحوار معاينة فقط.
       final checkoutResult =
           await CheckoutRefundService(
-            ref.read(databaseProvider),
+            database,
           ).completeCheckoutWithCreditRefund(
-            bookingId: widget.booking.id,
+            bookingId: booking.id,
             actualCheckout: nowIso,
             calculatedNights: actualNights,
             refundNote:
@@ -3435,7 +3617,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
       // تم تحديث حالة الغرفة ذرياً مع الحجز؛ تبقى محجوزة إن كان هناك
       // حجز نشط آخر، وإلا تصبح شاغرة. يسجل هذا التغيير للمزامنة.
-      markDataChanged();
+      if (mounted) {
+        markDataChanged();
+      }
 
       // ✅ رفع التغييرات إلى Appwrite Cloud فوراً (push-only بدون pull)
       // يضمن عدم حدوث سحب تلقائي بعد الرفع، وبالتالي تجنّب تعارض البيانات
@@ -3443,8 +3627,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // يستخدم sync(pull: false) تلقائياً، لكن هذا الاستدعاء الصريح يضمن
       // الرفع الفوري بدون انتظار debounce الافتراضي.
       unawaited(
-        ref
-            .read(appwriteSyncManagerProvider)
+        syncManager
             .pushLocalChanges()
             .then((pushedCount) {
               dlog(
@@ -3463,39 +3646,39 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
 
       // 4. إرسال رسالة واتساب
-      final cleanedPhone = _cleanAndFormatPhone(_currentGuestPhone);
+      final cleanedPhone = _cleanAndFormatPhone(guestPhone);
       if (cleanedPhone.isNotEmpty) {
-        await _sendRefundConfirmation(refundAmount, unusedNights, cleanedPhone);
+        await _sendRefundConfirmation(
+          refundAmount,
+          unusedNights,
+          cleanedPhone,
+          whatsappService: whatsappService,
+          guestName: booking.guestName,
+          roomNumber: booking.roomNumber,
+          saveEventId: saveEventId,
+        );
       }
 
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: saveEventId,
+        message:
             'تم تسجيل مغادرة مبكرة — المردود: ${_currencyFmt.format(refundAmount)} ($unusedNights ${unusedNights == 1 ? 'ليلة' : 'ليالي'})',
-          ),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 3),
-        ),
+        backgroundColor: Colors.green,
+        duration: const Duration(seconds: 3),
       );
       // ✅ P1: إغلاق شاشة الدفع بعد المغادرة — تماماً كما يفعل _processCheckout.
       // بقاء الشاشة مفتوحة بعد المغادرة كان يُبقي أزرار المغادرة قابلة
-      // للإعادة، فتتمدد الليالي ويُنشأ مردود نقدي ثانٍ.
-      Navigator.pop(context);
+      // للإعادة، فتتمدد الليالي ويُنشأ مردود نقدي ثانٍ. الإغلاق
+      // بالمسار الملتقط إن بقي الحالي فقط.
+      routeCapture.popIfCurrent();
     } catch (e) {
       dlog(() => '❌ خطأ في المغادرة المبكرة: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل تسجيل المغادرة المبكرة: $e'),
-            backgroundColor: Colors.red.shade900,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'فشل تسجيل المغادرة المبكرة: $e',
+        backgroundColor: Colors.red.shade900,
+        duration: const Duration(seconds: 3),
+      );
     } finally {
       // ✅ P1: تحرير القفل التشغيلي في كل المسارات (نجاح/فشل/رفض).
       _checkoutOperationInFlight = false;
@@ -3506,16 +3689,18 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   Future<void> _sendRefundConfirmation(
     int refundAmount,
     int unusedNights,
-    String cleanedPhone,
-  ) async {
+    String cleanedPhone, {
+    required WhatsAppService whatsappService,
+    required String guestName,
+    required String roomNumber,
+    required String saveEventId,
+  }) async {
     if (cleanedPhone.isEmpty) {
       return;
     }
-    final whatsappService = ref.read(whatsappServiceProvider);
 
-    String message =
-        'عزيزي ${widget.booking.guestName}، تم تسجيل مغادرتكم المبكرة\n';
-    message += 'رقم الغرفة: ${widget.booking.roomNumber}\n';
+    String message = 'عزيزي $guestName، تم تسجيل مغادرتكم المبكرة\n';
+    message += 'رقم الغرفة: $roomNumber\n';
     message += 'مبلغ المردود: ${_formatAmountForMessage(refundAmount)} ريال\n';
     message +=
         'عدد الليالي غير المستخدمة: $unusedNights ${unusedNights == 1 ? 'ليلة' : 'ليالي'}\n';
@@ -3527,12 +3712,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         phoneE164: cleanedPhone,
         message: message,
       );
-      if (result.quotaMessage != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(result.quotaMessage!),
-            backgroundColor: Colors.orange,
-          ),
+      if (result.quotaMessage != null) {
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:whatsapp_quota',
+          message: result.quotaMessage!,
+          backgroundColor: Colors.orange,
         );
       }
     } catch (_) {
@@ -3546,8 +3730,30 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     BookingPaymentSummary summary,
     db.Booking booking,
   ) async {
+    if (!_tryBeginSaveOperation()) {
+      return;
+    }
+    try {
+      await _createDebtFromRemainingBalanceInner(summary, booking);
+    } finally {
+      _endSaveOperation();
+    }
+  }
+
+  Future<void> _createDebtFromRemainingBalanceInner(
+    BookingPaymentSummary summary,
+    db.Booking booking,
+  ) async {
     final remaining = summary.remainingAmount;
     if (remaining <= 0) return;
+
+    // التقاط الهوية والخدمات قبل أي await؛ النتيجة وفعل «عرض الديون»
+    // يعملان جذرياً حتى لو فُكّت الشاشة أثناء الإنشاء.
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_payment_create_debt',
+    );
+    final debtsRepo = ref.read(debtsRepoProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
 
     // تأكيد المستخدم
     final confirmed = await showDialog<bool>(
@@ -3586,7 +3792,6 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     if (confirmed != true) return;
 
     try {
-      final debtsRepo = ref.read(debtsRepoProvider);
       final nowIso = Time.nowIso();
 
       await debtsRepo.create(
@@ -3606,12 +3811,13 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
 
       // ✅ تسجيل تغيير المزامنة
-      markDataChanged();
+      if (mounted) {
+        markDataChanged();
+      }
 
       // ✅ رفع التغييرات إلى Appwrite Cloud فوراً (push-only)
       unawaited(
-        ref
-            .read(appwriteSyncManagerProvider)
+        syncManager
             .pushLocalChanges()
             .then((pushedCount) {
               dlog(
@@ -3625,9 +3831,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             }),
       );
 
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
+      RootSaveNotifications.instance.showOnce(
+        eventId: saveEventId,
+        snackBar: SnackBar(
           content: Text(
             '✅ تم إنشاء دين بقيمة ${_currencyFmt.format(remaining)} '
             'وإضافته إلى قائمة الديون',
@@ -3637,20 +3843,21 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             label: 'عرض الديون',
             textColor: Colors.white,
             onPressed: () {
-              // التنقل لشاشة الديون
-              unawaited(Navigator.pushNamed(context, '/debts'));
+              // التنقل لشاشة الديون عبر المتنقّل الجذري
+              unawaited(
+                rootNavigatorKey.currentState?.pushNamed('/debts') ??
+                    Future<void>.value(),
+              );
             },
           ),
         ),
       );
     } catch (e) {
       dlog(() => '❌ خطأ في إنشاء الدين: $e');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('فشل إنشاء الدين: $e'),
-          backgroundColor: Colors.red,
-        ),
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'فشل إنشاء الدين: $e',
+        backgroundColor: Colors.red,
       );
     }
   }
@@ -3669,32 +3876,47 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     BookingPaymentSummary summary,
     db.Booking booking,
   ) async {
+    if (!_tryBeginSaveOperation()) {
+      return;
+    }
+    try {
+      await _showDiscountAmountDialogInner(summary, booking);
+    } finally {
+      _endSaveOperation();
+    }
+  }
+
+  Future<void> _showDiscountAmountDialogInner(
+    BookingPaymentSummary summary,
+    db.Booking booking,
+  ) async {
     // Defense-in-depth: بوابة payments.discount حتى لو استُدعيت
     // من مكان آخر (الزر مخفي أصلاً لغير المخوّل).
+    // التقاط الهوية والخدمات قبل أي await؛ النتيجة تصل جذرياً مرة
+    // واحدة حتى لو فُكّت الشاشة أثناء الحوار أو الحفظ.
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_payment_discount',
+    );
     final currentUser = ref.read(authProvider).currentUser;
     if (currentUser == null || !currentUser.canDiscountPayments) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('⚠️ ليست لديك صلاحية خصم مبلغ — راجع مدير النظام'),
-          backgroundColor: Colors.red,
-        ),
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:no_permission',
+        message: '⚠️ ليست لديك صلاحية خصم مبلغ — راجع مدير النظام',
+        backgroundColor: Colors.red,
       );
       return;
     }
 
     final database = ref.read(databaseProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
     final adjustmentService = BookingPriceAdjustmentService(database);
     final plan = await adjustmentService.planAdminTotalDiscount(booking);
-    if (!mounted) return;
     if (plan.maxAmount <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text(
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:no_room',
+        message:
             '⚠️ لا يمكن خصم إضافي: قاعدة الفندق تبقي ريالاً واحداً على الأقل لكل ليلة',
-          ),
-          backgroundColor: Colors.red,
-        ),
+        backgroundColor: Colors.red,
       );
       return;
     }
@@ -3702,11 +3924,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         ? plan.maxAmount
         : summary.remainingAmount.floor();
     if (maxAllowed <= 0) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('⚠️ لا يوجد متبقٍّ يمكن الخصم منه'),
-          backgroundColor: Colors.red,
-        ),
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:no_remaining',
+        message: '⚠️ لا يوجد متبقٍّ يمكن الخصم منه',
+        backgroundColor: Colors.red,
       );
       return;
     }
@@ -3816,26 +4037,21 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     );
     final amount = int.tryParse(amountStr) ?? 0;
     if (amount <= 0) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('⚠️ المبلغ غير صالح'),
-          backgroundColor: Colors.red,
-        ),
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:invalid_amount',
+        message: '⚠️ المبلغ غير صالح',
+        backgroundColor: Colors.red,
       );
       return;
     }
 
     if (amount > maxAllowed) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:over_cap',
+        message:
             '⚠️ مبلغ الخصم يتجاوز الحد المسموح (${_currencyFmt.format(maxAllowed)}) — '
             'يبقى ريال واحد على الأقل لكل ليلة ولا يتجاوز المتبقي',
-          ),
-          backgroundColor: Colors.red,
-        ),
+        backgroundColor: Colors.red,
       );
       return;
     }
@@ -3853,10 +4069,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
 
       // ✅ تسجيل تغيير المزامنة + push فوري
-      markDataChanged();
+      if (mounted) {
+        markDataChanged();
+      }
       unawaited(
-        ref
-            .read(appwriteSyncManagerProvider)
+        syncManager
             .pushLocalChanges()
             .then((pushedCount) {
               dlog(
@@ -3870,24 +4087,19 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             }),
       );
 
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: saveEventId,
+        message:
             '✅ تم خصم ${_currencyFmt.format(amount)} من الليالي الفعلية. '
             'المتبقي الجديد: ${_currencyFmt.format(summary.remainingAmount - amount)}',
-          ),
-          backgroundColor: Colors.green,
-        ),
+        backgroundColor: Colors.green,
       );
     } catch (e) {
       dlog(() => '❌ خطأ في تطبيق الخصم: $e');
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('فشل تطبيق الخصم: $e'),
-          backgroundColor: Colors.red,
-        ),
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'فشل تطبيق الخصم: $e',
+        backgroundColor: Colors.red,
       );
     }
   }
@@ -3911,6 +4123,17 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
   /// معالجة المغادرة العادية
   Future<void> _processCheckout() async {
+    if (!_tryBeginSaveOperation()) {
+      return;
+    }
+    try {
+      await _processCheckoutInner();
+    } finally {
+      _endSaveOperation();
+    }
+  }
+
+  Future<void> _processCheckoutInner() async {
     // ✅ P1 (double-checkout، منطق refactor/performance-fixes-v2): قفل
     // تشغيلي + حرس حالة حية — يمنع تسجيل المغادرة مرتين (إعادة الضغط
     // تستبدل actualCheckout بوقت أحدث فتمدد الليالي وتضخّم الفاتورة).
@@ -3920,45 +4143,46 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       return;
     }
     _checkoutOperationInFlight = true;
+    // التقاط المسار والهوية والخدمات قبل أي await؛ النتيجة تصل
+    // جذرياً مرة واحدة حتى لو فُكّت الشاشة أثناء المغادرة.
+    final routeCapture = SaveRouteCapture.of(context);
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_payment_checkout',
+    );
+    final booking = widget.booking;
+    final bookingsRepo = ref.read(bookingsRepoProvider);
+    final database = ref.read(databaseProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
     try {
-      final bookingsRepo = ref.read(bookingsRepoProvider);
       // ✅ P1: قراءة الحالة الحية من قاعدة البيانات (لا نسخة widget القديمة).
-      final current = await bookingsRepo.watchOne(widget.booking.id).first;
+      final current = await bookingsRepo.watchOne(booking.id).first;
       if (current == null) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('الحجز غير موجود — ربما حُذف'),
-              backgroundColor: Colors.red,
-              duration: Duration(seconds: 3),
-            ),
-          );
-        }
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:not_found',
+          message: 'الحجز غير موجود — ربما حُذف',
+          backgroundColor: Colors.red,
+          duration: const Duration(seconds: 3),
+        );
         return;
       }
       if (_isAlreadyCheckedOut(current) ||
           !StatusUtils.isBookingActive(current)) {
         dlog(
           () =>
-              '🛡️ [Checkout] الحجز ${widget.booking.id} مسجل مغادرته '
+              '🛡️ [Checkout] الحجز ${booking.id} مسجل مغادرته '
               'مسبقاً (actualCheckout=${current.actualCheckout}) — رفض',
         );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                'هذا الحجز مسجل مغادرته بالفعل${_isAlreadyCheckedOut(current) ? ' بتاريخ ${current.actualCheckout!.split(' ').first}' : ''} — لا يمكن تسجيلها مرتين',
-              ),
-              backgroundColor: Colors.orange.shade900,
-            ),
-          );
-        }
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:already_checked_out',
+          message:
+              'هذا الحجز مسجل مغادرته بالفعل${_isAlreadyCheckedOut(current) ? ' بتاريخ ${current.actualCheckout!.split(' ').first}' : ''} — لا يمكن تسجيلها مرتين',
+          backgroundColor: Colors.orange.shade900,
+        );
         return;
       }
 
       final nowIso = Time.nowIso();
-      final checkin =
-          DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
+      final checkin = DateTime.tryParse(booking.checkinDate) ?? DateTime.now();
       final nowDate = DateTime.parse(nowIso);
       final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
       // ✅ تسجيل المغادرة وتحديث إشغال الغرف في معاملة واحدة. لا نفرض
@@ -3967,9 +4191,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // المغادرة + ردّ أي رصيد دائن نقداً في معاملة واحدة (لا ردّ مزدوج).
       final checkoutResult =
           await CheckoutRefundService(
-            ref.read(databaseProvider),
+            database,
           ).completeCheckoutWithCreditRefund(
-            bookingId: widget.booking.id,
+            bookingId: booking.id,
             actualCheckout: nowIso,
             calculatedNights: actualNights,
             refundNote: 'رد نقدي — رصيد دائن عند المغادرة',
@@ -3977,7 +4201,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       if (checkoutResult.updated == 0) {
         throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');
       }
-      markDataChanged();
+      if (mounted) {
+        markDataChanged();
+      }
 
       // ✅ رفع التغييرات إلى Appwrite Cloud فوراً (push-only بدون pull)
       // هذا يضمن عدم حدوث سحب تلقائي بعد الرفع، وبالتالي تجنّب تعارض
@@ -3985,8 +4211,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // AppwriteSyncManager يستخدم sync(pull: false) تلقائياً، لكن هذا
       // الاستدعاء الصريح يضمن الرفع الفوري بدون انتظار debounce الافتراضي.
       unawaited(
-        ref
-            .read(appwriteSyncManagerProvider)
+        syncManager
             .pushLocalChanges()
             .then((pushedCount) {
               dlog(
@@ -4006,34 +4231,24 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             }),
       );
 
-      if (!mounted) {
-        return;
-      }
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text(
-            checkoutResult.refundAmount > 0
-                ? 'تم تسجيل المغادرة وتحرير الغرفة — رُدّ رصيد دائن '
-                      '${_currencyFmt.format(checkoutResult.refundAmount)} نقداً'
-                : 'تم تسجيل المغادرة بنجاح وتحرير الغرفة',
-          ),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 3),
-        ),
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: saveEventId,
+        message: checkoutResult.refundAmount > 0
+            ? 'تم تسجيل المغادرة وتحرير الغرفة — رُدّ رصيد دائن '
+                  '${_currencyFmt.format(checkoutResult.refundAmount)} نقداً'
+            : 'تم تسجيل المغادرة بنجاح وتحرير الغرفة',
+        backgroundColor: Colors.green,
+        duration: const Duration(seconds: 3),
       );
-      Navigator.pop(context);
+      routeCapture.popIfCurrent();
     } catch (e) {
       dlog(() => '❌ خطأ في تسجيل المغادرة: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل تسجيل المغادرة: $e'),
-            backgroundColor: Colors.red.shade900,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'فشل تسجيل المغادرة: $e',
+        backgroundColor: Colors.red.shade900,
+        duration: const Duration(seconds: 3),
+      );
     } finally {
       // ✅ P1: تحرير القفل التشغيلي في كل المسارات (نجاح/فشل/رفض).
       _checkoutOperationInFlight = false;
@@ -4044,6 +4259,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   /// تستخدم عندما يخرج النزيل قبل بداية اليوم الفندقي الجديد وينسى العامل
   /// تسجيل خروجه فيتم احتساب يوم إضافي بالخطأ
   void _showCancelTodayPaymentDialog(BookingPaymentSummary summary) {
+    if (_saveOperationBusy) {
+      return;
+    }
     // ✅ دفاع عميق: إلغاء الدفعات للمدير والمشرف فقط
     final currentUser = ref.read(authProvider).currentUser;
     if (!(currentUser?.canVoidPayments ?? false)) {
@@ -4230,11 +4448,30 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   Future<void> _processCancelTodayPayments(
     List<db.Payment> paymentsToCancel,
   ) async {
+    if (!_tryBeginSaveOperation()) {
+      return;
+    }
     try {
-      final paymentsRepo = ref.read(paymentsRepoProvider);
+      await _processCancelTodayPaymentsInner(paymentsToCancel);
+    } finally {
+      _endSaveOperation();
+    }
+  }
 
+  Future<void> _processCancelTodayPaymentsInner(
+    List<db.Payment> paymentsToCancel,
+  ) async {
+    // التقاط الهوية والخدمات قبل أي await؛ النتيجة تصل جذرياً مرة
+    // واحدة حتى لو فُكّت الشاشة أثناء الإلغاء.
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_payment_cancel_today',
+    );
+    final paymentsRepo = ref.read(paymentsRepoProvider);
+    final canVoidPayments =
+        ref.read(authProvider).currentUser?.canVoidPayments ?? false;
+    try {
       // ✅ دفاع عميق: إلغاء الدفعات للمدير والمشرف فقط
-      if (!(ref.read(authProvider).currentUser?.canVoidPayments ?? false)) {
+      if (!canVoidPayments) {
         throw StateError('إلغاء الدفعات متاح للمدير والمشرف فقط');
       }
 
@@ -4248,30 +4485,24 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       }
 
       // ✅ تسجيل تغيير المزامنة (نفس النمط الموجود في _processCheckout)
-      markDataChanged();
-
-      if (!mounted) {
-        return;
+      if (mounted) {
+        markDataChanged();
       }
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('تم إلغاء ${paymentsToCancel.length} دفعة بنجاح'),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 3),
-        ),
+
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: saveEventId,
+        message: 'تم إلغاء ${paymentsToCancel.length} دفعة بنجاح',
+        backgroundColor: Colors.green,
+        duration: const Duration(seconds: 3),
       );
     } catch (e) {
       dlog(() => '❌ خطأ في إلغاء دفعات اليوم: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل إلغاء الدفعات: $e'),
-            backgroundColor: Colors.red.shade900,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'فشل إلغاء الدفعات: $e',
+        backgroundColor: Colors.red.shade900,
+        duration: const Duration(seconds: 3),
+      );
     }
   }
 
@@ -5178,6 +5409,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
   /// نافذة حوار تمديد الإقامة
   void _showExtendStayDialog() {
+    if (_saveOperationBusy) {
+      return;
+    }
     final nightsController = TextEditingController(text: '1');
     final notesController = TextEditingController();
 
@@ -5283,55 +5517,73 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     double roomRate,
     String notes,
   ) async {
+    if (!_tryBeginSaveOperation()) {
+      return;
+    }
+    try {
+      await _processExtendStayInner(additionalNights, roomRate, notes);
+    } finally {
+      _endSaveOperation();
+    }
+  }
+
+  Future<void> _processExtendStayInner(
+    int additionalNights,
+    double roomRate,
+    String notes,
+  ) async {
+    // التقاط الهوية والخدمات قبل أي await؛ النتيجة تصل جذرياً مرة
+    // واحدة حتى لو فُكّت الشاشة أثناء التمديد.
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'booking_payment_extend_stay',
+    );
+    final booking = widget.booking;
+    final bookingsRepo = ref.read(bookingsRepoProvider);
+    final paymentsRepo = ref.read(paymentsRepoProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
+    final whatsappService = ref.read(whatsappServiceProvider);
+    final guestPhone = _currentGuestPhone;
     if (additionalNights <= 0 || roomRate <= 0) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يرجى إدخال عدد ليالي صحيح وسعر غرفة صحيح'),
-          backgroundColor: Colors.red,
-        ),
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:invalid_input',
+        message: 'يرجى إدخال عدد ليالي صحيح وسعر غرفة صحيح',
+        backgroundColor: Colors.red,
       );
       return;
     }
 
     try {
-      final bookingsRepo = ref.read(bookingsRepoProvider);
-      final paymentsRepo = ref.read(paymentsRepoProvider);
-
       // تحديث تاريخ المغادرة المخطط فقط إذا كان موجوداً يدوياً مسبقاً.
       // الحجز بلا checkout_date يبقى بلا تاريخ مخطط؛ التمديد يظهر عبر
       // حساب الليالي/المغادرة التلقائية وليس بكتابة حقل يدوي.
-      final currentCheckout = widget.booking.checkoutDate != null
-          ? DateTime.tryParse(widget.booking.checkoutDate!)
+      final currentCheckout = booking.checkoutDate != null
+          ? DateTime.tryParse(booking.checkoutDate!)
           : DateTime.now().add(const Duration(days: 1));
 
       final newCheckout = (currentCheckout ?? DateTime.now()).add(
         Duration(days: additionalNights),
       );
 
-      final newExpectedNights =
-          widget.booking.expectedNights + additionalNights;
+      final newExpectedNights = booking.expectedNights + additionalNights;
 
       // تحديث الحجز
       await bookingsRepo.update(
-        widget.booking.id,
-        checkoutDate: widget.booking.checkoutDate?.trim().isNotEmpty == true
+        booking.id,
+        checkoutDate: booking.checkoutDate?.trim().isNotEmpty == true
             ? _formatDateTime(newCheckout)
             : null,
         expectedNights: newExpectedNights,
-        notes: widget.booking.notes != null
-            ? '${widget.booking.notes}\nتمديد: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}'
+        notes: booking.notes != null
+            ? '${booking.notes}\nتمديد: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}'
             : 'تمديد: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}',
       );
 
       // تسجيل دفعة الليالي الإضافية
       final double amount = additionalNights * roomRate;
       await paymentsRepo.create(
-        bookingLocalId: widget.booking.id,
-        serverBookingId: widget.booking.serverBookingId,
-        roomNumber: widget.booking.roomNumber,
+        bookingLocalId: booking.id,
+        serverBookingId: booking.serverBookingId,
+        roomNumber: booking.roomNumber,
         amount: amount,
         paymentDate: Time.nowPaymentIso(),
         notes: notes.isEmpty
@@ -5343,43 +5595,38 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
       // ✅ رفع فوري بعد تمديد الإقامة (تحديث الحجز + دفعة الليالي الإضافية).
       // قبل الإصلاح: كانت التغييرات تنتظر SyncOnExitMixin عند مغادرة الشاشة.
-      unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
+      unawaited(syncManager.pushLocalChanges());
 
       // إرسال رسالة واتساب
-      final cleanedPhone = _cleanAndFormatPhone(_currentGuestPhone);
+      final cleanedPhone = _cleanAndFormatPhone(guestPhone);
       if (cleanedPhone.isNotEmpty) {
         await _sendExtensionConfirmation(
           additionalNights,
           amount,
           newCheckout,
           cleanedPhone,
+          whatsappService: whatsappService,
+          guestName: booking.guestName,
+          roomNumber: booking.roomNumber,
+          saveEventId: saveEventId,
         );
       }
 
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: saveEventId,
+        message:
             'تم تمديد الإقامة $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'} وتسجيل الدفعة',
-          ),
-          backgroundColor: Colors.green,
-          duration: const Duration(seconds: 3),
-        ),
+        backgroundColor: Colors.green,
+        duration: const Duration(seconds: 3),
       );
     } catch (e) {
       dlog(() => '❌ خطأ في تمديد الإقامة: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل تمديد الإقامة: $e'),
-            backgroundColor: Colors.red.shade900,
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'فشل تمديد الإقامة: $e',
+        backgroundColor: Colors.red.shade900,
+        duration: const Duration(seconds: 3),
+      );
     }
   }
 
@@ -5388,12 +5635,14 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     int additionalNights,
     double amount,
     DateTime newCheckout,
-    String cleanedPhone,
-  ) async {
-    final whatsappService = ref.read(whatsappServiceProvider);
-
-    String message = 'عزيزي ${widget.booking.guestName}، تم تمديد إقامتكم\n';
-    message += 'رقم الغرفة: ${widget.booking.roomNumber}\n';
+    String cleanedPhone, {
+    required WhatsAppService whatsappService,
+    required String guestName,
+    required String roomNumber,
+    required String saveEventId,
+  }) async {
+    String message = 'عزيزي $guestName، تم تمديد إقامتكم\n';
+    message += 'رقم الغرفة: $roomNumber\n';
     message +=
         'ليالي إضافية: $additionalNights ${additionalNights == 1 ? 'ليلة' : 'ليالي'}\n';
     message += 'المبلغ المدفوع: ${_formatAmountForMessage(amount)} ريال\n';
@@ -5407,12 +5656,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         phoneE164: cleanedPhone,
         message: message,
       );
-      if (result.quotaMessage != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(result.quotaMessage!),
-            backgroundColor: Colors.orange,
-          ),
+      if (result.quotaMessage != null) {
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:whatsapp_quota',
+          message: result.quotaMessage!,
+          backgroundColor: Colors.orange,
         );
       }
     } catch (_) {

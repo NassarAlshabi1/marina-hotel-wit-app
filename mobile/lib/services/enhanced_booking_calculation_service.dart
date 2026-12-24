@@ -1031,33 +1031,47 @@ class EnhancedBookingCalculationService {
             }
           } else {
             // ② ليلة جديدة — UUID حتمي من (booking.localUuid, hotelDayKey)
+            // ON CONFLICT(local_uuid) DO UPDATE لا insertOrReplace:
+            // صف قائم بنفس الـ UUID الحتمي لكن بروابط قديمة
+            // (bookingLocalId/bookingUuidCache لا يطابقان هذا الحجز فلم
+            // يظهر في existingByDay) يُحدَّث في مكانه محافظاً على id
+            // المحلي بدل حذفه وإعادة إدراجه، وتعارض
+            // unique(booking_local_id, hotel_day_key) مع ليلة أخرى
+            // يرمي خطأً صريحاً بدل حذفها صمتاً. deletedAt يُصفَّر
+            // صراحةً ليبقى إحياء الصف المحذوف ناعماً كما كان.
+            final newNight = BookingNightsCompanion(
+              localUuid: d.Value(localUuidForNight(night)),
+              createdAt: d.Value(stamp),
+              updatedAt: d.Value(stamp),
+              lastModified: d.Value(enqueueOutbox ? stamp : 0),
+              createdAtIso: d.Value(stampIso),
+              updatedAtIso: d.Value(stampIso),
+              createdAtEpoch: d.Value(stamp),
+              lastModifiedEpoch: d.Value(enqueueOutbox ? stamp : 0),
+              origin: const d.Value('derived'),
+              bookingLocalId: d.Value(booking.id),
+              bookingUuidCache: d.Value(booking.localUuid),
+              hotelDayKey: d.Value(night.hotelDayKey),
+              nightStart: d.Value(night.nightStart.toIso8601String()),
+              nightEnd: d.Value(night.nightEnd.toIso8601String()),
+              nightlyRate: d.Value(night.finalRate.toDouble()),
+              baseRate: d.Value(night.baseRate.toDouble()),
+              adjustment: d.Value(night.adjustmentAmount.toDouble()),
+              finalRate: d.Value(night.finalRate.toDouble()),
+              appliedAdjustmentUuid: d.Value(appliedUuid),
+              appliedAdjustmentsJson: d.Value(appliedJson),
+              sequence: d.Value(sequence),
+              isProcessedByAutoFix: const d.Value(false),
+              deletedAt: const d.Value(null),
+              deletedAtIso: const d.Value(null),
+            );
             batch.insert(
               db.bookingNights,
-              BookingNightsCompanion(
-                localUuid: d.Value(localUuidForNight(night)),
-                createdAt: d.Value(stamp),
-                updatedAt: d.Value(stamp),
-                lastModified: d.Value(enqueueOutbox ? stamp : 0),
-                createdAtIso: d.Value(stampIso),
-                updatedAtIso: d.Value(stampIso),
-                createdAtEpoch: d.Value(stamp),
-                lastModifiedEpoch: d.Value(enqueueOutbox ? stamp : 0),
-                origin: const d.Value('derived'),
-                bookingLocalId: d.Value(booking.id),
-                bookingUuidCache: d.Value(booking.localUuid),
-                hotelDayKey: d.Value(night.hotelDayKey),
-                nightStart: d.Value(night.nightStart.toIso8601String()),
-                nightEnd: d.Value(night.nightEnd.toIso8601String()),
-                nightlyRate: d.Value(night.finalRate.toDouble()),
-                baseRate: d.Value(night.baseRate.toDouble()),
-                adjustment: d.Value(night.adjustmentAmount.toDouble()),
-                finalRate: d.Value(night.finalRate.toDouble()),
-                appliedAdjustmentUuid: d.Value(appliedUuid),
-                appliedAdjustmentsJson: d.Value(appliedJson),
-                sequence: d.Value(sequence),
-                isProcessedByAutoFix: const d.Value(false),
+              newNight,
+              onConflict: d.DoUpdate(
+                (_) => newNight,
+                target: [db.bookingNights.localUuid],
               ),
-              mode: d.InsertMode.insertOrReplace,
             );
             if (enqueueOutbox) {
               writtenNights.add((

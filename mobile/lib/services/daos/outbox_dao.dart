@@ -11,6 +11,7 @@ import '../appwrite_logger.dart';
 import '../appwrite_sync_manager.dart';
 import '../crashlytics_service.dart';
 import '../local_db.dart';
+import '../sync/push_actor.dart';
 import '../sync/sync_closure_policy.dart';
 
 part 'outbox_dao.g.dart';
@@ -139,6 +140,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                 processingStatus: Value('pending'),
                 processingStartedAt: Value(null),
                 processingWorker: Value(null),
+                processingPayloadVersion: Value(null),
               ),
             );
 
@@ -303,6 +305,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         };
       }
     }
+    // ✅ نسبة العملية لمنشئها وقت الإدراج: actor جلسة app_users
+    // الحالية يُختم بمفتاح محجوز ويُستخرج عند الرفع إلى حقل
+    // `actor` (لا داخل data). admin ثابت بلا cloud_user_id أو
+    // بلا جلسة بشرية = بلا ختم ولا هوية مخترعة. عند دمج تعديل
+    // لاحق فوق عملية معلّقة يبقى ختم المنشئ الأصلي (أدناه).
+    effectivePayload = stampPushActor(
+      effectivePayload,
+      await currentPushActor(),
+    );
     final payloadJson = jsonEncode(effectivePayload);
     final idempKey = _buildIdempotencyKey(entity, op, localUuid, clientTs);
 
@@ -402,6 +413,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           if (entity == 'bookings') {
             mergedPayload = preserveUploadTotalsMarker(prev, mergedPayload);
           }
+          // نسبة العملية لمنشئها: ختم actor الأصلي يبقى ولو
+          // عدّلها مستخدم آخر فوق المعلّقة.
+          mergedPayload = preservePushActor(prev, mergedPayload);
           if ((op == 'update' || op == 'edit') &&
               !mergedPayload.containsKey(basePayloadKey)) {
             final prevBase = prev[basePayloadKey];
@@ -842,14 +856,43 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
 
   /// ✅ P0-2: إعادة تفعيل سجل dead (يضعه في حالة pending لإعادة المحاولة).
   /// يُستخدم من شاشة المراجعة اليدوية بعد إصلاح سبب الفشل.
+  ///
+  /// إعادة المحاولة اليدوية فعل بشري صريح من الجلسة الحالية،
+  /// فيُعاد ختم actor بها (أو يُشطب إن كانت admin ثابتاً بلا
+  /// cloud_user_id): عملية دُفنت بـ`permission_revoked` تحمل
+  /// نسخة اعتمادات ما قبل السحب، وإعادة المنح ترفع النسخة
+  /// مجدداً، فإبقاء الختم القديم يجعل كل إعادة محاولة تُرفض
+  /// للأبد. النسبة الجديدة لمن أحياها وتحمل مسؤوليتها.
   Future<void> reviveFromDead(int id) async {
+    final row = await (select(
+      outbox,
+    )..where((t) => t.id.equals(id))).getSingleOrNull();
+    String? restampedPayload;
+    if (row != null) {
+      try {
+        final payload = jsonDecode(row.payload) as Map<String, dynamic>;
+        restampedPayload = jsonEncode(
+          stampPushActor(payload, await currentPushActor()),
+        );
+      } catch (e) {
+        // حمولة تالفة: الإحياء كما كان بلا إعادة ختم.
+        dlog(
+          () =>
+              '⚠️ [OutboxDao.reviveFromDead] تعذّر إعادة ختم actor '
+              'للسجل #$id — يُحيا بحمولته كما هي: $e',
+        );
+      }
+    }
     await (update(outbox)..where((t) => t.id.equals(id))).write(
-      const OutboxCompanion(
-        processingStatus: Value('pending'),
-        attempts: Value(0),
-        lastError: Value(null),
-        processingStartedAt: Value(null),
-        processingWorker: Value(null),
+      OutboxCompanion(
+        processingStatus: const Value('pending'),
+        attempts: const Value(0),
+        lastError: const Value(null),
+        processingStartedAt: const Value(null),
+        processingWorker: const Value(null),
+        payload: restampedPayload == null
+            ? const Value.absent()
+            : Value(restampedPayload),
       ),
     );
   }
@@ -1173,6 +1216,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         processingStatus: Value('pending'),
         processingStartedAt: Value(null),
         processingWorker: Value(null),
+        processingPayloadVersion: Value(null),
       ),
     );
     return count;
@@ -1201,6 +1245,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         processingStatus: Value('pending'),
         processingStartedAt: Value(null),
         processingWorker: Value(null),
+        processingPayloadVersion: Value(null),
       ),
     );
     return ids.length;
@@ -1468,6 +1513,10 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   Future<List<int>> mergeBatch(List<Map<String, dynamic>> items) async {
     if (items.isEmpty) return [];
 
+    // actor المنشئ يُقرأ مرة واحدة للدفعة كلها قبل المعاملة —
+    // كل عناصرها من جلسة الإدراج نفسها.
+    final batchActor = await currentPushActor();
+
     return transaction(() async {
       // ── 1) تحليل العناصر (تخطي الأجهزة والليالي غير المسموحة) ──
       final parsed = <_OutboxBatchItem?>[];
@@ -1492,6 +1541,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             };
           }
         }
+        // نظير merge: ختم actor المنشئ وقت الإدراج.
+        effectivePayload = stampPushActor(effectivePayload, batchActor);
         final localUuid = item['localUuid'] as String;
         final clientTs = item['clientTs'] as int;
         parsed.add(
@@ -1561,6 +1612,8 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           if (item.entity == 'bookings') {
             mergedPayload = preserveUploadTotalsMarker(prev, mergedPayload);
           }
+          // نظير merge: ختم actor المنشئ الأصلي يبقى عند الدمج.
+          mergedPayload = preservePushActor(prev, mergedPayload);
           if (item.needsAncestorBase &&
               !mergedPayload.containsKey(basePayloadKey)) {
             final prevBase = prev[basePayloadKey];

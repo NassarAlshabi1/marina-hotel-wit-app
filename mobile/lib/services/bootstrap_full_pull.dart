@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'appwrite_sync_manager.dart';
 
 /// تصنيف نتيجة تقييم «السحب الكامل بعد التخطي» — لتغطية اختبارية دقيقة
@@ -157,8 +158,10 @@ class BootstrapFullPull {
     try {
       final sp = prefs ?? await SharedPreferences.getInstance();
       final outcome = await evaluate(
-        driveLoginSkipped: sp.getBool(driveLoginSkippedKey) ?? false,
-        pullDoneFlag: sp.getBool(pullDoneFlagKey) ?? false,
+        // علم فاسد ⇒ false: السحب الكامل idempotent ويُعاد،
+        // بدل أن يرمي فيُمنع السحب عند كل إطلاق.
+        driveLoginSkipped: sp.safeBool(driveLoginSkippedKey, fallback: false),
+        pullDoneFlag: sp.safeBool(pullDoneFlagKey, fallback: false),
         isFullSyncCompleted: manager.isFullSyncCompleted,
         initializeAndFullPull: () async {
           await manager.initialize();

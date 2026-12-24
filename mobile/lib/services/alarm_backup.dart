@@ -6,6 +6,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'local_backup_service.dart';
 import 'telegram/telegram_config.dart';
 import 'telegram/telegram_report_service.dart';
@@ -34,7 +35,8 @@ class AlarmBackup {
 
     // تفعيل النسخ المجدول تلقائياً عند التثبيت لأول مرة
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool('scheduled_backup_enabled') == null) {
+    // الغائب فقط = تثبيت أول؛ الفاسد لا يعيد ضبط وقت المستخدم.
+    if (prefs.get('scheduled_backup_enabled') == null) {
       dlog('🚀 First run: Enable scheduled backup by default');
       await prefs.setBool('scheduled_backup_enabled', true);
       // وقت افتراضي 9:00 مساءً
@@ -44,7 +46,7 @@ class AlarmBackup {
 
     // تهيئة أولية لإعدادات تقرير WhatsApp/Telegram اليومي
     // مثل إنذار النسخ الاحتياطي — يُفعّل تلقائياً عند التثبيت لأول مرة
-    if (prefs.getBool('telegram_enabled') == null) {
+    if (prefs.get('telegram_enabled') == null) {
       dlog('🚀 First run: Enable WhatsApp/Telegram report by default');
       await prefs.setBool('telegram_enabled', true);
       await prefs.setBool('telegram_notifications_enabled', true);
@@ -95,7 +97,10 @@ class AlarmBackup {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final enableLocal = prefs.getBool('auto_local_backup_enabled') ?? true;
+      final enableLocal = prefs.safeBool(
+        'auto_local_backup_enabled',
+        fallback: true,
+      );
 
       final localService = LocalBackupService();
       final format = await localService.getPreferredBackupFormat();
@@ -113,11 +118,12 @@ class AlarmBackup {
     } finally {
       // أعد جدولة الإنذار لليوم التالي
       final prefs = await SharedPreferences.getInstance();
-      final timeString = prefs.getString('auto_backup_time') ?? '21:00';
-      final parts = timeString.split(':');
-      final hour = int.tryParse(parts[0]) ?? 21;
-      final minute = int.tryParse(parts[1]) ?? 0;
-      await scheduleDailyAlarm(hour, minute);
+      final time = parseStoredTime(
+        prefs.safeString('auto_backup_time'),
+        fallbackHour: 21,
+        fallbackMinute: 0,
+      );
+      await scheduleDailyAlarm(time.hour, time.minute);
     }
   }
 
@@ -133,17 +139,24 @@ class AlarmBackup {
   static Future<void> _scheduleTelegramReportIfNeeded(
     SharedPreferences prefs,
   ) async {
-    final tgEnabled = prefs.getBool('telegram_enabled') ?? true;
-    final reportEnabled =
-        prefs.getBool('telegram_daily_report_enabled') ?? true;
+    final tgEnabled = prefs.safeBool(
+      'telegram_enabled',
+      fallback: true,
+      corruptFallback: false,
+    );
+    final reportEnabled = prefs.safeBool(
+      'telegram_daily_report_enabled',
+      fallback: true,
+      corruptFallback: false,
+    );
 
     if (tgEnabled && reportEnabled) {
-      final timeString =
-          prefs.getString('telegram_daily_report_time') ?? '02:00';
-      final parts = timeString.split(':');
-      final hour = int.tryParse(parts[0]) ?? 0;
-      final minute = int.tryParse(parts[1]) ?? 0;
-      await scheduleTelegramReportAlarm(hour, minute);
+      final time = parseStoredTime(
+        prefs.safeString('telegram_daily_report_time'),
+        fallbackHour: 2,
+        fallbackMinute: 0,
+      );
+      await scheduleTelegramReportAlarm(time.hour, time.minute);
     } else {
       await AndroidAlarmManager.cancel(telegramReportAlarmId);
     }
@@ -195,9 +208,16 @@ class AlarmBackup {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final tgEnabled = prefs.getBool('telegram_enabled') ?? true;
-      final reportEnabled =
-          prefs.getBool('telegram_daily_report_enabled') ?? true;
+      final tgEnabled = prefs.safeBool(
+        'telegram_enabled',
+        fallback: true,
+        corruptFallback: false,
+      );
+      final reportEnabled = prefs.safeBool(
+        'telegram_daily_report_enabled',
+        fallback: true,
+        corruptFallback: false,
+      );
 
       if (tgEnabled && reportEnabled) {
         final configured = await TelegramConfig.isConfigured();
@@ -217,12 +237,12 @@ class AlarmBackup {
       // أعد جدولة لليوم التالي
       try {
         final prefs = await SharedPreferences.getInstance();
-        final timeString =
-            prefs.getString('telegram_daily_report_time') ?? '02:00';
-        final parts = timeString.split(':');
-        final hour = int.tryParse(parts[0]) ?? 0;
-        final minute = int.tryParse(parts[1]) ?? 1;
-        await scheduleTelegramReportAlarm(hour, minute);
+        final time = parseStoredTime(
+          prefs.safeString('telegram_daily_report_time'),
+          fallbackHour: 2,
+          fallbackMinute: 0,
+        );
+        await scheduleTelegramReportAlarm(time.hour, time.minute);
       } catch (e) {
         dlog(() => '❌ Failed to reschedule telegram report alarm: $e');
       }

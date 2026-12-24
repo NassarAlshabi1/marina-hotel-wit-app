@@ -16,12 +16,15 @@ import '../../providers/room_payment_status_provider.dart';
 import '../../providers/service_providers.dart';
 import '../../services/blacklist_ack_store.dart';
 import '../../services/blacklist_name_matcher.dart';
+import '../../services/central_sync_coordinator.dart';
 import '../../services/checkout_refund_service.dart';
 import '../../services/local_db.dart';
 import '../../services/repositories/blacklist_repository.dart';
+import '../../services/repositories/rooms_repository.dart';
 import '../../services/screen_sync_controller.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
+import '../../utils/root_save_notifications.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
 
@@ -604,6 +607,19 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                   onPressed: _isSaving
                       ? null
                       : () async {
+                          // قفل فوري قبل أي await (فحص Blacklist قد يطول):
+                          // ضغطة ثانية أثناءه لا تبدأ حفظاً موازياً.
+                          if (_isSaving) {
+                            return;
+                          }
+                          // التقاط المسار وهوية حدث الحفظ قبل await: إن
+                          // فُكّت الشاشة أثناء الحفظ تصل إشارة النجاح
+                          // عبر القناة الجذرية مرة واحدة، ولا يُغلق
+                          // مسار آخر بالخطأ.
+                          final routeCapture = SaveRouteCapture.of(context);
+                          final saveEventId = RootSaveNotifications.instance
+                              .newEventId('booking_edit_save');
+                          setState(() => _isSaving = true);
                           if (_formKey.currentState == null ||
                               !_formKey.currentState!.validate()) {
                             ScaffoldMessenger.of(context).showSnackBar(
@@ -614,6 +630,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                 backgroundColor: Colors.red,
                               ),
                             );
+                            setState(() => _isSaving = false);
                             return;
                           }
                           final name = _guestName.text.trim();
@@ -651,6 +668,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                 backgroundColor: Colors.red,
                               ),
                             );
+                            setState(() => _isSaving = false);
                             return;
                           }
                           final calculatedNights = checkinDt == null
@@ -681,8 +699,33 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                 backgroundColor: Colors.red,
                               ),
                             );
+                            setState(() => _isSaving = false);
                             return;
                           }
+
+                          // التقاط كل ما يحتاجه ما بعد الحفظ قبل await:
+                          // ref والمتحكمات لا تُلمس بعد فك الشاشة، وإلا
+                          // رمى الوصول إليها فبدا الحفظ الناجح فشلاً.
+                          final database = ref.read(databaseProvider);
+                          final paymentsRepo = ref.read(paymentsRepoProvider);
+                          final syncManager = ref.read(
+                            appwriteSyncManagerProvider,
+                          );
+                          final roomsRepo = ref.read(roomsRepoProvider);
+                          final centralSyncCoordinator = ref.read(
+                            centralSyncCoordinatorProvider,
+                          );
+                          final currentUsername =
+                              ref.read(authProvider).currentUser?.username ??
+                              '';
+                          final statusValue = _status;
+                          final idTypeValue = _idType;
+                          final hasAdvancePayment = _hasAdvancePayment;
+                          final advanceAmount = double.tryParse(
+                            _advancePayment.text.trim(),
+                          );
+                          final advanceNotes = _paymentNotes.text.trim();
+                          final advanceMethod = _paymentMethod;
 
                           // فحص Blacklist قبل الحفظ: اسم + هوية + هاتف
                           // بمحرك الأجزاء الأربعة. الإلغاء قرار مستخدم،
@@ -694,18 +737,20 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                 phone: phone,
                               );
                           if (blacklistMatches == null) {
+                            if (mounted) {
+                              setState(() => _isSaving = false);
+                            }
                             return; // ألغى المستخدم بعد المراجعة
                           }
 
                           try {
-                            setState(() => _isSaving = true);
                             int? newBookingId;
                             if (widget.existing == null) {
                               newBookingId = await repo.create(
                                 roomNumber: roomNumber,
                                 guestName: name,
                                 guestPhone: phone,
-                                guestIdType: _idType,
+                                guestIdType: idTypeValue,
                                 guestIdNumber: idNumber,
                                 guestIdIssueDate: idIssueDate,
                                 guestIdIssuePlace: idIssuePlace,
@@ -713,7 +758,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                 guestAddress: address,
                                 checkinDate: checkin,
                                 checkoutDate: checkout,
-                                status: _status,
+                                status: statusValue,
                                 notes: notes,
                                 expectedNights: expectedNights,
                                 calculatedNights: calculatedNights,
@@ -725,7 +770,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                               // ونُحرّر الغرفة — تماماً كما يفعل _completeCheckout في booking_checkout_screen
                               final wasNotCompleted =
                                   widget.existing!.status != 'مكتمل';
-                              final isNowCompleted = _status == 'مكتمل';
+                              final isNowCompleted = statusValue == 'مكتمل';
                               String? actualCheckoutValue;
                               int? checkoutCalculatedNights;
 
@@ -745,14 +790,14 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
 
                               // المغادرة من التعديل + ردّ الرصيد الدائن
                               // في معاملة واحدة (لا ردّ مزدوج).
-                              await ref.read(databaseProvider).transaction(
+                              await database.transaction(
                                 () async {
                                   await repo.update(
                                     widget.existing!.id,
                                     roomNumber: roomNumber,
                                     guestName: name,
                                     guestPhone: phone,
-                                    guestIdType: _idType,
+                                    guestIdType: idTypeValue,
                                     guestIdNumber: idNumber,
                                     guestIdIssueDate: idIssueDate,
                                     guestIdIssuePlace: idIssuePlace,
@@ -761,7 +806,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                     checkinDate: checkin,
                                     checkoutDate: checkout,
                                     actualCheckout: actualCheckoutValue,
-                                    status: _status,
+                                    status: statusValue,
                                     notes: notes,
                                     expectedNights: expectedNights,
                                     calculatedNights:
@@ -771,7 +816,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
 
                                   if (isNowCompleted && wasNotCompleted) {
                                     await CheckoutRefundService(
-                                      ref.read(databaseProvider),
+                                      database,
                                     ).refundCreditBalanceInTransaction(
                                       bookingId: widget.existing!.id,
                                       refundNote:
@@ -783,13 +828,21 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
 
                               // ✅ تحديث حالة الغرف بعد تسجيل المغادرة
                               if (isNowCompleted && wasNotCompleted) {
-                                await _refreshRoomOccupancy(ref);
+                                await _refreshRoomOccupancy(
+                                  roomsRepo: roomsRepo,
+                                  centralSyncCoordinator:
+                                      centralSyncCoordinator,
+                                );
                               }
                             }
 
                             // ✅ الحفظ نجح — نلغي حالة "تغييرات غير مزامنة"
                             // حتى لا يمنع PopScope الخروج
-                            markSaved();
+                            // markSaved يلمس متحكم مزامنة الشاشة؛ بعد
+                            // فكّها لا حاجة له ولا يجوز أن يرمي.
+                            if (mounted) {
+                              markSaved();
+                            }
 
                             // إقرار موثق بعد نجاح الحفظ فعليًا، مربوط
                             // بـUUID الحجز × UUID سجل Blacklist. فشله
@@ -805,12 +858,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                     '';
                                 if (bookingUuid.isNotEmpty) {
                                   final store = BlacklistAckStore();
-                                  final userName =
-                                      ref
-                                          .read(authProvider)
-                                          .currentUser
-                                          ?.username ??
-                                      '';
+                                  final userName = currentUsername;
                                   for (final m in blacklistMatches) {
                                     await store.recordAck(
                                       BlacklistAcknowledgement(
@@ -822,11 +870,11 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                             .toUtc()
                                             .toIso8601String(),
                                         nameFingerprint:
-                                            BlacklistNameMatcher
-                                                .nameFingerprint(name),
+                                            BlacklistNameMatcher.nameFingerprint(
+                                              name,
+                                            ),
                                         summary: m.result.summary(),
-                                        identityMatch:
-                                            m.result.identityMatch,
+                                        identityMatch: m.result.identityMatch,
                                         phoneMatch: m.result.phoneMatch,
                                       ),
                                     );
@@ -841,84 +889,78 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                             // قبل الإصلاح: كان الرفع يحدث فقط عبر syncNow() في نهاية الكتلة،
                             // وهي مزامنة كاملة (push + pull) أثقل — pushLocalChanges أسرع
                             // لأنها push-only بدون pull.
-                            unawaited(
-                              ref
-                                  .read(appwriteSyncManagerProvider)
-                                  .pushLocalChanges(),
-                            );
+                            unawaited(syncManager.pushLocalChanges());
 
                             // ✅ حفظ الدفعة المقدمة إذا تم تحديدها
-                            if (_hasAdvancePayment) {
-                              final advanceAmount = double.tryParse(
-                                _advancePayment.text.trim(),
-                              );
+                            if (hasAdvancePayment) {
                               if (advanceAmount != null && advanceAmount > 0) {
                                 try {
-                                  final paymentsRepo = ref.read(
-                                    paymentsRepoProvider,
-                                  );
                                   await paymentsRepo.create(
                                     bookingLocalId: newBookingId,
                                     roomNumber: roomNumber,
                                     amount: advanceAmount,
                                     paymentDate: Time.nowPaymentIso(),
-                                    notes: _paymentNotes.text.trim().isEmpty
+                                    notes: advanceNotes.isEmpty
                                         ? null
-                                        : _paymentNotes.text.trim(),
-                                    paymentMethod: _paymentMethod,
+                                        : advanceNotes,
+                                    paymentMethod: advanceMethod,
                                     revenueType: 'deposit',
                                   );
                                 } catch (e) {
                                   dlog(
                                     () => '⚠️ خطأ في حفظ الدفعة المقدمة: $e',
                                   );
-                                  if (mounted) {
-                                    ScaffoldMessenger.of(context).showSnackBar(
-                                      SnackBar(
-                                        content: Text(
-                                          'تم حفظ الحجز لكن فشل حفظ الدفعة المقدمة: $e',
-                                        ),
-                                        backgroundColor: Colors.orange,
-                                      ),
-                                    );
-                                  }
+                                  RootSaveNotifications.instance.showMessageOnce(
+                                    eventId:
+                                        '$saveEventId:advance_payment_failed',
+                                    message:
+                                        'تم حفظ الحجز لكن فشل حفظ الدفعة المقدمة: $e',
+                                    backgroundColor: Colors.orange,
+                                  );
                                 }
                               }
                             }
 
-                            await _refreshRoomOccupancy(ref);
-                            ref.invalidate(roomsListProvider);
-                            ref.invalidate(bookingsListProvider);
-                            ref.invalidate(roomsWithPaymentStatusProvider);
+                            await _refreshRoomOccupancy(
+                              roomsRepo: roomsRepo,
+                              centralSyncCoordinator: centralSyncCoordinator,
+                            );
+                            if (mounted) {
+                              ref.invalidate(roomsListProvider);
+                              ref.invalidate(bookingsListProvider);
+                              ref.invalidate(roomsWithPaymentStatusProvider);
+                            }
 
                             // ✅ الحفظ المحلي اكتمل — المزامنة صامتة في الخلفية
                             // ولا تحجب التنقل ولا تنتظر الشبكة.
-                            unawaited(syncNow());
                             if (mounted) {
-                              Navigator.pop(context);
+                              unawaited(syncNow());
                             }
+                            // إشارة نجاح جذرية مرة واحدة حتى لو فُكّت
+                            // الشاشة أثناء الحفظ، ثم إغلاق مسارها إن
+                            // بقي هو الحالي.
+                            RootSaveNotifications.instance.showMessageOnce(
+                              eventId: saveEventId,
+                              message: 'تم حفظ الحجز بنجاح',
+                              backgroundColor: Colors.green,
+                            );
+                            routeCapture.popIfCurrent();
                           } on StateError catch (e) {
                             // خطأ منطقي (مثل: حجز مزدوج لنفس الغرفة)
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(e.message),
-                                  backgroundColor: Colors.red.shade900,
-                                  duration: const Duration(seconds: 3),
-                                ),
-                              );
-                            }
+                            RootSaveNotifications.instance.showMessageOnce(
+                              eventId: '$saveEventId:error',
+                              message: e.message,
+                              backgroundColor: Colors.red.shade900,
+                              duration: const Duration(seconds: 3),
+                            );
                           } catch (e) {
                             // أي خطأ آخر (قاعدة بيانات، شبكة، إلخ)
-                            if (mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text('فشل حفظ الحجز: $e'),
-                                  backgroundColor: Colors.red.shade900,
-                                  duration: const Duration(seconds: 3),
-                                ),
-                              );
-                            }
+                            RootSaveNotifications.instance.showMessageOnce(
+                              eventId: '$saveEventId:error',
+                              message: 'فشل حفظ الحجز: $e',
+                              backgroundColor: Colors.red.shade900,
+                              duration: const Duration(seconds: 3),
+                            );
                             dlog(() => '❌ خطأ في حفظ الحجز: $e');
                           } finally {
                             if (mounted) {
@@ -936,7 +978,6 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
       ),
     );
   }
-
 
   /// مراجعة Blacklist قبل الحفظ. يعيد:
   /// - `null`: ألغى المستخدم بعد رؤية التنبيه (قراره، لا حجب آلي).
@@ -1268,16 +1309,19 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
     );
   }
 
-  Future<void> _refreshRoomOccupancy(WidgetRef ref) async {
+  Future<void> _refreshRoomOccupancy({
+    required RoomsRepository roomsRepo,
+    required CentralSyncCoordinator centralSyncCoordinator,
+  }) async {
     try {
       // استخدام المستودع الموحد لتحديث حالة الغرف بناءً على الحجوزات النشطة
-      final roomsRepo = ref.read(roomsRepoProvider);
       await roomsRepo.refreshAllRoomOccupancy();
 
       // إشعار أنظمة المزامنة والنسخ الاحتياطي بالتغييرات (method واحد موحد)
-      await ref
-          .read(centralSyncCoordinatorProvider)
-          .notifyTableChange(table: 'rooms', operation: 'batch_update_status');
+      await centralSyncCoordinator.notifyTableChange(
+        table: 'rooms',
+        operation: 'batch_update_status',
+      );
     } catch (e) {
       dlog(() => 'Error refreshing room occupancy: $e');
     }

@@ -9,6 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/env.dart';
+import '../utils/safe_prefs.dart';
 import 'worker_endpoints.dart';
 
 class CloudflareConfig {
@@ -58,7 +59,7 @@ class CloudflareConfig {
   }) async {
     try {
       final sp = prefs ?? await SharedPreferences.getInstance();
-      final u = sp.getString(usernameOverrideKey);
+      final u = sp.safeString(usernameOverrideKey);
       _usernameOverride = (u != null && u.trim().isNotEmpty) ? u : null;
 
       String? passwordValue;
@@ -71,7 +72,7 @@ class CloudflareConfig {
       }
 
       // ترحيل لمرة واحدة: قيمة قديمة نصاً صريحاً في prefs → التخزين الآمن
-      legacyPlain = sp.getString(passwordOverrideKey);
+      legacyPlain = sp.safeString(passwordOverrideKey);
       if ((passwordValue == null || passwordValue.isEmpty) &&
           legacyPlain != null &&
           legacyPlain.isNotEmpty) {

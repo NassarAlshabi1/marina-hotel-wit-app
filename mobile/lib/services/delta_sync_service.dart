@@ -170,7 +170,11 @@ class DeltaSyncService {
       ]);
       for (final row in entry.value.values) {
         await db.customStatement(
-          'REPLACE INTO sync_mirror (table_name, local_uuid, row_hash, payload, last_seen_at) VALUES (?, ?, ?, ?, ?)',
+          'INSERT INTO sync_mirror (table_name, local_uuid, row_hash, payload, last_seen_at) '
+          'VALUES (?, ?, ?, ?, ?) '
+          'ON CONFLICT(table_name, local_uuid) DO UPDATE SET '
+          'row_hash = excluded.row_hash, payload = excluded.payload, '
+          'last_seen_at = excluded.last_seen_at',
           [
             table,
             row.localUuid,
@@ -300,7 +304,11 @@ class DeltaSyncService {
           final rowHash = _hashPayload(sanitized);
 
           await db.customStatement(
-            'REPLACE INTO sync_mirror (table_name, local_uuid, row_hash, payload, last_seen_at) VALUES (?, ?, ?, ?, ?)',
+            'INSERT INTO sync_mirror (table_name, local_uuid, row_hash, payload, last_seen_at) '
+            'VALUES (?, ?, ?, ?, ?) '
+            'ON CONFLICT(table_name, local_uuid) DO UPDATE SET '
+            'row_hash = excluded.row_hash, payload = excluded.payload, '
+            'last_seen_at = excluded.last_seen_at',
             [config.entity, uuid, rowHash, jsonEncode(sanitized), nowTs],
           );
         }
@@ -738,7 +746,7 @@ _DeltaSyncIsolateOutput _computeDeltaSyncInIsolate(
       // ✅ ملاحظة: نُبقي الـ uuid في snapshot؟ لا — snapshot يحتوي فقط
       // على الـ rows الحالية. الـ uuids المفقودة (missing) تُترك خارج
       // snapshot، مما يعني أن _persistMirrorSnapshot سيحذفها من جدول
-      // sync_mirror (لأنه يستخدم DELETE FROM ... ثم REPLACE INTO).
+      // sync_mirror (لأنه يستخدم DELETE FROM ... ثم إعادة إدراج).
       // هذا هو السلوك الصحيح: بمجرد إرسال الـ delete، لا حاجة لتتبعه
       // محلياً. إذا ظهر السجل مرة أخرى على الخادم، سيأتي عبر pull.
     }

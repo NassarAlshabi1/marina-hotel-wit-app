@@ -12,6 +12,7 @@ import '../../services/local_db.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_timezone.dart';
+import '../../utils/root_save_notifications.dart';
 import '../../utils/status_utils.dart';
 
 class CreateDebtFromBookingScreen extends ConsumerStatefulWidget {
@@ -330,7 +331,7 @@ class _CreateDebtFromBookingScreenState
   }
 
   Future<void> _computeDebt() async {
-    if (_selectedBooking == null) {
+    if (_selectedBooking == null || _isComputing.value || _isProcessing.value) {
       return;
     }
 
@@ -362,8 +363,11 @@ class _CreateDebtFromBookingScreenState
               dueWhole * nights / booking.totalNightsCached,
             )
           : 0.0;
-      final cap = await _uncoveredCap(booking);
+      final cap = await _uncoveredCap(booking, ref.read(databaseProvider));
 
+      if (!mounted) {
+        return;
+      }
       setState(() {
         _debtData = _DebtData(
           nights: nights,
@@ -380,7 +384,9 @@ class _CreateDebtFromBookingScreenState
         _showError('متبقي هذا الحجز مغطى بدين قائم أو لا متبقي عليه');
       }
     } finally {
-      _isComputing.value = false;
+      if (mounted) {
+        _isComputing.value = false;
+      }
     }
   }
 
@@ -476,8 +482,7 @@ class _CreateDebtFromBookingScreenState
 
   /// سقف الدين الجديد: متبقي الحجز مقتطعاً ناقص تغطية ديونه غير
   /// المسددة القائمة (بالحجز المحلي أو UUID الحجز).
-  Future<double> _uncoveredCap(Booking booking) async {
-    final db = ref.read(databaseProvider);
+  Future<double> _uncoveredCap(Booking booking, AppDatabase db) async {
     final bookingUuid = booking.localUuid.trim();
     final debts =
         await (db.select(db.debts)..where(
@@ -502,7 +507,8 @@ class _CreateDebtFromBookingScreenState
   }
 
   Future<void> _createDebt() async {
-    if (_selectedBooking == null || _debtData == null) {
+    // منع الإرسال المزدوج حتى قبل إعادة بناء الزر المعطّل.
+    if (_isProcessing.value || _selectedBooking == null || _debtData == null) {
       return;
     }
 
@@ -522,14 +528,33 @@ class _CreateDebtFromBookingScreenState
       return;
     }
 
+    // التقاط المسار والهوية والخدمات والقيم قبل أي await: إن فُكّت
+    // الشاشة أثناء الإنشاء تصل إشارة النجاح عبر القناة الجذرية مرة
+    // واحدة، ولا يُلمس ref/المتحكمات بعد فكّها.
+    final routeCapture = SaveRouteCapture.of(context);
+    final saveEventId = RootSaveNotifications.instance.newEventId(
+      'create_debt_from_booking',
+    );
+    final booking = _selectedBooking!;
+    final debtsRepo = ref.read(debtsRepoProvider);
+    final database = ref.read(databaseProvider);
+    final syncManager = ref.read(appwriteSyncManagerProvider);
+    final fromDate = _fromDate;
+    final toDate = _toDate;
+    final note = _notesController.text.isNotEmpty
+        ? _notesController.text
+        : null;
+
     _isProcessing.value = true;
 
     try {
-      final booking = _selectedBooking!;
-      final debtsRepo = ref.read(debtsRepoProvider);
       // إعادة فحص التغطية لحظة الإنشاء: دين أُنشئ بعد الحساب لا يكرر.
-      if (amount > await _uncoveredCap(booking)) {
-        _showError('متبقي الحجز صار مغطى بدين قائم — أعد الحساب');
+      if (amount > await _uncoveredCap(booking, database)) {
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:covered',
+          message: 'متبقي الحجز صار مغطى بدين قائم — أعد الحساب',
+          backgroundColor: Colors.red,
+        );
         return;
       }
       final hotelNow = HotelTimezone.now();
@@ -538,33 +563,33 @@ class _CreateDebtFromBookingScreenState
       await debtsRepo.create(
         bookingLocalId: booking.id,
         guestName: booking.guestName,
-        checkinDate: _formatDate(_fromDate),
-        checkoutDate: _formatDate(_toDate),
+        checkinDate: _formatDate(fromDate),
+        checkoutDate: _formatDate(toDate),
         dateRecorded: _formatDate(now),
         debtReason:
-            'دين من حجز الغرفة ${booking.roomNumber} للفترة ${_formatDate(_fromDate)} - ${_formatDate(_toDate)}',
+            'دين من حجز الغرفة ${booking.roomNumber} للفترة ${_formatDate(fromDate)} - ${_formatDate(toDate)}',
         totalAmount: amount,
         paidAmount: 0,
         paymentDate: _formatDate(now),
-        note: _notesController.text.isNotEmpty ? _notesController.text : null,
+        note: note,
       );
 
       // ✅ رفع فوري لدين جديد منشأ من حجز إلى Appwrite Cloud.
-      unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
+      unawaited(syncManager.pushLocalChanges());
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'تم إنشاء الدين بمبلغ ${CurrencyFormatter.formatAmount(amount)}',
-            ),
-            backgroundColor: Colors.green,
-          ),
-        );
-        Navigator.of(context).pop();
-      }
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: saveEventId,
+        message:
+            'تم إنشاء الدين بمبلغ ${CurrencyFormatter.formatAmount(amount)}',
+        backgroundColor: Colors.green,
+      );
+      routeCapture.popIfCurrent();
     } catch (e) {
-      _showError('حدث خطأ: $e');
+      RootSaveNotifications.instance.showMessageOnce(
+        eventId: '$saveEventId:error',
+        message: 'حدث خطأ: $e',
+        backgroundColor: Colors.red,
+      );
     } finally {
       if (mounted) {
         _isProcessing.value = false;
@@ -573,6 +598,9 @@ class _CreateDebtFromBookingScreenState
   }
 
   void _showError(String message) {
+    if (!mounted) {
+      return;
+    }
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), backgroundColor: Colors.red),
     );
@@ -601,6 +629,10 @@ class _CreateDebtFromBookingScreenState
       _notesController.text.isNotEmpty;
 
   void _showDiscardDialog(BuildContext context) {
+    // أثناء إنشاء الدين لا مغادرة بتأكيد تجاهل؛ النتيجة تصل جذرياً.
+    if (_isProcessing.value) {
+      return;
+    }
     unawaited(
       showDialog<void>(
         context: context,

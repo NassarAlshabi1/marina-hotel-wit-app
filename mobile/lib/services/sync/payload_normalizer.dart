@@ -33,9 +33,11 @@ import 'dart:convert';
 import '../local_db.dart';
 import 'sync_closure_policy.dart'
     show
+        actorPayloadKey,
         basePayloadKey,
         bookingComputedWireFields,
         isTruthySyncMarker,
+        PushActor,
         uploadBookingTotalsKey;
 
 class PayloadNormalizer {
@@ -132,8 +134,20 @@ Future<Map<String, dynamic>> buildPushOperation(
   OutboxData item, {
   required RowVectorClockResolver resolveRowVectorClock,
   String? deviceId,
+  PushActor? fallbackActor,
 }) async {
   final rawPayload = jsonDecode(item.payload) as Map<String, dynamic>;
+  // ✅ عقد actor: منفّذ العملية مختوم وقت الإدراج في outbox
+  // (`__actor`) فيُنسب لمنشئه ولو أرسلها جهاز/جلسة أخرى لاحقاً؛
+  // يُستخرج إلى حقل `actor` في العملية ولا يسافر داخل data أبداً.
+  // صف إرثي بلا ختم (أُدرج قبل العقد أو بإدراج مباشر) يأخذ
+  // [fallbackActor] جلسة الإرسال الحالية — حدّ معلن: نسبته
+  // للمرسِل لا لمنشئه الأصلي المجهول. بلا أيٍّ منهما (admin ثابت
+  // بلا cloud_user_id أو بلا جلسة بشرية) يُحذف الحقل كلياً —
+  // لا actor:null ولا هوية مخترعة.
+  final actor =
+      PushActor.fromPayloadValue(rawPayload.remove(actorPayloadKey)) ??
+      fallbackActor;
   // ✅ الدمج الثلاثي (تكافؤ Kotlin PushWireContract): لقطة base
   // تُستخرج من الحمولة المخزنة ولا تسافر داخل data أبداً — حقلها
   // على السلك `base` في العملية، وللتحديث فقط. غيابها يحذف الحقل
@@ -165,7 +179,8 @@ Future<Map<String, dynamic>> buildPushOperation(
       ..remove('id')
       ..remove('server_id')
       ..remove(basePayloadKey)
-      ..remove(uploadBookingTotalsKey);
+      ..remove(uploadBookingTotalsKey)
+      ..remove(actorPayloadKey);
     // نظير normalizeBase في Kotlin: محسوبة الحجز تُشطب من base دائماً.
     if (entity == 'bookings') {
       normalized.removeWhere(
@@ -224,6 +239,7 @@ Future<Map<String, dynamic>> buildPushOperation(
       _ => 'unknown-origin',
     },
     if (base != null) 'base': base,
+    if (actor != null) 'actor': actor.toJson(),
   };
 }
 

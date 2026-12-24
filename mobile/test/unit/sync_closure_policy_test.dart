@@ -12,8 +12,11 @@ import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/logging/log_models.dart'
     show LogLevel;
+import 'package:marina_hotel_mobile/services/payment_session_context.dart';
 import 'package:marina_hotel_mobile/services/sync/payload_normalizer.dart';
+import 'package:marina_hotel_mobile/services/sync/push_actor.dart';
 import 'package:marina_hotel_mobile/services/sync/sync_closure_policy.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 OutboxData _item({
   required Map<String, dynamic> payload,
@@ -42,6 +45,103 @@ OutboxData _item({
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  group('actor منفّذ عملية الرفع', () {
+    test('من جلسة app_users: cloud_user_id + credentials_version', () {
+      expect(
+        PushActor.fromSessionJson({
+          'username': 'reception',
+          'cloud_user_id': 'user-uuid-1',
+          'credentials_version': 3,
+        }),
+        const PushActor(appUserUuid: 'user-uuid-1', credentialsVersion: 3),
+      );
+    });
+
+    test('admin ثابت بلا cloud_user_id وبلا جلسة ونسخة 0: بلا actor', () {
+      expect(
+        PushActor.fromSessionJson({
+          'username': 'admin',
+          'cloud_user_id': null,
+          'credentials_version': 0,
+        }),
+        isNull,
+      );
+      expect(PushActor.fromSessionJson(null), isNull);
+      expect(
+        PushActor.fromSessionJson({
+          'cloud_user_id': 'user-uuid-1',
+          'credentials_version': 0,
+        }),
+        isNull,
+        reason: 'نسخة 0 لقطة قبل عقد النسخة — لا تُقدَّم كمعلومة',
+      );
+      expect(
+        PushActor.fromPayloadValue({
+          'appUserUuid': '',
+          'credentialsVersion': 2,
+        }),
+        isNull,
+      );
+      expect(PushActor.fromPayloadValue('تالف'), isNull);
+    });
+
+    test(
+      'الختم وقت الإدراج يخرج actor في العملية ولا يتسرب داخل data',
+      () async {
+        final op = await buildPushOperation(
+          _item(
+            payload: {
+              'roomNumber': '101',
+              actorPayloadKey: {
+                'appUserUuid': 'creator-uuid',
+                'credentialsVersion': 2,
+              },
+            },
+          ),
+          resolveRowVectorClock: (_, __) async => null,
+          // جلسة إرسال مختلفة لا تطمس نسبة المنشئ.
+          fallbackActor: const PushActor(
+            appUserUuid: 'sender-uuid',
+            credentialsVersion: 5,
+          ),
+        );
+        expect(op['actor'], {
+          'appUserUuid': 'creator-uuid',
+          'credentialsVersion': 2,
+        });
+        expect(
+          (op['data'] as Map<String, dynamic>).containsKey(actorPayloadKey),
+          isFalse,
+        );
+      },
+    );
+
+    test('صف إرثي بلا ختم يأخذ actor جلسة الإرسال احتياطاً', () async {
+      final op = await buildPushOperation(
+        _item(payload: {'roomNumber': '101'}),
+        resolveRowVectorClock: (_, __) async => null,
+        fallbackActor: const PushActor(
+          appUserUuid: 'sender-uuid',
+          credentialsVersion: 5,
+        ),
+      );
+      expect(op['actor'], {
+        'appUserUuid': 'sender-uuid',
+        'credentialsVersion': 5,
+      });
+    });
+
+    test('بلا ختم وبلا جلسة يُحذف actor كلياً (لا null)', () async {
+      final op = await buildPushOperation(
+        _item(payload: {'roomNumber': '101'}),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      expect(op.containsKey('actor'), isFalse);
+    });
+  });
+
   group('base الدمج الثلاثي على السلك', () {
     test('update مع __base يخرج base مطبّعاً ولا يتسرب داخل data', () async {
       final op = await buildPushOperation(
@@ -132,6 +232,26 @@ void main() {
         classifyPushFailure(error: 'data.local_uuid is required'),
         PushFailureKind.permanent,
       );
+    });
+
+    test('permission_revoked رفض دائم مرئي مميز لا عابر ولا تعارض', () {
+      expect(
+        classifyPushFailure(
+          status: 'permission_revoked',
+          error: 'actor credentials version mismatch',
+        ),
+        PushFailureKind.permissionRevoked,
+      );
+      // الحالة الصريحة تحسم ولو حمل نص الخطأ كلمات validation.
+      expect(
+        classifyPushFailure(
+          status: 'permission_revoked',
+          error: 'validation: permission revoked',
+        ),
+        PushFailureKind.permissionRevoked,
+      );
+      expect(permissionRevokedPushMessage, contains('سُحبت صلاحية'));
+      expect(permissionRevokedPushMessage, contains('إعادة محاولتها'));
     });
 
     test('التعارض والعابر لا يُدفنان', () {
@@ -257,7 +377,10 @@ void main() {
   group('OutboxDao base وحارس المشتق', () {
     late AppDatabase db;
     setUp(() => db = AppDatabase.forTesting(NativeDatabase.memory()));
-    tearDown(() async => db.close());
+    tearDown(() async {
+      PaymentSessionContext.clear();
+      await db.close();
+    });
 
     test('الليالي المشتقة وdevices لا تدخل outbox', () async {
       final dao = OutboxDao(db);
@@ -312,7 +435,12 @@ void main() {
       await db.customStatement(
         'INSERT INTO ancestor_cache (entity, local_uuid, data_json, captured_at) '
         'VALUES (?, ?, ?, ?)',
-        ['rooms', 'rm-2', jsonEncode({'price': 120}), 1],
+        [
+          'rooms',
+          'rm-2',
+          jsonEncode({'price': 120}),
+          1,
+        ],
       );
       final dao = OutboxDao(db);
       await dao.merge(
@@ -326,5 +454,164 @@ void main() {
       final payload = jsonDecode(row.payload) as Map<String, dynamic>;
       expect(payload[basePayloadKey], {'price': 120});
     });
+
+    void mockSession(Map<String, dynamic>? session) {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        if (session != null) currentUserSessionKey: jsonEncode(session),
+      });
+      if (session == null) {
+        PaymentSessionContext.clear();
+      } else {
+        PaymentSessionContext.start(
+          userId: 1,
+          userName: session['username']?.toString() ?? 'user',
+          cloudUserId: session['cloud_user_id']?.toString(),
+        );
+      }
+    }
+
+    test('merge يختم actor المنشئ ويبقيه عند تعديل مستخدم آخر', () async {
+      mockSession({
+        'username': 'reception',
+        'cloud_user_id': 'creator-uuid',
+        'credentials_version': 2,
+      });
+      final dao = OutboxDao(db);
+      await dao.merge(
+        entity: 'rooms',
+        op: 'update',
+        localUuid: 'rm-actor',
+        payload: {'price': 200},
+        clientTs: 100,
+      );
+      // جلسة أخرى عدّلت فوق المعلّقة: النسبة تبقى للمنشئ.
+      mockSession({
+        'username': 'manager',
+        'cloud_user_id': 'editor-uuid',
+        'credentials_version': 7,
+      });
+      await dao.merge(
+        entity: 'rooms',
+        op: 'update',
+        localUuid: 'rm-actor',
+        payload: {'price': 220},
+        clientTs: 101,
+      );
+      final row = await db.select(db.outbox).getSingle();
+      final payload = jsonDecode(row.payload) as Map<String, dynamic>;
+      expect(payload['price'], 220);
+      expect(payload[actorPayloadKey], {
+        'appUserUuid': 'creator-uuid',
+        'credentialsVersion': 2,
+      });
+    });
+
+    test(
+      'mergeBatch يختم actor وadmin الثابت بلا cloud_user_id بلا ختم',
+      () async {
+        mockSession({
+          'username': 'reception',
+          'cloud_user_id': 'batch-uuid',
+          'credentials_version': 4,
+        });
+        final dao = OutboxDao(db);
+        await dao.mergeBatch([
+          {
+            'entity': 'rooms',
+            'op': 'update',
+            'localUuid': 'rm-batch',
+            'payload': {'price': 300},
+            'clientTs': 100,
+          },
+        ]);
+        var row = await db.select(db.outbox).getSingle();
+        var payload = jsonDecode(row.payload) as Map<String, dynamic>;
+        expect(payload[actorPayloadKey], {
+          'appUserUuid': 'batch-uuid',
+          'credentialsVersion': 4,
+        });
+
+        mockSession({
+          'username': 'admin',
+          'cloud_user_id': null,
+          'credentials_version': 0,
+        });
+        await dao.merge(
+          entity: 'rooms',
+          op: 'update',
+          localUuid: 'rm-admin',
+          payload: {'price': 310},
+          clientTs: 102,
+        );
+        row = await (db.select(
+          db.outbox,
+        )..where((t) => t.localUuid.equals('rm-admin'))).getSingle();
+        payload = jsonDecode(row.payload) as Map<String, dynamic>;
+        expect(payload.containsKey(actorPayloadKey), isFalse);
+      },
+    );
+
+    test('بلا جلسة بشرية لا يُخترع actor', () async {
+      mockSession(null);
+      final dao = OutboxDao(db);
+      await dao.merge(
+        entity: 'rooms',
+        op: 'create',
+        localUuid: 'rm-nosession',
+        payload: {'price': 100},
+        clientTs: 100,
+      );
+      final row = await db.select(db.outbox).getSingle();
+      final payload = jsonDecode(row.payload) as Map<String, dynamic>;
+      expect(payload.containsKey(actorPayloadKey), isFalse);
+      expect(await currentPushActor(), isNull);
+
+      // جلسة محفوظة بلا دخول بشري نشط لا تُنسب إليها عملية.
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        currentUserSessionKey: jsonEncode({
+          'username': 'reception',
+          'cloud_user_id': 'saved-only-uuid',
+          'credentials_version': 2,
+        }),
+      });
+      PaymentSessionContext.clear();
+      expect(await currentPushActor(), isNull);
+    });
+
+    test(
+      'reviveFromDead يعيد ختم actor بجلسة المُحيي بعد إعادة المنح',
+      () async {
+        mockSession({
+          'username': 'reception',
+          'cloud_user_id': 'revoked-uuid',
+          'credentials_version': 2,
+        });
+        final dao = OutboxDao(db);
+        final id = await dao.merge(
+          entity: 'rooms',
+          op: 'update',
+          localUuid: 'rm-dead',
+          payload: {'price': 200},
+          clientTs: 100,
+        );
+        await dao.setDead(id, permissionRevokedPushMessage, 1);
+        expect(await dao.countDead(), 1);
+
+        // إعادة المنح رفعت النسخة: الإحياء اليدوي يختم الجديدة.
+        mockSession({
+          'username': 'reception',
+          'cloud_user_id': 'revoked-uuid',
+          'credentials_version': 4,
+        });
+        await dao.reviveFromDead(id);
+        final row = await db.select(db.outbox).getSingle();
+        expect(row.processingStatus, 'pending');
+        final payload = jsonDecode(row.payload) as Map<String, dynamic>;
+        expect(payload[actorPayloadKey], {
+          'appUserUuid': 'revoked-uuid',
+          'credentialsVersion': 4,
+        });
+      },
+    );
   });
 }

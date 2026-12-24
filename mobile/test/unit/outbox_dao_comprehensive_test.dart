@@ -374,6 +374,40 @@ void main() {
       expect(updated.processingWorker, isNull);
     });
 
+    test(
+      'الاسترداد الفوري يعيد processing الحديث من دورة انقطعت',
+      () async {
+        final id = await outboxDao.merge(
+          entity: 'rooms',
+          op: 'create',
+          localUuid: 'r-fresh-processing',
+          payload: {},
+          clientTs: 100,
+          source: 'local',
+        );
+        // حجز حديث (قبل ثانية): العتبة الافتراضية 30 ثانية كانت
+        // تتخطاه فيبقى عالقاً رغم انتهاء دورته.
+        final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        await db.customStatement(
+          "UPDATE outbox SET processing_status = 'processing', "
+          'processing_started_at = ?, processing_worker = ?, '
+          'processing_payload_version = payload_version WHERE id = ?',
+          [nowSec - 1, 'cut-cycle', id],
+        );
+        final reclaimed = await outboxDao.reclaimForPush(
+          retryProcessingImmediately: true,
+        );
+        expect(reclaimed, 1);
+        final updated = await (db.select(
+          db.outbox,
+        )..where((t) => t.id.equals(id))).getSingleOrNull();
+        expect(updated!.processingStatus, 'pending');
+        expect(updated.processingStartedAt, isNull);
+        expect(updated.processingWorker, isNull);
+        expect(updated.processingPayloadVersion, isNull);
+      },
+    );
+
     test('يُعيد السجلات الفاشلة ذات المحاولات القليلة إلى pending', () async {
       final id = await outboxDao.merge(
         entity: 'rooms',
