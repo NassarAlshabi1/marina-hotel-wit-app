@@ -16,3 +16,5 @@ For help getting started with Flutter development, view the
 samples, guidance on mobile development, and a full API reference.
 
 <!-- CI rerun marker 2026-12-23: flutter apk recheck -->
+
+<!-- CI rerun 2026-12-24: performance timeout -->
