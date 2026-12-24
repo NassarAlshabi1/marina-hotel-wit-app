@@ -235,7 +235,12 @@ class SyncCoreGapsTest {
             outboxRepository(pushFailure = failure).processPendingDetailed()
             fail("push failure must propagate")
         } catch (thrown: Throwable) {
-            assertEquals(failure, thrown)
+            // لا هوية مرجعية: stacktrace recovery في kotlinx-coroutines
+            // ينسخ الاستثناء عند عبوره حدّ withContext(IO) ويجعل الأصلي
+            // سبباً للنسخة. العقد انتشار الفشل نوعاً ورسالةً وأصلاً.
+            assertEquals(failure.javaClass, thrown.javaClass)
+            assertEquals(failure.message, thrown.message)
+            assertTrue(thrown === failure || thrown.cause === failure)
         }
         val row = dao.getById(id)!!
         assertEquals("pending", row.processingStatus)

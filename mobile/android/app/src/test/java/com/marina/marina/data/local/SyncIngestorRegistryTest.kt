@@ -2994,4 +2994,48 @@ class SyncIngestorRegistryTest {
             requireNotNull(db.roomsDao().getByLocalUuid("replace-guard-room")).roomNumber
         )
     }
+
+    /**
+     * فشل قيد فريد لسجل في صفحة لا يلغي الصفحة كلها صامتاً: فشل
+     * معاملة DAO المتداخلة يسمّم معاملة الصفحة (mChildFailed في
+     * SQLiteSession) فكانت تتراجع بما فيها السليم والحجر بينما
+     * التقرير يقول «طُبّق/حُجر» والمؤشر يتقدم فوقهما. السليم
+     * يلتزم فعلاً والفاشل يُحجر وحده.
+     */
+    @Test
+    fun uniqueConstraintFailureDoesNotRollBackHealthyPageRows() = runBlocking {
+        val dao = db.customListsDao()
+        dao.insert(
+            com.marina.marina.data.local.entity.CustomListItemEntity(
+                listKey = "rg-page-list", name = "مشغول",
+                localUuid = "page-guard-owner",
+                createdAt = 1_000L, updatedAt = 1_000L, lastModified = 1_000L
+            )
+        )
+        dao.insert(
+            com.marina.marina.data.local.entity.CustomListItemEntity(
+                listKey = "rg-page-list", name = "متحرك",
+                localUuid = "page-guard-mover",
+                createdAt = 1_000L, updatedAt = 1_000L, lastModified = 1_000L
+            )
+        )
+
+        val report = registry.ingestPage(listOf(
+            quarantineTestRoom("page-guard-healthy"),
+            mapOf<String, Any>(
+                "_entity" to "custom_list_items",
+                "local_uuid" to "page-guard-mover",
+                "list_key" to "rg-page-list", "name" to "مشغول",
+                "created_at" to 1_000L, "updated_at" to 2_000L,
+                "last_modified" to 2_000L, "version" to 2
+            )
+        ))
+
+        assertEquals(1, report.applied)
+        assertEquals(1, report.failed)
+        assertTrue(db.roomsDao().getByLocalUuid("page-guard-healthy") != null)
+        assertTrue(db.syncQuarantineDao().getAll().isNotEmpty())
+        assertEquals("مشغول", requireNotNull(dao.getByLocalUuid("page-guard-owner")).name)
+        assertEquals("متحرك", requireNotNull(dao.getByLocalUuid("page-guard-mover")).name)
+    }
 }

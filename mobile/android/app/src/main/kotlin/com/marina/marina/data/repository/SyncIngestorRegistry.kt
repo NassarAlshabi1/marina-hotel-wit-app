@@ -56,10 +56,12 @@ import com.marina.marina.data.local.entity.SyncConflictEntity
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.data.local.entity.SyncQuarantineEntity
+import com.marina.marina.data.local.entity.SyncRemoteMetaEntity
 import com.marina.marina.data.sync.SyncConflictGate
 import com.marina.marina.data.sync.VectorClock
 import kotlinx.coroutines.CancellationException
 import java.security.MessageDigest
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -150,6 +152,48 @@ data class PullApplyReport(
 ) {
     val hasFailures: Boolean get() = failed > 0
     val hasDeferred: Boolean get() = deferred.isNotEmpty()
+}
+
+/**
+ * شاهد التزام معاملة الصفحة: يُكتب داخل معاملة الصفحة نفسها في جدول
+ * `sync_remote_meta` (غير مقروء في أي قرار مزامنة) ثم يُتحقق من وجوده
+ * بعد انتهائها ويُحذف. غيابه يعني أن المعاملة تراجعت صامتاً رغم
+ * `setTransactionSuccessful` — فشل معاملة DAO متداخلة (قيد فريد مثلاً
+ * في `@Update`/`@Insert`) يضبط `mChildFailed` في SQLiteSession فيُلغي
+ * التزام الصفحة كلها بما فيها الحجر والصفوف السليمة، بينما التقرير
+ * يقول «طُبّق». عندها تُعاد الصفحة سجلاً سجلاً بمعاملات منفصلة.
+ */
+private const val INGEST_COMMIT_PROBE_COLLECTION = "__ingest_commit_probe__"
+
+/** تراجع مقصود لمعاملة سجل فاشل وحده في إعادة التشغيل المنفصلة. */
+private class FailedRecordRollback : RuntimeException()
+
+/** عدّادات صفحة سحب واحدة أثناء تطبيق سجلاتها. */
+private class PageAccumulator {
+    var applied = 0
+    var skipped = 0
+    var failed = 0
+    var firstError: String? = null
+    val deferred = mutableListOf<DeferredRecord>()
+    val failures = mutableListOf<DeferredRecord>()
+    val touched = mutableSetOf<String>()
+    val affectedBookingUuids = mutableSetOf<String>()
+
+    fun report(): PullApplyReport {
+        val salaryOrphans = deferred.count {
+            it.entity in setOf("salary_withdrawals", "salary_cycles", "salary_carry_over_logs")
+        }
+        if (salaryOrphans > 0) {
+            Log.w(
+                "SyncIngestorRegistry",
+                "Preserved $salaryOrphans unresolved salary records in durable inbox; no rows deleted"
+            )
+        }
+        return PullApplyReport(
+            applied, skipped, failed, firstError, deferred, touched, failures,
+            affectedBookingUuids
+        )
+    }
 }
 
 /** Keep the Android Int version contract aligned with the Worker sanitizer. */
@@ -362,6 +406,9 @@ class SyncIngestorRegistry @Inject constructor(
     /**
      * استيعاب صفحة كاملة داخل معاملة Room واحدة (ذريّة الأداء — ليس
      * ذريّة الدلالة: فشل SQL لسجل يُحصى ولا يُجهض الصفحة، عقد Dart).
+     * التزام المعاملة يُتحقق منه بشاهد داخلها: فشل معاملة DAO متداخلة
+     * يسمّمها فيتراجع كل شيء صامتاً، فتُعاد الصفحة سجلاً سجلاً بدل
+     * تصديق تقرير لم يُكتب منه شيء.
      *
      * @param forceAdopt اعتماد قسري لصف فائز خادمياً (بند 2): تجاوز
      *   حسم LWW/قِدم tombstone لهذه الصفوف وحدها — الخادم حسم
@@ -375,86 +422,155 @@ class SyncIngestorRegistry @Inject constructor(
         records: List<Map<String, Any>>,
         forceAdopt: Boolean = false
     ): PullApplyReport {
-        var applied = 0
-        var skipped = 0
-        var failed = 0
-        var firstError: String? = null
-        val deferred = mutableListOf<DeferredRecord>()
-        val failures = mutableListOf<DeferredRecord>()
-        val touched = mutableSetOf<String>()
-        val affectedBookingUuids = mutableSetOf<String>()
-
+        if (records.isEmpty()) {
+            return PullApplyReport(0, 0, 0, null, emptyList())
+        }
+        val page = PageAccumulator()
+        val probeId = UUID.randomUUID().toString()
         db.withTransaction {
             for (record in records) {
+                processRecord(record, forceAdopt, page, persistQuarantineInside = true)
+            }
+            // شاهد الالتزام داخل المعاملة نفسها: إن سمّم فشلُ معاملة
+            // DAO متداخلة (قيد فريد في @Update/@Insert) معاملةَ الصفحة
+            // تراجعت كلها صامتاً وغاب الشاهد، فلا يُصدَّق تقرير يقول
+            // «طُبّق/حُجر» بينما لم يُكتب شيء والمؤشر سيتقدم فوقه.
+            db.syncRemoteMetaDao().upsert(
+                SyncRemoteMetaEntity(INGEST_COMMIT_PROBE_COLLECTION, probeId, nowSeconds())
+            )
+        }
+        val committed = db.syncRemoteMetaDao()
+            .get(INGEST_COMMIT_PROBE_COLLECTION, probeId) != null
+        if (committed) {
+            try {
+                db.syncRemoteMetaDao().delete(INGEST_COMMIT_PROBE_COLLECTION, probeId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                // بقاء الشاهد في جدول غير مقروء قرارياً أهون من إفشال
+                // صفحة التزمت فعلاً وإعادة تطبيقها بلا داعٍ.
+                Log.w("SyncIngestorRegistry", "Could not delete ingest commit probe", error)
+            }
+            return page.report()
+        }
+        // تراجعت الصفحة صامتاً: لا شيء منها التزم (لا السليم ولا
+        // الحجر)، فتُعاد سجلاً سجلاً. كل سجل في معاملته: السليم
+        // يلتزم، والفاشل تتراجع كتاباته الجزئية وحده ثم يُحجر في
+        // معاملة منفصلة لاحقة فلا يسمّم فشلُه حجرَه ولا جيرانه.
+        // فشل الحجر نفسه يرمي فيبقى مؤشر المستدعي مكانه (إعادة
+        // الصفحة آمنة: التطبيق LWW والحجر بمفتاح ثابت).
+        Log.w(
+            "SyncIngestorRegistry",
+            "Pull page transaction rolled back silently; replaying ${records.size} records individually"
+        )
+        return replayRecordsIndividually(records, forceAdopt)
+    }
+
+    /** إعادة صفحة تراجعت صامتاً: كل سجل بمعاملته وحجره منفصلاً. */
+    private suspend fun replayRecordsIndividually(
+        records: List<Map<String, Any>>,
+        forceAdopt: Boolean
+    ): PullApplyReport {
+        val replay = PageAccumulator()
+        for (record in records) {
+            var outcome: ApplyOutcome? = null
+            try {
+                db.withTransaction {
+                    val result = processRecord(
+                        record, forceAdopt, replay, persistQuarantineInside = false
+                    )
+                    outcome = result
+                    if (result is ApplyOutcome.Failed) throw FailedRecordRollback()
+                }
+            } catch (_: FailedRecordRollback) {
+                // تراجعت كتابات السجل الفاشل الجزئية وحده كما قصدنا.
+            }
+            val finalOutcome = outcome
+            if (finalOutcome is ApplyOutcome.Failed) {
                 val entity = resolveEntity(record) ?: "unknown"
                 val uuid = record["local_uuid"] as? String ?: ""
-                val outcome = try {
-                    applyRecord(record, forceAdopt).also { result ->
-                        if (result is ApplyOutcome.Deferred) {
-                            require(uuid.isNotBlank()) { "Deferred row has no local_uuid" }
-                            db.pendingSyncLinksDao().put(PendingSyncLinkEntity(entity, uuid, pendingGson.toJson(record)))
-                        }
-                    }
-                } catch (cancelled: CancellationException) {
-                    throw cancelled
-                } catch (error: Exception) {
-                    ApplyOutcome.Failed("$entity: ${error.javaClass.simpleName}")
-                }
-                if (outcome is ApplyOutcome.Failed) {
-                    persistQuarantine(entity, uuid, record, outcome.error)
-                    failures += DeferredRecord(entity = entity, record = record)
-                } else if (uuid.isNotBlank()) {
-                    db.syncQuarantineDao().remove(entity, "uuid:$uuid")
-                }
-                if (outcome is ApplyOutcome.Applied || outcome is ApplyOutcome.Skipped) {
-                    db.pendingSyncLinksDao().remove(entity, uuid)
-                    // نسخة الخادم لهذا الصف وصلت وطُبّقت/طابقت المحلي:
-                    // تعارض dead-letter التاريخي له حُسم فيُنظَّف،
-                    // والتعارضات الحقيقية الأخرى لا تُمس.
-                    if (uuid.isNotBlank()) {
-                        syncConflictsDao.deleteResolvedDeadLetterConflicts(entity, uuid)
-                    }
-                }
-                // تسوية إلغاء الدفعات (Dart `_applyVoidToLocalPayment`
-                // l.11910 + `_reconcilePaymentWithLocalVoids` l.11969):
-                // سجل إلغاء مسحوب يعلّم دفعته الأصلية ملغاة محلياً حتى
-                // لو تخطّى LWW صف الإلغاء نفسه (l.12030-12032) أو لم
-                // يصل تحديث صف الدفعة بعد — بلا هذا تبقى الإجماليات
-                // المعاد حسابها محتسبةً دفعة ملغاة. ودفعة مطبَّقة بعد
-                // وصول إلغائها لا تُحييها نسخة أحدث بلا علم إلغاء.
-                if (entity == "payment_voids" &&
-                    (outcome is ApplyOutcome.Applied || outcome is ApplyOutcome.Skipped)
-                ) {
-                    affectedBookingUuids += reconcilePaymentVoid(record)
-                } else if (entity == "payments" && outcome is ApplyOutcome.Applied) {
-                    reconcilePaymentWithLocalVoids(uuid)
-                }
-                when (outcome) {
-                    is ApplyOutcome.Applied -> {
-                        applied++
-                        touched += entity
-                        affectedBookingUuids += outcome.affectedBookingUuids
-                    }
-                    is ApplyOutcome.Skipped -> skipped++
-                    is ApplyOutcome.Deferred -> deferred += DeferredRecord(
-                        entity = resolveEntity(record) ?: "unknown",
-                        record = record
-                    )
-                    is ApplyOutcome.Failed -> {
-                        failed++
-                        if (firstError == null) firstError = outcome.error
-                    }
+                db.withTransaction {
+                    persistQuarantine(entity, uuid, record, finalOutcome.error)
                 }
             }
         }
-        val salaryOrphans = deferred.count { it.entity in setOf("salary_withdrawals", "salary_cycles", "salary_carry_over_logs") }
-        if (salaryOrphans > 0) {
-            Log.w("SyncIngestorRegistry", "Preserved $salaryOrphans unresolved salary records in durable inbox; no rows deleted")
+        return replay.report()
+    }
+
+    /**
+     * تطبيق سجل واحد ومحاسبته داخل معاملة المستدعي. الحجر داخل
+     * المعاملة في مسار الصفحة (ذريّة الصفحة وفشل الحجر يُجهضها)،
+     * ومؤجل لما بعدها في إعادة التشغيل المنفصلة (فشل السجل قد
+     * يسمّم معاملته فيبتلع حجره لو كُتب داخلها).
+     */
+    private suspend fun processRecord(
+        record: Map<String, Any>,
+        forceAdopt: Boolean,
+        page: PageAccumulator,
+        persistQuarantineInside: Boolean
+    ): ApplyOutcome {
+        val entity = resolveEntity(record) ?: "unknown"
+        val uuid = record["local_uuid"] as? String ?: ""
+        val outcome = try {
+            applyRecord(record, forceAdopt).also { result ->
+                if (result is ApplyOutcome.Deferred) {
+                    require(uuid.isNotBlank()) { "Deferred row has no local_uuid" }
+                    db.pendingSyncLinksDao().put(PendingSyncLinkEntity(entity, uuid, pendingGson.toJson(record)))
+                }
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            ApplyOutcome.Failed("$entity: ${error.javaClass.simpleName}")
         }
-        return PullApplyReport(
-            applied, skipped, failed, firstError, deferred, touched, failures,
-            affectedBookingUuids
-        )
+        if (outcome is ApplyOutcome.Failed) {
+            if (persistQuarantineInside) {
+                persistQuarantine(entity, uuid, record, outcome.error)
+            }
+            page.failures += DeferredRecord(entity = entity, record = record)
+        } else if (uuid.isNotBlank()) {
+            db.syncQuarantineDao().remove(entity, "uuid:$uuid")
+        }
+        if (outcome is ApplyOutcome.Applied || outcome is ApplyOutcome.Skipped) {
+            db.pendingSyncLinksDao().remove(entity, uuid)
+            // نسخة الخادم لهذا الصف وصلت وطُبّقت/طابقت المحلي:
+            // تعارض dead-letter التاريخي له حُسم فيُنظَّف،
+            // والتعارضات الحقيقية الأخرى لا تُمس.
+            if (uuid.isNotBlank()) {
+                syncConflictsDao.deleteResolvedDeadLetterConflicts(entity, uuid)
+            }
+        }
+        // تسوية إلغاء الدفعات (Dart `_applyVoidToLocalPayment`
+        // l.11910 + `_reconcilePaymentWithLocalVoids` l.11969):
+        // سجل إلغاء مسحوب يعلّم دفعته الأصلية ملغاة محلياً حتى
+        // لو تخطّى LWW صف الإلغاء نفسه (l.12030-12032) أو لم
+        // يصل تحديث صف الدفعة بعد — بلا هذا تبقى الإجماليات
+        // المعاد حسابها محتسبةً دفعة ملغاة. ودفعة مطبَّقة بعد
+        // وصول إلغائها لا تُحييها نسخة أحدث بلا علم إلغاء.
+        if (entity == "payment_voids" &&
+            (outcome is ApplyOutcome.Applied || outcome is ApplyOutcome.Skipped)
+        ) {
+            page.affectedBookingUuids += reconcilePaymentVoid(record)
+        } else if (entity == "payments" && outcome is ApplyOutcome.Applied) {
+            reconcilePaymentWithLocalVoids(uuid)
+        }
+        when (outcome) {
+            is ApplyOutcome.Applied -> {
+                page.applied++
+                page.touched += entity
+                page.affectedBookingUuids += outcome.affectedBookingUuids
+            }
+            is ApplyOutcome.Skipped -> page.skipped++
+            is ApplyOutcome.Deferred -> page.deferred += DeferredRecord(
+                entity = resolveEntity(record) ?: "unknown",
+                record = record
+            )
+            is ApplyOutcome.Failed -> {
+                page.failed++
+                if (page.firstError == null) page.firstError = outcome.error
+            }
+        }
+        return outcome
     }
 
     private suspend fun persistQuarantine(
@@ -1530,6 +1646,12 @@ class SyncIngestorRegistry @Inject constructor(
                 )
             )
         }.onFailure {
+            // فشل SQL داخل معاملة DAO متداخلة يسمّم معاملة الصفحة
+            // (mChildFailed) فيتراجع كل شيء صامتاً لو ابتُلع هنا
+            // وتابع التطبيق كأن شيئاً لم يحدث — يُرمى فيفشل السجل
+            // ويُحجر بحمولته بدل فقد صامت. غير SQL (تسلسل مثلاً)
+            // لا يسمّم فيبقى تسجيلاً تشخيصياً لا يُفشل التطبيق.
+            if (it is android.database.SQLException) throw it
             Log.w("SyncIngestorRegistry", "Could not record pull-overwrite sync conflict ($entity/$localUuid)", it)
         }
     }
@@ -1590,6 +1712,9 @@ class SyncIngestorRegistry @Inject constructor(
                 )
             }
         }.onFailure {
+            // كتسجيل تعارض الاستبدال: فشل SQL يسمّم معاملة الصفحة
+            // لو ابتُلع، فيُرمى ليفشل السجل ويُحجر بدل فقد صامت.
+            if (it is android.database.SQLException) throw it
             Log.w("SyncIngestorRegistry", "Could not record edit-vs-tombstone conflict ($entity/${existing.localUuid})", it)
         }
     }
