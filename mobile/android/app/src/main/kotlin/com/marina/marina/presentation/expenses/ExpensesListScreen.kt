@@ -122,7 +122,7 @@ fun ExpensesListScreen(
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     textStyle = AppTypography.bodyMedium.copy(color = AppColors.TextPrimary),
                     placeholder = {
-                        Text("ابحث بالوصف أو النوع...", style = AppTypography.bodyMedium, color = AppColors.TextSecondary)
+                        Text("ابحث بالوصف أو النوع أو المبلغ...", style = AppTypography.bodyMedium, color = AppColors.TextSecondary)
                     },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp)

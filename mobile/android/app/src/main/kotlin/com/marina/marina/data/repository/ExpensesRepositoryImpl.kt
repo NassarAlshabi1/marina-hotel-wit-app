@@ -9,6 +9,7 @@ import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.mapper.toEntity
 import com.marina.marina.domain.model.Expense
 import com.marina.marina.domain.repository.ExpensesRepository
+import com.marina.marina.domain.util.ExpenseSearchMatcher
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.model.ExpenseKind
 import com.marina.marina.data.sync.SyncEpochs
@@ -151,9 +152,12 @@ class ExpensesRepositoryImpl @Inject constructor(
             toHotelDayExclusive = toExclusive,
             expenseType = expenseType,
             isSalaryType = isSalaryType,
-            search = trimmedSearch
+            // البحث يُحسم في الذاكرة بتطبيع عربي (LIKE البايتي يفوّت
+            // «احمد» عن «أحمد» ولا يعرف المبلغ) فوق مرشحي النطاق.
+            search = null
         ).map { it.toDomain() }
-        return candidates.filter { expense ->
+        return candidates.filter { ExpenseSearchMatcher.matches(it, trimmedSearch) }
+            .filter { expense ->
             val key = HotelTimeEngine.resolvePaymentHotelDayKey(expense.hotelDayKey, expense.date)
                 ?: return@filter false
             (fromHotelDay == null || key >= fromHotelDay) &&
