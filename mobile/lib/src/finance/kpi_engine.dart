@@ -73,7 +73,10 @@ class KpiEngine {
     var out28 = 0.0;
     final start28 = today.subtract(const Duration(days: 27));
     for (final e in expenses) {
-      final d = hotelDayLabelDate(storedHotelDayKey: e.hotelDayKey, date: e.date);
+      final d = hotelDayLabelDate(
+        storedHotelDayKey: e.hotelDayKey,
+        date: e.date,
+      );
       if (d != null && !d.isBefore(start28) && !d.isAfter(today)) {
         out28 += e.amount;
       }
@@ -275,7 +278,10 @@ class KpiEngine {
 
     var collected = 0.0, roomRevenue = 0.0, cashIncome = 0.0;
     for (final p in payments) {
-      final d = hotelDayLabelDate(storedHotelDayKey: p.hotelDayKey, date: p.paymentDate);
+      final d = hotelDayLabelDate(
+        storedHotelDayKey: p.hotelDayKey,
+        date: p.paymentDate,
+      );
       if (d == null || d.isBefore(from) || d.isAfter(to)) continue;
       collected += p.amount;
       if (p.revenueType == 'room') roomRevenue += p.amount;
@@ -290,7 +296,10 @@ class KpiEngine {
 
     var expensesTotal = 0.0, salaries = 0.0, diesel = 0.0, other = 0.0;
     for (final e in expenses) {
-      final d = hotelDayLabelDate(storedHotelDayKey: e.hotelDayKey, date: e.date);
+      final d = hotelDayLabelDate(
+        storedHotelDayKey: e.hotelDayKey,
+        date: e.date,
+      );
       if (d == null || d.isBefore(from) || d.isAfter(to)) continue;
       expensesTotal += e.amount;
       final t = e.expenseType.trim();
@@ -337,7 +346,10 @@ class KpiEngine {
   static DateTime? _effectiveCheckout(db.Booking b) {
     final a = b.actualCheckout;
     if (a != null && a.trim().isNotEmpty) {
-      final d = hotelDayLabelDate(storedHotelDayKey: b.hotelDayCheckout, date: a);
+      final d = hotelDayLabelDate(
+        storedHotelDayKey: b.hotelDayCheckout,
+        date: a,
+      );
       if (d != null) return d;
     }
     final c = b.checkoutDate;

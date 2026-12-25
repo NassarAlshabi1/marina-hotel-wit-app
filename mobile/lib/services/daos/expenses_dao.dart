@@ -235,8 +235,7 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
         t.date.isBiggerOrEqualValue(hotelDayKey) &
         t.date.isSmallerThanValue(Time.hotelDayEndIso(hotelDayKey));
     return t.hotelDayKey.equals(hotelDayKey) |
-        ((t.hotelDayKey.isNull() | t.hotelDayKey.equals('')) &
-            legacyDateMatch);
+        ((t.hotelDayKey.isNull() | t.hotelDayKey.equals('')) & legacyDateMatch);
   }
 
   /// جلب مصروفات يوم فندقي محدد ([date] مفتاح يوم فندقي yyyy-MM-dd).

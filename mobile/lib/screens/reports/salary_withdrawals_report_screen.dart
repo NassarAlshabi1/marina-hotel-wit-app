@@ -1196,7 +1196,6 @@ bool _mirrorDayMatches(Expense expense, SalaryWithdrawal sw) {
   return expenseKey != null && expenseKey == swKey;
 }
 
-
 /// مصروفات النطاق الزمني نفسه (نمط فلترة التقرير: hotel_day_key مع
 /// fallback على date للمفاتيح الفارغة).
 Future<List<Expense>> _fetchExpensesInRange(

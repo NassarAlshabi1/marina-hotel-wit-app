@@ -235,10 +235,9 @@ class _GuestPaymentsDetailReportScreenState
 
       // جلب أسعار الغرف الأساسية لتمريرها إلى StayBalanceCalculator
       // ومنع ازدواجية الخصم (منطق refactor/performance-fixes-v2).
-      final allRooms =
-          await (db.select(
-            db.rooms,
-          )..where((r) => r.deletedAt.isNull())).get();
+      final allRooms = await (db.select(
+        db.rooms,
+      )..where((r) => r.deletedAt.isNull())).get();
       final roomPricesByNumber = <String, double>{
         for (final r in allRooms) r.roomNumber: r.price,
       };

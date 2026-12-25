@@ -93,7 +93,10 @@ void main() {
         date: '2026-12-25 01:00:00',
       );
       expect(shown, isNotNull);
-      expect((shown!.year, shown.month, shown.day, shown.hour), (2026, 12, 24, 1));
+      expect(
+        (shown!.year, shown.month, shown.day, shown.hour),
+        (2026, 12, 24, 1),
+      );
     });
 
     test('age counts hotel days, stored key wins', () {

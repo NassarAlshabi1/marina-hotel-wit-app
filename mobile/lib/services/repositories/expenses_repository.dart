@@ -214,8 +214,7 @@ class ExpensesRepository {
     if (!originIsServer) {
       // تعديل مصروف راتب قائم (ولو بلا تغيير نوع) أو تحويل مصروف
       // إلى راتب: نفس البوابة. التحويل بعيداً عن الراتب مسموح.
-      final effectiveType =
-          expenseType ?? (await dao.getById(id))?.expenseType;
+      final effectiveType = expenseType ?? (await dao.getById(id))?.expenseType;
       await _requireWithdrawIfSalaryType(effectiveType);
     }
     try {

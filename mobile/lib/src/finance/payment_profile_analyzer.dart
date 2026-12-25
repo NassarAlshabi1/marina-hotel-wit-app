@@ -43,14 +43,20 @@ class PaymentProfileAnalyzer {
     // فهرس الحجوزات للتأخر: localId → checkinDate
     final checkinByBookingId = <int, DateTime>{};
     for (final b in bookings) {
-      final ci = hotelDayLabelDate(storedHotelDayKey: b.hotelDayCheckin, date: b.checkinDate);
+      final ci = hotelDayLabelDate(
+        storedHotelDayKey: b.hotelDayCheckin,
+        date: b.checkinDate,
+      );
       if (ci != null) {
         checkinByBookingId[b.id] = ci;
       }
     }
 
     for (final p in payments) {
-      final pd = hotelDayLabelDate(storedHotelDayKey: p.hotelDayKey, date: p.paymentDate);
+      final pd = hotelDayLabelDate(
+        storedHotelDayKey: p.hotelDayKey,
+        date: p.paymentDate,
+      );
       if (pd == null || pd.isBefore(lookbackStart)) continue;
       final method = p.paymentMethod.trim().isEmpty
           ? 'غير محدد'
@@ -113,7 +119,10 @@ class PaymentProfileAnalyzer {
 
     var roomRevenue = 0.0;
     for (final p in payments) {
-      final pd = hotelDayLabelDate(storedHotelDayKey: p.hotelDayKey, date: p.paymentDate);
+      final pd = hotelDayLabelDate(
+        storedHotelDayKey: p.hotelDayKey,
+        date: p.paymentDate,
+      );
       if (pd == null || pd.isBefore(occStart)) continue;
       if (p.isVoided) continue;
       if (p.revenueType == 'room') roomRevenue += p.amount;

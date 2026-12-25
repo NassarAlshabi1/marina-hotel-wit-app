@@ -106,7 +106,13 @@ class EmployeeFinancialReportRepository {
         .toSet();
 
     for (final expense in expRows) {
-      if (!_inRange(expense.date, fromIso, toIso, storedHotelDayKey: expense.hotelDayKey)) continue;
+      if (!_inRange(
+        expense.date,
+        fromIso,
+        toIso,
+        storedHotelDayKey: expense.hotelDayKey,
+      ))
+        continue;
       final type = expense.expenseType.trim();
       final isRepayment = SalaryExpenseClassifier.isLoanRepayment(type);
       final isDeduction = SalaryExpenseClassifier.isSalaryDeduction(type);
@@ -178,7 +184,13 @@ class EmployeeFinancialReportRepository {
         continue;
       }
 
-      if (!_inRange(w.withdrawDate, fromIso, toIso, storedHotelDayKey: w.hotelDayKey)) continue;
+      if (!_inRange(
+        w.withdrawDate,
+        fromIso,
+        toIso,
+        storedHotelDayKey: w.hotelDayKey,
+      ))
+        continue;
 
       final isRepayment =
           w.amount < 0 &&
@@ -567,7 +579,8 @@ class EmployeeFinancialReportRepository {
       }
       final isSalary = SalaryExpenseClassifier.isSalaryRelated(type);
       if (salaryFamilyOnly && !isSalary) continue;
-      if (!_inRange(e.date, fromIso, toIso, storedHotelDayKey: e.hotelDayKey)) continue;
+      if (!_inRange(e.date, fromIso, toIso, storedHotelDayKey: e.hotelDayKey))
+        continue;
 
       final empUuid = (e.employeeUuid ?? '').trim();
       if (uuid == null || uuid.isEmpty) {
@@ -666,7 +679,13 @@ class EmployeeFinancialReportRepository {
     double directTotal = 0, mirrorTotal = 0;
 
     for (final w in rows) {
-      if (!_inRange(w.withdrawDate, fromIso, toIso, storedHotelDayKey: w.hotelDayKey)) continue;
+      if (!_inRange(
+        w.withdrawDate,
+        fromIso,
+        toIso,
+        storedHotelDayKey: w.hotelDayKey,
+      ))
+        continue;
       final empUuid = (w.employeeUuid ?? '').trim();
       if (empUuid.isEmpty) {
         unresolved.add(

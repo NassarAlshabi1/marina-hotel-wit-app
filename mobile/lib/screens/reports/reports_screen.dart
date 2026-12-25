@@ -303,9 +303,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     final endRaw = b.actualCheckout ?? b.checkoutDate;
     if (endRaw != null && endRaw.trim().isNotEmpty) {
       final end = HotelTimeEngine.resolveHotelDayKey(
-        storedHotelDayKey: b.actualCheckout != null
-            ? b.hotelDayCheckout
-            : null,
+        storedHotelDayKey: b.actualCheckout != null ? b.hotelDayCheckout : null,
         date: endRaw,
       );
       if (end != null && end.compareTo(dayKey) <= 0) {

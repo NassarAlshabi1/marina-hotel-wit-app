@@ -237,8 +237,7 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
         t.paymentDate.isBiggerOrEqualValue(hotelDayKey) &
         t.paymentDate.isSmallerThanValue(Time.hotelDayEndIso(hotelDayKey));
     return t.hotelDayKey.equals(hotelDayKey) |
-        ((t.hotelDayKey.isNull() | t.hotelDayKey.equals('')) &
-            legacyDateMatch);
+        ((t.hotelDayKey.isNull() | t.hotelDayKey.equals('')) & legacyDateMatch);
   }
 
   /// فلترة حسب نطاق الأيام الفندقية — الطريقة الصحيحة للتقارير
@@ -545,8 +544,7 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     Map<String, dynamic>? payloadOverride,
   }) async {
     // ✅ أداء: انظر bookings_dao — حمولة insertReturning بلا إعادة قراءة.
-    final payload =
-        payloadOverride ?? await _payloadForLocalUuid(localUuid);
+    final payload = payloadOverride ?? await _payloadForLocalUuid(localUuid);
     if (payload == null) {
       return;
     }

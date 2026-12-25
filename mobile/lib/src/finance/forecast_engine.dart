@@ -63,11 +63,17 @@ class ForecastEngine {
     // (نفس منطق «الصندوق» المعتمد في شاشة الصندوق والمالية)
     var openingBalance = 0.0;
     for (final p in payments) {
-      final d = hotelDayLabelDate(storedHotelDayKey: p.hotelDayKey, date: p.paymentDate);
+      final d = hotelDayLabelDate(
+        storedHotelDayKey: p.hotelDayKey,
+        date: p.paymentDate,
+      );
       if (d != null && d.isBefore(start)) openingBalance += p.amount;
     }
     for (final e in expenses) {
-      final d = hotelDayLabelDate(storedHotelDayKey: e.hotelDayKey, date: e.date);
+      final d = hotelDayLabelDate(
+        storedHotelDayKey: e.hotelDayKey,
+        date: e.date,
+      );
       if (d != null && d.isBefore(start)) openingBalance -= e.amount;
     }
 
@@ -88,7 +94,10 @@ class ForecastEngine {
     final bookedNightsByDay = List<int>.filled(7 * weeksCount, 0);
 
     for (final b in bookings) {
-      final checkin = hotelDayLabelDate(storedHotelDayKey: b.hotelDayCheckin, date: b.checkinDate);
+      final checkin = hotelDayLabelDate(
+        storedHotelDayKey: b.hotelDayCheckin,
+        date: b.checkinDate,
+      );
       if (checkin == null) continue;
       final checkout = _effectiveCheckout(b, checkin);
       final rawRemaining = b.totalDueCached - b.totalPaidCached;
@@ -251,7 +260,10 @@ class ForecastEngine {
 
     for (final e in expenses) {
       if (PayloadMapper.isSalaryExpenseType(e.expenseType)) continue;
-      final d = hotelDayLabelDate(storedHotelDayKey: e.hotelDayKey, date: e.date);
+      final d = hotelDayLabelDate(
+        storedHotelDayKey: e.hotelDayKey,
+        date: e.date,
+      );
       if (d == null || d.isBefore(historyStart) || !d.isBefore(forecastStart)) {
         continue;
       }

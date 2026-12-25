@@ -137,20 +137,21 @@ class _IncomeExpenseReportScreenState
       // الحجوزات: يوم دخول فندقي ضمن الفترة (المخزّن يغلب، وبدونه
       // الاشتقاق من وقت الدخول بحدّ 14:01). جلب SQL واسع حتى نهاية
       // اليوم الفندقي الأخير ثم حسم في Dart.
-      final bookings = (await bookingsDao.list(
-        from: fromHotelDay,
-        to: Time.hotelDayEndIso(toHotelDay),
-      ))
-          .where((b) {
-            final key = HotelTimeEngine.resolveHotelDayKey(
-              storedHotelDayKey: b.hotelDayCheckin,
-              date: b.checkinDate,
-            );
-            return key != null &&
-                key.compareTo(fromHotelDay) >= 0 &&
-                key.compareTo(toHotelDay) <= 0;
-          })
-          .toList(growable: false);
+      final bookings =
+          (await bookingsDao.list(
+                from: fromHotelDay,
+                to: Time.hotelDayEndIso(toHotelDay),
+              ))
+              .where((b) {
+                final key = HotelTimeEngine.resolveHotelDayKey(
+                  storedHotelDayKey: b.hotelDayCheckin,
+                  date: b.checkinDate,
+                );
+                return key != null &&
+                    key.compareTo(fromHotelDay) >= 0 &&
+                    key.compareTo(toHotelDay) <= 0;
+              })
+              .toList(growable: false);
 
       // ✅ (2026-09-27) لا نقرأ جدول الديون هنا إطلاقاً — تقرير الدخل
       // والخرج تقرير نقدي: الديون ليست مدفوعات (لم يدخل منها نقد) ولها

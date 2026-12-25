@@ -1320,7 +1320,6 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
       return DateTime.fromMillisecondsSinceEpoch(0);
     }
   }
-
 }
 
 class _ExpenseReportRow {

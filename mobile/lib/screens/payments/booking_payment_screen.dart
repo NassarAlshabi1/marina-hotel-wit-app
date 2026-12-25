@@ -5751,7 +5751,6 @@ class _PaymentTotals {
   final double remaining;
 }
 
-
 /// آخر دفعة بحسب اليوم الفندقي لا التاريخ التقويمي (مطابقة Kotlin
 /// `BookingFinancials.lastPaymentByHotelDay`): دفعة 2026-12-25 01:00
 /// تنتمي لليوم الفندقي 2026-12-24 فتتقدم دفعات ذلك اليوم ولا تتقدم

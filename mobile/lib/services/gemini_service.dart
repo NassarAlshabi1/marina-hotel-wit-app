@@ -2937,87 +2937,87 @@ class GeminiService {
     // الإيرادات (المعلّقة خارج الإيراد)
     final todayPayments =
         (await (db.select(db.payments)
-                    ..where(
-                      (p) =>
-                          p.hotelDayKey.equals(today) |
-                          (p.paymentDate.isBiggerOrEqualValue(today) &
-                              p.paymentDate.isSmallerThanValue(todayEnd)),
-                    )
-                    ..where((p) => p.deletedAt.isNull())
-                    ..where((p) => p.isVoided.equals(false))
-                    ..where((p) => p.isPendingBalance.equals(false)))
-                  .get())
-              .where(
-                (p) => _inHotelRange(
-                  storedHotelDayKey: p.hotelDayKey,
-                  date: p.paymentDate,
-                  from: today,
-                  to: today,
-                ),
-              )
-              .toList();
+                  ..where(
+                    (p) =>
+                        p.hotelDayKey.equals(today) |
+                        (p.paymentDate.isBiggerOrEqualValue(today) &
+                            p.paymentDate.isSmallerThanValue(todayEnd)),
+                  )
+                  ..where((p) => p.deletedAt.isNull())
+                  ..where((p) => p.isVoided.equals(false))
+                  ..where((p) => p.isPendingBalance.equals(false)))
+                .get())
+            .where(
+              (p) => _inHotelRange(
+                storedHotelDayKey: p.hotelDayKey,
+                date: p.paymentDate,
+                from: today,
+                to: today,
+              ),
+            )
+            .toList();
     final totalIncome = todayPayments.fold<double>(0, (s, p) => s + p.amount);
 
     // المصروفات
     final todayExpenses =
         (await (db.select(db.expenses)
-                    ..where(
-                      (e) =>
-                          e.hotelDayKey.equals(today) |
-                          (e.date.isBiggerOrEqualValue(today) &
-                              e.date.isSmallerThanValue(todayEnd)),
-                    )
-                    ..where((e) => e.deletedAt.isNull()))
-                  .get())
-              .where(
-                (e) => _inHotelRange(
-                  storedHotelDayKey: e.hotelDayKey,
-                  date: e.date,
-                  from: today,
-                  to: today,
-                ),
-              )
-              .toList();
+                  ..where(
+                    (e) =>
+                        e.hotelDayKey.equals(today) |
+                        (e.date.isBiggerOrEqualValue(today) &
+                            e.date.isSmallerThanValue(todayEnd)),
+                  )
+                  ..where((e) => e.deletedAt.isNull()))
+                .get())
+            .where(
+              (e) => _inHotelRange(
+                storedHotelDayKey: e.hotelDayKey,
+                date: e.date,
+                from: today,
+                to: today,
+              ),
+            )
+            .toList();
     final totalExpenses = todayExpenses.fold<double>(0, (s, e) => s + e.amount);
 
     final payrollPayments =
         (await (db.select(db.salaryPayments)
-                    ..where(
-                      (p) =>
-                          p.hotelDayKey.equals(today) |
-                          (p.paymentDateIso.isBiggerOrEqualValue(today) &
-                              p.paymentDateIso.isSmallerThanValue(todayEnd)),
-                    )
-                    ..where((p) => p.deletedAt.isNull()))
-                  .get())
-              .where(
-                (p) => _inHotelRange(
-                  storedHotelDayKey: p.hotelDayKey,
-                  date: p.paymentDateIso,
-                  from: today,
-                  to: today,
-                ),
-              )
-              .toList();
+                  ..where(
+                    (p) =>
+                        p.hotelDayKey.equals(today) |
+                        (p.paymentDateIso.isBiggerOrEqualValue(today) &
+                            p.paymentDateIso.isSmallerThanValue(todayEnd)),
+                  )
+                  ..where((p) => p.deletedAt.isNull()))
+                .get())
+            .where(
+              (p) => _inHotelRange(
+                storedHotelDayKey: p.hotelDayKey,
+                date: p.paymentDateIso,
+                from: today,
+                to: today,
+              ),
+            )
+            .toList();
     final payrollWithdrawals =
         (await (db.select(db.salaryWithdrawals)
-                    ..where(
-                      (w) =>
-                          w.hotelDayKey.equals(today) |
-                          (w.withdrawDate.isBiggerOrEqualValue(today) &
-                              w.withdrawDate.isSmallerThanValue(todayEnd)),
-                    )
-                    ..where((w) => w.deletedAt.isNull()))
-                  .get())
-              .where(
-                (w) => _inHotelRange(
-                  storedHotelDayKey: w.hotelDayKey,
-                  date: w.withdrawDate,
-                  from: today,
-                  to: today,
-                ),
-              )
-              .toList();
+                  ..where(
+                    (w) =>
+                        w.hotelDayKey.equals(today) |
+                        (w.withdrawDate.isBiggerOrEqualValue(today) &
+                            w.withdrawDate.isSmallerThanValue(todayEnd)),
+                  )
+                  ..where((w) => w.deletedAt.isNull()))
+                .get())
+            .where(
+              (w) => _inHotelRange(
+                storedHotelDayKey: w.hotelDayKey,
+                date: w.withdrawDate,
+                from: today,
+                to: today,
+              ),
+            )
+            .toList();
     final totalPayroll =
         payrollPayments.fold<int>(0, (s, p) => s + p.amount) +
         payrollWithdrawals.fold<double>(0, (s, w) => s + w.amount).round();
@@ -3057,47 +3057,47 @@ class GeminiService {
     // حجوزات جديدة اليوم
     final todayBookings =
         (await (db.select(db.bookings)
-                    ..where(
-                      (b) =>
-                          b.hotelDayCheckin.equals(today) |
-                          (b.checkinDate.isBiggerOrEqualValue(today) &
-                              b.checkinDate.isSmallerThanValue(todayEnd)),
-                    )
-                    ..where((b) => b.deletedAt.isNull()))
-                  .get())
-              .where(
-                (b) => _inHotelRange(
-                  storedHotelDayKey: b.hotelDayCheckin,
-                  date: b.checkinDate,
-                  from: today,
-                  to: today,
-                ),
-              )
-              .toList();
+                  ..where(
+                    (b) =>
+                        b.hotelDayCheckin.equals(today) |
+                        (b.checkinDate.isBiggerOrEqualValue(today) &
+                            b.checkinDate.isSmallerThanValue(todayEnd)),
+                  )
+                  ..where((b) => b.deletedAt.isNull()))
+                .get())
+            .where(
+              (b) => _inHotelRange(
+                storedHotelDayKey: b.hotelDayCheckin,
+                date: b.checkinDate,
+                from: today,
+                to: today,
+              ),
+            )
+            .toList();
     lines.add('📋 حجوزات جديدة اليوم: ${todayBookings.length}');
 
     // خروج اليوم
     final todayCheckouts =
         (await (db.select(db.bookings)
-                    ..where(
-                      (b) =>
-                          b.hotelDayCheckout.equals(today) |
-                          (b.actualCheckout.isBiggerOrEqualValue(today) &
-                              b.actualCheckout.isSmallerThanValue(todayEnd)),
-                    )
-                    ..where((b) => b.deletedAt.isNull()))
-                  .get())
-              .where(
-                (b) =>
-                    b.actualCheckout != null &&
-                    _inHotelRange(
-                      storedHotelDayKey: b.hotelDayCheckout,
-                      date: b.actualCheckout!,
-                      from: today,
-                      to: today,
-                    ),
-              )
-              .toList();
+                  ..where(
+                    (b) =>
+                        b.hotelDayCheckout.equals(today) |
+                        (b.actualCheckout.isBiggerOrEqualValue(today) &
+                            b.actualCheckout.isSmallerThanValue(todayEnd)),
+                  )
+                  ..where((b) => b.deletedAt.isNull()))
+                .get())
+            .where(
+              (b) =>
+                  b.actualCheckout != null &&
+                  _inHotelRange(
+                    storedHotelDayKey: b.hotelDayCheckout,
+                    date: b.actualCheckout!,
+                    from: today,
+                    to: today,
+                  ),
+            )
+            .toList();
     lines.add('🚪 تسجيلات خروج اليوم: ${todayCheckouts.length}');
 
     final employees = await (db.select(
@@ -3132,16 +3132,16 @@ class GeminiService {
 
     final payments =
         (await (db.select(db.payments)
-              ..where(
-                (p) =>
-                    (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
-                        p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
-                    (p.paymentDate.isBiggerOrEqualValue(dateFrom) &
-                        p.paymentDate.isSmallerThanValue(dateToEnd)),
-              )
-              ..where((p) => p.deletedAt.isNull())
-              ..where((p) => p.isVoided.equals(false)))
-            .get())
+                  ..where(
+                    (p) =>
+                        (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                            p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                        (p.paymentDate.isBiggerOrEqualValue(dateFrom) &
+                            p.paymentDate.isSmallerThanValue(dateToEnd)),
+                  )
+                  ..where((p) => p.deletedAt.isNull())
+                  ..where((p) => p.isVoided.equals(false)))
+                .get())
             .where(
               (p) =>
                   _inHotelRange(
@@ -3149,7 +3149,8 @@ class GeminiService {
                     date: p.paymentDate,
                     from: dateFrom,
                     to: dateTo,
-                  ) && !p.isPendingBalance,
+                  ) &&
+                  !p.isPendingBalance,
             )
             .toList();
 
@@ -3226,44 +3227,42 @@ class GeminiService {
 
     final salaryPayments =
         (await (db.select(db.salaryPayments)
-              ..where(
-                (p) =>
-                    (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
-                        p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
-                    (p.paymentDateIso.isBiggerOrEqualValue(dateFrom) &
-                        p.paymentDateIso.isSmallerThanValue(dateToEnd)),
-              )
-              ..where((p) => p.deletedAt.isNull()))
-            .get())
+                  ..where(
+                    (p) =>
+                        (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                            p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                        (p.paymentDateIso.isBiggerOrEqualValue(dateFrom) &
+                            p.paymentDateIso.isSmallerThanValue(dateToEnd)),
+                  )
+                  ..where((p) => p.deletedAt.isNull()))
+                .get())
             .where(
-              (p) =>
-                  _inHotelRange(
-                    storedHotelDayKey: p.hotelDayKey,
-                    date: p.paymentDateIso,
-                    from: dateFrom,
-                    to: dateTo,
-                  ),
+              (p) => _inHotelRange(
+                storedHotelDayKey: p.hotelDayKey,
+                date: p.paymentDateIso,
+                from: dateFrom,
+                to: dateTo,
+              ),
             )
             .toList();
     final withdrawals =
         (await (db.select(db.salaryWithdrawals)
-              ..where(
-                (w) =>
-                    (w.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
-                        w.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
-                    (w.withdrawDate.isBiggerOrEqualValue(dateFrom) &
-                        w.withdrawDate.isSmallerThanValue(dateToEnd)),
-              )
-              ..where((w) => w.deletedAt.isNull()))
-            .get())
+                  ..where(
+                    (w) =>
+                        (w.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                            w.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                        (w.withdrawDate.isBiggerOrEqualValue(dateFrom) &
+                            w.withdrawDate.isSmallerThanValue(dateToEnd)),
+                  )
+                  ..where((w) => w.deletedAt.isNull()))
+                .get())
             .where(
-              (w) =>
-                  _inHotelRange(
-                    storedHotelDayKey: w.hotelDayKey,
-                    date: w.withdrawDate,
-                    from: dateFrom,
-                    to: dateTo,
-                  ),
+              (w) => _inHotelRange(
+                storedHotelDayKey: w.hotelDayKey,
+                date: w.withdrawDate,
+                from: dateFrom,
+                to: dateTo,
+              ),
             )
             .toList();
 
@@ -3380,16 +3379,16 @@ class GeminiService {
 
     final payments =
         (await (db.select(db.payments)
-              ..where(
-                (p) =>
-                    (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
-                        p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
-                    (p.paymentDate.isBiggerOrEqualValue(dateFrom) &
-                        p.paymentDate.isSmallerThanValue(dateToEnd)),
-              )
-              ..where((p) => p.deletedAt.isNull())
-              ..where((p) => p.isVoided.equals(false)))
-            .get())
+                  ..where(
+                    (p) =>
+                        (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                            p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                        (p.paymentDate.isBiggerOrEqualValue(dateFrom) &
+                            p.paymentDate.isSmallerThanValue(dateToEnd)),
+                  )
+                  ..where((p) => p.deletedAt.isNull())
+                  ..where((p) => p.isVoided.equals(false)))
+                .get())
             .where(
               (p) =>
                   _inHotelRange(
@@ -3397,72 +3396,70 @@ class GeminiService {
                     date: p.paymentDate,
                     from: dateFrom,
                     to: dateTo,
-                  ) && !p.isPendingBalance,
+                  ) &&
+                  !p.isPendingBalance,
             )
             .toList();
 
     final expenses =
         (await (db.select(db.expenses)
-              ..where(
-                (e) =>
-                    (e.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
-                        e.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
-                    (e.date.isBiggerOrEqualValue(dateFrom) &
-                        e.date.isSmallerThanValue(dateToEnd)),
-              )
-              ..where((e) => e.deletedAt.isNull()))
-            .get())
+                  ..where(
+                    (e) =>
+                        (e.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                            e.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                        (e.date.isBiggerOrEqualValue(dateFrom) &
+                            e.date.isSmallerThanValue(dateToEnd)),
+                  )
+                  ..where((e) => e.deletedAt.isNull()))
+                .get())
             .where(
-              (e) =>
-                  _inHotelRange(
-                    storedHotelDayKey: e.hotelDayKey,
-                    date: e.date,
-                    from: dateFrom,
-                    to: dateTo,
-                  ),
+              (e) => _inHotelRange(
+                storedHotelDayKey: e.hotelDayKey,
+                date: e.date,
+                from: dateFrom,
+                to: dateTo,
+              ),
             )
             .toList();
 
     final salaryPayments =
         (await (db.select(db.salaryPayments)
-              ..where(
-                (p) =>
-                    (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
-                        p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
-                    (p.paymentDateIso.isBiggerOrEqualValue(dateFrom) &
-                        p.paymentDateIso.isSmallerThanValue(dateToEnd)),
-              )
-              ..where((p) => p.deletedAt.isNull()))
-            .get())
+                  ..where(
+                    (p) =>
+                        (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                            p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                        (p.paymentDateIso.isBiggerOrEqualValue(dateFrom) &
+                            p.paymentDateIso.isSmallerThanValue(dateToEnd)),
+                  )
+                  ..where((p) => p.deletedAt.isNull()))
+                .get())
             .where(
-              (p) =>
-                  _inHotelRange(
-                    storedHotelDayKey: p.hotelDayKey,
-                    date: p.paymentDateIso,
-                    from: dateFrom,
-                    to: dateTo,
-                  ),
+              (p) => _inHotelRange(
+                storedHotelDayKey: p.hotelDayKey,
+                date: p.paymentDateIso,
+                from: dateFrom,
+                to: dateTo,
+              ),
             )
             .toList();
     final withdrawals =
         (await (db.select(db.salaryWithdrawals)
-              ..where(
-                (w) =>
-                    (w.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
-                        w.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
-                    (w.withdrawDate.isBiggerOrEqualValue(dateFrom) &
-                        w.withdrawDate.isSmallerThanValue(dateToEnd)),
-              )
-              ..where((w) => w.deletedAt.isNull()))
-            .get())
+                  ..where(
+                    (w) =>
+                        (w.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                            w.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                        (w.withdrawDate.isBiggerOrEqualValue(dateFrom) &
+                            w.withdrawDate.isSmallerThanValue(dateToEnd)),
+                  )
+                  ..where((w) => w.deletedAt.isNull()))
+                .get())
             .where(
-              (w) =>
-                  _inHotelRange(
-                    storedHotelDayKey: w.hotelDayKey,
-                    date: w.withdrawDate,
-                    from: dateFrom,
-                    to: dateTo,
-                  ),
+              (w) => _inHotelRange(
+                storedHotelDayKey: w.hotelDayKey,
+                date: w.withdrawDate,
+                from: dateFrom,
+                to: dateTo,
+              ),
             )
             .toList();
 
@@ -3641,23 +3638,22 @@ class GeminiService {
 
     final expenses =
         (await (db.select(db.expenses)
-              ..where(
-                (e) =>
-                    (e.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
-                        e.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
-                    (e.date.isBiggerOrEqualValue(dateFrom) &
-                        e.date.isSmallerThanValue(dateToEnd)),
-              )
-              ..where((e) => e.deletedAt.isNull()))
-            .get())
+                  ..where(
+                    (e) =>
+                        (e.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                            e.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                        (e.date.isBiggerOrEqualValue(dateFrom) &
+                            e.date.isSmallerThanValue(dateToEnd)),
+                  )
+                  ..where((e) => e.deletedAt.isNull()))
+                .get())
             .where(
-              (e) =>
-                  _inHotelRange(
-                    storedHotelDayKey: e.hotelDayKey,
-                    date: e.date,
-                    from: dateFrom,
-                    to: dateTo,
-                  ),
+              (e) => _inHotelRange(
+                storedHotelDayKey: e.hotelDayKey,
+                date: e.date,
+                from: dateFrom,
+                to: dateTo,
+              ),
             )
             .toList();
 

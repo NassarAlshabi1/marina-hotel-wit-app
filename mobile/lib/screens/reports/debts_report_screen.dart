@@ -88,16 +88,16 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
       final toKey = _toDate == null
           ? null
           : HotelTimeEngine.getHotelDayKey(dateTime: _toDate);
-      final filtered = allDebts.where((debt) {
-        final key = debtHotelDay(debt);
-        if (key == null) return false;
-        if (fromKey != null && key.compareTo(fromKey) < 0) return false;
-        if (toKey != null && key.compareTo(toKey) > 0) return false;
-        return true;
-      }).toList()
-        ..sort(
-          (a, b) => (debtHotelDay(b) ?? '').compareTo(debtHotelDay(a) ?? ''),
-        );
+      final filtered =
+          allDebts.where((debt) {
+            final key = debtHotelDay(debt);
+            if (key == null) return false;
+            if (fromKey != null && key.compareTo(fromKey) < 0) return false;
+            if (toKey != null && key.compareTo(toKey) > 0) return false;
+            return true;
+          }).toList()..sort(
+            (a, b) => (debtHotelDay(b) ?? '').compareTo(debtHotelDay(a) ?? ''),
+          );
       final guestMap = <String, _GuestDebtSummary>{};
       final monthlyMap = <String, _MonthlyDebtSummary>{};
       double totalDebt = 0;
@@ -110,8 +110,7 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
           debt.remainingAmount,
         );
         // التجميع بهوية الحجز/الهاتف لا الاسم وحده.
-        final groupKey =
-            (debt.bookingUuidCache?.trim().isNotEmpty ?? false)
+        final groupKey = (debt.bookingUuidCache?.trim().isNotEmpty ?? false)
             ? debt.bookingUuidCache!.trim()
             : debt.bookingLocalId != null
             ? 'booking:${debt.bookingLocalId}'

@@ -72,8 +72,7 @@ class HotelTimeEngine {
 
     // إذا كان الوقت الحالي قبل الساعة 14:01
     if (hotelDate.hour < boundaryHour ||
-        (hotelDate.hour == boundaryHour &&
-            hotelDate.minute < boundaryMinute)) {
+        (hotelDate.hour == boundaryHour && hotelDate.minute < boundaryMinute)) {
       // اليوم الفندقي بدأ أمس الساعة 14:01
       hotelDayStart = DateTime(
         hotelDate.year,
@@ -267,9 +266,11 @@ class HotelTimeEngine {
     final day = DateTime.tryParse(key);
     if (day == null) return null;
     final today = getHotelDay(now ?? HotelTimezone.now());
-    return DateTime(today.year, today.month, today.day)
-        .difference(DateTime(day.year, day.month, day.day))
-        .inDays;
+    return DateTime(
+      today.year,
+      today.month,
+      today.day,
+    ).difference(DateTime(day.year, day.month, day.day)).inDays;
   }
 
   /// Date/time for display: hotel-day calendar date plus the actual

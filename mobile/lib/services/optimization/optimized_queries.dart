@@ -22,8 +22,7 @@ class OptimizedQueries {
     final today = _todayKey();
     final rooms = await db.select(db.rooms).get();
     final liveRooms = rooms.where((r) => r.deletedAt == null).toList();
-    final occupiedRooms =
-        liveRooms.where((r) => r.status == 'occupied').length;
+    final occupiedRooms = liveRooms.where((r) => r.status == 'occupied').length;
     final cleanRooms = liveRooms.where((r) => r.status == 'clean').length;
     final payments = await db.select(db.payments).get();
     final totalIncome = payments
@@ -135,21 +134,22 @@ class OptimizedQueries {
       if (toDate != null && day.compareTo(toDate) > 0) continue;
       byRoom.putIfAbsent(room, () => []).add(p.amount);
     }
-    final rows = [
-      for (final entry in byRoom.entries)
-        {
-          'room_number': entry.key,
-          'payment_count': entry.value.length,
-          'total_revenue': entry.value.fold<double>(0, (a, b) => a + b),
-          'avg_revenue':
-              entry.value.fold<double>(0, (a, b) => a + b) /
-              entry.value.length,
-        },
-    ]..sort(
-      (a, b) => (b['total_revenue'] as double).compareTo(
-        a['total_revenue'] as double,
-      ),
-    );
+    final rows =
+        [
+          for (final entry in byRoom.entries)
+            {
+              'room_number': entry.key,
+              'payment_count': entry.value.length,
+              'total_revenue': entry.value.fold<double>(0, (a, b) => a + b),
+              'avg_revenue':
+                  entry.value.fold<double>(0, (a, b) => a + b) /
+                  entry.value.length,
+            },
+        ]..sort(
+          (a, b) => (b['total_revenue'] as double).compareTo(
+            a['total_revenue'] as double,
+          ),
+        );
     return rows.take(limit).toList();
   }
 

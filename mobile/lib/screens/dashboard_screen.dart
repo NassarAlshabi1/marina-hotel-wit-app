@@ -726,11 +726,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                 ? 'الوقت غير متاح'
                 : _formatReceiptTime(paidAt);
             // المفتاح المخزّن يغلب؛ وبدونه يُشتق من وقت التسجيل.
-            final receiptDayKey =
-                HotelTimeEngine.resolvePaymentHotelDayKey(
-                  storedHotelDayKey: receipt.hotelDayKey,
-                  paymentDate: receipt.paymentDate,
-                );
+            final receiptDayKey = HotelTimeEngine.resolvePaymentHotelDayKey(
+              storedHotelDayKey: receipt.hotelDayKey,
+              paymentDate: receipt.paymentDate,
+            );
             final dateLabel = paidAt == null || receiptDayKey == null
                 ? ''
                 : receiptDayKey.replaceAll('-', '/');
