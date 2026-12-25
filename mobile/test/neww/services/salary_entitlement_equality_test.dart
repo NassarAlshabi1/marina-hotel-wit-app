@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/salary_entitlement_service.dart';
 import 'package:marina_hotel_mobile/services/salary_expense_classifier.dart';
+import 'package:marina_hotel_mobile/utils/hotel_time_engine.dart';
 
 /// ✅ اختبارات المعادلة المحاسبية:
 /// «مصروفات الرواتب يجب أن تساوي استحقاقات الموظف»
@@ -131,10 +132,7 @@ void main() {
     );
   }
 
-  String today() {
-    final now = DateTime.now();
-    return '${now.year}-${padded(now.month)}-${padded(now.day)}';
-  }
+  String today() => HotelTimeEngine.getHotelDayKey();
 
   /// ذكرى التعيين (أول الشهر الحالي): 12 شهراً كاملة وتناسب جزئي صفر،
   /// فيثبت الاستحقاق عند 12000 مهما كان يوم تشغيل الاختبار. تُمرَّر
