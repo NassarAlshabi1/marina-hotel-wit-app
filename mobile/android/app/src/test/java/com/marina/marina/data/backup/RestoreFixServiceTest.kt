@@ -451,7 +451,10 @@ class RestoreFixServiceTest {
             )
             store.put("backup", viewModel)
             withTimeout(15_000) { viewModel.state.first { !it.isWorking } }
-            val snackbar = async(start = CoroutineStart.UNDISPATCHED) { viewModel.snackbars.first() }
+            // snackbars طابور بهوية (UiEventQueue): أول حدث معلّق.
+            val snackbar = async(start = CoroutineStart.UNDISPATCHED) {
+                viewModel.snackbars.first { it.head != null }.head!!.payload
+            }
             viewModel.restoreFromLocalBackup(backup.absolutePath)
             val state = withTimeout(15_000) { viewModel.state.first { it.status == BackupStatus.ERROR } }
             assertTrue(state.message.orEmpty().contains("فشل الإصلاح اللاحق"))
