@@ -34,6 +34,7 @@ import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.SidebarMenuButton
 import java.util.Calendar
 import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
 
@@ -116,16 +117,10 @@ fun ExpensesListScreen(
                     .padding(horizontal = 12.dp)
             ) {
                 // Dart _buildSearchBar (l.381-447) — debounce lives in the ViewModel.
-                OutlinedTextField(
+                MarinaSearchTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::setSearchQuery,
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
-                    textStyle = AppTypography.bodyMedium.copy(color = AppColors.TextPrimary),
-                    placeholder = {
-                        Text("ابحث بالوصف أو النوع أو المبلغ...", style = AppTypography.bodyMedium, color = AppColors.TextSecondary)
-                    },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
+                    placeholder = "ابحث بالوصف أو النوع أو المبلغ..."
                 )
 
                 Spacer(modifier = Modifier.height(6.dp))

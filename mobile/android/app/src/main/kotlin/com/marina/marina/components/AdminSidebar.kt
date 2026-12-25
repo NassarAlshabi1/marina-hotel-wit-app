@@ -45,6 +45,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -93,6 +95,39 @@ fun visibleSidebarDestinations(currentUser: AuthUser?): List<SidebarDestination>
     SidebarDestinations.filter { destination ->
         destination.permissionModule?.let { currentUser?.canAccessModule(it) == true } ?: true
     }
+
+/**
+ * أول وجهة بعد الدخول/استعادة الجلسة: لوحة التحكم لمن يملكها (هي
+ * الأولى)، وإلا أول مدخل جانبي مسموح — فلا يهبط مستخدم بلا صلاحية
+ * `dashboard` على شاشة محجوبة يعود إليها بزر الرجوع من كل قسم.
+ * من لا يملك أي مدخل يبقى على لوحة محجوبة فيها تسجيل الخروج.
+ */
+fun initialRouteFor(currentUser: AuthUser?): String =
+    visibleSidebarDestinations(currentUser).firstOrNull()?.route
+        ?: Screen.Dashboard.route
+
+/**
+ * وجهة الرجوع من شاشة محجوبة/جذرية بلا مكدس تحتها: أول مدخل مسموح
+ * غير الشاشة الحالية نفسها، وإلا لا وجهة (`null` = البقاء؛ التنقل
+ * للدخول أثناء جلسة حية يعيد الدخول التلقائي فيدور، وإعادة فتح
+ * الشاشة نفسها حلقة صامتة).
+ */
+fun deniedBackTarget(currentUser: AuthUser?, currentRoute: String?): String? =
+    visibleSidebarDestinations(currentUser)
+        .firstOrNull { it.route != currentRoute }?.route
+
+/**
+ * المدخل الجانبي المميَّز بصرياً لشاشة فرعية ذات هيكل جانبي:
+ * أقسام الإعدادات الفرعية تُبرز «الإعدادات» والبحث الشامل يُبرز
+ * «التقارير» (مدخله الوحيد)، بدل غياب أي تمييز. الوجهات الجانبية
+ * نفسها تُبرز ذاتها.
+ */
+fun sidebarHighlightRoute(currentRoute: String?): String? = when (currentRoute) {
+    Screen.Employees.route, Screen.Guests.route,
+    Screen.SettingsUsers.route, Screen.Maintenance.route -> Screen.Settings.route
+    Screen.GlobalSearch.route -> Screen.Reports.route
+    else -> currentRoute
+}
 
 /**
  * The app's side navigation — a port of the Flutter AdminSidebar
@@ -246,9 +281,9 @@ private fun SidebarEntry(
     onRouteSelected: (String) -> Unit,
     isLogout: Boolean = false
 ) {
-    val selected = !isLogout && currentRoute == route
+    val isSelected = !isLogout && sidebarHighlightRoute(currentRoute) == route
     val contentColor = when {
-        selected -> Color.White
+        isSelected -> Color.White
         isLogout -> MarinaPalette.SidebarLogout
         else -> MarinaPalette.SidebarInactive
     }
@@ -261,10 +296,13 @@ private fun SidebarEntry(
             .height(48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(
-                if (selected) MarinaPalette.SidebarSelected else Color.Transparent,
+                if (isSelected) MarinaPalette.SidebarSelected else Color.Transparent,
                 RoundedCornerShape(8.dp)
             )
             .clickable { onRouteSelected(route) }
+            // التمييز البصري وحده لا يصل قارئ الشاشة: العنصر الحالي
+            // (أو قسمه الأب لشاشة فرعية) معلَّم مختاراً دلالياً أيضاً.
+            .semantics { this.selected = isSelected }
             .padding(horizontal = 16.dp)
     ) {
         Icon(
@@ -277,7 +315,7 @@ private fun SidebarEntry(
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
             color = contentColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis

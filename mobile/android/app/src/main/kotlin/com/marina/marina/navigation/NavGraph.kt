@@ -18,7 +18,9 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.marina.marina.components.AdminScaffold
-import com.marina.marina.components.visibleSidebarDestinations
+import com.marina.marina.components.SidebarDestinations
+import com.marina.marina.components.deniedBackTarget
+import com.marina.marina.components.initialRouteFor
 import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.presentation.aichat.AIChatScreen
 import com.marina.marina.presentation.blacklist.BlacklistScreen
@@ -65,6 +67,89 @@ import com.marina.marina.presentation.settings.backup.LocalBackupScreen
 import com.marina.marina.presentation.settings.backup.ComprehensiveBackupScreen
 import com.marina.marina.ui.theme.AppColors
 
+/** إجراء تنقل لوجهة جانبية عليا — منطق نقي قابل لاختبار الوحدة. */
+internal sealed interface TopLevelNavAction {
+    /** الوجهة هي الحالية ووحيدة في المكدس: لا شيء (حفظ حالتها). */
+    data object NoOp : TopLevelNavAction
+
+    /** الوجهة موجودة تحت شاشات فرعية: الرجوع إليها يزيل ما فوقها. */
+    data class PopTo(val route: String) : TopLevelNavAction
+
+    /** وجهة جديدة فوق الجذر فقط، بلا تكديس أقسام فوق بعضها. */
+    data class Navigate(
+        val route: String,
+        val popUpToAnchor: String?,
+        val clearStack: Boolean = false
+    ) : TopLevelNavAction
+}
+
+/**
+ * حسم تنقل جانبي من مسارات المكدس الحالية (من الجذر إلى القمة):
+ *
+ *  - الجذر (anchor) هو لوحة التحكم إن وُجدت، وإلا أول مدخل في
+ *    المكدس (مستخدم بلا صلاحية لوحة يبدأ من أول قسم مسموح) — فلا
+ *    `popUpTo` لوجهة غائبة ولا رجوع لشاشة محجوبة.
+ *  - وجهة موجودة في المكدس يُرجع إليها بـ`popBackStack` فتزول
+ *    الشاشات الفرعية فوقها (إعدادات←موظفون ثم «الإعدادات» تهبط
+ *    الإعدادات نفسها) دون نسخة ثانية.
+ *  - لا `saveState`/`restoreState`: حفظ المكدس المزال كان يعيد
+ *    إحياء الشاشة الفرعية فوق قسمها عند اختيار القسم لاحقاً
+ *    (إعدادات←موظفون←لوحة←إعدادات تهبط الموظفين لا الإعدادات).
+ */
+internal fun topLevelNavAction(
+    backStackRoutes: List<String>,
+    targetRoute: String
+): TopLevelNavAction {
+    if (backStackRoutes.lastOrNull() == targetRoute &&
+        backStackRoutes.count { it == targetRoute } == 1
+    ) {
+        return TopLevelNavAction.NoOp
+    }
+    if (targetRoute in backStackRoutes && backStackRoutes.lastOrNull() != targetRoute) {
+        return TopLevelNavAction.PopTo(targetRoute)
+    }
+    val anchor = when {
+        Screen.Dashboard.route in backStackRoutes -> Screen.Dashboard.route
+        else -> backStackRoutes.firstOrNull()
+    }
+    // نسختان من الجذر نفسه في مكدس مستعاد قديم: popUpTo الجذر لا
+    // يزيل النسخة العليا، فالمسح الكامل وحده يعيد نسخة وحيدة.
+    if (targetRoute == anchor && backStackRoutes.count { it == targetRoute } > 1) {
+        return TopLevelNavAction.Navigate(targetRoute, null, clearStack = true)
+    }
+    return TopLevelNavAction.Navigate(targetRoute, anchor)
+}
+
+/**
+ * تنقل من بطاقة/مركز (لوحة، إعدادات): وجهة جانبية عليا تمر بمنطق
+ * الأقسام فلا تتكدس فوق مركزها ولا تعود إليه بالرجوع، وشاشة
+ * فرعية تُدفع عادياً فيرجع منها لمركزها.
+ */
+private fun NavHostController.navigateFromHub(route: String) {
+    if (SidebarDestinations.any { it.route == route }) {
+        navigateTopLevel(route)
+    } else {
+        navigate(route)
+    }
+}
+
+/** تنفيذ [topLevelNavAction] على المتحكم — كل مداخل الأقسام العليا تمر هنا. */
+internal fun NavHostController.navigateTopLevel(route: String) {
+    val routes = currentBackStack.value.mapNotNull { it.destination.route }
+    when (val action = topLevelNavAction(routes, route)) {
+        TopLevelNavAction.NoOp -> Unit
+        is TopLevelNavAction.PopTo -> popBackStack(action.route, false)
+        is TopLevelNavAction.Navigate -> navigate(action.route) {
+            if (action.clearStack) {
+                popUpTo(0) { inclusive = true }
+            } else {
+                action.popUpToAnchor?.let { anchor -> popUpTo(anchor) }
+            }
+            launchSingleTop = true
+        }
+    }
+}
+
 /**
  * Registers a top-level destination wrapped in [AdminScaffold] so it gets
  * the side navigation (permanent on wide screens, drawer on phones).
@@ -84,13 +169,7 @@ private fun NavGraphBuilder.adminScreen(
         AdminScaffold(
             currentRoute = entry.destination.route,
             currentUser = authState.currentUser,
-            onRouteSelected = { target ->
-                navController.navigate(target) {
-                    popUpTo(Screen.Dashboard.route) { saveState = true }
-                    launchSingleTop = true
-                    restoreState = true
-                }
-            },
+            onRouteSelected = { target -> navController.navigateTopLevel(target) },
             onLogout = {
                 authViewModel.logout()
                 navController.navigate(Screen.Login.route) {
@@ -128,13 +207,14 @@ private fun routeAllowed(
 }
 
 /**
- * رجوع من شاشة محجوبة: خطوة للخلف إن وُجدت، وإلا أول وجهة جانبية
- * مسموحة للمستخدم (بداية التطبيق قد تكون لوحة محجوبة عنه)، وإلا الدخول.
+ * رجوع من شاشة محجوبة/جذرية: خطوة للخلف إن وُجدت، وإلا أول وجهة
+ * جانبية مسموحة غير الحالية جذراً جديداً، وإلا البقاء (لا دورة
+ * دخول تلقائي ولا إعادة فتح الشاشة نفسها — [deniedBackTarget]).
  */
 private fun deniedBack(navController: NavHostController, user: AuthUser?) {
     if (navController.popBackStack()) return
-    val target = visibleSidebarDestinations(user).firstOrNull()?.route
-        ?: Screen.Login.route
+    val target = deniedBackTarget(user, navController.currentDestination?.route)
+        ?: return
     navController.navigate(target) {
         popUpTo(0) { inclusive = true }
         launchSingleTop = true
@@ -224,8 +304,13 @@ fun MarinaNavGraph(
             LoginScreen(
                 viewModel = authViewModel,
                 onLoginSuccess = {
-                    navController.navigate(Screen.Dashboard.route) {
+                    // أول قسم مسموح جذراً (اللوحة لمن يملكها) فلا
+                    // يرجع مستخدم بلا صلاحية لوحة إليها محجوبة.
+                    navController.navigate(
+                        initialRouteFor(authViewModel.authState.value.currentUser)
+                    ) {
                         popUpTo(Screen.Login.route) { inclusive = true }
+                        launchSingleTop = true
                     }
                 }
             )
@@ -233,7 +318,7 @@ fun MarinaNavGraph(
 
         adminScreen(navController, authViewModel, Screen.Dashboard.route, module = "dashboard") {
             DashboardScreen(
-                onNavigate = { route -> navController.navigate(route) }
+                onNavigate = { route -> navController.navigateFromHub(route) }
             )
         }
 
@@ -261,13 +346,7 @@ fun MarinaNavGraph(
                 onEditBooking = { bookingId ->
                     navController.navigate(Screen.BookingEdit.createRoute(bookingId))
                 },
-                onOpenPayments = {
-                    navController.navigate(Screen.Payments.route) {
-                        popUpTo(Screen.Dashboard.route) { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                }
+                onOpenPayments = { navController.navigateTopLevel(Screen.Payments.route) }
             )
         }
 
@@ -319,7 +398,9 @@ fun MarinaNavGraph(
                     val bookingId = entry.arguments?.getLong(Screen.BookingPayment.ARG_BOOKING_ID) ?: 0L
                     navController.navigate(Screen.PaymentHistory.createRoute(bookingId))
                 },
-                onOpenDebts = { navController.navigate(Screen.Debts.route) },
+                // قسم عليا لا يُكدَّس فوق شاشة دفع فرعية: الرجوع
+                // من الديون للوحة لا لحلقة دفع↔ديون.
+                onOpenDebts = { navController.navigateTopLevel(Screen.Debts.route) },
                 isAdmin = authState.currentUser?.isAdmin ?: false,
                 canVoidPayments = authState.currentUser?.canVoidPayments ?: false,
                 canDiscountPayments = authState.currentUser?.canDiscountPayments ?: false,
@@ -365,7 +446,7 @@ fun MarinaNavGraph(
         // المدخل مخفي في الجانبية لغيرهم، وبوابة المسار في adminScreen.
         adminScreen(navController, authViewModel, Screen.Settings.route, module = "settings") {
             SettingsScreen(
-                onNavigate = { route -> navController.navigate(route) }
+                onNavigate = { route -> navController.navigateFromHub(route) }
             )
         }
 
@@ -373,13 +454,13 @@ fun MarinaNavGraph(
         // (بطاقة الحالي + «هذه الصفحة مخصصة للمسؤول فقط» لغير المدير).
         adminScreen(navController, authViewModel, Screen.SettingsUsers.route, adminOnly = true,
             deniedMessage = "المستخدمون والصلاحيات للمدير فقط") {
-            SettingsUsersScreen(onBack = { navController.popBackStack() })
+            SettingsUsersScreen(onBack = { deniedBack(navController, authState.currentUser) })
         }
 
         adminScreen(navController, authViewModel, Screen.Maintenance.route, adminOnly = true,
             deniedMessage = "قسم الصيانة متاح لمدير النظام فقط") {
             MaintenanceScreen(
-                onBack = { navController.popBackStack() },
+                onBack = { deniedBack(navController, authState.currentUser) },
                 onOpenSyncHealth = { navController.navigate(Screen.SyncHealth.route) },
                 onOpenDiagnostics = { navController.navigate(Screen.SyncDiagnostics.route) },
                 onOpenConflicts = { navController.navigate(Screen.ConflictResolution.route) },
@@ -396,7 +477,7 @@ fun MarinaNavGraph(
         }
 
         adminScreen(navController, authViewModel, Screen.GlobalSearch.route) {
-            GlobalSearchScreen(onBack = { navController.popBackStack() })
+            GlobalSearchScreen(onBack = { deniedBack(navController, authState.currentUser) })
         }
 
         adminScreen(navController, authViewModel, Screen.Finance.route, module = "finance") {
@@ -431,7 +512,7 @@ fun MarinaNavGraph(
         }
 
         adminScreen(navController, authViewModel, Screen.Blacklist.route, module = "settings") {
-            BlacklistScreen(onBack = { navController.popBackStack() })
+            BlacklistScreen()
         }
 
         composable(

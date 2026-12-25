@@ -59,7 +59,10 @@ export interface Env {
 // guarantee (auto-sync + delta cursor still converge all devices).
 // ✅ (2026-09-17) Targets the dedicated hibernation hub — sessions survive
 // deploys, so a push right after `wrangler deploy` still reaches devices.
-function realtimeBroadcaster(env: Env): (msg: RealtimeMessage) => Promise<void> {
+function realtimeBroadcaster(
+  env: Env,
+  requestId?: string
+): (msg: RealtimeMessage) => Promise<void> {
   return async (msg: RealtimeMessage) => {
     try {
       const hubId = env.REALTIME_HUB.idFromName('global');
@@ -72,7 +75,16 @@ function realtimeBroadcaster(env: Env): (msg: RealtimeMessage) => Promise<void> 
         })
       );
     } catch (err) {
-      console.error('[REALTIME] Broadcast failed (non-fatal):', err);
+      // ✅ (2026-12-26) حدث منظم بحقل event كي يُعدّ ويُنبَّه عليه في
+      // Workers Logs — كان نصاً حراً لا يُبحث عنه بدقة. السلوك نفسه:
+      // فشل البث غير قاتل والمزامنة الدلتا تُكمل التقارب.
+      console.error(
+        JSON.stringify({
+          event: 'realtime_broadcast_failed',
+          request_id: requestId ?? null,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
     }
   };
 }
@@ -83,7 +95,8 @@ async function checkRateLimit(
   db: Database,
   clientId: string,
   window: number,
-  maxRequests: number
+  maxRequests: number,
+  requestId?: string
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number }> {
   const now = Date.now();
   const windowStart = Math.floor(now / (window * 1000)) * (window * 1000);
@@ -113,8 +126,18 @@ async function checkRateLimit(
 
     return { allowed, remaining, resetAt };
   } catch (err) {
-    // If D1 fails, allow the request (fail-open for availability)
-    console.warn('Rate limit D1 error (allowing request):', err);
+    // If D1 fails, allow the request (fail-open for availability).
+    // ✅ (2026-12-26) حدث منظم: الـfail-open يعني أن حماية المعدل
+    // (ومنها دلو login ضد brute-force) متوقفة مؤقتاً — يجب أن يكون
+    // قابلاً للعدّ والتنبيه في Workers Logs لا نصاً حراً يضيع.
+    // السلوك نفسه تماماً: السماح حفاظاً على التوفر.
+    console.warn(
+      JSON.stringify({
+        event: 'rate_limit_fail_open',
+        request_id: requestId ?? null,
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
     return { allowed: true, remaining: maxRequests, resetAt: now + window * 1000 };
   }
 }
@@ -178,6 +201,9 @@ function corsHeaders(origin: string): Headers {
     'Authorization, Content-Type, X-Device-Id'
   );
   headers.set('Access-Control-Max-Age', '86400');
+  // ✅ (2026-12-26) عميل متصفح لا يقرأ X-Request-Id من الرد بلا كشف
+  // صريح — بدونه يضيع معرّف الارتباط عند أول بلاغ من واجهة ويب.
+  headers.set('Access-Control-Expose-Headers', 'X-Request-Id');
   return headers;
 }
 
@@ -192,13 +218,36 @@ function json(data: unknown, status: number = 200, env?: Env): Response {
   return new Response(JSON.stringify(data), { status, headers });
 }
 
-// ─── Logging ──────────────────────────────────────────────────
+// ─── Logging + request correlation ────────────────────────────
 
-function logRequest(method: string, path: string, status: number, durationMs: number, clientId: string): void {
+// ✅ (2026-12-26) معرّف ارتباط لكل طلب (Production Readiness:
+// observability): سطر السجل والرد والأحداث المنظمة تحمل الرقم
+// نفسه، فيستطيع المشغّل تتبّع طلب واحد من بلاغ جهاز إلى سطره في
+// Workers Logs. المصدر الأول cf-ray الذي تضعه Cloudflare على الحافة
+// (يربط سجل الـWorker بسجل الحافة)؛ لا يُقبل إلا بصيغة آمنة ضيقة
+// حتى لا يتحول إلى حقن سجلات، وغيابه/فساده → UUID جديد. لا يُقبل
+// معرّف من العميل نفسه — انتحاله يكسر قيمة التتبع.
+const REQUEST_ID_SAFE = /^[A-Za-z0-9-]{8,64}$/;
+
+function resolveRequestId(request: Request): string {
+  const ray = request.headers.get('cf-ray');
+  if (ray && REQUEST_ID_SAFE.test(ray)) return ray;
+  return crypto.randomUUID();
+}
+
+function logRequest(
+  method: string,
+  path: string,
+  status: number,
+  durationMs: number,
+  clientId: string,
+  requestId?: string
+): void {
   const timestamp = new Date().toISOString();
   console.log(
     JSON.stringify({
       timestamp,
+      request_id: requestId ?? null,
       method,
       path,
       status,
@@ -206,6 +255,29 @@ function logRequest(method: string, path: string, status: number, durationMs: nu
       client_id: clientId,
     })
   );
+}
+
+// ✅ (2026-12-26) ترويسات أمان/تخزين موحدة على كل رد (Production
+// Readiness: security): ردود هذا الـWorker كلها JSON حساسة (توكنات
+// دخول، بيانات مزامنة ومالية، توكنات FCM) ولم يكن يحمل no-store
+// إلا /api/telegram-config — وسيط أو متصفح قد يخزّن البقية.
+// no-store لا يُفرض فوق قيمة قائمة (احترام أي معالج يضبطها بنفسه)،
+// وnosniff يمنع تخمين نوع المحتوى. إضافي بحت: العملاء يتجاهلون
+// الترويسات الزائدة، ولا يمسّ جسم الرد ولا عقد المزامنة.
+// رد ترقية WebSocket (101) لا يُعاد بناؤه — ترويساته نهائية من الـDO.
+function decorateResponse(response: Response, requestId: string): Response {
+  if (response.status === 101) return response;
+  const headers = new Headers(response.headers);
+  headers.set('X-Request-Id', requestId);
+  headers.set('X-Content-Type-Options', 'nosniff');
+  if (!headers.has('Cache-Control')) {
+    headers.set('Cache-Control', 'no-store');
+  }
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
 }
 
 // ─── Health: فحص D1 خفيف مخزّن ────────────────────────────────
@@ -272,7 +344,7 @@ async function checkD1Health(env: Env): Promise<{ ok: boolean; latencyMs: number
 
 // ─── Main Worker ──────────────────────────────────────────────
 
-async function handleRequest(request: Request, env: Env): Promise<Response> {
+async function handleRequest(request: Request, env: Env, requestId: string): Promise<Response> {
   const startTime = Date.now();
   // ✅ P2: مصدر CORS واحد — دوال sync كانت ترسل '*' دائماً بينما بقية
   // الردود تستخدم env.CORS_ORIGIN. القيمة ثابتة لكل deployment فلا تعارض
@@ -351,9 +423,9 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
     const effectiveMax = isYemen
       ? rateLimitMax * RATE_LIMIT_YEMEN_MULTIPLIER
       : rateLimitMax;
-    const rateResult = await checkRateLimit(rateDb, clientIp, rateLimitWindow, effectiveMax);
+    const rateResult = await checkRateLimit(rateDb, clientIp, rateLimitWindow, effectiveMax, requestId);
     if (!rateResult.allowed) {
-      logRequest(method, path, 429, Date.now() - startTime, clientIp);
+      logRequest(method, path, 429, Date.now() - startTime, clientIp, requestId);
       // ✅ Add Retry-After header (seconds) for proper HTTP 429 semantics.
       // Client should respect this header and not retry before it elapses.
       const retryAfterSec = Math.ceil((rateResult.resetAt - Date.now()) / 1000);
@@ -379,10 +451,11 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         new Database(env.DB),
         `login:${clientIp}`,
         rateLimitWindow,
-        LOGIN_RATE_LIMIT_MAX
+        LOGIN_RATE_LIMIT_MAX,
+        requestId
       );
       if (!loginLimit.allowed) {
-        logRequest(method, path, 429, Date.now() - startTime, clientIp);
+        logRequest(method, path, 429, Date.now() - startTime, clientIp, requestId);
         const retryAfterSec = Math.ceil((loginLimit.resetAt - Date.now()) / 1000);
         const headers = new Headers({ 'Content-Type': 'application/json' });
         const cors = corsHeaders(env.CORS_ORIGIN);
@@ -408,7 +481,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         headers: response.headers,
       });
       corsHeaders_.forEach((val, key) => newResponse.headers.set(key, val));
-      logRequest(method, path, newResponse.status, Date.now() - startTime, clientIp);
+      logRequest(method, path, newResponse.status, Date.now() - startTime, clientIp, requestId);
       return newResponse;
     }
 
@@ -486,7 +559,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       const authResult = await authMiddleware(request, { JWT_SECRET: env.JWT_SECRET, DB: env.DB });
 
       if (!authResult.authenticated) {
-        logRequest(method, path, 401, Date.now() - startTime, clientIp);
+        logRequest(method, path, 401, Date.now() - startTime, clientIp, requestId);
         return json({ error: authResult.error }, 401, env);
       }
 
@@ -498,7 +571,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // Writes always require a second request with confirm=true.
       if (path === '/api/ai/query' && method === 'POST') {
         const response = await handleAiRequest(request, env, ctx.role);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -522,7 +595,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
               "SELECT name FROM pragma_table_info('expenses') WHERE name = 'expense_kind'"
             )
             .first<{ name: string }>();
-          logRequest(method, path, 200, Date.now() - startTime, clientIp);
+          logRequest(method, path, 200, Date.now() - startTime, clientIp, requestId);
           return json(
             {
               status: 'ok',
@@ -537,7 +610,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           );
         } catch (err) {
           console.error('[HEALTH/D1] Error:', err);
-          logRequest(method, path, 503, Date.now() - startTime, clientIp);
+          logRequest(method, path, 503, Date.now() - startTime, clientIp, requestId);
           return json(
             { status: 'error', d1: 'unreachable' },
             503,
@@ -549,21 +622,21 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // ─── Sync Pull ──────────────────────────────────────
       if (path === '/api/sync/pull' && method === 'GET') {
         const response = await handlePull(request, db, ctx);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
       // ─── Sync Record (settlement fetch by UUID, بند 9) ──
       if (path === '/api/sync/record' && method === 'GET') {
         const response = await handleRecord(request, db, ctx);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
       // ─── Sync Push ──────────────────────────────────────
       if (path === '/api/sync/push' && method === 'POST') {
-        const response = await handlePush(request, db, ctx, realtimeBroadcaster(env));
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        const response = await handlePush(request, db, ctx, realtimeBroadcaster(env, requestId));
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -573,7 +646,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // ~10x faster than /api/sync/push for bulk migration.
       if (path === '/api/sync/migrate' && method === 'POST') {
         const response = await handleMigrate(request, db, ctx);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -585,7 +658,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       const privileged = isPrivilegedRole(ctx.role);
 
       if ((path === '/api/stats' || path === '/api/sync/log' || path === '/api/sync/conflicts') && !privileged) {
-        logRequest(method, path, 403, Date.now() - startTime, clientIp);
+        logRequest(method, path, 403, Date.now() - startTime, clientIp, requestId);
         return json({ error: 'Manager or admin role required' }, 403, env);
       }
 
@@ -595,15 +668,15 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // متوافقاً لـ admin/manager (انظر handlePull) فلا يتكسر العميل الحالي.
       if (path === '/api/admin/sync/normalize-timestamps' && method === 'POST') {
         if (ctx.role !== 'admin') {
-          logRequest(method, path, 403, Date.now() - startTime, clientIp);
+          logRequest(method, path, 403, Date.now() - startTime, clientIp, requestId);
           return json({ error: 'Admin role required' }, 403, env);
         }
         try {
           const result = await db.normalizeTimestamps(500);
-          logRequest(method, path, 200, Date.now() - startTime, clientIp);
+          logRequest(method, path, 200, Date.now() - startTime, clientIp, requestId);
           return json({ success: true, ...result, server_time: Math.floor(Date.now() / 1000) }, 200, env);
         } catch (err) {
-          logRequest(method, path, 500, Date.now() - startTime, clientIp);
+          logRequest(method, path, 500, Date.now() - startTime, clientIp, requestId);
           console.error('[ADMIN/NORMALIZE] Error:', err);
           return json({ error: 'Normalization failed' }, 500, env);
         }
@@ -615,15 +688,15 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // admin فقط — كل جهاز سيعيد سحباً كاملاً (كلفة شبكية حقيقية).
       if (path === '/api/admin/sync/rotate-epoch' && method === 'POST') {
         if (ctx.role !== 'admin') {
-          logRequest(method, path, 403, Date.now() - startTime, clientIp);
+          logRequest(method, path, 403, Date.now() - startTime, clientIp, requestId);
           return json({ error: 'Admin role required' }, 403, env);
         }
         try {
           const epoch = await db.rotateSyncEpoch();
-          logRequest(method, path, 200, Date.now() - startTime, clientIp);
+          logRequest(method, path, 200, Date.now() - startTime, clientIp, requestId);
           return json({ success: true, epoch }, 200, env);
         } catch (err) {
-          logRequest(method, path, 500, Date.now() - startTime, clientIp);
+          logRequest(method, path, 500, Date.now() - startTime, clientIp, requestId);
           console.error('[ADMIN/ROTATE-EPOCH] Error:', err);
           return json({ error: 'Epoch rotation failed' }, 500, env);
         }
@@ -633,7 +706,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // ✅ (2026-12-19) أداة آمنة: بلا confirm=true لا كتابة إطلاقاً.
       if (path === '/api/admin/bookings/recompute-paid-cache' && method === 'POST') {
         if (ctx.role !== 'admin') {
-          logRequest(method, path, 403, Date.now() - startTime, clientIp);
+          logRequest(method, path, 403, Date.now() - startTime, clientIp, requestId);
           return json({ error: 'Admin role required' }, 403, env);
         }
         try {
@@ -645,10 +718,10 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
             apply: body.confirm === true,
             limit: body.limit,
           });
-          logRequest(method, path, 200, Date.now() - startTime, clientIp);
+          logRequest(method, path, 200, Date.now() - startTime, clientIp, requestId);
           return json({ success: true, ...result }, 200, env);
         } catch (err) {
-          logRequest(method, path, 500, Date.now() - startTime, clientIp);
+          logRequest(method, path, 500, Date.now() - startTime, clientIp, requestId);
           console.error('[ADMIN/RECOMPUTE-PAID-CACHE] Error:', err);
           return json({ error: 'Recompute failed' }, 500, env);
         }
@@ -657,7 +730,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // ─── Sync Log ───────────────────────────────────────
       if (path === '/api/sync/log' && method === 'GET') {
         const response = await handleSyncLog(request, db, ctx);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -679,7 +752,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
             const r = countResults[i] as { results?: Array<{ c: number }> } | undefined;
             tableCounts[t] = r?.results?.[0]?.c ?? 0;
           });
-          logRequest(method, path, 200, Date.now() - startTime, clientIp);
+          logRequest(method, path, 200, Date.now() - startTime, clientIp, requestId);
           return json({
             tables: tableCounts,
             rate_limit_entries: tableCounts['rate_limits'] ?? 0,
@@ -687,7 +760,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
             uptime_hint: 'Workers are stateless — no uptime tracking',
           }, 200, env);
         } catch (err) {
-          logRequest(method, path, 500, Date.now() - startTime, clientIp);
+          logRequest(method, path, 500, Date.now() - startTime, clientIp, requestId);
           console.error('[STATS] Error:', err);
           return json({ error: 'Stats failed' }, 500, env);
         }
@@ -696,7 +769,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // ─── Sync Conflicts ─────────────────────────────────
       if (path === '/api/sync/conflicts' && method === 'GET') {
         const response = await handleConflicts(request, db, ctx);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -710,27 +783,27 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           // (local_uuid) and the device row — a missing value would fail
           // deep in D1 with NOT NULL violation (raw 500); reject clearly.
           if (!body.deviceId || typeof body.deviceId !== 'string' || body.deviceId.trim().length === 0) {
-            logRequest(method, path, 400, Date.now() - startTime, clientIp);
+            logRequest(method, path, 400, Date.now() - startTime, clientIp, requestId);
             return json({ error: 'deviceId is required' }, 400, env);
           }
           // ✅ (2026-12-19) أجهزة اختبار/CI لا تُسجَّل إنتاجياً، وأي
           // مصادَق لا يكتب تسجيل جهاز غيره: مدير/مشرف (خدمة الأجهزة)
           // أو صاحب الجهاز نفسه (device_id في التوكن يطابق الطلب).
           if (isTestDeviceIdentity(body.deviceId, body.deviceName, body.platform)) {
-            logRequest(method, path, 403, Date.now() - startTime, clientIp);
+            logRequest(method, path, 403, Date.now() - startTime, clientIp, requestId);
             return json({ error: 'Test/emulator devices cannot register' }, 403, env);
           }
           if (!canUsePrivilegedEndpoint(ctx.role) && ctx.deviceId !== body.deviceId) {
-            logRequest(method, path, 403, Date.now() - startTime, clientIp);
+            logRequest(method, path, 403, Date.now() - startTime, clientIp, requestId);
             return json({ error: 'Manager or admin role required to register another device' }, 403, env);
           }
           // localUuid anchors the sync identity — REST registration and
           // outbox pushes (devices is a synced entity) converge on one row.
           await db.registerDevice(body.deviceId, body.fcmToken || null, body.deviceName, body.platform, body.localUuid);
-          logRequest(method, path, 200, Date.now() - startTime, clientIp);
+          logRequest(method, path, 200, Date.now() - startTime, clientIp, requestId);
           return json({ registered: true, deviceId: body.deviceId }, 200, env);
         } catch (err) {
-          logRequest(method, path, 500, Date.now() - startTime, clientIp);
+          logRequest(method, path, 500, Date.now() - startTime, clientIp, requestId);
           console.error('[DEVICES/REGISTER] Error:', err);
           return json({ error: 'Device registration failed' }, 500, env);
         }
@@ -741,17 +814,17 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // تعمل بحساب المزامنة المدير) — موظف لا يحصد توكنات الأجهزة.
       if (path === '/api/devices/tokens' && method === 'GET') {
         if (!canUsePrivilegedEndpoint(ctx.role)) {
-          logRequest(method, path, 403, Date.now() - startTime, clientIp);
+          logRequest(method, path, 403, Date.now() - startTime, clientIp, requestId);
           return json({ error: 'Manager or admin role required' }, 403, env);
         }
         try {
           const tokens = await db.getDeviceTokens(url.searchParams.get('exclude') || undefined);
-          logRequest(method, path, 200, Date.now() - startTime, clientIp);
+          logRequest(method, path, 200, Date.now() - startTime, clientIp, requestId);
           return json({ tokens, count: tokens.length }, 200, env);
         } catch (err) {
           // ✅ Was previously unguarded — a missing devices table surfaced as
           // an opaque Cloudflare 500 without CORS headers.
-          logRequest(method, path, 500, Date.now() - startTime, clientIp);
+          logRequest(method, path, 500, Date.now() - startTime, clientIp, requestId);
           console.error('[DEVICES/TOKENS] Error:', err);
           return json({ error: 'Device token fetch failed' }, 500, env);
         }
@@ -766,7 +839,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // logRequest يسجّل الطريقة/المسار/الحالة فقط، بلا جسم.
       if (path === '/api/telegram-config') {
         const response = await handleTelegramConfigRequest(request, env, ctx);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -776,7 +849,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
       // (بوابة الدور داخل handleFinanceRequest نفسه).
       if (path.startsWith('/api/finance/')) {
         const response = await handleFinanceRequest(request, db.raw, ctx, url, env);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -789,7 +862,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           path === '/api/sync/locks' || path === '/api/realtime/status') &&
         !canUsePrivilegedEndpoint(ctx.role)
       ) {
-        logRequest(method, path, 403, Date.now() - startTime, clientIp);
+        logRequest(method, path, 403, Date.now() - startTime, clientIp, requestId);
         return json({ error: 'Manager or admin role required' }, 403, env);
       }
       if (path === '/api/sync/lock' && method === 'POST') {
@@ -797,7 +870,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         const stub = env.SYNC_LOCK.get(lockId);
         const doRequest = new Request('https://do.internal/lock', { method: 'POST', headers: request.headers, body: await request.text() });
         const response = await stub.fetch(doRequest);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -807,7 +880,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         const stub = env.SYNC_LOCK.get(lockId);
         const doRequest = new Request('https://do.internal/unlock', { method: 'POST', headers: request.headers, body: await request.text() });
         const response = await stub.fetch(doRequest);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -817,7 +890,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         const stub = env.SYNC_LOCK.get(lockId);
         const doRequest = new Request('https://do.internal/status', { method: 'GET', headers: request.headers });
         const response = await stub.fetch(doRequest);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -830,7 +903,7 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         const response = await stub.fetch(
           new Request('https://do.internal/status', { method: 'GET', headers: request.headers })
         );
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
@@ -844,17 +917,17 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
         const hubId = env.REALTIME_HUB.idFromName('global');
         const stub = env.REALTIME_HUB.get(hubId);
         const response = await stub.fetch(request);
-        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp, requestId);
         return response;
       }
 
       // ─── 404 ─────────────────────────────────────────────
-      logRequest(method, path, 404, Date.now() - startTime, clientIp);
+      logRequest(method, path, 404, Date.now() - startTime, clientIp, requestId);
       return json({ error: 'Not found', path }, 404, env);
     }
 
     // ─── 404 for non-API routes ───────────────────────────────
-    logRequest(method, path, 404, Date.now() - startTime, clientIp);
+    logRequest(method, path, 404, Date.now() - startTime, clientIp, requestId);
     return json({ error: 'Not found', path }, 404, env);
 }
 
@@ -863,14 +936,18 @@ export default {
     // ✅ Top-level safety net: any unhandled exception used to escape the
     // worker and surface as a plaintext Cloudflare 500 WITHOUT CORS headers,
     // which the Flutter client cannot parse. Return structured JSON instead.
+    const requestId = resolveRequestId(request);
     try {
-      return await handleRequest(request, env);
+      return decorateResponse(await handleRequest(request, env, requestId), requestId);
     } catch (err) {
       // ✅ (2026-12-25) منظم بحقل event كي يُعدّ ويُنبَّه عليه في
       // Workers Logs بدل نص حر لا يُبحث عنه بدقة.
+      // ✅ (2026-12-26) + request_id/method لربطه بسطر الطلب وردّه.
       console.error(
         JSON.stringify({
           event: 'unhandled_error',
+          request_id: requestId,
+          method: request.method,
           path: new URL(request.url).pathname,
           error: err instanceof Error ? err.message : String(err),
         })
@@ -878,9 +955,12 @@ export default {
       const headers = new Headers({ 'Content-Type': 'application/json' });
       const cors = corsHeaders(env.CORS_ORIGIN);
       cors.forEach((val, key) => headers.set(key, val));
-      return new Response(
-        JSON.stringify({ error: 'Internal server error' }),
-        { status: 500, headers }
+      return decorateResponse(
+        new Response(JSON.stringify({ error: 'Internal server error' }), {
+          status: 500,
+          headers,
+        }),
+        requestId
       );
     }
   },

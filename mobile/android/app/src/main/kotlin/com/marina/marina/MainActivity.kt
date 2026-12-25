@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.rememberNavController
+import com.marina.marina.components.initialRouteFor
 import com.marina.marina.data.telegram.TelegramConfigFetchOutcome
 import com.marina.marina.data.telegram.TelegramConfigSyncCoordinator
 import com.marina.marina.data.telegram.TelegramSettingsStore
@@ -168,8 +169,11 @@ class MainActivity : ComponentActivity() {
                             MarinaNavGraph(
                                 navController = navController,
                                 authViewModel = authViewModel,
+                                // جلسة مستعادة: أول قسم مسموح
+                                // جذراً (اللوحة لمن يملكها) لا لوحة
+                                // محجوبة يعود إليها الرجوع.
                                 startDestination = if (authState.isAuthenticated) {
-                                    Screen.Dashboard.route
+                                    initialRouteFor(authState.currentUser)
                                 } else {
                                     Screen.Login.route
                                 }

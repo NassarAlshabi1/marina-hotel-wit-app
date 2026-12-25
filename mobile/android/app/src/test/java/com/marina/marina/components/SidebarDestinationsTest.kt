@@ -1,6 +1,7 @@
 package com.marina.marina.components
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import com.marina.marina.domain.model.AuthUser
@@ -118,5 +119,77 @@ class SidebarDestinationsTest {
         val admin = AuthUser(username = "a", userType = "admin")
         assertTrue(Screen.Employees.route !in routesFor(admin))
         assertTrue(Screen.Employees.route !in routesFor(null))
+    }
+
+    @Test
+    fun `initial route is dashboard only for those who may open it`() {
+        val admin = AuthUser(username = "a", userType = "admin")
+        assertEquals(Screen.Dashboard.route, initialRouteFor(admin))
+        val withDashboard = AuthUser(
+            username = "d", userType = "employee",
+            permissions = listOf("dashboard.view", "rooms.view")
+        )
+        assertEquals(Screen.Dashboard.route, initialRouteFor(withDashboard))
+        // بلا صلاحية لوحة: أول قسم مسموح جذراً، لا لوحة محجوبة.
+        val roomsOnly = AuthUser(
+            username = "e", userType = "employee",
+            permissions = listOf("payments.view", "rooms.view")
+        )
+        assertEquals(Screen.Rooms.route, initialRouteFor(roomsOnly))
+        // بلا أي قسم/جلسة: اللوحة المحجوبة (فيها تسجيل الخروج).
+        val none = AuthUser(username = "n", userType = "employee")
+        assertEquals(Screen.Dashboard.route, initialRouteFor(none))
+        assertEquals(Screen.Dashboard.route, initialRouteFor(null))
+    }
+
+    @Test
+    fun `denied back never targets the current screen or login`() {
+        val settingsOnly = AuthUser(
+            username = "s", userType = "employee",
+            permissions = listOf("settings.view")
+        )
+        // أول مرئي هو القائمة السوداء؛ من عليها ينتقل لغيرها.
+        assertEquals(
+            Screen.AIChat.route,
+            deniedBackTarget(settingsOnly, Screen.Blacklist.route)
+        )
+        assertEquals(
+            Screen.Blacklist.route,
+            deniedBackTarget(settingsOnly, Screen.Dashboard.route)
+        )
+        // قسم وحيد مسموح وهو الحالي: لا وجهة (بقاء، لا حلقة).
+        val roomsOnly = AuthUser(
+            username = "e", userType = "employee",
+            permissions = listOf("rooms.view")
+        )
+        assertNull(deniedBackTarget(roomsOnly, Screen.Rooms.route))
+        assertNull(deniedBackTarget(null, Screen.Dashboard.route))
+    }
+
+    @Test
+    fun `sub-screens highlight their sidebar parent`() {
+        listOf(
+            Screen.Employees, Screen.Guests,
+            Screen.SettingsUsers, Screen.Maintenance
+        ).forEach { screen ->
+            assertEquals(
+                screen.route,
+                Screen.Settings.route,
+                sidebarHighlightRoute(screen.route)
+            )
+        }
+        assertEquals(
+            Screen.Reports.route,
+            sidebarHighlightRoute(Screen.GlobalSearch.route)
+        )
+        // الوجهات الجانبية تبرز ذاتها، والفرعية بلا هيكل لا تبرز شيئاً.
+        SidebarDestinations.forEach { destination ->
+            assertEquals(destination.route, sidebarHighlightRoute(destination.route))
+        }
+        assertEquals(
+            Screen.BookingPayment.route,
+            sidebarHighlightRoute(Screen.BookingPayment.route)
+        )
+        assertNull(sidebarHighlightRoute(null))
     }
 }

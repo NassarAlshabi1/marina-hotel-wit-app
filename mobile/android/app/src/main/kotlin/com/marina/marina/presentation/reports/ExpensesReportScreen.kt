@@ -29,6 +29,7 @@ import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
 
@@ -74,20 +75,10 @@ fun ExpensesReportScreen(
                 item {
                     // بحث فوري فوق فلاتر النطاق/النوع — المجاميع والتصدير
                     // يتبعان النتائج المعروضة نفسها.
-                    OutlinedTextField(
+                    MarinaSearchTextField(
                         value = state.searchQuery,
                         onValueChange = viewModel::setSearchQuery,
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        textStyle = AppTypography.bodyMedium.copy(color = AppColors.TextPrimary),
-                        placeholder = {
-                            Text(
-                                "ابحث بالوصف أو النوع أو الموظف أو المبلغ...",
-                                style = AppTypography.bodyMedium,
-                                color = AppColors.TextSecondary
-                            )
-                        },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
+                        placeholder = "ابحث بالوصف أو النوع أو الموظف أو المبلغ..."
                     )
                 }
                 item {

@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.CheckCircle
@@ -44,13 +43,13 @@ import com.marina.marina.domain.util.BlacklistPrivacy
 
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.presentation.common.CollectUiEvents
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BlacklistScreen(
-    viewModel: BlacklistViewModel = hiltViewModel(),
-    onBack: () -> Unit = {}
+    viewModel: BlacklistViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
@@ -72,11 +71,11 @@ fun BlacklistScreen(
         topBar = {
             MarinaTopAppBar(
                 title = { Text("القائمة السوداء") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "رجوع")
-                    }
-                }
+                // وجهة جانبية عليا كسائر الأقسام: زر القائمة يفتح
+                // الدرج على الهاتف (كان سهم رجوع وحده فلا مدخل
+                // للقائمة إلا إيماءة الحافة)، والعودة للوحة بزر
+                // النظام/إيماءته أو باختيارها من القائمة.
+                navigationIcon = { SidebarMenuButton() }
             )
         },
         snackbarHost = { MarinaSnackbarHost(snackbar) },

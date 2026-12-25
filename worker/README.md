@@ -25,7 +25,7 @@ worker/
   schema.sql               ← مخطط D1 الأساسي
   migrations/              ← 0002…0020 (آخرها 0020 إعداد Telegram المشفَّر)
   relay/                   ← جسر pages.dev (هوية العميل الحقيقية، RELAY_SECRET)
-  test/                    ← vitest + @cloudflare/vitest-pool-workers (36 ملفاً)
+  test/                    ← vitest + @cloudflare/vitest-pool-workers (37 ملفاً)
   wrangler.toml            ← إعدادات النشر (D1 + DO×2 + AI + cron، بلا KV)
   vitest.config.ts
   tsconfig.json / tsconfig.test.json
@@ -128,13 +128,25 @@ curl https://<worker>.workers.dev/health       # الاحتياطي — نفس �
   503 ليست من حالات تدوير النطاق في العميل فلا churn عند عطل مشترك.
 - **`/api/health/d1`** (بمصادقة): نفس الفحص + `latency_ms` وقدرة
   `expense_kind` — يستدعيه التطبيق عند الفتح.
-- **السجلات**: طلبات JSON منظمة (`method/path/status/duration_ms`)،
+- **السجلات**: طلبات JSON منظمة
+  (`request_id/method/path/status/duration_ms`)،
   وأحداث منظمة بحقل `event` قابلة للعدّ والبحث في Workers Logs:
   `maintenance_cleanup_ok`/`maintenance_cleanup_failed` (cron)،
   `health_d1_unreachable` (تدهور D1، مسقوف بمرة/10 ثوانٍ/عزل)،
   `migrate_sync_clock_advance_failed` (فشل تقدّم ساعة المزامنة بعد
-  ترحيل خام — الرد 500 صريح)، `unhandled_error`. فشل cron لا يعطل
-  الخدمة؛ التشغيل التالي (24 ساعة) يكمل الحذف.
+  ترحيل خام — الرد 500 صريح)، `unhandled_error`،
+  `rate_limit_fail_open` (تحديد المعدل متوقف لعطل D1 والطلبات تمر —
+  تنبيه فوري: حماية login ضد brute-force متوقفة معه)،
+  `realtime_broadcast_failed` (بث realtime فشل، المزامنة الدلتا
+  تُكمل التقارب — تنبيه عند التكرار لا عند المرة الواحدة).
+  فشل cron لا يعطل الخدمة؛ التشغيل التالي (24 ساعة) يكمل الحذف.
+- **معرّف الارتباط وترويسات الرد** (2026-12-26): كل رد (عدا ترقية
+  WebSocket 101) يحمل `X-Request-Id` — قيمة `cf-ray` الآمنة من
+  الحافة أو UUID مولّد — ونفس القيمة في سطر سجل الطلب وأحداثه
+  المنظمة: بلاغ جهاز برقم الطلب يقود مباشرة إلى سطره في Workers
+  Logs. وكل رد يحمل `Cache-Control: no-store` (إن لم يضبطها
+  المعالج بنفسه) و`X-Content-Type-Options: nosniff` — ردود
+  التوكنات والمزامنة والمالية وتوكنات FCM لا تُخزَّن عند وسيط.
 - **`[observability]` مفعَّل في `wrangler.toml`** (2026-12-25):
   يحفظ سجلات Workers لتبقى الأحداث أعلاه قابلة للبحث بعد انتهاء
   الطلب. إعداد نشر فقط — لا يغيّر bindings/cron/secrets ولا يسري
@@ -154,6 +166,31 @@ curl https://<worker>.workers.dev/health       # الاحتياطي — نفس �
   `health_d1_unreachable` و`unhandled_error`، ثم تراجع عن آخر نشر
   إن تزامن معه (أعلاه).
 
+### جاهزية إنتاجية (PRR) — حالة وشروط متبقية (2026-12-26)
+
+مراجعة بمهارة Production Readiness Reviewer على الـWorker وحده.
+المُنجز في الكود: صحة D1 حقيقية، سجلات منظمة بمعرّف ارتباط،
+أحداث `event` قابلة للتنبيه (أعلاه)، `[observability]`، تحديد
+معدل + دلو login، مهلات وسقوف AI، `no-store`/`nosniff`، تراجع
+موثق، cron تنظيف idempotency. **شروط متبقية لا تُغلق من الكود
+وحده — قرار/تفعيل مالك، ولا تُعدّ منجزة حتى تُفعَّل فعلاً:**
+
+1. **تنبيه خارجي** (الأهم): لا شيء يوقظ أحداً عند 503/فشل cron/
+   `rate_limit_fail_open` — الخيارات في فقرة التنبيهات أعلاه.
+2. **لا staging**: النشر للإنتاج مباشرة؛ بوابة typecheck+اختبارات+
+   dry-run هي الدفاع الوحيد (قائمة النشر أعلاه).
+3. **سعة غير مختبرة بحمل**: لا load test؛ حدود D1/Workers في
+   الخطة الحالية هي السقف الفعلي، وأول ما يختنق غالباً كتابات
+   `rate_limits` لكل طلب. يُراجع عند نمو عدد الأجهزة.
+4. **احتفاظ سجلات التدقيق**: `sync_log`/`sync_conflicts` ينموان
+   بلا TTL (عمداً — سجل مالي/تدقيقي)؛ أي تقليم حذفٌ يحتاج قرار
+   مالك صريحاً بمدة احتفاظ، لا يُفعَّل من الكود تلقائياً.
+5. **on-call شخص واحد** هو المالك؛ لا مناوبة ولا تصعيد — مقبول
+   لحجم فندق واحد، ويُعاد تقييمه إن صار الاعتماد تشغيلياً حرجاً.
+6. حدود معروفة بقرار مالك سابق لا تُفتح هنا: JWT بلا انتهاء
+   تلقائي، `CORS_ORIGIN="*"` (عملاء أصليون + توكن)، وربط `actor`
+   بتوكن جلسة موقّع لكل مستخدم (إغلاقه الكامل قرار مالك).
+
 ### 4. أول مستخدم (bootstrap)
 
 ```bash
@@ -168,7 +205,7 @@ curl -X POST https://<worker>.workers.dev/api/auth/register \
 
 ```bash
 npm install
-npm test          # 473 اختباراً (36 ملفاً) عبر vitest-pool-workers + miniflare D1/DO محلي
+npm test          # 482 اختباراً (37 ملفاً) عبر vitest-pool-workers + miniflare D1/DO محلي
 npm run typecheck # tsc للـ src وللـ tests
 ```
 
