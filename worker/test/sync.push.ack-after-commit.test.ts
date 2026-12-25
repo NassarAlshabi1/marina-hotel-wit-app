@@ -11,6 +11,10 @@
 //      المحاولة بالمفتاح نفسه lost_race لا نجاح لم يحدث.
 //   3) نجاح الطفرة + فشل تثبيت الرد ⇒ فشل صريح أولاً، وإعادة
 //      المحاولة تؤكد النجاح من بصمة الانتقال في الصف الملتزم.
+//   4) الإنشاء والحذف pending كالتحديث، وتعديل لاحق تجاوز طفرة
+//      ملتزمة لا يردّ lost_race كاذباً (دليل sync_log)، وفشل سجل
+//      التعارض مع التثبيت ذري فلا يضيع ولا يتكرر، وغياب
+//      meta.changes فشل صريح لا تأكيد تخميني.
 // ═══════════════════════════════════════════════════════════════
 
 import { env } from 'cloudflare:test';
@@ -72,11 +76,19 @@ function gatedBatchDb(gate: Promise<void>): D1Database {
 
 /**
  * غلاف D1 مركّب: حقن كتابة فائز عند أول batch (اختياري) + إفشال
- * أول UPDATE على idempotency_log (تصحيح/تثبيت المطالبة) مرة واحدة.
+ * أول batch تثبيت/تصحيح مطالبة (UPDATE idempotency_log) مرة، أو
+ * أول batch يحمل سجل تعارض (INSERT INTO sync_conflicts) مرة —
+ * التثبيت والسجل صارا batch واحداً فالحقن على الـbatch نفسه.
  */
-function faultDb(opts: { winner?: () => Promise<void> }): D1Database {
+function faultDb(opts: {
+  winner?: () => Promise<void>;
+  failConflictBatch?: boolean;
+}): D1Database {
   let winnerFired = false;
-  let claimUpdateFailed = false;
+  let claimBatchArmed = false;
+  let claimBatchFailed = false;
+  let conflictBatchArmed = false;
+  let conflictBatchFailed = false;
   const wrapStatement = (
     stmt: D1PreparedStatement,
     sql: string
@@ -92,16 +104,6 @@ function faultDb(opts: { winner?: () => Promise<void> }): D1Database {
               sql
             );
         }
-        if (
-          prop === 'run' &&
-          sql.startsWith('UPDATE idempotency_log') &&
-          !claimUpdateFailed
-        ) {
-          return async () => {
-            claimUpdateFailed = true;
-            throw new Error('injected claim update failure');
-          };
-        }
         const value = Reflect.get(target, prop, target);
         return typeof value === 'function' ? value.bind(target) : value;
       },
@@ -114,11 +116,55 @@ function faultDb(opts: { winner?: () => Promise<void> }): D1Database {
             winnerFired = true;
             await opts.winner();
           }
+          if (
+            opts.failConflictBatch &&
+            conflictBatchArmed &&
+            !conflictBatchFailed
+          ) {
+            conflictBatchFailed = true;
+            throw new Error('injected conflict batch failure');
+          }
+          if (claimBatchArmed && !claimBatchFailed) {
+            claimBatchFailed = true;
+            throw new Error('injected claim finalize failure');
+          }
           return target.batch(statements);
         };
       }
       if (prop === 'prepare') {
-        return (sql: string) => wrapStatement(target.prepare(sql), sql);
+        return (sql: string) => {
+          if (sql.startsWith('UPDATE idempotency_log')) {
+            claimBatchArmed = true;
+          }
+          // سجل التعارض داخل batch الالتزام نفسه (last_write_wins)
+          // لا يُفشَل؛ المستهدف سجل batch التثبيت وحده، ويُحضَّر
+          // بعد UPDATE المطالبة فيه.
+          if (sql.includes('INSERT INTO sync_conflicts') && claimBatchArmed) {
+            conflictBatchArmed = true;
+          }
+          return wrapStatement(target.prepare(sql), sql);
+        };
+      }
+      const value = Reflect.get(target, prop, target);
+      return typeof value === 'function' ? value.bind(target) : value;
+    },
+  }) as D1Database;
+}
+
+/** غلاف يجرّد meta من نتائج أول batch — نتيجة لا يمكن التحقق منها. */
+function metaStrippedDb(): D1Database {
+  let stripped = false;
+  return new Proxy(env.DB, {
+    get(target, prop) {
+      if (prop === 'batch') {
+        return async (statements: D1PreparedStatement[]) => {
+          const results = await target.batch(statements);
+          if (!stripped) {
+            stripped = true;
+            return results.map((r) => ({ ...r, meta: {} }));
+          }
+          return results;
+        };
       }
       const value = Reflect.get(target, prop, target);
       return typeof value === 'function' ? value.bind(target) : value;
@@ -238,5 +284,205 @@ describe('push ack only after D1 commit', () => {
     const claim = await claimResponse(key);
     expect(claim._idem_state).toBeUndefined();
     expect(claim.status).toBeUndefined();
+  });
+
+  it('create is pending too: failed finalize is explicit, retry confirms the committed row', async () => {
+    const payload = roomPayload({ price: 100 });
+    const key = uniqueUuid('idem');
+    const op = {
+      idempotencyKey: key,
+      entity: 'rooms',
+      operation: 'create' as const,
+      data: payload,
+      vectorClock: '{}',
+      updatedAt: 1700000000,
+    };
+    const first = await new Database(faultDb({})).executeOperationAtomically(
+      op,
+      'device-A'
+    );
+    expect(first.kind).toBe('failed');
+    expect(await roomPrice(payload.local_uuid as string)).toBe(100);
+    expect((await claimResponse(key))._idem_state).toBe('pending');
+
+    const retry = await new Database(env.DB).executeOperationAtomically(
+      op,
+      'device-A'
+    );
+    expect(retry.kind).toBe('replayed');
+    expect(
+      (retry as { response: { status?: string } }).response.status
+    ).toBeUndefined();
+    expect((await claimResponse(key))._idem_state).toBeUndefined();
+  });
+
+  it('delete is pending too: failed finalize is explicit, retry confirms the tombstone', async () => {
+    const p = await createRoom();
+    const localUuid = p.local_uuid as string;
+    const key = uniqueUuid('idem');
+    const op = {
+      idempotencyKey: key,
+      entity: 'rooms',
+      operation: 'delete' as const,
+      data: { ...p },
+      vectorClock: '{"device-B":1}',
+      updatedAt: 2000000000,
+    };
+    const first = await new Database(faultDb({})).executeOperationAtomically(
+      op,
+      'device-B'
+    );
+    expect(first.kind).toBe('failed');
+    const row = await env.DB.prepare(
+      'SELECT deleted_at FROM rooms WHERE local_uuid = ?'
+    )
+      .bind(localUuid)
+      .first<{ deleted_at: number | null }>();
+    expect(row!.deleted_at).not.toBeNull();
+    expect((await claimResponse(key))._idem_state).toBe('pending');
+
+    const retry = await new Database(env.DB).executeOperationAtomically(
+      op,
+      'device-B'
+    );
+    expect(retry.kind).toBe('replayed');
+    expect(
+      (retry as { response: { status?: string } }).response.status
+    ).toBe('deleted');
+  });
+
+  it('later edit superseding a committed pending mutation is not a false lost_race', async () => {
+    const p = await createRoom();
+    const localUuid = p.local_uuid as string;
+    const key = uniqueUuid('idem');
+    const first = await new Database(faultDb({})).executeOperationAtomically(
+      updateOp(p, key),
+      'device-B'
+    );
+    expect(first.kind).toBe('failed');
+    expect(await roomPrice(localUuid)).toBe(250);
+
+    // تعديل لاحق مشروع يتجاوز بصمة الانتقال في الصف.
+    await env.DB.prepare(
+      'UPDATE rooms SET price = 300, version = version + 1, updated_at = updated_at + 100 WHERE local_uuid = ?'
+    )
+      .bind(localUuid)
+      .run();
+
+    const retry = await new Database(env.DB).executeOperationAtomically(
+      updateOp(p, key),
+      'device-B'
+    );
+    expect(retry.kind).toBe('replayed');
+    expect(
+      (retry as { response: { status?: string } }).response.status
+    ).toBeUndefined();
+    expect(await roomPrice(localUuid)).toBe(300);
+  });
+
+  it('conflict-log failure is atomic with claim correction: no lost or duplicate record', async () => {
+    const p = await createRoom();
+    const localUuid = p.local_uuid as string;
+    const key = uniqueUuid('idem');
+    const db = new Database(
+      faultDb({
+        failConflictBatch: true,
+        winner: async () => {
+          await env.DB.prepare(
+            'UPDATE rooms SET price = 999, version = 2, updated_at = ? WHERE local_uuid = ?'
+          )
+            .bind(1900000001, localUuid)
+            .run();
+        },
+      })
+    );
+    const first = await db.executeOperationAtomically(updateOp(p, key), 'device-B');
+    expect(first.kind).toBe('failed');
+    // لا رد نهائي بلا سجل: المطالبة ما تزال pending ولا تعارض بعد.
+    expect((await claimResponse(key))._idem_state).toBe('pending');
+    const before = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM sync_conflicts WHERE entity_id = ? AND resolution = 'lost_race_optimistic_guard'"
+    )
+      .bind(localUuid)
+      .first<{ n: number }>();
+    expect(before!.n).toBe(0);
+
+    const retry = await new Database(env.DB).executeOperationAtomically(
+      updateOp(p, key),
+      'device-B'
+    );
+    expect(retry.kind).toBe('replayed');
+    expect(
+      (retry as { response: { status?: string } }).response.status
+    ).toBe('lost_race');
+    const after = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM sync_conflicts WHERE entity_id = ? AND resolution = 'lost_race_optimistic_guard'"
+    )
+      .bind(localUuid)
+      .first<{ n: number }>();
+    expect(after!.n).toBe(1);
+  });
+
+  it('missing meta.changes on a guarded claim is an explicit failure, retry resolves', async () => {
+    const p = await createRoom();
+    const key = uniqueUuid('idem');
+    const first = await new Database(metaStrippedDb()).executeOperationAtomically(
+      updateOp(p, key),
+      'device-B'
+    );
+    expect(first.kind).toBe('failed');
+
+    const retry = await new Database(env.DB).executeOperationAtomically(
+      updateOp(p, key),
+      'device-B'
+    );
+    expect(retry.kind).toBe('replayed');
+    expect(await roomPrice(p.local_uuid as string)).toBe(250);
+  });
+
+  it('createRecord missing meta.changes throws instead of confirming', async () => {
+    const payload = roomPayload({ price: 100 });
+    const stripped = new Proxy(env.DB, {
+      get(target, prop) {
+        if (prop === 'prepare') {
+          return (sql: string) => {
+            const stmt = target.prepare(sql);
+            if (!sql.startsWith('INSERT INTO rooms')) return stmt;
+            return new Proxy(stmt, {
+              get(stmtTarget, stmtProp) {
+                if (stmtProp === 'bind') {
+                  return (...args: unknown[]) => {
+                    const bound = (
+                      stmtTarget.bind as (...a: unknown[]) => D1PreparedStatement
+                    )(...args);
+                    return new Proxy(bound, {
+                      get(boundTarget, boundProp) {
+                        if (boundProp === 'run') {
+                          return async () => {
+                            await boundTarget.run();
+                            return { success: true, meta: {} };
+                          };
+                        }
+                        const value = Reflect.get(boundTarget, boundProp, boundTarget);
+                        return typeof value === 'function'
+                          ? value.bind(boundTarget)
+                          : value;
+                      },
+                    });
+                  };
+                }
+                const value = Reflect.get(stmtTarget, stmtProp, stmtTarget);
+                return typeof value === 'function' ? value.bind(stmtTarget) : value;
+              },
+            });
+          };
+        }
+        const value = Reflect.get(target, prop, target);
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }) as D1Database;
+    await expect(
+      new Database(stripped).createRecord('rooms', payload, 'device-A')
+    ).rejects.toThrow('meta.changes');
   });
 });

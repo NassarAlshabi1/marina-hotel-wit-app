@@ -12,6 +12,7 @@ import { RealtimeHubDO } from './realtime-hub';
 import { handleAiRequest } from './ai';
 import { handleScheduledCleanup } from './maintenance';
 import { handleFinanceRequest } from './finance-routes';
+import { handleTelegramConfigRequest } from './telegram-config';
 
 // ─── Environment bindings ─────────────────────────────────────
 
@@ -43,6 +44,12 @@ export interface Env {
   // Cloudflare لترويسات CF-* في الـsubrequest. اختياري — غيابه يعني
   // تجاهل ترويسات الجسر كلياً (السلوك السابق).
   RELAY_SECRET?: string;
+  // ✅ (2026-12-25) سر تشفير إعداد Telegram المركزي
+  // (wrangler secret put TELEGRAM_CONFIG_ENCRYPTION_SECRET، قيمة
+  // عشوائية ≥ 32 حرفاً): مفتاح AES-GCM مشتق منه HKDF في
+  // telegram-config.ts. اختياري في النوع لأن غيابه حالة تشغيلية
+  // متوقعة قبل الضبط — المعالج يفشل مغلقاً 503 ولا يخزّن شيئاً.
+  TELEGRAM_CONFIG_ENCRYPTION_SECRET?: string;
 }
 
 // ─── Realtime Broadcast Adapter (plan phase 3) ────────────────
@@ -740,6 +747,19 @@ async function handleRequest(request: Request, env: Env): Promise<Response> {
           console.error('[DEVICES/TOKENS] Error:', err);
           return json({ error: 'Device token fetch failed' }, 500, env);
         }
+      }
+
+      // ─── Telegram config: جلب لكل مصادَق، كتابة/حذف لمدير/مشرف ──
+      // ✅ (2026-12-25) قرار المالك: GET متاح admin/manager/staff
+      // ليُسحب الإعداد مرة واحدة ويعمل على كل الأجهزة؛ PUT/DELETE
+      // admin/manager فقط (بوابة الدور داخل المعالج، و401 بلا
+      // مصادقة من البوابة أعلاه). القيم مشفرة في D1 ولا تدخل
+      // المزامنة العامة — التفاصيل والحدود في telegram-config.ts.
+      // logRequest يسجّل الطريقة/المسار/الحالة فقط، بلا جسم.
+      if (path === '/api/telegram-config') {
+        const response = await handleTelegramConfigRequest(request, env, ctx);
+        logRequest(method, path, response.status, Date.now() - startTime, clientIp);
+        return response;
       }
 
       // ─── Finance: نموذج 13 أسبوعاً + KPI + اللقطات والانحراف ───

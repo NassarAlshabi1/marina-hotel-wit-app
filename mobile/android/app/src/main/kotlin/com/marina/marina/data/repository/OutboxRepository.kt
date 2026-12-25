@@ -26,6 +26,8 @@ import javax.inject.Singleton
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -221,6 +223,15 @@ class OutboxRepository @Inject constructor(
     private val gson = GsonBuilder().serializeNulls().create()
 
     /**
+     * قفل التصريف داخل المستودع نفسه: دورة دفع حية واحدة تملك حجوزات
+     * `processing`، والاسترداد الشامل/بمهلة لا يفرضه مستدعٍ خارجي
+     * (SyncOperationRunner) بل تتحقق منه الدالة نفسها — استرداد إقلاع
+     * AutoSyncEngine قد يسبق/يزاحم تصريف WorkManager في العملية نفسها
+     * فكان يعيد صفوفاً محجوزة لدورة حية إلى pending فيُرسل مكرراً.
+     */
+    private val drainMutex = Mutex()
+
+    /**
      * إشارة فشل عابر صريحة لآخر دورة دفع (بند 3): شبكة/408/429/5xx
      * أو فشل دخول كسول. يقرؤها AutoSyncEngine ليصعّد backoff بدل
      * إعادة 30 ثانية ثابتة — عدد المسلَّمة وحده (0) لا يميّز فشل
@@ -291,8 +302,10 @@ class OutboxRepository @Inject constructor(
         // الحالية يُحفظ بمفتاح محجوز ويستخرجه PushWireContract عند
         // الإرسال. admin المدمج/غياب جلسة بشرية = بلا actor (لا
         // اختراع هوية)، وأي actor وارد في الحمولة يُستبدل/يُحذف فلا
-        // يبقى منشئ سابق عالقاً بعد تجميع تعديل مستخدم آخر (#17:
-        // الدمج يُبقي الأحدث، فالعملية المجمّعة تُنسب لآخر معدِّل).
+        // يبقى منشئ سابق عالقاً بعد تجميع تعديل مستخدم آخر (#17).
+        // عند التجميع يغلب actor الأصلي المحفوظ (كأساس الدمج الثلاثي)
+        // فلا تُغسل نسبة عملية منشئ سُحبت صلاحيته بتعديل لاحق من غيره،
+        // وغياب الأصلي (admin) يتبنى actor المعدِّل البشري اللاحق.
         wirePayload.remove(PushWireContract.ACTOR_PAYLOAD_KEY)
         currentSessionActor()?.let { actor ->
             wirePayload[PushWireContract.ACTOR_PAYLOAD_KEY] =
@@ -355,7 +368,8 @@ class OutboxRepository @Inject constructor(
         return outboxDao.coalesceOrInsert(
             canonicalEntity, localUuid, op, outbox.clientTs, outbox,
             PushWireContract.BASE_PAYLOAD_KEY,
-            PushWireContract.UPLOAD_BOOKING_TOTALS_KEY
+            PushWireContract.UPLOAD_BOOKING_TOTALS_KEY,
+            PushWireContract.ACTOR_PAYLOAD_KEY
         )
     }
 
@@ -495,13 +509,19 @@ class OutboxRepository @Inject constructor(
     suspend fun processPending(): Int = processPendingDetailed().deliveredCount
 
     /** كـ[processPending] لكن بحصيلة صادقة: مطبَّق/متجاوز/فشل عابر. */
-    suspend fun processPendingDetailed(): DrainOutcome {
+    suspend fun processPendingDetailed(): DrainOutcome =
+        // تصريفان متزامنان (يدوي/WorkManager/إقلاع) يتسلسلان هنا حتى
+        // لو لم يمرّا بقفل SyncOperationRunner: الثاني ينتظر ثم يرى
+        // ما بقي معلّقاً، فلا استرداد يفك حجز دورة حية ولا إرسال مكرر.
+        drainMutex.withLock { processPendingDetailedLocked() }
+
+    private suspend fun processPendingDetailedLocked(): DrainOutcome {
         lastDrainHadTransientFailure = false
-        // استرداد كل processing قبل أي شيء: التصريف لا يُستدعى إلا
-        // تحت قفل SyncOperationRunner فلا دورة حية تملك حجزاً الآن،
-        // وكل محجوز يتيم من دورة أُلغيت/انهارت. استرداد المهلة وحده
-        // كان يترك العالق خمس دقائق يبدو فيها الرفع ناجحاً بصفر.
-        runCatchingCancellable { recoverStaleProcessing() }
+        // استرداد كل processing قبل أي شيء: قفل التصريف بيدنا الآن
+        // فلا دورة حية تملك حجزاً، وكل محجوز يتيم من دورة أُلغيت/
+        // انهارت. استرداد المهلة وحده كان يترك العالق خمس دقائق
+        // يبدو فيها الرفع ناجحاً بصفر.
+        runCatchingCancellable { outboxDao.recoverStaleProcessing() }
             .onFailure { Log.w("OutboxRepository", "تعذر استرداد processing العالق", it) }
         // استعادة مدفون خطأ عقد base تلقائياً بترتيب الإنشاء وبنفس
         // مفاتيح idempotency (لا ازدواج): إدراج الدفعة ثم تحديث
@@ -540,11 +560,11 @@ class OutboxRepository @Inject constructor(
         }
 
         val deviceId = preferences.getDeviceId().orEmpty().ifEmpty { "unknown-origin" }
-        // actor احتياطي وقت الإرسال للصفوف بلا منشئ محفوظ فقط
-        // (إرثية/مستعادة) — حدّه: تُنسب للجلسة الحالية. المنشئ
-        // المحفوظ وقت الإدراج يغلب دائماً، وغياب جلسة بشرية
-        // (WorkManager بعد القطع) يبقي الإرثي بلا actor.
-        val fallbackActor = currentSessionActor()
+        // لا actor احتياطي من جلسة الإرسال: صف إرثي/مستعاد بلا منشئ
+        // محفوظ يُرسل بلا actor كما هو، فنسبته لمن يجلس الآن غسلٌ
+        // لنسبة عملية قد تكون لمن سُحبت صلاحيته. المنشئ المحفوظ وقت
+        // الإدراج وحده يسافر، وإعادة المحاولة اليدوية الصريحة وحدها
+        // تجدّده بجلسة المعيد (retryDeadLetter).
         var applied = 0
         var superseded = 0
         var permissionRevoked = 0
@@ -574,7 +594,7 @@ class OutboxRepository @Inject constructor(
             val operations = mutableListOf<com.marina.marina.data.remote.WorkerPushOperation>()
             for (row in batch) {
                 try {
-                    operations += PushWireContract.buildOperation(row, deviceId, fallbackActor)
+                    operations += PushWireContract.buildOperation(row, deviceId)
                     sendable += row
                 } catch (corrupt: com.marina.marina.data.sync.SyncJsonValues.PayloadCorruptException) {
                     val errorText = "payload_corrupt: ${corrupt.message}"
@@ -845,7 +865,7 @@ class OutboxRepository @Inject constructor(
             // فشل الاسترداد نفسه يُسجَّل ولا يطمس الفشل الأصلي،
             // واسترداد بداية الدورة التالية يلتقط ما بقي.
             withContext(NonCancellable) {
-                runCatching { recoverStaleProcessing() }
+                runCatching { outboxDao.recoverStaleProcessing() }
                     .onFailure {
                         Log.w("OutboxRepository", "تعذر استرداد processing بعد قطع الدورة", it)
                     }
@@ -884,7 +904,18 @@ class OutboxRepository @Inject constructor(
      * بدونه أي انهيار أثناء الدفع يترك الصفوف محجوزة للأبد (getPendingPrimary
      * لا يعيد إلا pending) فتضيع كتابات المستخدم من المزامنة نهائياً.
      */
-    suspend fun recoverStaleProcessing(): Int = outboxDao.recoverStaleProcessing()
+    suspend fun recoverStaleProcessing(): Int {
+        // القفل تفرضه الدالة نفسها: إن كانت دورة تصريف حية تملكه
+        // فحجوزاتها ليست يتيمة — يُتخطى الاسترداد (الدورة نفسها
+        // استردت عند بدئها وتسترد عند قطعها) بدل فك حجزها وإرسال
+        // مكرر. بلا دورة حية يُسترد الكل تحت القفل فلا سباق مطالبة.
+        if (!drainMutex.tryLock()) return 0
+        return try {
+            outboxDao.recoverStaleProcessing()
+        } finally {
+            drainMutex.unlock()
+        }
+    }
 
     /**
      * ✅ (فجوة #27) استرداد `processing` العالق بمهلة 5 دقائق داخل
@@ -893,7 +924,17 @@ class OutboxRepository @Inject constructor(
      */
     suspend fun recoverTimedOutProcessing(
         nowMillis: Long = System.currentTimeMillis()
-    ): Int = outboxDao.recoverStaleProcessingBefore(nowMillis - PROCESSING_TIMEOUT_MS)
+    ): Int {
+        // كالاسترداد الشامل: حجز دورة حية قد يتجاوز المهلة على شبكة
+        // بطيئة، فلا يُفك من تحتها؛ بوابة السحب/الرفع تستدعيه بلا
+        // دورة حية (قفل العملية) فيعمل كالمعتاد.
+        if (!drainMutex.tryLock()) return 0
+        return try {
+            outboxDao.recoverStaleProcessingBefore(nowMillis - PROCESSING_TIMEOUT_MS)
+        } finally {
+            drainMutex.unlock()
+        }
+    }
 
     /**
      * Dead-letter rows for manual review/retry.

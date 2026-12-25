@@ -5,19 +5,25 @@
 //  الخادم يعيد فحص حسابه بحالته الحالية في D1 قبل التنفيذ الذري:
 //  غائب/محذوف/معطّل أو عملية حساسة سُحبت صلاحيتها أثناء الأوفلاين
 //  → success:false + status:'permission_revoked' بلا كتابة. غياب
-//  actor = السلوك الحالي، وإعادة تشغيل عملية ملتزمة بالمفتاح
-//  نفسه تعيد نتيجتها ولو سُحبت الصلاحية بعدها، واختلاف
-//  credentialsVersion وحده لا يرفض ما دامت الصلاحية باقية.
+//  actor مع حساب خدمة مميّز = السلوك الحالي، وحساس بلا actor من
+//  staff يُرفض، وإعادة تشغيل عملية ملتزمة بالمفتاح نفسه تعيد
+//  نتيجتها ولو سُحبت الصلاحية بعدها، ونسخة اعتمادات لا تطابق
+//  الحالية تُرفض (جلسة لم تعد صالحة) مع سجل تدقيق.
 // ═══════════════════════════════════════════════════════════════
 
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   actorGateForOperation,
+  actorGatesForOperation,
+  buildActorCommitGuard,
   evaluateActorAccess,
   parseActorPermissions,
   validateActorShape,
+  type ActorGate,
 } from '../src/actor-access';
+import { Database } from '../src/database';
+import { SELF } from 'cloudflare:test';
 import {
   adminAuthHeader,
   pushOp,
@@ -180,19 +186,31 @@ describe('actor push permission recheck (integration)', () => {
     expect(await rowOf('booking_price_adjustments', after.localUuid)).toBeNull();
   });
 
-  it('discount is accepted while the key remains, even if credentialsVersion moved on', async () => {
+  it('stale credentialsVersion is rejected with an audit record; current version passes', async () => {
     const auth = await adminAuthHeader();
-    // كلمة المرور تغيّرت (النسخة 5) والمفتاح باقٍ؛ العملية تحمل النسخة 2.
+    // كلمة المرور/الصلاحيات تغيّرت (النسخة 5) والمفتاح باقٍ؛
+    // العملية أُنشئت بجلسة النسخة 2 التي لم تعد صالحة.
     const userUuid = await seedAppUser({
       permissions: '["payments.discount"]',
       credentials_version: 5,
     });
-    const { op, localUuid } = discountOp(actorOf(userUuid, 2));
+    const stale = discountOp(actorOf(userUuid, 2));
+    const body = await push(auth, [stale.op]);
+    expect(body.results[0].success).toBe(false);
+    expect(body.results[0].status).toBe('permission_revoked');
+    expect(body.results[0].error).toContain('اعتمادات');
+    expect(await rowOf('booking_price_adjustments', stale.localUuid)).toBeNull();
+    const audits = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM sync_conflicts WHERE entity_id = ? AND resolution = 'permission_revoked'"
+    )
+      .bind(stale.localUuid)
+      .first<{ n: number }>();
+    expect(audits!.n).toBe(1);
 
-    const body = await push(auth, [op]);
-
-    expect(body.summary.success).toBe(1);
-    expect(await rowOf('booking_price_adjustments', localUuid)).not.toBeNull();
+    // بعد دخول جديد بالنسخة الحالية تمر العملية نفسها النوع.
+    const fresh = discountOp(actorOf(userUuid, 5));
+    expect((await push(auth, [fresh.op])).summary.success).toBe(1);
+    expect(await rowOf('booking_price_adjustments', fresh.localUuid)).not.toBeNull();
   });
 
   it('admin user_type and all-permission accounts pass sensitive gates', async () => {
@@ -310,6 +328,233 @@ describe('actor push permission recheck (integration)', () => {
   });
 });
 
+
+describe('actor gate bypass closures (integration)', () => {
+  it('salary expense without explicit expense_kind is gated by derivation', async () => {
+    const auth = await adminAuthHeader();
+    const userUuid = await seedAppUser({ permissions: '["expenses","expenses.create"]' });
+    const localUuid = uniqueUuid('exp');
+    const op = pushOp(
+      'expenses',
+      'create',
+      {
+        ...base,
+        local_uuid: localUuid,
+        description: 'راتب',
+        amount: 1000,
+        expense_type: 'رواتب',
+        date: '2026-12-24',
+      },
+      actorOf(userUuid)
+    );
+    const body = await push(auth, [op]);
+    expect(body.results[0].status).toBe('permission_revoked');
+    expect(await rowOf('expenses', localUuid)).toBeNull();
+  });
+
+  it('checkout gate measures D1 state, not a spoofed base; direct discount is gated', async () => {
+    const auth = await adminAuthHeader();
+    const userUuid = await seedAppUser({ permissions: '["bookings","bookings.view"]' });
+    const created = bookingOp();
+    expect((await push(auth, [created.op])).summary.success).toBe(1);
+    const row = await rowOf('bookings', created.localUuid);
+    expect(row!.actual_checkout).toBeNull();
+
+    // base تدّعي أن المغادرة كانت مسجلة أصلاً — D1 يقول فارغة.
+    const spoof = pushOp(
+      'bookings',
+      'update',
+      { ...row, actual_checkout: '2026-12-24', version: 2 },
+      { ...actorOf(userUuid), base: { actual_checkout: '2026-12-23' }, updatedAt: 2000000000 }
+    );
+    const spoofBody = await push(auth, [spoof]);
+    expect(spoofBody.results[0].status).toBe('permission_revoked');
+    expect((await rowOf('bookings', created.localUuid))!.actual_checkout).toBeNull();
+
+    // خصم مباشر على الحجز بلا مفتاح الخصم.
+    const discount = pushOp(
+      'bookings',
+      'update',
+      { ...row, discount: 5000, version: 2 },
+      { ...actorOf(userUuid), updatedAt: 2000000000 }
+    );
+    expect((await push(auth, [discount])).results[0].status).toBe('permission_revoked');
+    expect(Number((await rowOf('bookings', created.localUuid))!.discount)).toBe(0);
+
+    // تحديث عادي بلا تغيير خصم/مغادرة يمر.
+    const ordinary = pushOp(
+      'bookings',
+      'update',
+      { ...row, guest_name: 'نزيل آخر', version: 2 },
+      { ...actorOf(userUuid), updatedAt: 2000000000 }
+    );
+    expect((await push(auth, [ordinary])).summary.success).toBe(1);
+  });
+
+  it('deletes and settled/completed creates are gated', async () => {
+    const auth = await adminAuthHeader();
+    const userUuid = await seedAppUser({ permissions: '[]' });
+    const actor = actorOf(userUuid);
+
+    const paymentUuid = uniqueUuid('pay');
+    const payment = pushOp('payments', 'create', {
+      ...base, local_uuid: paymentUuid, amount: 1000,
+      payment_date: '2026-12-24', payment_method: 'cash', revenue_type: 'room',
+    });
+    expect((await push(auth, [payment])).summary.success).toBe(1);
+
+    const expenseUuid = uniqueUuid('exp');
+    const expense = pushOp('expenses', 'create', {
+      ...base, local_uuid: expenseUuid, description: 'تشغيل', amount: 500,
+      expense_type: 'تشغيل', expense_kind: 'normal', date: '2026-12-24',
+    });
+    expect((await push(auth, [expense])).summary.success).toBe(1);
+
+    const voidUuid = uniqueUuid('void');
+    const voidRow = pushOp('payment_voids', 'create', {
+      ...base, local_uuid: voidUuid,
+      original_payment_uuid: uniqueUuid('pay'), original_payment_id: 1,
+      booking_uuid: uniqueUuid('booking'), voided_amount: 1000,
+      void_reason: 'خطأ', voided_by: 'admin', voided_at: 1700000000,
+      voided_at_iso: '2026-12-24', hotel_day_key: '2026-12-24',
+    });
+    expect((await push(auth, [voidRow])).summary.success).toBe(1);
+
+    for (const [entity, uuid] of [
+      ['payments', paymentUuid],
+      ['expenses', expenseUuid],
+      ['payment_voids', voidUuid],
+    ] as const) {
+      const del = pushOp(entity, 'delete', { ...base, local_uuid: uuid }, actor);
+      const body = await push(auth, [del]);
+      expect(body.results[0].status).toBe('permission_revoked');
+      expect((await rowOf(entity, uuid))!.deleted_at).toBeNull();
+    }
+
+    const debtUuid = uniqueUuid('debt');
+    const debt = pushOp('debts', 'create', {
+      ...base, local_uuid: debtUuid, guest_name: 'نزيل',
+      checkin_date: '2026-12-24', checkout_date: '2026-12-26',
+      total_amount: 1000, paid_amount: 1000, remaining_amount: 0,
+      payment_date: '2026-12-24', is_settled: 1,
+    }, actor);
+    expect((await push(auth, [debt])).results[0].status).toBe('permission_revoked');
+    expect(await rowOf('debts', debtUuid)).toBeNull();
+
+    const noteUuid = uniqueUuid('note');
+    const note = pushOp('shift_notes', 'create', {
+      ...base, local_uuid: noteUuid, title: 'ملاحظة', content: 'نص', is_read: 1,
+    }, actor);
+    expect((await push(auth, [note])).results[0].status).toBe('permission_revoked');
+    expect(await rowOf('shift_notes', noteUuid)).toBeNull();
+  });
+
+  it('sensitive operation without actor from a staff JWT is rejected', async () => {
+    const auth = await adminAuthHeader();
+    const reg = await SELF.fetch('https://example.com/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: auth },
+      body: JSON.stringify({ username: 'staff-actor', password: 'staff-pw-123', role: 'staff' }),
+    });
+    expect(reg.status).toBe(201);
+    const staffToken = ((await reg.json()) as { token: string }).token;
+    const { op, localUuid } = discountOp();
+    const body = await push(`Bearer ${staffToken}`, [op]);
+    expect(body.results[0].status).toBe('permission_revoked');
+    expect(await rowOf('booking_price_adjustments', localUuid)).toBeNull();
+  });
+
+  it('commit guard rechecks at commit time (TOCTOU): revocation after precheck blocks the write', async () => {
+    const userUuid = await seedAppUser({
+      permissions: '["payments.discount"]',
+      credentials_version: 1,
+    });
+    const actor = { appUserUuid: userUuid, credentialsVersion: 1 };
+    const guard = buildActorCommitGuard(actor, ['payments.discount']);
+    // السحب يقع بعد بناء الحارس/الفحص المسبق وقبل الالتزام.
+    await env.DB.prepare(
+      'UPDATE app_users SET permissions = ?, credentials_version = 2 WHERE local_uuid = ?'
+    )
+      .bind('[]', userUuid)
+      .run();
+    const { op } = discountOp(actorOf(userUuid));
+    const result = await new Database(env.DB).executeOperationAtomically(
+      op as never,
+      'device-A',
+      'admin',
+      { actorGuard: guard }
+    );
+    expect(result.kind).toBe('failed');
+    expect((result as { status?: string }).status).toBe('permission_revoked');
+    const localUuid = (op as { data: { local_uuid: string } }).data.local_uuid;
+    expect(await rowOf('booking_price_adjustments', localUuid)).toBeNull();
+    const audits = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM sync_conflicts WHERE entity_id = ? AND resolution = 'permission_revoked'"
+    )
+      .bind(localUuid)
+      .first<{ n: number }>();
+    expect(audits!.n).toBe(1);
+  });
+
+  it('commit guard SQL agrees with evaluateActorAccess across accounts and gates', async () => {
+    const cases: Array<{
+      row: Record<string, unknown>;
+      gates: ActorGate[];
+      version: number;
+    }> = [
+      { row: { user_type: 'employee', permissions: '["payments.discount"]', active: 1, credentials_version: 1 }, gates: ['payments.discount'], version: 1 },
+      { row: { user_type: 'manager', permissions: '["payments"]', active: 1, credentials_version: 1 }, gates: ['payments.discount'], version: 1 },
+      { row: { user_type: 'manager', permissions: 'payments,employees', active: 1, credentials_version: 1 }, gates: ['payments.void'], version: 1 },
+      { row: { user_type: 'supervisor', permissions: '["notes"]', active: 1, credentials_version: 1 }, gates: ['notes.complete'], version: 1 },
+      { row: { user_type: 'employee', permissions: '["expenses","expenses.delete"]', active: 1, credentials_version: 1 }, gates: ['expenses.delete'], version: 1 },
+      { row: { user_type: 'employee', permissions: '["all"]', active: 0, credentials_version: 1 }, gates: ['employees.withdraw'], version: 1 },
+      { row: { user_type: 'admin', permissions: '[]', active: 1, credentials_version: 3 }, gates: ['payments.discount', 'bookings.checkout'], version: 2 },
+      { row: { user_type: 'employee', permissions: '["bookings.checkout"]', active: 1, credentials_version: 1 }, gates: ['payments.discount', 'bookings.checkout'], version: 1 },
+    ];
+    for (const c of cases) {
+      const uuid = await seedAppUser(c.row);
+      const guard = buildActorCommitGuard(
+        { appUserUuid: uuid, credentialsVersion: c.version },
+        c.gates
+      );
+      const sqlRow = await env.DB.prepare(`SELECT (${guard.sql}) AS ok`)
+        .bind(...guard.binds)
+        .first<{ ok: number }>();
+      if (c.gates.length === 1) {
+        const opForGate: Record<string, { entity: string; operation: string; data: Record<string, unknown>; existing?: Record<string, unknown> | null }> = {
+          'payments.discount': { entity: 'booking_price_adjustments', operation: 'create', data: {} },
+          'payments.void': { entity: 'payment_voids', operation: 'create', data: {} },
+          'employees.withdraw': { entity: 'salary_withdrawals', operation: 'create', data: {} },
+          'debts.settle': { entity: 'debts', operation: 'update', data: {} },
+          'notes.complete': { entity: 'booking_notes', operation: 'update', data: {} },
+          'bookings.checkout': { entity: 'bookings', operation: 'update', data: { actual_checkout: '2026-12-24' }, existing: { actual_checkout: null, discount: 0 } },
+          'payments.delete': { entity: 'payments', operation: 'delete', data: {} },
+          'expenses.delete': { entity: 'expenses', operation: 'delete', data: { expense_kind: 'normal' } },
+        };
+        const verdict = evaluateActorAccess(
+          { ...c.row, deleted_at: null },
+          opForGate[c.gates[0]!]!,
+          { appUserUuid: uuid, credentialsVersion: c.version }
+        );
+        expect(Number(sqlRow!.ok) === 1).toBe(verdict.ok);
+      }
+    }
+    // متعددة البوابات: خصم+مغادرة بلا خصم = رفض ولو وُجدت المغادرة.
+    const uuid = await seedAppUser({
+      permissions: '["bookings.checkout"]',
+      credentials_version: 1,
+    });
+    const guard = buildActorCommitGuard(
+      { appUserUuid: uuid, credentialsVersion: 1 },
+      ['payments.discount', 'bookings.checkout']
+    );
+    const sqlRow = await env.DB.prepare(`SELECT (${guard.sql}) AS ok`)
+      .bind(...guard.binds)
+      .first<{ ok: number }>();
+    expect(Number(sqlRow!.ok)).toBe(0);
+  });
+});
+
 describe('actor gate rules (unit, catalog parity)', () => {
   const row = (overrides: Record<string, unknown> = {}) => ({
     user_type: 'employee',
@@ -344,10 +589,32 @@ describe('actor gate rules (unit, catalog parity)', () => {
   it('gate scope per entity/operation matches the contract', () => {
     expect(actorGateForOperation(op('booking_price_adjustments', 'delete'))).toBe('payments.discount');
     expect(actorGateForOperation(op('payment_voids', 'create'))).toBe('payments.void');
-    expect(actorGateForOperation(op('payment_voids', 'delete'))).toBeNull();
+    expect(actorGateForOperation(op('payment_voids', 'delete'))).toBe('payments.void');
     expect(actorGateForOperation(op('salary_withdrawals', 'update'))).toBe('employees.withdraw');
     expect(actorGateForOperation(op('debts', 'update'))).toBe('debts.settle');
     expect(actorGateForOperation(op('debts', 'create'))).toBeNull();
+    expect(
+      actorGateForOperation(op('debts', 'create', { data: { is_settled: 1 } }))
+    ).toBe('debts.settle');
+    expect(actorGateForOperation(op('payments', 'delete'))).toBe('payments.delete');
+    expect(actorGateForOperation(op('expenses', 'delete'))).toBe('expenses.delete');
+    expect(
+      actorGateForOperation(
+        op('expenses', 'create', { data: { expense_type: 'رواتب' } })
+      )
+    ).toBe('employees.withdraw');
+    expect(
+      actorGateForOperation(op('shift_notes', 'create', { data: { is_read: 1 } }))
+    ).toBe('notes.complete');
+    // خصم ومغادرة معاً: بوابتان لا واحدة.
+    expect(
+      actorGatesForOperation(
+        op('bookings', 'update', {
+          data: { discount: 100, actual_checkout: '2026-12-24' },
+          existing: { discount: 0, actual_checkout: null },
+        })
+      )
+    ).toEqual(['payments.discount', 'bookings.checkout']);
     expect(actorGateForOperation(op('booking_notes', 'update'))).toBe('notes.complete');
     // مغادرة: انتقال فعلي من base فارغ فقط؛ بلا base لا فحص خاص.
     expect(

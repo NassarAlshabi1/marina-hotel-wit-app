@@ -31,6 +31,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.presentation.common.CollectUiEvents
 
 @Composable
 fun NotesScreen(
@@ -50,12 +51,12 @@ fun NotesScreen(
     var deleteConfirmNote by remember { mutableStateOf<ShiftNote?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeMessage()
-        }
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showSnackbar(event.text)
     }
 
     MarinaTheme {

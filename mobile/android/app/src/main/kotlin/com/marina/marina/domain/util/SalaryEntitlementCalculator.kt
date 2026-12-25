@@ -31,9 +31,12 @@ object SalaryEntitlementCalculator {
     data class SalaryTransaction(
         val type: String, // سحب / سلفة / خصم
         val amount: Double,
+        /** وقت التسجيل الفعلي (ترتيب/تدقيق) — العرض باليوم الفندقي. */
         val date: String,
         val note: String,
-        val category: String
+        val category: String,
+        /** اليوم الفندقي المحلول للعرض (المخزّن يغلب). */
+        val hotelDayKey: String? = null
     )
 
     data class Entitlement(
@@ -107,18 +110,18 @@ object SalaryEntitlementCalculator {
             when (kind) {
                 ExpenseKind.WITHDRAWAL -> {
                     withdrawalsTotal += expense.amount
-                    transactions.add(SalaryTransaction("سحب", expense.amount, expense.date, expense.description, "سحب راتب"))
+                    transactions.add(SalaryTransaction("سحب", expense.amount, expense.date, expense.description, "سحب راتب", HotelTimeEngine.resolvePaymentHotelDayKey(expense.hotelDayKey, expense.date)))
                 }
                 ExpenseKind.ADVANCE -> {
                     advances += expense.amount
-                    transactions.add(SalaryTransaction("سلفة", expense.amount, expense.date, expense.description, "سلفة"))
+                    transactions.add(SalaryTransaction("سلفة", expense.amount, expense.date, expense.description, "سلفة", HotelTimeEngine.resolvePaymentHotelDayKey(expense.hotelDayKey, expense.date)))
                 }
                 ExpenseKind.INSTALLMENT -> installmentsPaid += expense.amount
                 ExpenseKind.DEDUCTION, ExpenseKind.UNCLASSIFIED -> {
                     // Uncertain historical auto-deductions retain the previous
                     // arithmetic and are visibly flagged; do not guess a refund.
                     deductions += expense.amount
-                    transactions.add(SalaryTransaction("خصم", expense.amount, expense.date, expense.description, expense.expenseType))
+                    transactions.add(SalaryTransaction("خصم", expense.amount, expense.date, expense.description, expense.expenseType, HotelTimeEngine.resolvePaymentHotelDayKey(expense.hotelDayKey, expense.date)))
                 }
                 ExpenseKind.NORMAL -> Unit
                 else -> error("Invalid expense_kind: $kind")
@@ -137,16 +140,16 @@ object SalaryEntitlementCalculator {
                 // تسديد سلفة نقدي (مرآة سالبة بلا مصروف): يخفّض رصيد السلف
                 // فقط (installmentsPaid) ولا يمس صافي الاستحقاق.
                 installmentsPaid += -direct.amount
-                transactions.add(SalaryTransaction("تسديد سلفة", -direct.amount, direct.dateText, direct.description ?: "", "تسديد سلفة نقدي"))
+                transactions.add(SalaryTransaction("تسديد سلفة", -direct.amount, direct.dateText, direct.description ?: "", "تسديد سلفة نقدي", direct.hotelDayKey))
                 continue
             }
             directTotal += direct.amount
             if (SalaryExpenseClassifier.isAdvanceWithdrawal(direct.withdrawalType)) {
                 advances += direct.amount
-                transactions.add(SalaryTransaction("سلفة", direct.amount, direct.dateText, direct.description ?: "", "سلفة"))
+                transactions.add(SalaryTransaction("سلفة", direct.amount, direct.dateText, direct.description ?: "", "سلفة", direct.hotelDayKey))
             } else {
                 withdrawalsTotal += direct.amount
-                transactions.add(SalaryTransaction("سحب", direct.amount, direct.dateText, direct.description ?: "", "سحب راتب"))
+                transactions.add(SalaryTransaction("سحب", direct.amount, direct.dateText, direct.description ?: "", "سحب راتب", direct.hotelDayKey))
             }
         }
 
@@ -194,7 +197,9 @@ object SalaryEntitlementCalculator {
         val dateMillis: Long,
         val dateText: String,
         val withdrawalType: String,
-        val description: String?
+        val description: String?,
+        /** اليوم الفندقي المحلول (المخزّن يغلب لحظة السحب). */
+        val hotelDayKey: String? = null
     )
 
     /**
@@ -226,7 +231,7 @@ object SalaryEntitlementCalculator {
                                 w.localUuid.trim().takeIf { u -> u.isNotEmpty() }
                         }
                 if (linkedToReadExpense) continue
-                result.add(DirectWithdrawal(w.amount, dateMillis, dateText, w.withdrawalType, w.description))
+                result.add(DirectWithdrawal(w.amount, dateMillis, dateText, w.withdrawalType, w.description, HotelTimeEngine.resolveWithdrawalHotelDayKey(w.hotelDayKey, w.withdrawDate)))
                 continue
             }
             if (w.amount <= 0) continue
@@ -242,7 +247,7 @@ object SalaryEntitlementCalculator {
                 expenses = candidates
             )
             if (isMirror) continue
-            result.add(DirectWithdrawal(w.amount, dateMillis, dateText, w.withdrawalType, w.description))
+            result.add(DirectWithdrawal(w.amount, dateMillis, dateText, w.withdrawalType, w.description, HotelTimeEngine.resolveWithdrawalHotelDayKey(w.hotelDayKey, w.withdrawDate)))
         }
         return result
     }
@@ -258,11 +263,8 @@ object SalaryEntitlementCalculator {
     }
 
     /** withdraw_date ميلي ثانية محلياً؛ صفوف مسحوبة قديمة قد تحمل ثوانٍ. */
-    internal fun withdrawalDateMillis(raw: Long): Long = when {
-        raw <= 0L -> 0L
-        raw < 100_000_000_000L -> raw * 1000L
-        else -> raw
-    }
+    internal fun withdrawalDateMillis(raw: Long): Long =
+        HotelTimeEngine.withdrawalMillis(raw)
 
     /**
      * بطاقة الدورة الشهرية الحالية بمجاميع **الدورة** لا العمر كله
@@ -340,12 +342,17 @@ object SalaryEntitlementCalculator {
         var advances = 0.0
         var installmentsPaid = 0.0
         var deductions = 0.0
-        // نافذة الدورة أيام تقويمية [start, end] شاملة الطرفين (Dart
-        // isBefore/isAfter على تواريخ بلا وقت): الحد الأعلى نهاية يوم end.
-        val endExclusive = endMillis + 24L * 3600 * 1000
+        // تصنيف معاملات الدورة بيومها الفندقي المحلول داخل
+        // [يوم بداية الدورة، يوم نهايتها]: سحب 01:00 صباح يوم
+        // الذكرى ينتمي لليوم الفندقي السابق فلا يدخل الدورة
+        // الجديدة، والمفتاح المخزّن يغلب وقت التسجيل.
+        val startKey = HotelTimeEngine.formatIso(startMillis).take(10)
+        val endKey = HotelTimeEngine.formatIso(endMillis).take(10)
         for (expense in ownExpenses) {
-            val dateMillis = HotelTimeEngine.parseDate(expense.date) ?: continue
-            if (dateMillis < startMillis || dateMillis >= endExclusive) continue
+            val key = HotelTimeEngine.resolvePaymentHotelDayKey(
+                expense.hotelDayKey, expense.date
+            ) ?: continue
+            if (key < startKey || key > endKey) continue
             val kind = expense.expenseKind ?: ExpenseKind.fromLegacy(
                 expense.expenseType, expense.isAutoGenerated, expense.description)
             when (kind) {
@@ -358,7 +365,8 @@ object SalaryEntitlementCalculator {
             }
         }
         for (w in direct) {
-            if (w.dateMillis < startMillis || w.dateMillis >= endExclusive) continue
+            val key = w.hotelDayKey ?: continue
+            if (key < startKey || key > endKey) continue
             if (w.amount < 0 && SalaryExpenseClassifier.isLoanRepayment(w.withdrawalType)) {
                 installmentsPaid += -w.amount
             } else if (SalaryExpenseClassifier.isAdvanceWithdrawal(w.withdrawalType)) {

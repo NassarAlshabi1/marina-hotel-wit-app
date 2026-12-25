@@ -69,7 +69,6 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -100,6 +99,7 @@ import com.marina.marina.presentation.common.showAppSnackbar
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
+import com.marina.marina.presentation.common.CollectUiEvents
 
 /**
  * إدارة الضيوف — نظير `settings_guests.dart` حرفياً: ضيوف الحجوزات
@@ -122,11 +122,12 @@ fun GuestsScreen(
     val canDiscount = currentUser?.canDiscountPayments == true
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(state.snackbar) {
-        state.snackbar?.let {
-            snackbarHostState.showAppSnackbar(it)
-            viewModel.consumeSnackbar()
-        }
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showAppSnackbar(event)
     }
 
     var searchQuery by remember { mutableStateOf("") }

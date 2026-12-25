@@ -18,10 +18,15 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.UiMessage
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 data class EmployeeWithWithdrawals(
     val employee: Employee,
@@ -34,8 +39,9 @@ data class EmployeesUiState(
     val employees: List<EmployeeWithWithdrawals> = emptyList(),
     val searchQuery: String = "",
     val statusFilter: String = "active", // active | terminated | all
+    /** خطأ تحميل دائم في الجسم؛ فشل العمليات حدث عابر في [events]. */
     val error: String? = null,
-    val message: String? = null
+    val events: UiEventQueue<UiMessage> = UiEventQueue()
 ) {
     val filtered: List<EmployeeWithWithdrawals>
         get() {
@@ -102,6 +108,10 @@ class EmployeesViewModel @Inject constructor(
             }
         }.onEach { combined ->
             _state.value = _state.value.copy(isLoading = false, employees = combined, error = null)
+        }.catch { e ->
+            _state.value = _state.value.copy(
+                isLoading = false, error = e.message ?: "تعذر تحميل الموظفين"
+            )
         }.launchIn(viewModelScope)
     }
 
@@ -113,24 +123,21 @@ class EmployeesViewModel @Inject constructor(
         _state.value = _state.value.copy(statusFilter = filter)
     }
 
-    fun consumeMessage() {
-        // الخطأ أيضًا يُستهلك بعد عرضه Snackbar؛ بقاؤه كان يُخفي
-        // قائمة الموظفين كلها خلف نص الخطأ حتى تغيير بيانات لاحق.
-        _state.value = _state.value.copy(message = null, error = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     fun saveEmployee(employee: Employee) {
         viewModelScope.launch {
             try {
                 if (employee.id == 0L) {
                     employeesRepository.insert(employee.copy(status = employee.status.ifBlank { "نشط" }))
-                    _state.value = _state.value.copy(message = "تمت إضافة الموظف بنجاح")
+                    _state.update { it.copy(events = it.events.enqueue(UiMessage("تمت إضافة الموظف بنجاح"))) }
                 } else {
                     employeesRepository.update(employee)
-                    _state.value = _state.value.copy(message = "تم تعديل بيانات الموظف بنجاح")
+                    _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تعديل بيانات الموظف بنجاح"))) }
                 }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل حفظ الموظف: ${e.message}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل حفظ الموظف: ${e.message}", isError = true))) }
             }
         }
     }
@@ -143,11 +150,9 @@ class EmployeesViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 employeesRepository.terminate(employee.id, terminationType, terminationDate, reason)
-                _state.value = _state.value.copy(
-                    message = "تم إنهاء خدمة ${employee.name} ($terminationType)"
-                )
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم إنهاء خدمة ${employee.name} ($terminationType)"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل إنهاء الخدمة: ${e.message}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل إنهاء الخدمة: ${e.message}", isError = true))) }
             }
         }
     }
@@ -157,9 +162,9 @@ class EmployeesViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 employeesRepository.softDelete(employee.id)
-                _state.value = _state.value.copy(message = "تم حذف الموظف ${employee.name}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم حذف الموظف ${employee.name}"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل حذف الموظف: ${e.message}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل حذف الموظف: ${e.message}", isError = true))) }
             }
         }
     }
@@ -168,9 +173,9 @@ class EmployeesViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 employeesRepository.update(employee.copy(status = "نشط", terminationDate = null, terminationReason = null))
-                _state.value = _state.value.copy(message = "تمت إعادة تنشيط الموظف ${employee.name}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تمت إعادة تنشيط الموظف ${employee.name}"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message)
+                _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
         }
     }
@@ -186,23 +191,19 @@ class EmployeesViewModel @Inject constructor(
         // بوابة employees.withdraw الصريح أو المدير (نقد يخرج) — حارس
         // منطق لا إخفاء زر فقط، ونفسه على مصروف «رواتب» في المصروفات.
         if (userSessionManager.currentUser.value?.canWithdrawEmployee != true) {
-            _state.value = _state.value.copy(
-                error = "ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام"
-            )
+            _state.update { it.copy(events = it.events.enqueue(UiMessage("ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام", isError = true))) }
             return
         }
         // إنهاء الخدمة يوقف السلف والرواتب (تحذير حوار الإنهاء نفسه)
         // — حارس منطق لا إخفاء زر فقط.
         if (!StatusUtils.isEmployeeActive(employee.status)) {
-            _state.value = _state.value.copy(
-                error = "الموظف منتهية خدمته — لا يمكن تسجيل سلفة أو سحب له"
-            )
+            _state.update { it.copy(events = it.events.enqueue(UiMessage("الموظف منتهية خدمته — لا يمكن تسجيل سلفة أو سحب له", isError = true))) }
             return
         }
         viewModelScope.launch {
             try {
                 if (amount <= 0) {
-                    _state.value = _state.value.copy(message = "يرجى إدخال مبلغ صحيح أكبر من صفر")
+                    _state.update { it.copy(events = it.events.enqueue(UiMessage("يرجى إدخال مبلغ صحيح أكبر من صفر"))) }
                     return@launch
                 }
                 val now = System.currentTimeMillis()
@@ -225,11 +226,9 @@ class EmployeesViewModel @Inject constructor(
                         employeeUuid = employee.localUuid
                     )
                 )
-                _state.value = _state.value.copy(
-                    message = "تم تسجيل $type بمبلغ ${CurrencyFormatter.formatAmount(amount)}"
-                )
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تسجيل $type بمبلغ ${CurrencyFormatter.formatAmount(amount)}"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل تسجيل $type: ${e.message}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل تسجيل $type: ${e.message}", isError = true))) }
             }
         }
     }

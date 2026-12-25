@@ -45,8 +45,14 @@ class SalaryWithdrawalsRepositoryImpl @Inject constructor(
         val prepared = withdrawal.copy(
             employeeUuid = employeeUuid,
             localUuid = withdrawal.localUuid.ifBlank { UUID.randomUUID().toString() },
-            withdrawDate = if (withdrawal.withdrawDate == 0L) nowMillis else withdrawal.withdrawDate,
-            hotelDayKey = withdrawal.hotelDayKey ?: HotelTimeEngine.currentHotelDayKey(),
+            withdrawDate = if (withdrawal.withdrawDate == 0L) nowMillis
+                else HotelTimeEngine.withdrawalMillis(withdrawal.withdrawDate),
+            // المفتاح المخزّن يغلب؛ الغائب/الفارغ يُشتق من لحظة السحب
+            // نفسها (سحب مؤرخ لليوم السابق لا يهبط في اليوم الحالي).
+            hotelDayKey = HotelTimeEngine.resolveWithdrawalHotelDayKey(
+                withdrawal.hotelDayKey,
+                if (withdrawal.withdrawDate == 0L) nowMillis else withdrawal.withdrawDate
+            ) ?: HotelTimeEngine.currentHotelDayKey(),
             createdAt = if (withdrawal.createdAt == 0L) now else withdrawal.createdAt,
             updatedAt = now
         )

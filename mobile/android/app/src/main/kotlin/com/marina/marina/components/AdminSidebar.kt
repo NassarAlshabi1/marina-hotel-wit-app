@@ -204,7 +204,7 @@ private fun SidebarHeader(currentUser: AuthUser?) {
                     .padding(12.dp)
             ) {
                 Surface(
-                    color = Color(0x33FFFFFF),
+                    color = MarinaPalette.SidebarAvatarOverlay,
                     shape = RoundedCornerShape(50),
                     modifier = Modifier.size(32.dp)
                 ) {

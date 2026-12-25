@@ -38,7 +38,9 @@ class ExpensesRepositoryImpl @Inject constructor(
         val prepared = linkedExpense.copy(
             localUuid = linkedExpense.localUuid.ifBlank { UUID.randomUUID().toString() },
             date = linkedExpense.date.ifBlank { HotelTimeEngine.formatIso(nowMillis) },
-            hotelDayKey = linkedExpense.hotelDayKey ?: HotelTimeEngine.currentHotelDayKey(),
+            hotelDayKey = linkedExpense.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
+                ?: HotelTimeEngine.computeHotelDayKey(linkedExpense.date)
+                ?: HotelTimeEngine.currentHotelDayKey(),
             createdAt = if (linkedExpense.createdAt == 0L) now else linkedExpense.createdAt,
             updatedAt = now
         )
@@ -96,7 +98,10 @@ class ExpensesRepositoryImpl @Inject constructor(
             expenseId = expense.id, employeeId = expense.relatedId,
             employeeUuid = expense.employeeUuid, employeeName = "",
             action = expense.expenseType, amount = expense.amount, date = expense.date,
-            note = expense.description, hotelDayKey = expense.hotelDayKey ?: HotelTimeEngine.currentHotelDayKey(),
+            note = expense.description,
+            hotelDayKey = expense.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
+                ?: HotelTimeEngine.computeHotelDayKey(expense.date)
+                ?: HotelTimeEngine.currentHotelDayKey(),
             allowCreate = allowCreate, previousEmployeeUuid = previousEmployeeUuid
         )
     }
@@ -157,8 +162,17 @@ class ExpensesRepositoryImpl @Inject constructor(
     }
 
     override fun watchTotalByHotelDayKey(hotelDayKey: String): Flow<Double> =
-        expensesDao.watchTotalByHotelDayKey(hotelDayKey, "${hotelDayKey}%")
+        // مرشحو اليوم ثم حسم 14:01 حرفياً (المفتاح المخزّن يغلب،
+        // والفارغ يُشتق من وقت التسجيل) — لا بادئة تاريخ تقويمي.
+        expensesDao.watchByHotelDayCandidates(hotelDayKey).map { entities ->
+            entities.map { it.toDomain() }
+                .filter {
+                    HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.date) ==
+                        hotelDayKey
+                }
+                .sumOf { it.amount }
+        }
 
     override fun watchFinanceTotalByHotelDay(hotelDayKey: String): Flow<Double> =
-        expensesDao.watchFinanceTotalByHotelDayKey(hotelDayKey, "${hotelDayKey}%")
+        watchTotalByHotelDayKey(hotelDayKey)
 }

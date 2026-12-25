@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.theme.ReferenceLayout
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
@@ -167,8 +168,11 @@ fun DebtsReportScreen(
                                         fontSize = 11.sp, color = AppColors.TextSecondary, maxLines = 1
                                     )
                                 }
+                                // التسجيل/الدفع بيومهما الفندقي المحلول
+                                // (المخزّن يغلب) لا بادئة تقويمية.
                                 Text(
-                                    "التسجيل: ${if (debt.dateRecorded.isNotBlank()) debt.dateRecorded.take(10) else debt.paymentDate.take(10)} • الدفع: ${debt.paymentDate.take(10)}",
+                                    "التسجيل: ${HotelTimeEngine.resolvePaymentHotelDayKey(debt.hotelDayOpened, debt.dateRecorded.ifBlank { debt.paymentDate }) ?: "—"} • " +
+                                        "الدفع: ${HotelTimeEngine.resolvePaymentHotelDayKey(debt.hotelDayClosed, debt.paymentDate) ?: "—"}",
                                     fontSize = 11.sp, color = AppColors.TextSecondary
                                 )
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -276,8 +280,10 @@ private fun exportDebtsPdf(context: android.content.Context, state: DebtsReportU
                     ),
                     rows = state.rows.mapIndexed { i, d ->
                         val roomPrice = d.bookingLocalId?.let { state.roomPriceByBookingId[it] }
-                        val recorded = (if (d.dateRecorded.isNotBlank()) d.dateRecorded else d.paymentDate)
-                            .take(10)
+                        val recorded = HotelTimeEngine.resolvePaymentHotelDayKey(
+                            d.hotelDayOpened,
+                            d.dateRecorded.ifBlank { d.paymentDate }
+                        ).orEmpty()
                         val recordedParts = recorded.split("-")
                         listOf(
                             "${i + 1}", d.guestName,

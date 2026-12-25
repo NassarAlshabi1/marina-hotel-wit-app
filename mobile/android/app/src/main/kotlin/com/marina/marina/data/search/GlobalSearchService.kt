@@ -11,9 +11,7 @@ import com.marina.marina.data.local.dao.PaymentsDao
 import com.marina.marina.data.local.dao.RoomsDao
 import com.marina.marina.data.local.dao.SalaryWithdrawalsDao
 import com.marina.marina.domain.util.ArabicQuery
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.marina.marina.domain.util.HotelTimeEngine
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
@@ -34,9 +32,8 @@ import kotlinx.coroutines.withContext
  *   ([GlobalSearchQuery.includeDeleted] للمدير تدقيقياً).
  * - المدفوعات تحمل `isVoided`/`isPendingBalance` وتُستبعد من التقارير
  *   المالية — البحث يحترم نفس العقد ويضمها للمدير عند الطلب.
- * - التواريخ الفندقية: `hotelDayKey` هو المفتاح، مع سقوط تاريخي على
- *   عمود التاريخ القديم حين يكون المفتاح NULL (نفس عقد
- *   `PaymentsDao.listFilteredByHotelDay`).
+ * - التواريخ الفندقية: المفتاح المخزّن يغلب، والغائب/الفارغ يُشتق
+ *   من وقت التسجيل بحدّ 14:01 Asia/Aden — لا تاريخ تقويمي.
  * - البحث النصي بتطبيع همزي عربي ([ArabicQuery]) — «احمد» تجد «أحمد».
  * - المدخل الرقمي المفرد يطابق المبالغ بالمساواة — «40000» تجد
  *   المصروف والدفعة والسحبية بمبلغها — ويطابق رقم الحجز.
@@ -152,8 +149,6 @@ class GlobalSearchService @Inject constructor(
 
     /** سقف النتائج المعروضة لكل نوع — الواجهة تعرض «N من الإجمالي». */
     val maxHitsPerKind: Int get() = MAX_HITS_PER_KIND
-
-    private val dayFormat: SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 
     companion object {
         /** سقف النتائج المعروضة لكل نوع (عقد Dart). */
@@ -297,7 +292,7 @@ class GlobalSearchService @Inject constructor(
             )
             if (!match && m.bookingId != null && b.id == m.bookingId) match = true
             alive(b.deletedAt, query.includeDeleted) && match &&
-                plainDayRange(b.checkinDate, query.fromDay, query.toDay)
+                hotelDayRange(b.hotelDayCheckin, b.checkinDate, query.fromDay, query.toDay)
         }
         val hits = rows.map { b ->
             GlobalSearchHit(
@@ -307,7 +302,7 @@ class GlobalSearchService @Inject constructor(
                 title = b.guestName,
                 subtitle = "غرفة ${b.roomNumber} • ${b.status}",
                 amount = b.remainingBalanceCached,
-                dayKey = dayOf(b.checkinDate),
+                dayKey = HotelTimeEngine.resolvePaymentHotelDayKey(b.hotelDayCheckin, b.checkinDate),
                 matchedFields = matchedFields(
                     linkedMapOf(
                         "اسم النزيل" to b.guestName,
@@ -368,7 +363,7 @@ class GlobalSearchService @Inject constructor(
                     includeInactive = query.includeInactivePayments,
                     fromDay = query.fromDay,
                     toDay = query.toDay,
-                    toDayExclusive = query.toDay?.let { nextDay(it) },
+                    toDayExclusive = HotelTimeEngine.shiftCalendarDateKey(query.toDay, 1),
                     limit = limit,
                     offset = offset
                 )
@@ -381,7 +376,7 @@ class GlobalSearchService @Inject constructor(
                 m
             )
             if (!match && m.amount != null && p.amount == m.amount) match = true
-            match && hotelDayRange(p.hotelDayKey, p.paymentDate, query.fromDay, query.toDay, legacyIsIso = true)
+            match && hotelDayRange(p.hotelDayKey, p.paymentDate, query.fromDay, query.toDay)
         }
         val hits = rows.map { p ->
             GlobalSearchHit(
@@ -394,7 +389,7 @@ class GlobalSearchService @Inject constructor(
                     p.paymentMethod
                 ).joinToString(" • "),
                 amount = p.amount,
-                dayKey = p.hotelDayKey ?: dayOf(p.paymentDate),
+                dayKey = HotelTimeEngine.resolvePaymentHotelDayKey(p.hotelDayKey, p.paymentDate),
                 matchedFields = matchedFields(
                     linkedMapOf(
                         "الغرفة" to p.roomNumber,
@@ -422,7 +417,7 @@ class GlobalSearchService @Inject constructor(
             var match = textMatchAny(listOf(e.description, e.expenseType), m)
             if (!match && m.amount != null && e.amount == m.amount) match = true
             alive(e.deletedAt, query.includeDeleted) && match &&
-                hotelDayRange(e.hotelDayKey, e.date, query.fromDay, query.toDay, legacyIsIso = false)
+                hotelDayRange(e.hotelDayKey, e.date, query.fromDay, query.toDay)
         }
         val hits = rows.map { e ->
             GlobalSearchHit(
@@ -432,7 +427,7 @@ class GlobalSearchService @Inject constructor(
                 title = e.description,
                 subtitle = e.expenseType,
                 amount = e.amount,
-                dayKey = e.hotelDayKey ?: dayOf(e.date),
+                dayKey = HotelTimeEngine.resolvePaymentHotelDayKey(e.hotelDayKey, e.date),
                 matchedFields = matchedFields(
                     linkedMapOf("الوصف" to e.description, "النوع" to e.expenseType),
                     m,
@@ -450,13 +445,11 @@ class GlobalSearchService @Inject constructor(
         // أسماء فقط بإسقاط خفيف (id/اسم) لا كل أعمدة الموظفين.
         val nameById = employeesDao.listEmployeeLinksIncludingDeleted()
             .associate { it.id to it.name }
-        val fmt = dayFormat()
         val (rows, total) = scanPages(
             fetch = { limit, offset ->
                 salaryWithdrawalsDao.searchPage(query.includeDeleted, limit, offset)
             }
         ) { w ->
-            val legacyDay = fmt.format(Date(w.withdrawDate))
             var match = textMatchAny(listOf(w.reason, w.description, w.withdrawalType), m)
             if (!match) {
                 val empName = w.employeeName.ifBlank { nameById[w.employeeId] }
@@ -464,7 +457,12 @@ class GlobalSearchService @Inject constructor(
             }
             if (!match && m.amount != null && w.amount == m.amount) match = true
             alive(w.deletedAt, query.includeDeleted) && match &&
-                hotelDayRange(w.hotelDayKey, legacyDay, query.fromDay, query.toDay, legacyIsIso = false)
+                dayKeyInRange(
+                    HotelTimeEngine.resolveWithdrawalHotelDayKey(
+                        w.hotelDayKey, w.withdrawDate
+                    ),
+                    query.fromDay, query.toDay
+                )
         }
         val hits = rows.map { w ->
             val empName = w.employeeName.ifBlank { nameById[w.employeeId] }
@@ -478,7 +476,7 @@ class GlobalSearchService @Inject constructor(
                     w.withdrawalType.takeIf { it.isNotBlank() }
                 ).joinToString(" • "),
                 amount = w.amount,
-                dayKey = w.hotelDayKey ?: fmt.format(Date(w.withdrawDate)),
+                dayKey = HotelTimeEngine.resolveWithdrawalHotelDayKey(w.hotelDayKey, w.withdrawDate),
                 matchedFields = matchedFields(
                     linkedMapOf(
                         "السبب" to w.reason,
@@ -509,7 +507,7 @@ class GlobalSearchService @Inject constructor(
                 (d.totalAmount == m.amount || d.paidAmount == m.amount || d.remainingAmount == m.amount)
             ) match = true
             alive(d.deletedAt, query.includeDeleted) && match &&
-                plainDayRange(d.paymentDate, query.fromDay, query.toDay)
+                hotelDayRange(d.hotelDayClosed, d.paymentDate, query.fromDay, query.toDay)
         }
         val hits = rows.map { d ->
             val amountHit = m.amount != null &&
@@ -524,7 +522,7 @@ class GlobalSearchService @Inject constructor(
                     if (d.isSettled == 1) "مسدد" else "قائم"
                 ).joinToString(" • "),
                 amount = d.remainingAmount,
-                dayKey = dayOf(d.paymentDate),
+                dayKey = HotelTimeEngine.resolvePaymentHotelDayKey(d.hotelDayClosed, d.paymentDate),
                 matchedFields = matchedFields(
                     linkedMapOf(
                         "اسم المدين" to d.guestName,
@@ -634,7 +632,6 @@ class GlobalSearchService @Inject constructor(
     private suspend fun searchBlacklist(query: GlobalSearchQuery, m: SharedMatchers): KindResult {
         // السجلات المحذوفة ناعمياً لا تظهر (عقد getAllOnce الثابت) —
         // المسح بصفحات LIMIT كالبقية فلا افتراض صِغر الجدول.
-        val fmt = dayFormat()
         val fromDay = query.fromDay
         val toDay = query.toDay
         val (matched, total) = scanPages(
@@ -642,7 +639,9 @@ class GlobalSearchService @Inject constructor(
         ) { entry ->
             val textHit = listOf(entry.name, entry.nationality, entry.nationalId, entry.phone, entry.reason, entry.notes)
                 .any { value -> !value.isNullOrEmpty() && wordHitsAny(value, m.words) }
-            val day = fmt.format(Date(entry.createdAt))
+            val day = HotelTimeEngine.hotelDayKey(
+                HotelTimeEngine.withdrawalMillis(entry.createdAt)
+            )
             val afterFrom = fromDay == null || day >= fromDay
             val beforeTo = toDay == null || day <= toDay
             textHit && afterFrom && beforeTo
@@ -657,7 +656,7 @@ class GlobalSearchService @Inject constructor(
                     entry.reason?.takeIf { it.isNotBlank() },
                     if (entry.active) "نشط" else "موقوف"
                 ).joinToString(" • "),
-                dayKey = fmt.format(Date(entry.createdAt)),
+                dayKey = HotelTimeEngine.hotelDayKey(HotelTimeEngine.withdrawalMillis(entry.createdAt)),
                 record = entry
             )
         }
@@ -688,31 +687,26 @@ class GlobalSearchService @Inject constructor(
         }
     }
 
-    /** نطاق يوم فندقي على عمود مفتاح + سقوط تاريخي (عقد listFilteredByHotelDay). */
+    /**
+     * نطاق أيام فندقية بالمفتاح المحلول (المخزّن يغلب، والغائب/
+     * الفارغ يُشتق من وقت التسجيل بحدّ 14:01) — لا مقارنة بادئات
+     * التاريخ التقويمي. بلا نطاق يمرّ حتى بلا يوم محسوم.
+     */
     private fun hotelDayRange(
         hotelDayKey: String?,
         legacyDate: String,
         fromDay: String?,
-        toDay: String?,
-        legacyIsIso: Boolean
-    ): Boolean {
-        if (fromDay != null) {
-            val ok = (hotelDayKey != null && hotelDayKey >= fromDay) ||
-                (hotelDayKey == null && legacyDate >= fromDay)
-            if (!ok) return false
-        }
-        if (toDay != null) {
-            val upper = (hotelDayKey != null && hotelDayKey <= toDay) ||
-                (hotelDayKey == null && if (legacyIsIso) legacyDate < nextDay(toDay) else legacyDate <= toDay)
-            if (!upper) return false
-        }
-        return true
-    }
+        toDay: String?
+    ): Boolean = dayKeyInRange(
+        HotelTimeEngine.resolvePaymentHotelDayKey(hotelDayKey, legacyDate),
+        fromDay, toDay
+    )
 
-    /** نطاق على عمود تاريخ نصي (مقارنة نصية كاملة كما في Dart drift). */
-    private fun plainDayRange(dateValue: String, fromDay: String?, toDay: String?): Boolean {
-        if (fromDay != null && dateValue < fromDay) return false
-        if (toDay != null && dateValue > toDay) return false
+    private fun dayKeyInRange(dayKey: String?, fromDay: String?, toDay: String?): Boolean {
+        if (fromDay == null && toDay == null) return true
+        if (dayKey == null) return false
+        if (fromDay != null && dayKey < fromDay) return false
+        if (toDay != null && dayKey > toDay) return false
         return true
     }
 
@@ -733,17 +727,4 @@ class GlobalSearchService @Inject constructor(
         return labels
     }
 
-    private fun dayOf(value: String): String = if (value.length >= 10) value.substring(0, 10) else value
-
-    private fun nextDay(day: String): String {
-        return try {
-            val df = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            val parsed = df.parse(day) ?: return day
-            df.format(Date(parsed.time + 24L * 60 * 60 * 1000))
-        } catch (_: Exception) {
-            day
-        }
-    }
-
-    private fun dayFormat(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
 }

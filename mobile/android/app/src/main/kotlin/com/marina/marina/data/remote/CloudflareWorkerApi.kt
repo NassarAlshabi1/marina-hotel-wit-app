@@ -13,8 +13,10 @@ import com.marina.marina.data.sync.SyncJsonValues
 import java.lang.reflect.Type
 import retrofit2.Call
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
+import retrofit2.http.PUT
 import retrofit2.http.Query
 
 // ═══════════════════════════════════════════════════════════════
@@ -343,6 +345,34 @@ data class WorkerAiResponse(
     @SerializedName("error") val error: String? = null
 )
 
+// ─── Telegram config DTOs (GET/PUT /api/telegram-config) ─────
+
+/**
+ * جسم رفع إعداد Telegram الذي أدخله المدير. ليست data class عمدًا:
+ * toString لا يكشف التوكن أو Chat ID إن وصل الكائن إلى سجل/خطأ.
+ * لا قيمة افتراضية أو سرّ مدمج هنا إطلاقًا.
+ */
+class WorkerTelegramConfigRequest(
+    @SerializedName("botToken") val botToken: String,
+    @SerializedName("chatId") val chatId: String
+) {
+    override fun toString(): String = "WorkerTelegramConfigRequest(redacted)"
+}
+
+/**
+ * رد إعداد Telegram المحمي: `{configured, botToken?, chatId?}`.
+ * الحقول غائبة عند `configured=false`. ليست data class للسبب نفسه
+ * أعلاه، ولا يُقرأ جسم الخطأ أو يُسجَّل في مسار هذا الإعداد.
+ */
+class WorkerTelegramConfigResponse(
+    @SerializedName("configured") val configured: Boolean? = null,
+    @SerializedName("botToken") val botToken: String? = null,
+    @SerializedName("chatId") val chatId: String? = null
+) {
+    override fun toString(): String =
+        "WorkerTelegramConfigResponse(configured=$configured, redacted)"
+}
+
 // ─── API interface ────────────────────────────────────────────
 
 interface CloudflareWorkerApi {
@@ -433,6 +463,28 @@ interface CloudflareWorkerApi {
     /** ✅ (فجوة #7) تعارضات خادمية مسجلة — للمدير فقط خادمياً. */
     @GET("/api/sync/conflicts")
     fun conflicts(@Query("limit") limit: Int = 50): Call<WorkerConflictsResponse>
+
+    /**
+     * إعداد Telegram عبر مسار محمي مستقل عن pull/outbox العامين.
+     * GET متاح لكل مستخدم مصادق ليُجلب مرة واحدة ويُحفظ مشفرًا
+     * محليًا ويعمل تلقائيًا؛ العرض/التعديل في الواجهة للمدير فقط.
+     * المصادقة والتبديل بين النطاقات من العميل القائم نفسه.
+     */
+    @GET("/api/telegram-config")
+    fun telegramConfig(): Call<WorkerTelegramConfigResponse>
+
+    /** رفع إعداد أدخله المدير فقط — الخادم يفرض الدور أيضًا. */
+    @PUT("/api/telegram-config")
+    fun putTelegramConfig(
+        @Body request: WorkerTelegramConfigRequest
+    ): Call<WorkerTelegramConfigResponse>
+
+    /**
+     * حذف الإعداد المركزي — admin/manager فقط خادميًا (staff ‏403)،
+     * والرد `{configured:false}`. لا جسم طلب ولا قيم تُرسل.
+     */
+    @DELETE("/api/telegram-config")
+    fun deleteTelegramConfig(): Call<WorkerTelegramConfigResponse>
 }
 
 /** Authenticated SELECT 1 probe; worker liveness alone is not D1 reachability. */

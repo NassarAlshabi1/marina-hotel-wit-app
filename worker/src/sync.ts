@@ -5,7 +5,7 @@
 
 import { EXPENSE_KINDS } from './expense-kind';
 import type { Database, PushOperation, SyncRecord } from './database';
-import { classifyPushError, isValidEntity, publicPushErrorMessage, SYNC_ENTITY_TABLES } from './database';
+import { classifyPushError, getTableName, isValidEntity, publicPushErrorMessage, SYNC_ENTITY_TABLES } from './database';
 import type { AuthContext } from './auth';
 import type { RealtimeMessage } from './sync-lock';
 import {
@@ -14,8 +14,11 @@ import {
   canUsePrivilegedEndpoint,
   isPrivilegedRole,
   isTestDeviceIdentity,
+  sanitizeAuditPayload,
 } from './access';
 import {
+  actorGatesForOperation,
+  buildActorCommitGuard,
   evaluateActorAccess,
   validateActorShape,
   type ActorAccountRow,
@@ -33,6 +36,20 @@ export type RealtimeBroadcast = (msg: RealtimeMessage) => Promise<void>;
 // ─── Validation ───────────────────────────────────────────────
 
 const MAX_BATCH_SIZE = 100;
+
+/** كيانات لها بوابة actor — وحدها تُقرأ حالتها في D1 قبل التنفيذ. */
+const ACTOR_GATE_ENTITIES: ReadonlySet<string> = new Set([
+  'booking_price_adjustments',
+  'price_adjustments',
+  'payment_voids',
+  'salary_withdrawals',
+  'expenses',
+  'payments',
+  'debts',
+  'booking_notes',
+  'shift_notes',
+  'bookings',
+]);
 const MAX_PAYLOAD_SIZE = 5 * 1024 * 1024; // 5MB
 
 // ✅ (2026-09-09) سقف صفحة السحب مستقل عن الرفع — طلب المستخدم
@@ -728,38 +745,113 @@ export async function handlePush(
         // ─── فحص actor: صلاحية منشئ العملية بحالته الحالية في D1 ──
         // أجهزة المزامنة تدفع بحساب خدمة مدير فلا ترى بوابة الدور
         // المستخدم البشري؛ عملية حساسة أُنشئت أوفلاين ثم سُحبت
-        // صلاحية صاحبها (أو عُطّل/حُذف حسابه) قبل إعادة الاتصال
-        // كانت تُقبل. غياب actor = السلوك الحالي تماماً (عملاء
-        // قدامى/admin مدمج بلا صف). الرفض بلا كتابة وبلا مطالبة
-        // idempotency — إعادة منح الصلاحية تجعل إعادة المحاولة
-        // بالمفتاح نفسه تنجح. وإعادة تشغيل عملية سبق التزامها
-        // بالمفتاح نفسه لا تُفحص أصلاً: نتيجتها المحفوظة تعود كما
-        // هي ولو سُحبت الصلاحية بعد الالتزام (فحص idempotency_log
-        // أولاً، وإعادة فحصه عند الرفض لسد سباق التزام متزامن).
-        if (op.actor != null) {
+        // صلاحية صاحبها (أو عُطّل/حُذف حسابه أو تقدمت نسخة
+        // اعتماداته) قبل إعادة الاتصال كانت تُقبل. البوابات تُقاس
+        // من صف D1 الحالي لا من base العميل. غياب actor مع حساب
+        // خدمة مميّز = السلوك الحالي (عملاء قدامى/admin مدمج بلا
+        // صف — حدّ موثق في actor-access.ts: actor ادعاء لا يربطه
+        // شيء بـJWT المشترك)، لكن عملية حساسة بلا actor من JWT
+        // غير مميّز تُرفض: لا هوية بشرية يمكن فحصها. الرفض بلا
+        // كتابة للعملية وبلا مطالبة idempotency — إعادة المنح
+        // تجعل إعادة المحاولة بالمفتاح نفسه تنجح — ومع سجل تدقيق
+        // permission_revoked. وإعادة تشغيل عملية سبق التزامها
+        // بالمفتاح نفسه لا تُفحص: نتيجتها المحفوظة تعود كما هي
+        // ولو سُحبت الصلاحية بعد الالتزام. الفحص هنا للرسالة
+        // والتدقيق؛ الحسم ذري عند الالتزام بحارس actorGuard
+        // داخل batch المطالبة (TOCTOU في database.ts).
+        let actorGuard: { sql: string; binds: unknown[] } | undefined;
+        {
           const priorClaim = await db.checkIdempotency(op.idempotencyKey);
           if (!priorClaim.exists) {
-            const accountRow = await db.raw
-              .prepare(
-                'SELECT user_type, permissions, active, deleted_at ' +
-                  'FROM app_users WHERE local_uuid = ?'
-              )
-              .bind(op.actor.appUserUuid)
-              .first<ActorAccountRow>();
-            const verdict = evaluateActorAccess(accountRow ?? null, op);
-            if (!verdict.ok) {
+            // صف D1 الحالي للكيانات ذات البوابات فقط — بقية
+            // الكيانات (ليالٍ/غرف جماعية) لا بوابة لها فلا قراءة زائدة.
+            const existingRow = ACTOR_GATE_ENTITIES.has(op.entity)
+              ? await db.raw
+                  .prepare(
+                    `SELECT * FROM ${getTableName(op.entity)} WHERE local_uuid = ?`
+                  )
+                  .bind(op.data.local_uuid as string)
+                  .first<Record<string, unknown>>()
+              : null;
+            const checkedOp = { ...op, existing: existingRow ?? null };
+            const gates = actorGatesForOperation(checkedOp);
+            let rejection: string | null = null;
+            if (op.actor != null) {
+              const accountRow = await db.raw
+                .prepare(
+                  'SELECT user_type, permissions, active, deleted_at, ' +
+                    'credentials_version FROM app_users WHERE local_uuid = ?'
+                )
+                .bind(op.actor.appUserUuid)
+                .first<ActorAccountRow>();
+              const verdict = evaluateActorAccess(
+                accountRow ?? null,
+                checkedOp,
+                op.actor
+              );
+              if (!verdict.ok) {
+                rejection = verdict.error;
+              } else {
+                actorGuard = buildActorCommitGuard(op.actor, gates);
+              }
+            } else if (gates.length > 0 && !isPrivilegedRole(ctx.role)) {
+              rejection =
+                'رُفضت العملية: عملية حساسة (' +
+                gates.join(', ') +
+                ') بلا هوية منشئها (actor) من حساب غير مميّز — ' +
+                'لا يمكن فحص صلاحية صاحبها؛ لم تُحفظ العملية';
+            }
+            if (rejection !== null) {
               const racedClaim = await db.checkIdempotency(op.idempotencyKey);
               if (!racedClaim.exists) {
+                // سجل تدقيق الرفض: من ادّعى، أي بوابة، وما العملية
+                // — بلا اعتمادات (sanitizeAuditPayload). فشل
+                // التدقيق يُسجَّل ولا يحوّل الرفض إلى قبول.
+                try {
+                  const nowSec = Math.floor(Date.now() / 1000);
+                  await db.raw
+                    .prepare(
+                      'INSERT INTO sync_conflicts (entity, entity_id, ' +
+                        'local_payload, remote_payload, local_vector_clock, ' +
+                        'remote_vector_clock, resolution, resolved_at, ' +
+                        'created_at, device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                    )
+                    .bind(
+                      op.entity,
+                      String(op.data.local_uuid),
+                      JSON.stringify({
+                        actor: op.actor ?? null,
+                        gates,
+                        jwt_role: ctx.role,
+                        idempotency_key: op.idempotencyKey,
+                      }),
+                      JSON.stringify(sanitizeAuditPayload(op.data)),
+                      '{}',
+                      op.vectorClock,
+                      'permission_revoked',
+                      nowSec,
+                      nowSec,
+                      opDeviceId(op, ctx)
+                    )
+                    .run();
+                } catch (auditErr) {
+                  console.error(
+                    `[SYNC/PUSH] permission_revoked audit failed (${op.idempotencyKey}):`,
+                    auditErr
+                  );
+                }
                 results.push({
                   idempotencyKey: op.idempotencyKey,
                   success: false,
                   status: 'permission_revoked',
-                  error: verdict.error,
+                  error: rejection,
                 });
                 continue;
               }
               // التزمت العملية بالمفتاح نفسه أثناء الفحص — تسقط
-              // إلى التنفيذ الذري فيعيد نتيجتها المحفوظة (replay).
+              // إلى التنفيذ الذري فيعيد نتيجتها المحفوظة (replay)
+              // بلا حارس actor: الالتزام سبق السحب.
+              actorGuard = undefined;
             }
           }
         }
@@ -801,7 +893,7 @@ export async function handlePush(
         //     إعادة النتيجة السابقة (skipped:true) — exactly-once.
         //   - فشل الـ mutation → تراجع الـ claim معه (لا سجل يتيم).
         //   - فشل الحفظ ⇒ لا mutation أصلاً (نفس الوحدة الذرية).
-        const atomic = await db.executeOperationAtomically(op, opDeviceId(op, ctx), ctx.role);
+        const atomic = await db.executeOperationAtomically(op, opDeviceId(op, ctx), ctx.role, { actorGuard });
 
         if (atomic.kind === 'failed') {
           results.push({

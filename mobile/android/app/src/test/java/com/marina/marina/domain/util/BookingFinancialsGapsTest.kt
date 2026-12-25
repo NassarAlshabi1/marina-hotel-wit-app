@@ -194,6 +194,46 @@ class BookingFinancialsGapsTest {
         assertEquals(10.0, summary.paidPercentage, 0.001)
     }
 
+    @Test
+    fun `last payment follows hotel day not calendar date`() {
+        // دفعة 2026-12-25 01:00 تنتمي لليوم الفندقي 2026-12-24:
+        // هي آخر دفعة في يومها، لكنها لا تتقدم دفعة اليوم الفندقي
+        // 2026-12-25، والمفتاح المخزّن يغلب تاريخ التسجيل.
+        val earlyMorning = Payment(
+            id = 2, amount = 12000.0, paymentDate = "2026-12-25 01:00"
+        )
+        val sameHotelDay = Payment(
+            id = 1, amount = 5000.0, paymentDate = "2026-12-24 16:00"
+        )
+        assertEquals(
+            12000.0,
+            BookingFinancials.lastPaymentByHotelDay(listOf(sameHotelDay, earlyMorning))
+                ?.amount ?: -1.0,
+            0.001
+        )
+        assertEquals(
+            "2026-12-24",
+            HotelTimeEngine.resolvePaymentHotelDayKey(
+                earlyMorning.hotelDayKey, earlyMorning.paymentDate
+            )
+        )
+
+        val nextHotelDay = Payment(
+            id = 3, amount = 7000.0, paymentDate = "2026-12-25 15:00"
+        )
+        val storedKeyWins = Payment(
+            id = 4, amount = 9000.0, paymentDate = "2026-12-26 01:00",
+            hotelDayKey = "2026-12-24"
+        )
+        assertEquals(
+            7000.0,
+            BookingFinancials.lastPaymentByHotelDay(
+                listOf(earlyMorning, nextHotelDay, storedKeyWins)
+            )?.amount ?: -1.0,
+            0.001
+        )
+    }
+
     // -------------------------------------------------------------------------
     // validateNightsIntegrity مباشرة
     // -------------------------------------------------------------------------

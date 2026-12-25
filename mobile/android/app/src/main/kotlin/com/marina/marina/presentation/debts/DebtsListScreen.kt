@@ -109,6 +109,7 @@ import kotlinx.coroutines.launch
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaStatCard
 import com.marina.marina.ui.components.MarinaTone
+import com.marina.marina.presentation.common.CollectUiEvents
 
 // ─── Flutter Colors.* shades used by debts_list.dart (exact ARGB values) ───
 private val Green50: Color
@@ -168,7 +169,8 @@ private val FlutterGrey: Color
 
 /** Dart Time.safeIsoToDateString — empty/unparseable falls back to today. */
 internal fun debtsSafeIsoToDateString(value: String?): String {
-    val today = HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10)
+    // الاحتياطي عند غياب التاريخ هو اليوم الفندقي الحالي لا التقويمي.
+    val today = HotelTimeEngine.currentHotelDayKey()
     if (value.isNullOrEmpty()) return today
     return try {
         if (value.length >= 10 && value.contains('-')) value.take(10)
@@ -220,9 +222,12 @@ fun DebtsListScreen(
         if (searchText != state.searchQuery) viewModel.setSearchQuery(searchText)
     }
 
-    LaunchedEffect(state.message) {
-        val msg = state.message ?: return@LaunchedEffect
-        snackbarColor = when (msg.kind) {
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarColor = when (event.kind) {
             DebtsMsgKind.DEFAULT -> null
             DebtsMsgKind.SUCCESS_GREEN -> AppColors.SuccessActionColor
             DebtsMsgKind.ERROR_RED -> AppColors.DangerActionColor
@@ -230,8 +235,7 @@ fun DebtsListScreen(
             DebtsMsgKind.ORANGE -> AppColors.WarningActionColor
             DebtsMsgKind.BLUE -> AppColors.PrimaryActionColor
         }
-        snackbarHostState.showSnackbar(msg.text, duration = SnackbarDuration.Short)
-        viewModel.consumeMessage()
+        snackbarHostState.showSnackbar(event.text, duration = SnackbarDuration.Short)
     }
 
     // ✅ مشاركة واتساب عبر نية النظام (نظير whatsappService.sendMessage في Dart).
@@ -838,7 +842,18 @@ private fun PartialPaymentDialog(
     var amount by remember { mutableStateOf("") }
     var amountError by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
-    var selectedDateMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // الافتراضي اليوم الفندقي الحالي (01:00 صباحاً = أمس فندقياً)،
+    // لا التاريخ التقويمي UTC. المنتقي يعمل بميلي UTC منتصف ليل.
+    var selectedDateMillis by remember {
+        mutableLongStateOf(
+            // 03:00 بتوقيت عدن (UTC+3) = منتصف ليل UTC لليوم نفسه.
+            HotelTimeEngine.currentHotelDayKey().split("-").let { parts ->
+                HotelTimeEngine.atHotelTime(
+                    parts[0].toInt(), parts[1].toInt(), parts[2].toInt(), 3, 0
+                )
+            }
+        )
+    }
     val dateText = utcDateText(selectedDateMillis)
     var showDatePicker by remember { mutableStateOf(false) }
 
@@ -1171,10 +1186,10 @@ private fun DebtFormDialog(
                     DebtForm(
                         guestName = name,
                         checkinDate = checkinDate.trim().ifEmpty {
-                            HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10)
+                            HotelTimeEngine.currentHotelDayKey()
                         },
                         checkoutDate = checkoutDate.trim().ifEmpty {
-                            HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10)
+                            HotelTimeEngine.currentHotelDayKey()
                         },
                         totalAmount = t,
                         paidAmount = p,

@@ -20,6 +20,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 /**
  * حالة شاشة سجل المعلومية — نظير guestInfoListProvider في
@@ -30,7 +33,7 @@ data class InformationUiState(
     val entries: List<GuestInfo> = emptyList(),
     val loadError: String? = null,
     val hasUnsyncedChanges: Boolean = false,
-    val snackbar: AppSnackbar? = null
+    val events: UiEventQueue<AppSnackbar> = UiEventQueue()
 )
 
 @HiltViewModel
@@ -65,9 +68,8 @@ class InformationViewModel @Inject constructor(
         observe()
     }
 
-    fun consumeSnackbar() {
-        _state.value = _state.value.copy(snackbar = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     /** نظير repo.create(...) — الحقول النصية كما أدخلها المستخدم حرفياً. */
     fun create(
@@ -99,15 +101,10 @@ class InformationViewModel @Inject constructor(
                         notes = notes
                     )
                 )
-                _state.value = _state.value.copy(
-                    hasUnsyncedChanges = true,
-                    snackbar = AppSnackbar("تم حفظ السجل بنجاح")
-                )
+                _state.update { it.copy(hasUnsyncedChanges = true, events = it.events.enqueue(AppSnackbar("تم حفظ السجل بنجاح"))) }
                 pushToCloud()
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    snackbar = AppSnackbar("فشل حفظ السجل: ${e.message}", AppColors.DangerActionColor)
-                )
+                _state.update { it.copy(events = it.events.enqueue(AppSnackbar("فشل حفظ السجل: ${e.message}", AppColors.DangerActionColor))) }
             }
         }
     }
@@ -144,15 +141,10 @@ class InformationViewModel @Inject constructor(
                         notes = notes
                     )
                 )
-                _state.value = _state.value.copy(
-                    hasUnsyncedChanges = true,
-                    snackbar = AppSnackbar("تم تحديث السجل بنجاح")
-                )
+                _state.update { it.copy(hasUnsyncedChanges = true, events = it.events.enqueue(AppSnackbar("تم تحديث السجل بنجاح"))) }
                 pushToCloud()
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    snackbar = AppSnackbar("فشل حفظ السجل: ${e.message}", AppColors.DangerActionColor)
-                )
+                _state.update { it.copy(events = it.events.enqueue(AppSnackbar("فشل حفظ السجل: ${e.message}", AppColors.DangerActionColor))) }
             }
         }
     }
@@ -162,15 +154,10 @@ class InformationViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 guestInfosRepository.softDelete(info.id)
-                _state.value = _state.value.copy(
-                    hasUnsyncedChanges = true,
-                    snackbar = AppSnackbar("تم حذف السجل")
-                )
+                _state.update { it.copy(hasUnsyncedChanges = true, events = it.events.enqueue(AppSnackbar("تم حذف السجل"))) }
                 pushToCloud()
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    snackbar = AppSnackbar("فشل حذف السجل: ${e.message}", AppColors.DangerActionColor)
-                )
+                _state.update { it.copy(events = it.events.enqueue(AppSnackbar("فشل حذف السجل: ${e.message}", AppColors.DangerActionColor))) }
             }
         }
     }

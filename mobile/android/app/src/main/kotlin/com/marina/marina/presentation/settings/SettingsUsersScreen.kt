@@ -52,7 +52,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -82,6 +81,7 @@ import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.MarinaTheme
+import com.marina.marina.presentation.common.CollectUiEvents
 
 /**
  * قسم «المستخدمون والصلاحيات» في الإعدادات — نظير
@@ -105,18 +105,18 @@ fun SettingsUsersScreen(
     var query by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf<String?>(null) } // null=الكل
 
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message
-        if (msg != null) {
-            snackbarHostState.showSnackbar(
-                MarinaSnackbarVisuals(
-                    message = msg,
-                    type = if (state.error != null) MarinaSnackbarType.ERROR
-                        else MarinaSnackbarType.SUCCESS
-                )
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showSnackbar(
+            MarinaSnackbarVisuals(
+                message = event.text,
+                type = if (event.isError) MarinaSnackbarType.ERROR
+                    else MarinaSnackbarType.SUCCESS
             )
-            viewModel.consumeMessage()
-        }
+        )
     }
 
     // بند 18: فلترة الحسابات محفوظة بمفاتيح مدخلاتها.
@@ -233,6 +233,14 @@ fun SettingsUsersScreen(
                                 modifier = Modifier.fillMaxWidth().padding(16.dp),
                                 contentAlignment = Alignment.Center
                             ) { CircularProgressIndicator() }
+                        }
+                    } else if (state.error != null) {
+                        item {
+                            Text(
+                                state.error.orEmpty(),
+                                color = AppColors.DangerColor,
+                                modifier = Modifier.padding(8.dp)
+                            )
                         }
                     } else if (state.accounts.isEmpty()) {
                         item {

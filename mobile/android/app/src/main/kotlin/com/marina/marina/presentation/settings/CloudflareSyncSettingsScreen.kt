@@ -64,7 +64,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +86,7 @@ import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
+import com.marina.marina.presentation.common.CollectUiEvents
 
 /**
  * ✅ (2026-09-24) شاشة «إعدادات المزامنة» — نقل 1:1 لـ
@@ -117,14 +117,16 @@ fun CloudflareSyncSettingsScreen(
     var showFullPullConfirm by remember { mutableStateOf(false) }
 
     // سناك-بار النتائج — ألوان النجاح/الفشل نفس SnackBar في Dart.
-    LaunchedEffect(state.snackbar) {
-        val message = state.snackbar ?: return@LaunchedEffect
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
         snackbarHostState.showSnackbar(
-            message = message.text,
+            message = event.text,
             duration = SnackbarDuration.Short,
             withDismissAction = true
         )
-        viewModel.consumeSnackbar()
     }
 
     Scaffold(

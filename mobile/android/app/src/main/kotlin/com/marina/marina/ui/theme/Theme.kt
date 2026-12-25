@@ -83,6 +83,20 @@ object MarinaPalette {
     val SidebarInactive = Color(0xB8FFFFFF)
     val SidebarSelected = Color.White.copy(alpha = 0.12f)
     val SidebarLogout = Color(0xFFE4AAA5)
+    val SidebarAvatarOverlay = Color(0x33FFFFFF)
+    // Snackbar container fills: darker shades keep white-label contrast.
+    val SnackbarSuccess = Color(0xFF2E7D32)
+    val SnackbarError = Color(0xFFC62828)
+    val SnackbarWarning = Color(0xFFAD4B00)
+    val SnackbarInfo = Color(0xFF1565C0)
+    // Dark-surface semantic text (domain renewal reminder).
+    val DangerOnDark = Color(0xFFFFB4AA)
+    val InfoOnDark = Color(0xFFBDBDFF)
+    // Settings hub section hues, light/dark pairs with checked contrast.
+    val SectionPurpleOnDark = Color(0xFFD0BCFF) // 10.63:1 on the dark surface
+    val SectionBrownOnDark = Color(0xFFD8BFA3) // 10.27:1 on the dark surface
+    val SectionTeal = Color(0xFF00695C) // 6.61:1 on white
+    val SectionTealOnDark = Color(0xFF80CBC4) // 9.71:1 on the dark surface
 }
 
 /** Dynamic compatibility aliases so legacy screens follow light and dark themes. */
@@ -469,3 +483,5 @@ fun MarinaTheme(
         content = content
     )
 }
+
+// CI rerun marker 2026-12-23

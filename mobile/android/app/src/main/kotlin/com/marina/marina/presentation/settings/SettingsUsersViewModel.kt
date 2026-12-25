@@ -15,6 +15,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.UiMessage
+import com.marina.marina.presentation.common.consumeUiEvent
 
 /**
  * ViewModel قسم «المستخدمون والصلاحيات» — نظير منطق
@@ -34,7 +37,8 @@ class SettingsUsersViewModel @Inject constructor(
         val isLoading: Boolean = true,
         /** UUID الحساب الجاري حفظه (تعطيل مصفوفته/أزراره أثناء الحفظ). */
         val busyUuid: String? = null,
-        val message: String? = null,
+        val events: UiEventQueue<UiMessage> = UiEventQueue(),
+        /** خطأ تحميل دائم في الجسم؛ فشل العمليات حدث عابر. */
         val error: String? = null
     ) {
         val isAdmin: Boolean get() = currentUser?.isAdmin == true
@@ -52,7 +56,7 @@ class SettingsUsersViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 appUsersRepository.observeAccounts().collect { accounts ->
-                    _state.update { it.copy(accounts = accounts, isLoading = false) }
+                    _state.update { it.copy(accounts = accounts, isLoading = false, error = null) }
                 }
             } catch (e: Exception) {
                 _state.update {
@@ -87,7 +91,7 @@ class SettingsUsersViewModel @Inject constructor(
                 appUsersRepository.create(
                     fullName, username, password, confirmPassword, userType, permissions
                 )
-                _state.update { it.copy(message = "تم إضافة المستخدم بنجاح") }
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم إضافة المستخدم بنجاح"))) }
                 onResult(true, null)
             } catch (e: Exception) {
                 onResult(false, e.userMessage("تعذر إضافة المستخدم"))
@@ -121,9 +125,13 @@ class SettingsUsersViewModel @Inject constructor(
                 )
                 _state.update {
                     it.copy(
-                        message = if (newPassword.isNotEmpty())
-                            "تم تحديث بيانات ${account.username} — سيتم قطع الجلسة على الأجهزة الأخرى"
-                        else "تم تحديث بيانات ${account.username}"
+                        events = it.events.enqueue(
+                            UiMessage(
+                                if (newPassword.isNotEmpty())
+                                    "تم تحديث بيانات ${account.username} — سيتم قطع الجلسة على الأجهزة الأخرى"
+                                else "تم تحديث بيانات ${account.username}"
+                            )
+                        )
                     )
                 }
                 onResult(true, null)
@@ -137,7 +145,7 @@ class SettingsUsersViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 appUsersRepository.delete(account.localUuid, currentUsername)
-                _state.update { it.copy(message = "تم حذف المستخدم ${account.username}") }
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم حذف المستخدم ${account.username}"))) }
                 onResult(true, null)
             } catch (e: Exception) {
                 onResult(false, e.userMessage("تعذر حذف المستخدم"))
@@ -153,12 +161,16 @@ class SettingsUsersViewModel @Inject constructor(
                 appUsersRepository.setActive(account.localUuid, active, currentUsername)
                 _state.update {
                     it.copy(
-                        message = if (active) "تم تفعيل ${account.username}"
-                            else "تم تعطيل ${account.username} — لن يستطيع تسجيل الدخول"
+                        events = it.events.enqueue(
+                            UiMessage(
+                                if (active) "تم تفعيل ${account.username}"
+                                else "تم تعطيل ${account.username} — لن يستطيع تسجيل الدخول"
+                            )
+                        )
                     )
                 }
             } catch (e: Exception) {
-                _state.update { it.copy(error = e.userMessage("تعذر تغيير حالة المستخدم")) }
+                _state.update { it.copy(events = it.events.enqueue(UiMessage(e.userMessage("تعذر تغيير حالة المستخدم"), isError = true))) }
             } finally {
                 _state.update { it.copy(busyUuid = null) }
             }
@@ -184,7 +196,11 @@ class SettingsUsersViewModel @Inject constructor(
             }.isFailure
         ) {
             _state.update {
-                it.copy(error = "forbidden: لا تملك منح هذه الصلاحية")
+                it.copy(
+                    events = it.events.enqueue(
+                        UiMessage("forbidden: لا تملك منح هذه الصلاحية", isError = true)
+                    )
+                )
             }
             return
         }
@@ -194,7 +210,14 @@ class SettingsUsersViewModel @Inject constructor(
                 appUsersRepository.updatePermissions(account.localUuid, next, currentUsername)
             } catch (e: Exception) {
                 _state.update {
-                    it.copy(error = "تعذر حفظ صلاحيات ${account.username}: ${e.userMessage("")}")
+                    it.copy(
+                        events = it.events.enqueue(
+                            UiMessage(
+                                "تعذر حفظ صلاحيات ${account.username}: ${e.userMessage("")}",
+                                isError = true
+                            )
+                        )
+                    )
                 }
             } finally {
                 _state.update { it.copy(busyUuid = null) }
@@ -202,9 +225,8 @@ class SettingsUsersViewModel @Inject constructor(
         }
     }
 
-    fun consumeMessage() {
-        _state.update { it.copy(message = null, error = null) }
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     private fun Exception.userMessage(fallback: String): String = when (this) {
         is AppUserException -> message ?: fallback

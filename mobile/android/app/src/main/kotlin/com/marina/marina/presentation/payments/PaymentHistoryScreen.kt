@@ -102,11 +102,11 @@ fun PaymentHistoryScreen(
                         }
                         state.fromDate?.let {
                             FilterChip(selected = true, onClick = { viewModel.setDateRange(null, state.toDate) },
-                                label = { Text("من: ${HotelTimeEngine.formatDisplayDateOnly(it)}", style = MaterialTheme.typography.bodySmall) })
+                                label = { Text("من: ${HotelTimeEngine.hotelDayKey(it).replace("-", "/")}", style = MaterialTheme.typography.bodySmall) })
                         }
                         state.toDate?.let {
                             FilterChip(selected = true, onClick = { viewModel.setDateRange(state.fromDate, null) },
-                                label = { Text("إلى: ${HotelTimeEngine.formatDisplayDateOnly(it)}", style = MaterialTheme.typography.bodySmall) })
+                                label = { Text("إلى: ${HotelTimeEngine.hotelDayKey(it).replace("-", "/")}", style = MaterialTheme.typography.bodySmall) })
                         }
                     }
                 }
@@ -447,13 +447,19 @@ private fun FilterDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            val cal = Calendar.getInstance()
+                            // اليوم المختار يوم فندقي: بدايته 14:01 بتوقيت
+                            // عدن، لا منتصف ليل تقويمي بمنطقة الجهاز.
+                            val cal = Calendar.getInstance(
+                                java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)
+                            )
                             cal.timeInMillis = from ?: System.currentTimeMillis()
                             android.app.DatePickerDialog(
                                 context, { _, y, m, d ->
-                                    cal.set(y, m, d, 0, 0, 0)
-                                    cal.set(Calendar.MILLISECOND, 0)
-                                    from = cal.timeInMillis
+                                    from = HotelTimeEngine.atHotelTime(
+                                        y, m + 1, d,
+                                        HotelTimeEngine.BOUNDARY_HOUR,
+                                        HotelTimeEngine.BOUNDARY_MINUTE
+                                    )
                                 }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)
                             ).show()
                         },
@@ -461,21 +467,29 @@ private fun FilterDialog(
                     ) { Text("من تاريخ", fontSize = 11.sp) }
                     OutlinedButton(
                         onClick = {
-                            val cal = Calendar.getInstance()
-                            cal.timeInMillis = to ?: System.currentTimeMillis()
+                            // نهاية اليوم الفندقي المختار: 14:00:59.999 من
+                            // اليوم التقويمي التالي بتوقيت عدن.
+                            val cal = Calendar.getInstance(
+                                java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)
+                            )
+                            cal.timeInMillis = to?.let { HotelTimeEngine.hotelDayStart(it) } ?: System.currentTimeMillis()
                             android.app.DatePickerDialog(
                                 context, { _, y, m, d ->
-                                    cal.set(y, m, d, 23, 59, 59)
-                                    cal.set(Calendar.MILLISECOND, 999)
-                                    to = cal.timeInMillis
+                                    to = HotelTimeEngine.hotelDayEnd(
+                                        HotelTimeEngine.atHotelTime(
+                                            y, m + 1, d,
+                                            HotelTimeEngine.BOUNDARY_HOUR,
+                                            HotelTimeEngine.BOUNDARY_MINUTE
+                                        )
+                                    ) - 1L
                                 }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)
                             ).show()
                         },
                         modifier = Modifier.weight(1f)
                     ) { Text("إلى تاريخ", fontSize = 11.sp) }
                 }
-                from?.let { Text("من: ${HotelTimeEngine.formatDisplayDateOnly(it)}", fontSize = 11.sp, color = AppColors.TextSecondary) }
-                to?.let { Text("إلى: ${HotelTimeEngine.formatDisplayDateOnly(it)}", fontSize = 11.sp, color = AppColors.TextSecondary) }
+                from?.let { Text("من: ${HotelTimeEngine.hotelDayKey(it).replace("-", "/")}", fontSize = 11.sp, color = AppColors.TextSecondary) }
+                to?.let { Text("إلى: ${HotelTimeEngine.hotelDayKey(it).replace("-", "/")}", fontSize = 11.sp, color = AppColors.TextSecondary) }
             }
         },
         confirmButton = {

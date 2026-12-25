@@ -17,13 +17,17 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.UiMessage
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 data class BlacklistUiState(
     val isLoading: Boolean = true,
     val entries: List<BlacklistEntry> = emptyList(),
     val query: String = "",
-    val error: String? = null,
-    val message: String? = null,
+    /** رسائل عابرة بهوية؛ لا خطأ دائم في جسم هذه الشاشة. */
+    val events: UiEventQueue<UiMessage> = UiEventQueue(),
     /** تنبيهات قائمة لنزلاء حاليين من خدمة التنبيهات (فحص #2). */
     val activeAlerts: List<BlacklistAlertService.BlacklistAlert> = emptyList(),
     /** نتائج الفحص اليدوي من الشاشة، مرتبة بالمستوى (فحص #2). */
@@ -72,8 +76,8 @@ class BlacklistViewModel @Inject constructor(
         watchJob?.cancel()
         val flow = if (query.length >= 2) repository.searchActive(query) else repository.getActive()
         watchJob = flow
-            .onEach { entries -> _state.value = _state.value.copy(isLoading = false, entries = entries, error = null) }
-            .catch { e -> _state.value = _state.value.copy(isLoading = false, error = e.message) }
+            .onEach { entries -> _state.value = _state.value.copy(isLoading = false, entries = entries) }
+            .catch { e -> _state.update { it.copy(isLoading = false, events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) } }
             .launchIn(viewModelScope)
     }
 
@@ -96,10 +100,9 @@ class BlacklistViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     checkResults = results,
                     checkPerformed = true,
-                    error = null
-                )
+                    )
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message)
+                _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
         }
     }
@@ -115,9 +118,9 @@ class BlacklistViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 if (entry.id == 0L) repository.insert(entry) else repository.update(entry)
-                _state.value = _state.value.copy(message = "تم الحفظ")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم الحفظ"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message)
+                _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
         }
     }
@@ -125,16 +128,17 @@ class BlacklistViewModel @Inject constructor(
     fun toggleActive(entry: BlacklistEntry) {
         viewModelScope.launch {
             try { repository.setActive(entry.id, !entry.active) }
-            catch (e: Exception) { _state.value = _state.value.copy(error = e.message) }
+            catch (e: Exception) { _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) } }
         }
     }
 
     fun delete(entry: BlacklistEntry) {
         viewModelScope.launch {
             try { repository.softDelete(entry.id) }
-            catch (e: Exception) { _state.value = _state.value.copy(error = e.message) }
+            catch (e: Exception) { _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) } }
         }
     }
 
-    fun consumeMessage() { _state.value = _state.value.copy(message = null, error = null) }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 }

@@ -385,6 +385,26 @@ object HotelTimeEngine {
         return computeHotelDayKey(paymentDate)
     }
 
+    /**
+     * لحظة سحب راتب بالميلي ثانية: الصفوف المحلية ميلي ثانية، وصفوف
+     * مسحوبة قديمة قد تحمل ثوانٍ — تُرفع للميلي بدل تصنيفها في 1970.
+     */
+    fun withdrawalMillis(raw: Long): Long = when {
+        raw <= 0L -> 0L
+        raw < 100_000_000_000L -> raw * 1000L
+        else -> raw
+    }
+
+    /**
+     * اليوم الفندقي لسحب راتب: المفتاح المخزّن يغلب، وبدونه (NULL أو
+     * فارغ) يُشتق من لحظة السحب بحدّ 14:01 — لا من تاريخها التقويمي.
+     */
+    fun resolveWithdrawalHotelDayKey(storedHotelDayKey: String?, withdrawDate: Long): String? {
+        storedHotelDayKey?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        val millis = withdrawalMillis(withdrawDate)
+        return if (millis > 0) hotelDayKey(millis) else null
+    }
+
     /** Hotel-day calendar date plus the hotel-local time at which [time] happened. */
     fun paymentHotelDateTime(storedHotelDayKey: String?, paymentDate: String?, time: Long): String? {
         val key = resolvePaymentHotelDayKey(storedHotelDayKey, paymentDate) ?: return null

@@ -111,9 +111,9 @@ internal fun domainRenewalColor(level: DomainRenewalReminder.Level, dark: Boolea
     when (level) {
         DomainRenewalReminder.Level.EXPIRED,
         DomainRenewalReminder.Level.CRITICAL ->
-            if (dark) Color(0xFFFFB4AA) else MarinaPalette.Danger
+            if (dark) MarinaPalette.DangerOnDark else MarinaPalette.Danger
         DomainRenewalReminder.Level.URGENT,
         DomainRenewalReminder.Level.WARNING ->
             if (dark) MarinaPalette.Brass else MarinaPalette.Warning
-        else -> if (dark) Color(0xFFBDBDFF) else MarinaPalette.Ocean
+        else -> if (dark) MarinaPalette.InfoOnDark else MarinaPalette.Ocean
     }

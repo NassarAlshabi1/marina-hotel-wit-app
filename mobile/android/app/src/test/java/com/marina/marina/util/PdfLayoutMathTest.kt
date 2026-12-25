@@ -56,6 +56,25 @@ class PdfLayoutMathTest {
     }
 
     @Test
+    fun pdfFileNameCannotEscapeCacheDirectory() {
+        val dir = java.nio.file.Files.createTempDirectory("pdf-safe").toFile()
+        try {
+            val unix = PdfExporter.resolveWithinDirectory(dir, "../../evil.pdf")
+            val windows = PdfExporter.resolveWithinDirectory(dir, "..\\..\\evil.pdf")
+            assertEquals(dir.canonicalFile, unix.canonicalFile.parentFile)
+            assertEquals("evil.pdf", unix.name)
+            assertEquals(dir.canonicalFile, windows.canonicalFile.parentFile)
+            assertEquals("evil.pdf", windows.name)
+            assertEquals(
+                "report.pdf",
+                PdfExporter.resolveWithinDirectory(dir, "../..").name
+            )
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun fileNameSanitizationRemovesPathCharacters() {
         val name = PdfExporter.generateFileName("كشف/حساب: نزيل*؟")
         assertFalse(name.contains("/"))

@@ -357,10 +357,11 @@ fun SalaryWithdrawalsReportScreen(
                                                         ).padding(horizontal = 4.dp, vertical = 1.dp)
                                                     )
                                                     Text(
-                                                        // التاريخ من يوم السحبة والوقت الفعلي من
-                                                        // createdAt إن وُجد (نظير Dart l.424-428).
                                                         run {
-                                                            val dateOnly = SimpleDateFormat("yyyy/MM/dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(w.withdrawDate))
+                                                            // التاريخ يوم السحبة الفندقي المحلول؛ الوقت وحده فعلي من createdAt.
+                                                            val dateOnly = com.marina.marina.domain.util.HotelTimeEngine
+                                                                .resolveWithdrawalHotelDayKey(w.hotelDayKey, w.withdrawDate)
+                                                                ?.replace('-', '/') ?: "—"
                                                             row.createdAtMillis?.let {
                                                                 "$dateOnly ${SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(it))}"
                                                             } ?: dateOnly
@@ -435,7 +436,9 @@ private fun exportSalaryPdf(context: android.content.Context, state: SalaryRepor
                     rows = state.rows.map { row ->
                         val w = row.withdrawal
                         val cells = listOf(
-                            SimpleDateFormat("yyyy/MM/dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(w.withdrawDate)),
+                            com.marina.marina.domain.util.HotelTimeEngine
+                                .resolveWithdrawalHotelDayKey(w.hotelDayKey, w.withdrawDate)
+                                ?.replace('-', '/') ?: "—",
                             CurrencyFormatter.formatAmount(w.amount),
                             w.withdrawalType.ifBlank { "سحب" },
                             w.reason?.takeIf { it.isNotBlank() && !it.startsWith("exp_") } ?: "-",

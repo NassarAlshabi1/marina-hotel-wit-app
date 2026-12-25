@@ -57,16 +57,20 @@ data class PaymentHistoryUiState(
             var list = payments.filterNot { it.isVoided }
             selectedRevenueType?.let { type -> list = list.filter { it.revenueType == type } }
             selectedPaymentMethod?.let { method -> list = list.filter { it.paymentMethod == method } }
-            fromDate?.let { from ->
+            // نطاق أيام فندقية بالمفتاح المحلول (المخزّن يغلب): حدّا
+            // المنتقي لحظتا بداية/نهاية يوم فندقي، فمفتاحاهما هما
+            // النطاق — دفعة 01:00 صباحاً تُحسب ليومها الفندقي السابق
+            // لا لتاريخها التقويمي، ودفعة بمفتاح مخزّن داخل النطاق
+            // لا تسقط لخروج وقت تسجيلها عنه.
+            val fromKey = fromDate?.let { HotelTimeEngine.hotelDayKey(it) }
+            val toKey = toDate?.let { HotelTimeEngine.hotelDayKey(it) }
+            if (fromKey != null || toKey != null) {
                 list = list.filter { p ->
-                    val t = HotelTimeEngine.parseDate(p.paymentDate)
-                    t == null || t >= from
-                }
-            }
-            toDate?.let { to ->
-                list = list.filter { p ->
-                    val t = HotelTimeEngine.parseDate(p.paymentDate)
-                    t == null || t <= to
+                    val key = HotelTimeEngine.resolvePaymentHotelDayKey(
+                        p.hotelDayKey, p.paymentDate
+                    ) ?: return@filter false
+                    (fromKey == null || key >= fromKey) &&
+                        (toKey == null || key <= toKey)
                 }
             }
             return list.sortedByDescending { it.paymentDate }

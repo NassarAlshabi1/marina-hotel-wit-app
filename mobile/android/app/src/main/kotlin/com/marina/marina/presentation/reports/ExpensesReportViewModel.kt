@@ -95,7 +95,9 @@ internal fun isMirrorOfReadExpense(
     reason = withdrawal.reason,
     amount = withdrawal.amount,
     hotelDayKey = withdrawal.hotelDayKey,
-    withdrawDate = HotelTimeEngine.formatIso(withdrawal.withdrawDate).take(10),
+    withdrawDate = HotelTimeEngine.formatIso(
+        HotelTimeEngine.withdrawalMillis(withdrawal.withdrawDate)
+    ),
     employeeId = withdrawal.employeeId,
     expenses = candidates
 )
@@ -175,7 +177,8 @@ class ExpensesReportViewModel @Inject constructor(
                     rows.add(
                         ExpenseReportRow(
                             date = e.date,
-                            displayDate = (e.hotelDayKey ?: e.date.take(10)),
+                            displayDate = HotelTimeEngine.resolvePaymentHotelDayKey(e.hotelDayKey, e.date)
+                                ?: e.date.take(10),
                             type = e.expenseType,
                             description = e.description,
                             amount = BookingFinancials.wholeAmount(e.amount),
@@ -196,8 +199,9 @@ class ExpensesReportViewModel @Inject constructor(
                     // لا — نفس القائمة المقروءة بالنطاق كما في Dart).
                     val candidates = mirrorCandidates(expenses)
                     withdrawals.filter { w ->
-                        val key = w.hotelDayKey
-                            ?: HotelTimeEngine.hotelDayKey(w.withdrawDate)
+                        val key = HotelTimeEngine.resolveWithdrawalHotelDayKey(
+                            w.hotelDayKey, w.withdrawDate
+                        ) ?: return@filter false
                         key >= rangeFrom && key <= rangeTo
                     }.forEach { w ->
                         // ✅ dedup موحّد عبر SalaryMirrorMatcher (نظير Dart
@@ -246,7 +250,9 @@ class ExpensesReportViewModel @Inject constructor(
                         rows.add(
                             ExpenseReportRow(
                                 date = "",
-                                displayDate = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(w.withdrawDate),
+                                displayDate = HotelTimeEngine.resolveWithdrawalHotelDayKey(
+                                    w.hotelDayKey, w.withdrawDate
+                                ) ?: "",
                                 type = displayType,
                                 description = descParts.joinToString(" — "),
                                 amount = BookingFinancials.wholeAmount(w.amount),

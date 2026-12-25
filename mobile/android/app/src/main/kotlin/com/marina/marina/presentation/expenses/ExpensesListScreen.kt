@@ -339,13 +339,16 @@ private fun DateRangeFilterRow(
     val toDisplay = if (filterActive) range.toHotelDayKey else todayKey
 
     fun pick(isFrom: Boolean) {
-        val initialCal = Calendar.getInstance().apply {
+        // حدود اليوم الفندقي بتوقيت عدن لا منطقة الجهاز.
+        val hotelZone = java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)
+        val initialCal = Calendar.getInstance(hotelZone).apply {
             timeInMillis = if (isFrom) range.from else range.to
         }
         android.app.DatePickerDialog(
             context,
             { _, y, m, d ->
-                val picked = Calendar.getInstance().apply {
+                val picked = Calendar.getInstance(hotelZone).apply {
+                    clear()
                     set(y, m, d, HotelTimeEngine.BOUNDARY_HOUR, HotelTimeEngine.BOUNDARY_MINUTE, 0)
                     set(Calendar.MILLISECOND, 0)
                 }
@@ -498,12 +501,14 @@ private fun ExpenseCard(
                     text = expense.expenseType,
                     tone = if (isSalaryWithdrawal) MarinaTone.Warning else MarinaTone.Primary
                 )
-                // اليوم الفندقي وحده بطلب المالك (الأحدث): التاريخ مكرر معه.
-                // عند غياب المفتاح يُستخدم تاريخ المصروف احتياطيًا تحت نفس التسمية.
+                // اليوم الفندقي وحده بطلب المالك (الأحدث): المفتاح
+                // المخزّن يغلب، والغائب/الفارغ يُشتق من وقت التسجيل
+                // بحدّ 14:01 — لا بادئة التاريخ التقويمي.
                 Text(
                     "اليوم الفندقي: " +
-                        (expense.hotelDayKey?.takeIf { it.isNotBlank() }
-                            ?: expense.date.take(10)),
+                        (HotelTimeEngine.resolvePaymentHotelDayKey(
+                            expense.hotelDayKey, expense.date
+                        ) ?: expense.date.take(10)),
                     style = AppTypography.labelSmall,
                     color = AppColors.TextSecondary,
                     maxLines = 1
@@ -554,8 +559,14 @@ private fun ExpenseDialog(
     }
     var description by remember { mutableStateOf(expense?.description ?: "") }
     // Dart l.913-926: new expenses default to the current HOTEL day.
+    // التاريخ الابتدائي هو اليوم الفندقي المحلول: فتح تعديل مصروف
+    // سُجّل 01:00 صباحاً وحفظه بلا تغيير لا ينقله لليوم التالي.
     var pickedDateKey by remember {
-        mutableStateOf(expense?.date?.take(10) ?: HotelTimeEngine.currentHotelDayKey())
+        mutableStateOf(
+            expense?.let {
+                HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.date)
+            } ?: HotelTimeEngine.currentHotelDayKey()
+        )
     }
     var error by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -580,7 +591,9 @@ private fun ExpenseDialog(
 
     fun pickDate() {
         val initial = HotelTimeEngine.parseDate("$pickedDateKey 14:01:00") ?: System.currentTimeMillis()
-        val cal = Calendar.getInstance().apply { timeInMillis = initial }
+        val cal = Calendar.getInstance(
+            java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)
+        ).apply { timeInMillis = initial }
         android.app.DatePickerDialog(
             context,
             { _, y, m, d ->

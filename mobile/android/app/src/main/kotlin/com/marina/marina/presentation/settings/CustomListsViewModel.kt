@@ -10,6 +10,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.UiMessage
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 /**
  * ViewModel for SettingsCustomListsScreen — mirrors Flutter `settings_custom_lists.dart`.
@@ -25,8 +29,9 @@ class CustomListsViewModel @Inject constructor(
         val idTypes: List<CustomListItemEntity> = emptyList(),
         val paymentMethods: List<CustomListItemEntity> = emptyList(),
         val isLoading: Boolean = false,
+        /** خطأ تحميل دائم في الجسم؛ فشل العمليات حدث عابر. */
         val error: String? = null,
-        val message: String? = null
+        val events: UiEventQueue<UiMessage> = UiEventQueue()
     )
 
     private val _state = MutableStateFlow(UiState(isLoading = true))
@@ -70,10 +75,10 @@ class CustomListsViewModel @Inject constructor(
                     isSystem = isSystem
                 )
                 customListsRepository.insert(entity)
-                _state.value = _state.value.copy(message = "تم إضافة '$name' بنجاح")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم إضافة '$name' بنجاح"))) }
                 loadAll()
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل الإضافة: ${e.message}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل الإضافة: ${e.message}", isError = true))) }
             }
         }
     }
@@ -82,10 +87,10 @@ class CustomListsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 customListsRepository.update(entity)
-                _state.value = _state.value.copy(message = "تم تحديث '${entity.name}' بنجاح")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تحديث '${entity.name}' بنجاح"))) }
                 loadAll()
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل التحديث: ${e.message}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل التحديث: ${e.message}", isError = true))) }
             }
         }
     }
@@ -94,10 +99,10 @@ class CustomListsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 customListsRepository.deleteById(id)
-                _state.value = _state.value.copy(message = "تم الحذف بنجاح")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم الحذف بنجاح"))) }
                 loadAll()
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل الحذف: ${e.message}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل الحذف: ${e.message}", isError = true))) }
             }
         }
     }
@@ -107,15 +112,14 @@ class CustomListsViewModel @Inject constructor(
             try {
                 val updated = entity.copy(isActive = !entity.isActive)
                 customListsRepository.update(updated)
-                _state.value = _state.value.copy(message = "تم ${if (updated.isActive) "تفعيل" else "تعطيل"} '${entity.name}'")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم ${if (updated.isActive) "تفعيل" else "تعطيل"} '${entity.name}'"))) }
                 loadAll()
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل التغيير: ${e.message}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل التغيير: ${e.message}", isError = true))) }
             }
         }
     }
 
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null, error = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 }

@@ -13,10 +13,15 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.UiMessage
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 data class RoomsUiState(
     val isLoading: Boolean = false,
@@ -29,7 +34,7 @@ data class RoomsUiState(
     val activeBookingByRoom: Map<String, Booking> = emptyMap(),
     val searchQuery: String = "",
     val error: String? = null,
-    val message: String? = null
+    val events: UiEventQueue<UiMessage> = UiEventQueue()
 ) {
     val filtered: List<Room>
         get() = if (searchQuery.isBlank()) rooms else rooms.filter {
@@ -77,6 +82,10 @@ class RoomsViewModel @Inject constructor(
                 activeBookingByRoom = activeByRoom,
                 error = null
             )
+        }.catch { e ->
+            _state.value = _state.value.copy(
+                isLoading = false, error = e.message ?: "تعذر تحميل الغرف"
+            )
         }.launchIn(viewModelScope)
     }
 
@@ -86,12 +95,11 @@ class RoomsViewModel @Inject constructor(
 
     /** Dart rooms_dashboard l.238-248 — an occupied room tap with no active booking. */
     fun onRoomWithoutBooking(room: Room) {
-        _state.value = _state.value.copy(message = "لا يوجد حجز محجوز للغرفة ${room.roomNumber}")
+        _state.update { it.copy(events = it.events.enqueue(UiMessage("لا يوجد حجز محجوز للغرفة ${room.roomNumber}"))) }
     }
 
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     fun saveRoom(room: Room) {
         viewModelScope.launch {
@@ -99,13 +107,13 @@ class RoomsViewModel @Inject constructor(
                 if (room.id == 0L) {
                     roomsRepository.insert(room)
                     // Dart rooms_list l.643-659.
-                    _state.value = _state.value.copy(message = "تمت إضافة الغرفة ${room.roomNumber}")
+                    _state.update { it.copy(events = it.events.enqueue(UiMessage("تمت إضافة الغرفة ${room.roomNumber}"))) }
                 } else {
                     roomsRepository.update(room)
-                    _state.value = _state.value.copy(message = "تم تحديث الغرفة ${room.roomNumber}")
+                    _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تحديث الغرفة ${room.roomNumber}"))) }
                 }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل حفظ الغرفة: ${e.message}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل حفظ الغرفة: ${e.message}", isError = true))) }
             }
         }
     }
@@ -118,18 +126,16 @@ class RoomsViewModel @Inject constructor(
     fun toggleStatus(room: Room) {
         val active = _state.value.activeBookingByRoom[room.roomNumber]
         if (active != null) {
-            _state.value = _state.value.copy(
-                message = "لا يمكن تحويل الغرفة ${room.roomNumber}: يوجد حجز نشط (${active.guestName})"
-            )
+            _state.update { it.copy(events = it.events.enqueue(UiMessage("لا يمكن تحويل الغرفة ${room.roomNumber}: يوجد حجز نشط (${active.guestName})"))) }
             return
         }
         val newStatus = if (StatusUtils.isRoomAvailable(room.status)) "محجوزة" else "شاغرة"
         viewModelScope.launch {
             try {
                 roomsRepository.update(room.copy(status = newStatus))
-                _state.value = _state.value.copy(message = "تم تغيير حالة الغرفة ${room.roomNumber} إلى $newStatus")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تغيير حالة الغرفة ${room.roomNumber} إلى $newStatus"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = "فشل حفظ الغرفة: ${e.message}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل حفظ الغرفة: ${e.message}", isError = true))) }
             }
         }
     }
@@ -138,9 +144,9 @@ class RoomsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 roomsRepository.softDelete(room.id)
-                _state.value = _state.value.copy(message = "تم حذف الغرفة ${room.roomNumber}")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم حذف الغرفة ${room.roomNumber}"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message)
+                _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
         }
     }

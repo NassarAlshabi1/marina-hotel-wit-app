@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.unit.dp
 import com.marina.marina.ui.theme.AppTypography
+import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.ui.theme.MarinaRadius
 import com.marina.marina.ui.theme.MarinaSpacing
 import kotlinx.coroutines.CoroutineScope
@@ -54,10 +55,10 @@ class MarinaSnackbarVisuals(
 
 /** Darker shades preserve white-label contrast instead of Flutter's weak green/orange. */
 internal fun snackbarContainer(type: MarinaSnackbarType): Color = when (type) {
-    MarinaSnackbarType.SUCCESS -> Color(0xFF2E7D32)
-    MarinaSnackbarType.ERROR -> Color(0xFFC62828)
-    MarinaSnackbarType.WARNING -> Color(0xFFAD4B00)
-    MarinaSnackbarType.INFO -> Color(0xFF1565C0)
+    MarinaSnackbarType.SUCCESS -> MarinaPalette.SnackbarSuccess
+    MarinaSnackbarType.ERROR -> MarinaPalette.SnackbarError
+    MarinaSnackbarType.WARNING -> MarinaPalette.SnackbarWarning
+    MarinaSnackbarType.INFO -> MarinaPalette.SnackbarInfo
 }
 
 fun CoroutineScope.showMarinaSnackbar(

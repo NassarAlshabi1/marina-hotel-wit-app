@@ -385,7 +385,7 @@ object BookingFinancials {
             paymentsForHotelDay(validPayments, todayHotelDay)
                 .sumOf { wholeMoney(it.amount) }
         )
-        val lastPayment = validPayments.maxByOrNull { it.paymentDate }
+        val lastPayment = lastPaymentByHotelDay(validPayments)
 
         // Negative balances are kept: they are money owed back to the guest
         // (credit). Clamping to zero silently dropped overpayments from reports
@@ -676,6 +676,26 @@ object BookingFinancials {
                     payment.hotelDayKey, payment.paymentDate
                 ) == hotelDayKey
         }
+
+    /**
+     * آخر دفعة بحسب اليوم الفندقي لا التاريخ التقويمي: دفعة
+     * 2026-12-25 01:00 تنتمي لليوم الفندقي 2026-12-24 (حدّ 14:01)،
+     * فتتقدم دفعات ذلك اليوم ولا تتقدم دفعة اليوم الفندقي 2026-12-25.
+     * المفتاح المخزّن يغلب التاريخ، وداخل اليوم نفسه الأحدث وقتًا ثم
+     * الأحدث إنشاءً/معرّفًا. الملغاة والمعلّقة خارج الحساب.
+     */
+    fun lastPaymentByHotelDay(payments: List<Payment>): Payment? =
+        payments
+            .filter { !it.isVoided && !it.isPendingBalance }
+            .maxWithOrNull(
+                compareBy<Payment> {
+                    HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.paymentDate)
+                        .orEmpty()
+                }.thenBy {
+                    HotelTimeEngine.parseHotelDateTime(it.paymentDate) ?: Long.MIN_VALUE
+                }.thenBy { it.createdAt }
+                    .thenBy { it.id }
+            )
 
     /**
      * Dart `_validateNightsIntegrity` (booking_payment_screen.dart

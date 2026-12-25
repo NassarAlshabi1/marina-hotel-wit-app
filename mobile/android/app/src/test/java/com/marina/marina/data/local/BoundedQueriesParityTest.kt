@@ -110,7 +110,10 @@ class BoundedQueriesParityTest {
     }
 
     @Test
-    fun financeExpenseSumMatchesLegacyPredicateIncludingBlankKey() = runBlocking {
+    fun financeExpenseCandidatesResolveHotelDayNotCalendarPrefix() = runBlocking {
+        // اليوم الفندقي 2026-12-20 = [20 ديسمبر 14:01، 21 ديسمبر 14:01):
+        // مصروف 09:00 صباح 20 بلا مفتاح ليوم 19، وصباح 21 ليوم 20،
+        // والمفتاح المخزّن (حتى مبطّناً) يغلب وقت التسجيل.
         val today = "2026-12-20"
         fun expense(uuid: String, amount: Double, date: String, key: String?, deletedAt: Long? = null) =
             ExpenseEntity(
@@ -124,27 +127,26 @@ class BoundedQueriesParityTest {
             )
         val rows = listOf(
             expense("e-key", 1_000.0, "2026-12-20T15:00:00", today),
-            expense("e-null", 2_000.0, "2026-12-20T09:00:00", null),
-            expense("e-blank", 4_000.0, "2026-12-20T09:00:00", ""),
-            expense("e-spaces", 8_000.0, "2026-12-20T09:00:00", " "),
-            // مفتاح مبطّن غير فارغ لا يساوي اليوم ولا يُعد فارغاً: مستبعد قديماً وجديداً.
+            expense("e-morning-same-calendar", 2_000.0, "2026-12-20T09:00:00", null),
+            expense("e-blank-morning", 4_000.0, "2026-12-20T09:00:00", ""),
+            expense("e-next-morning", 8_000.0, "2026-12-21T09:00:00", " "),
             expense("e-padded-key", 16_000.0, "2026-12-20T09:00:00", " $today "),
-            expense("e-other", 32_000.0, "2026-12-19T09:00:00", "2026-12-19"),
-            expense("e-deleted", 64_000.0, "2026-12-20T09:00:00", today, deletedAt = 1L)
+            expense("e-date-only", 32_000.0, today, null),
+            expense("e-other", 64_000.0, "2026-12-19T09:00:00", "2026-12-19"),
+            expense("e-deleted", 128_000.0, "2026-12-20T15:00:00", today, deletedAt = 1L)
         )
         rows.forEach { db.expensesDao().insert(it) }
 
-        val legacy = rows.filter { it.deletedAt == null }
+        val bounded = db.expensesDao().watchByHotelDayCandidates(today).first()
             .filter {
-                it.hotelDayKey == today ||
-                    (it.hotelDayKey.isNullOrBlank() && it.date.startsWith(today))
+                HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.date) == today
             }
-            .sumOf { it.amount }
-        val bounded = db.expensesDao()
-            .watchFinanceTotalByHotelDayKey(today, "$today%").first()
 
-        assertEquals(legacy, bounded, 0.0)
-        assertEquals(15_000.0, bounded, 0.0)
+        assertEquals(
+            setOf("e-key", "e-next-morning", "e-padded-key", "e-date-only"),
+            bounded.map { it.localUuid }.toSet()
+        )
+        assertEquals(57_000.0, bounded.sumOf { it.amount }, 0.0)
         assertEquals(
             listOf("تشغيل"),
             db.expensesDao().listDistinctExpenseTypes()

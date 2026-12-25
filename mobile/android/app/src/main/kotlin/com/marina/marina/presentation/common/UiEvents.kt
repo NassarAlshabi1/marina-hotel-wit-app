@@ -2,7 +2,9 @@ package com.marina.marina.presentation.common
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 
 /**
  * حدث واجهة عابر بهوية متزايدة داخل حالة ViewModel.
@@ -47,6 +49,47 @@ data class UiEventQueue<T>(
         } else {
             this
         }
+}
+
+/**
+ * رسالة Snackbar عابرة موحّدة للشاشات التي لا تحمل لونًا/نوعًا خاصًا.
+ * خطأ التحميل الدائم المعروض في جسم الشاشة ليس حدثًا: يبقى حقل حالة
+ * مستقلًا، والعابر وحده (نجاح/فشل عملية) يدخل الطابور بهوية.
+ */
+data class UiMessage(
+    val text: String,
+    val isError: Boolean = false
+)
+
+/** إدراج ذرّي في طابور حالة [S] — رسالتان متطابقتان حدثان بهويتين. */
+fun <S, T> MutableStateFlow<S>.enqueueUiEvent(
+    queue: (S) -> UiEventQueue<T>,
+    replace: (S, UiEventQueue<T>) -> S,
+    payload: T
+) {
+    update { current -> replace(current, queue(current).enqueue(payload)) }
+}
+
+/**
+ * استهلاك ذرّي بالهوية: يعيد true لمن فاز بالاستهلاك وحده، فلا يعرض
+ * مجمّعان (تدوير/تركيب مزدوج) الحدث نفسه مرتين، ولا يمسح حدثًا أحدث.
+ */
+fun <S, T> MutableStateFlow<S>.consumeUiEvent(
+    queue: (S) -> UiEventQueue<T>,
+    replace: (S, UiEventQueue<T>) -> S,
+    id: Long
+): Boolean {
+    var consumed = false
+    update { current ->
+        if (queue(current).pending.any { it.id == id }) {
+            consumed = true
+            replace(current, queue(current).consume(id))
+        } else {
+            consumed = false
+            current
+        }
+    }
+    return consumed
 }
 
 /**

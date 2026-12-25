@@ -16,10 +16,16 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
+
+data class PaymentsMessage(val text: String, val tone: MsgTone = MsgTone.INFO)
 
 data class PaymentsUiState(
     val isLoading: Boolean = false,
@@ -29,18 +35,23 @@ data class PaymentsUiState(
     /** Active bookings — Dart tab 3 (الحجوزات النشطة). */
     val activeBookings: List<Booking> = emptyList(),
     val isSaving: Boolean = false,
-    val tone: MsgTone = MsgTone.INFO,
-    val error: String? = null,
-    val message: String? = null
+    val events: UiEventQueue<PaymentsMessage> = UiEventQueue()
 ) {
-    private val todayKey: String = HotelTimeEngine.currentHotelDayKey()
-
-    /** Dart l.147-161: today's payments exclude voided; legacy fallback on paymentDate prefix.
-     *  المعلّقة مستبعدة أيضاً (قرار المالك: لا احتساب حتى الحسم اليدوي). */
+    /**
+     * مدفوعات اليوم الفندقي الحالي بالمفتاح المحلول (المخزّن يغلب،
+     * والغائب/الفارغ يُشتق من وقت التسجيل بحدّ 14:01) — لا بادئة
+     * التاريخ التقويمي. «اليوم» يُحسب عند كل قراءة فلا يعلق عند
+     * انقلاب 14:01. الملغاة والمعلّقة خارج الاحتساب.
+     */
     val todayPayments: List<Payment>
-        get() = payments.filter {
-            !it.isVoided && !it.isPendingBalance && (it.hotelDayKey == todayKey ||
-                (it.hotelDayKey == null && it.paymentDate.startsWith(todayKey)))
+        get() {
+            val todayKey = HotelTimeEngine.currentHotelDayKey()
+            return payments.filter {
+                !it.isVoided && !it.isPendingBalance &&
+                    HotelTimeEngine.resolvePaymentHotelDayKey(
+                        it.hotelDayKey, it.paymentDate
+                    ) == todayKey
+            }
         }
 
     val todayTotal: Double get() = todayPayments.sumOf { it.amount }
@@ -73,14 +84,21 @@ class PaymentsViewModel @Inject constructor(
                 payments = payments,
                 allBookings = bookings,
                 activeBookings = bookings.filter { StatusUtils.isBookingActive(it.status) },
-                error = null
             )
+        }.catch { e ->
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    events = it.events.enqueue(
+                        PaymentsMessage(e.message ?: "تعذر تحميل المدفوعات", MsgTone.ERROR)
+                    )
+                )
+            }
         }.launchIn(viewModelScope)
     }
 
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null, error = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     /**
      * Dart `_saveStandalonePayment` (l.831-913) — revenueType 'other', no booking.
@@ -90,10 +108,7 @@ class PaymentsViewModel @Inject constructor(
     @Suppress("UNUSED_PARAMETER")
     fun addStandalonePayment(amount: Double, method: String, notes: String?, reference: String?) {
         if (amount <= 0) {
-            _state.value = _state.value.copy(
-                message = "يرجى إدخال مبلغ صحيح",
-                tone = MsgTone.ERROR
-            )
+            _state.update { it.copy(events = it.events.enqueue(PaymentsMessage("يرجى إدخال مبلغ صحيح", MsgTone.ERROR))) }
             return
         }
         viewModelScope.launch {
@@ -109,17 +124,11 @@ class PaymentsViewModel @Inject constructor(
                 )
                 viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) }
                         .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("Payments", "فشلت المزامنة بعد تسجيل دفعة؛ تبقى في outbox", it) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
-                _state.value = _state.value.copy(
-                    isSaving = false,
-                    message = "تم تسجيل الدفعة ${CurrencyFormatter.formatAmount(amount)} بنجاح",
-                    tone = MsgTone.SUCCESS
-                )
+                _state.update { it.copy(isSaving = false, events = it.events.enqueue(PaymentsMessage("تم تسجيل الدفعة ${CurrencyFormatter.formatAmount(amount)} بنجاح",
+                    tone = MsgTone.SUCCESS))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    isSaving = false,
-                    error = "فشل تسجيل الدفعة: ${e.message}",
-                    tone = MsgTone.ERROR
-                )
+                _state.update { it.copy(isSaving = false, events = it.events.enqueue(PaymentsMessage("فشل تسجيل الدفعة: ${e.message}",
+                    tone = MsgTone.ERROR))) }
             }
         }
     }

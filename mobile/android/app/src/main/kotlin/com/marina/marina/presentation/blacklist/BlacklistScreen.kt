@@ -30,7 +30,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +45,7 @@ import com.marina.marina.domain.util.BlacklistPrivacy
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.presentation.common.CollectUiEvents
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BlacklistScreen(
@@ -60,9 +60,12 @@ fun BlacklistScreen(
     var checkId by remember { mutableStateOf("") }
     var checkPhone by remember { mutableStateOf("") }
 
-    LaunchedEffect(state.message, state.error) {
-        (state.message ?: state.error)?.let { snackbar.showSnackbar(it) }
-        viewModel.consumeMessage()
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbar.showSnackbar(event.text)
     }
 
     Scaffold(

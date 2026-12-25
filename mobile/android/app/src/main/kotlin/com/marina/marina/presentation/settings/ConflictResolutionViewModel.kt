@@ -19,6 +19,10 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.UiMessage
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 @HiltViewModel
 class ConflictResolutionViewModel @Inject constructor(
@@ -32,7 +36,7 @@ class ConflictResolutionViewModel @Inject constructor(
         val conflicts: List<SyncConflictEntity> = emptyList(),
         val errors: List<SyncErrorRecord> = emptyList(),
         val busyConflictId: Long? = null,
-        val message: String? = null
+        val events: UiEventQueue<UiMessage> = UiEventQueue()
     )
 
     private val _state = MutableStateFlow(UiState())
@@ -71,27 +75,26 @@ class ConflictResolutionViewModel @Inject constructor(
     fun dismiss(entry: SyncConflictEntity) {
         viewModelScope.launch {
             resolution.dismiss(entry)
-            _state.value = _state.value.copy(message = "تُجاهل التعارض وحُذف سجله")
+            _state.update { it.copy(events = it.events.enqueue(UiMessage("تُجاهل التعارض وحُذف سجله"))) }
         }
     }
 
     fun retryDeadLetter(row: OutboxEntity) {
         viewModelScope.launch {
             outboxRepository.retryDeadLetter(row.id)
-            _state.value = _state.value.copy(message = "أُعيد الصف المدفون إلى الانتظار")
+            _state.update { it.copy(events = it.events.enqueue(UiMessage("أُعيد الصف المدفون إلى الانتظار"))) }
         }
     }
 
     fun discardDeadLetter(row: OutboxEntity) {
         viewModelScope.launch {
             outboxRepository.discardDeadLetter(row.id)
-            _state.value = _state.value.copy(message = "تُجاهل الصف المدفون نهائياً")
+            _state.update { it.copy(events = it.events.enqueue(UiMessage("تُجاهل الصف المدفون نهائياً"))) }
         }
     }
 
-    fun clearMessage() {
-        _state.value = _state.value.copy(message = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     private fun runAction(
         entry: SyncConflictEntity,
@@ -99,16 +102,13 @@ class ConflictResolutionViewModel @Inject constructor(
         action: suspend () -> Result<Unit>
     ) {
         if (_state.value.busyConflictId != null) return
-        _state.value = _state.value.copy(busyConflictId = entry.id, message = null)
+        _state.value = _state.value.copy(busyConflictId = entry.id)
         viewModelScope.launch {
             val result = action()
-            _state.value = _state.value.copy(
-                busyConflictId = null,
-                message = result.fold(
+            _state.update { it.copy(busyConflictId = null, events = it.events.enqueue(UiMessage(result.fold(
                     onSuccess = { successMessage },
                     onFailure = { "فشلت المعالجة: ${it.message ?: "خطأ غير معروف"}" }
-                )
-            )
+                )))) }
         }
     }
 }

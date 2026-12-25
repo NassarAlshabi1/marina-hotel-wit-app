@@ -249,8 +249,9 @@ internal fun dedupeMirrorDuplicates(
         if (a.updatedAt != b.updatedAt) a.updatedAt > b.updatedAt else a.id > b.id
 
     fun groupKey(sw: SalaryWithdrawal): String {
-        val day = sw.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
-            ?: HotelTimeEngine.formatIso(sw.withdrawDate).take(10)
+        val day = HotelTimeEngine.resolveWithdrawalHotelDayKey(
+            sw.hotelDayKey, sw.withdrawDate
+        ).orEmpty()
         val family = if (sw.amount >= 0) "cash" else "deduction"
         val employeeKey = sw.employeeUuid?.trim()?.lowercase().orEmpty()
         val stableOrLegacyKey = if (employeeKey.isNotEmpty()) "uuid:$employeeKey"
@@ -384,8 +385,9 @@ class SalaryReportViewModel @Inject constructor(
                         sel == null || uuidComparable(w.employeeUuid.orEmpty()) == uuidComparable(sel)
                     }
                     .filter { w ->
-                        val key = w.hotelDayKey
-                            ?: HotelTimeEngine.hotelDayKey(w.withdrawDate)
+                        val key = HotelTimeEngine.resolveWithdrawalHotelDayKey(
+                            w.hotelDayKey, w.withdrawDate
+                        ) ?: return@filter false
                         key >= range.fromHotelDayKey && key <= range.toHotelDayKey
                     }
                     .map { w ->

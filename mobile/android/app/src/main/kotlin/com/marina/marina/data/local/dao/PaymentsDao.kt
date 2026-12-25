@@ -38,13 +38,15 @@ interface PaymentsDao {
           AND (:excludeVoided = 0 OR is_voided = 0)
           AND (:excludePendingBalance = 0 OR is_pending_balance = 0)
           AND (:fromHotelDay IS NULL
-               OR hotel_day_key IS NOT NULL AND hotel_day_key >= :fromHotelDay
-               OR (hotel_day_key IS NULL AND
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                   AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) >= :fromHotelDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = '' AND
                    (payment_date >= date(:fromHotelDay, '-1 day')
                     OR payment_date NOT GLOB '????-??-??*')))
           AND (:toHotelDay IS NULL
-               OR hotel_day_key IS NOT NULL AND hotel_day_key <= :toHotelDay
-               OR (hotel_day_key IS NULL AND
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                   AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <= :toHotelDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = '' AND
                    (:toHotelDayExclusive IS NULL
                     OR payment_date < :toHotelDayExclusive
                     OR payment_date NOT GLOB '????-??-??*')))
@@ -153,21 +155,6 @@ interface PaymentsDao {
     // ---------------------------------------------------------------------------
 
     /**
-     * Live total of non-voided payments for a hotel day. Legacy rows without
-     * `hotel_day_key` fall back to matching `payment_date LIKE 'yyyy-MM-dd%'`.
-     */
-    @Query(
-        """
-        SELECT COALESCE(SUM(amount), 0.0) FROM payments
-        WHERE deleted_at IS NULL AND is_voided = 0
-          AND is_pending_balance = 0
-          AND (hotel_day_key = :hotelDayKey
-               OR (hotel_day_key IS NULL AND payment_date LIKE :hotelDayKeyPrefix))
-        """
-    )
-    fun watchTotalByHotelDayKey(hotelDayKey: String, hotelDayKeyPrefix: String): Flow<Double>
-
-    /**
      * Live total received by the current user within the active payment
      * session (login session — Option A). No hotel-day filter: a shift may
      * cross the 14:01 boundary. Pending-balance records are excluded.
@@ -231,11 +218,18 @@ interface PaymentsDao {
         WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
           AND (:includeInactive = 1 OR (is_voided = 0 AND is_pending_balance = 0))
           AND (:fromDay IS NULL
-               OR (hotel_day_key IS NOT NULL AND hotel_day_key >= :fromDay)
-               OR (hotel_day_key IS NULL AND payment_date >= :fromDay))
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                   AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) >= :fromDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
+                   AND (payment_date >= date(:fromDay, '-1 day')
+                        OR payment_date NOT GLOB '????-??-??*')))
           AND (:toDay IS NULL
-               OR (hotel_day_key IS NOT NULL AND hotel_day_key <= :toDay)
-               OR (hotel_day_key IS NULL AND payment_date < :toDayExclusive))
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                   AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <= :toDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
+                   AND (:toDayExclusive IS NULL
+                        OR payment_date < date(:toDayExclusive, '+1 day')
+                        OR payment_date NOT GLOB '????-??-??*')))
         ORDER BY payment_date DESC, id DESC
         LIMIT :limit OFFSET :offset
         """

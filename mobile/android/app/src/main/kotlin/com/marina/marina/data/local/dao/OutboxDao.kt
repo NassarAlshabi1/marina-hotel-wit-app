@@ -319,7 +319,10 @@ interface OutboxDao {
      * فترى الحمولة المدمجة كاملة.
      *
      * الدمج: الأحدث يغلب وnull الصريح قصد مسح، وأساس الدمج
-     * الثلاثي ([basePayloadKey]) من أول تعديل معلّق يغلب دائماً.
+     * الثلاثي ([basePayloadKey]) من أول تعديل معلّق يغلب دائماً،
+     * وactor المنشئ الأصلي ([actorPayloadKey]) يغلب كذلك فلا تُغسل
+     * نسبته بتعديل لاحق من مستخدم آخر؛ غيابه (admin مدمج) يتبنى
+     * actor المعدِّل البشري اللاحق إن حضر.
      * حمولة قائمة تالفة لا تُدمج ولا تُطمس: يُدرج الجديد صفاً
      * مستقلاً والتالف يُدفن موثّقاً عند التصريف كالمعتاد.
      *
@@ -333,12 +336,14 @@ interface OutboxDao {
         clientTs: Long,
         newRow: OutboxEntity,
         basePayloadKey: String,
-        uploadTotalsKey: String = ""
+        uploadTotalsKey: String = "",
+        actorPayloadKey: String = ""
     ): Long {
         val existing = newestPending(entity, localUuid)
         if (existing != null) {
             val mergedPayload = mergePayloads(
-                existing.payload, newRow.payload, basePayloadKey, uploadTotalsKey
+                existing.payload, newRow.payload, basePayloadKey, uploadTotalsKey,
+                actorPayloadKey
             )
             if (mergedPayload != null) {
                 val updated = coalescePendingRow(entity, localUuid, op, mergedPayload, clientTs)
@@ -356,7 +361,8 @@ interface OutboxDao {
         existingPayload: String,
         newPayload: String,
         basePayloadKey: String,
-        uploadTotalsKey: String = ""
+        uploadTotalsKey: String = "",
+        actorPayloadKey: String = ""
     ): String? {
         val existing = runCatching {
             com.marina.marina.data.sync.SyncJsonValues.parseObjectStrict(existingPayload)
@@ -379,8 +385,12 @@ interface OutboxDao {
         }
         val merged = existing.toMutableMap()
         val earliestBase = merged[basePayloadKey]
+        val originalActor = if (actorPayloadKey.isNotEmpty()) merged[actorPayloadKey] else null
         merged.putAll(incoming)
         if (earliestBase != null) merged[basePayloadKey] = earliestBase
+        // actor الأصلي يغلب أي actor لاحق/غيابه؛ بلا أصلي يبقى
+        // الوارد كما هو (تبنّي معدِّل بشري بعد إنشاء admin).
+        if (originalActor != null) merged[actorPayloadKey] = originalActor
         return com.google.gson.GsonBuilder().serializeNulls().create().toJson(merged)
     }
 

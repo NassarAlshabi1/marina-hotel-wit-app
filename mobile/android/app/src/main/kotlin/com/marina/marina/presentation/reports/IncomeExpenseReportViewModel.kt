@@ -173,12 +173,14 @@ class IncomeExpenseReportViewModel @Inject constructor(
                 val debts = debtsRepository.getAll().firstOrNull() ?: emptyList()
                 val employees = employeesRepository.getAll().firstOrNull() ?: emptyList()
 
-                // نظير Dart l.148-173: الحجوزات بنطاق checkin (تاريخ فقط)،
-                // وعدّ النشط/المنتهي منها، والموظفون المنتهي خارج النشطين.
+                // الحجوزات بيوم دخولها الفندقي المحلول (المخزّن يغلب؛
+                // دخول 01:00 صباحاً ليومه السابق) ضمن نطاق التقرير.
                 val bookings = allBookings
                     .filter { it.deletedAt == null }
                     .filter { b ->
-                        val day = b.checkinDate.take(10)
+                        val day = HotelTimeEngine.resolvePaymentHotelDayKey(
+                            b.hotelDayCheckin, b.checkinDate
+                        ) ?: return@filter false
                         day >= range.fromHotelDayKey && day <= range.toHotelDayKey
                     }
                 val activeEmployees = employees
@@ -199,13 +201,9 @@ class IncomeExpenseReportViewModel @Inject constructor(
                 val directWithdrawalEntries = withdrawals
                     .filter { it.deletedAt == null }
                     .filter { w ->
-                        val key = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(
-                            if (w.withdrawDate in 1 until 100_000_000_000L) {
-                                w.withdrawDate * 1000L
-                            } else {
-                                w.withdrawDate
-                            }
-                        )
+                        val key = HotelTimeEngine.resolveWithdrawalHotelDayKey(
+                            w.hotelDayKey, w.withdrawDate
+                        ) ?: return@filter false
                         key >= range.fromHotelDayKey && key <= range.toHotelDayKey
                     }
                     .filter { w ->
@@ -218,25 +216,19 @@ class IncomeExpenseReportViewModel @Inject constructor(
                             reason = w.reason,
                             amount = BookingFinancials.wholeAmount(w.amount),
                             hotelDayKey = w.hotelDayKey,
-                            withdrawDate = HotelTimeEngine.formatIso(w.withdrawDate).take(10),
+                            withdrawDate = HotelTimeEngine.formatIso(
+                                HotelTimeEngine.withdrawalMillis(w.withdrawDate)
+                            ),
                             employeeId = w.employeeId,
                             expenses = mirrorCandidates
                         )
                     }
                     .map { w ->
-                        val dayKey = w.hotelDayKey ?: HotelTimeEngine.hotelDayKey(
-                            if (w.withdrawDate in 1 until 100_000_000_000L) {
-                                w.withdrawDate * 1000L
-                            } else {
-                                w.withdrawDate
-                            }
-                        )
+                        val dayKey = HotelTimeEngine.resolveWithdrawalHotelDayKey(
+                            w.hotelDayKey, w.withdrawDate
+                        ).orEmpty()
                         IncomeExpenseEntry(
-                            date = if (w.withdrawDate in 1 until 100_000_000_000L) {
-                                w.withdrawDate * 1000L
-                            } else {
-                                w.withdrawDate
-                            },
+                            date = HotelTimeEngine.withdrawalMillis(w.withdrawDate),
                             dateKey = dayKey,
                             isIncome = false,
                             description = w.description?.takeIf { it.isNotBlank() }
@@ -283,7 +275,14 @@ class IncomeExpenseReportViewModel @Inject constructor(
                     val type = e.expenseType.trim()
                     if (SalaryExpenseClassifier.isSalaryDeduction(type)) return@mapNotNull null
                     if (SalaryExpenseClassifier.isLoanRepayment(type)) return@mapNotNull null
-                    val date = HotelTimeEngine.parseDate(e.date) ?: return@mapNotNull null
+                    // مصروف بمفتاح مخزّن صالح لا يسقط لتعذر تحليل تاريخه.
+                    val date = HotelTimeEngine.parseDate(e.date)
+                        ?: HotelTimeEngine.parseDate(
+                            (HotelTimeEngine.resolvePaymentHotelDayKey(
+                                e.hotelDayKey, e.date
+                            ) ?: e.date) + " 12:00:00"
+                        )
+                        ?: return@mapNotNull null
                     IncomeExpenseEntry(
                         date = date,
                         dateKey = HotelTimeEngine.resolvePaymentHotelDayKey(e.hotelDayKey, e.date) ?: e.date.take(10),

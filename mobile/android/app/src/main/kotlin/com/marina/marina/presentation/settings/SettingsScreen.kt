@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AdminPanelSettings
@@ -45,6 +47,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -58,7 +62,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,9 +78,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.a.a.BuildConfig
-import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.ui.components.MarinaCard
@@ -92,6 +95,8 @@ import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.MarinaToolbarActionButton
+import com.marina.marina.presentation.common.CollectUiEvents
+import com.marina.marina.presentation.telegram.TelegramSetupDialog
 
 /**
  * الإعدادات — مواءمة مرئية مرجعية لـ `settings_screen.dart` (فرع feat/cloudflare-sync-
@@ -113,19 +118,20 @@ fun SettingsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var showNightAudit by remember { mutableStateOf(false) }
+    var showTelegramSetup by remember { mutableStateOf(false) }
     var showAppSettings by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message
-        if (msg != null) {
-            snackbarHostState.showSnackbar(MarinaSnackbarVisuals(
-                message = msg, type = null, floating = false,
-                timeoutOverrideMillis = if (state.error != null) 3_000L else 2_000L
-            ))
-            viewModel.consumeMessage()
-        }
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showSnackbar(MarinaSnackbarVisuals(
+            message = event.text, type = null, floating = false,
+            timeoutOverrideMillis = if (event.isError) 3_000L else 2_000L
+        ))
     }
 
     // ─── عناصر الأقسام — نفس نصوص وألوان وأيقونات Dart ───
@@ -180,8 +186,34 @@ fun SettingsScreen(
         HubItem("صيانة البيانات", "تشخيص وإصلاح آمن وتقارير — للمدير فقط",
             Icons.Default.Build, dartIndigo, route = "maintenance", adminOnly = true)
     ) }
-    val whatsappItems = remember(colorScheme) { listOf(
-        HubItem("إقفال اليوم", "تقرير يومي عبر WhatsApp و Telegram", Icons.Default.NightlightRound, dartIndigo, action = { showNightAudit = true }),
+    val whatsappItems = remember(colorScheme, state.telegramConfigured) { listOf(
+        HubItem(
+            "إقفال اليوم",
+            if (state.telegramConfigured) {
+                "تقرير حقيقي عبر Telegram أو WhatsApp/مشاركة"
+            } else {
+                "تقرير حقيقي عبر WhatsApp/مشاركة؛ Telegram اختياري"
+            },
+            Icons.Default.NightlightRound,
+            dartIndigo,
+            action = {
+                showNightAudit = true
+                viewModel.buildNightAuditReport()
+            },
+            managerialOnly = true
+        ),
+        HubItem(
+            "إعدادات Telegram",
+            if (state.telegramConfigured) {
+                "مُعدّ ومحفوظ مشفرًا؛ اضغط للتحديث"
+            } else {
+                "اختياري للمدير: أدخل Bot Token وChat ID"
+            },
+            Icons.Default.Notifications,
+            dartTeal,
+            action = { showTelegramSetup = true },
+            adminOnly = true
+        ),
         HubItem("تذكير المتبقي", "تذكير واتساب بالمتأخر للحجوزات النشطة", Icons.Default.Payment, dartBlue, route = "bookings_reminder")
     ) }
     val appItems = remember(colorScheme) { listOf(
@@ -196,6 +228,7 @@ fun SettingsScreen(
     val currentUser = rememberCurrentUser()
     fun visibleItems(items: List<HubItem>): List<HubItem> = items.filter { item ->
         (!item.adminOnly || currentUser?.isAdmin == true) &&
+            (!item.managerialOnly || currentUser?.canManageRecords == true) &&
             (item.module == null || currentUser?.canAccessModule(item.module) == true)
     }
     val visibleDataItems = visibleItems(dataItems)
@@ -294,7 +327,7 @@ fun SettingsScreen(
                             title = "الإشعارات والتقارير",
                             icon = Icons.Default.Notifications,
                             count = visibleWhatsappItems.size,
-                            subtitle = "إقفال اليوم · WhatsApp · Telegram"
+                            subtitle = "إقفال اليوم · Telegram اختياري · WhatsApp/مشاركة"
                         )
                         SettingsGrid(visibleWhatsappItems, onHubItemClick)
                         Spacer(Modifier.height(20.dp))
@@ -314,46 +347,170 @@ fun SettingsScreen(
         }
     }
 
-    // ─── حوار إقفال اليوم (Dart _performNightAudit — حوار التأكيد) ───
+    // ─── حوار إقفال اليوم: تقرير حقيقي من البيانات المحلية ───
     if (showNightAudit) {
-        AlertDialog(
-            onDismissRequest = { showNightAudit = false },
-            title = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.NightlightRound, contentDescription = null, tint = DartColors.indigo)
-                    Spacer(Modifier.width(8.dp))
-                    Text("إقفال اليوم")
-                }
-            },
-            text = {
-                Text(
-                    "سيتم تجميع كل بيانات اليوم المالية وإقفال اليوم الفندقي " +
-                        "وإرسال التقرير عبر WhatsApp و Telegram.\n\n" +
-                        "هل تريد المتابعة؟"
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    showNightAudit = false
-                    // بناء تقرير إقفال اليوم ومشاركته عبر WhatsApp.
-                    val hotelDay = HotelTimeEngine.currentHotelDayKey()
-                    val report = buildString {
-                        append("تقرير إقفال اليوم - MARINA HOTEL\n")
-                        append("━━━━━━━━━━━\n")
-                        append("اليوم الفندقي: $hotelDay\n")
-                        append("━━━━━━━━━━━\n")
-                        append("مارينا هوتل | 9677734587456")
+        Dialog(onDismissRequest = { showNightAudit = false }) {
+            Surface(
+                shape = RoundedCornerShape(MarinaCardVariant.Section.cornerRadiusDp.dp),
+                color = AppColors.SurfaceColor,
+                contentColor = AppColors.TextPrimary,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.NightlightRound,
+                            contentDescription = null,
+                            tint = DartColors.indigo
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "تقرير إقفال اليوم",
+                            style = MaterialTheme.typography.titleLarge,
+                            color = AppColors.TextPrimary
+                        )
                     }
-                    PdfExporter.openWhatsAppText(context, "9677734587456", report)
-                }) { Text("إقفال وإرسال") }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "يُبنى من بيانات الجهاز المحلية باليوم الفندقي، دون " +
+                            "كتابة أو مزامنة قسرية؛ يعمل أوفلاين.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.TextSecondary
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    when {
+                        state.isBuildingNightAudit -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("جارٍ تجميع بيانات اليوم...", color = AppColors.TextPrimary)
+                            }
+                        }
+                        state.nightAuditReport != null -> {
+                            SelectionContainer {
+                                Text(
+                                    text = state.nightAuditReport.orEmpty(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = AppColors.TextPrimary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 420.dp)
+                                        .verticalScroll(rememberScrollState())
+                                )
+                            }
+                        }
+                        else -> {
+                            Text(
+                                "لم يُبنَ التقرير بعد.",
+                                color = AppColors.TextPrimary
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(16.dp))
+                    // الإرسال يستعمل الإعداد المجلوب تلقائيًا، أما
+                    // فتح حقول الإعداد فللمدير فقط؛ غير المدير لا
+                    // يرى زر إعداد ولا حوارًا عند غياب الإعداد.
+                    if (state.telegramConfigured ||
+                        currentUser?.isAdmin == true
+                    ) {
+                        Button(
+                            onClick = {
+                                if (state.telegramConfigured) {
+                                    viewModel.sendNightAuditToTelegram()
+                                } else {
+                                    showTelegramSetup = true
+                                }
+                            },
+                            enabled = state.nightAuditReport != null &&
+                                !state.isBuildingNightAudit &&
+                                !state.isSendingTelegram,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                when {
+                                    state.isSendingTelegram ->
+                                        "جارٍ الإرسال إلى Telegram..."
+                                    state.telegramConfigured ->
+                                        "إرسال إلى Telegram"
+                                    else -> "إعداد Telegram للإرسال"
+                                }
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            state.nightAuditReport?.let { report ->
+                                PdfExporter.openWhatsAppText(
+                                    context,
+                                    "9677734587456",
+                                    report
+                                )
+                            }
+                        },
+                        enabled = state.nightAuditReport != null &&
+                            !state.isBuildingNightAudit,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("إرسال عبر WhatsApp") }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            state.nightAuditReport?.let { report ->
+                                PdfExporter.shareText(
+                                    context,
+                                    report,
+                                    "تقرير إقفال اليوم"
+                                )
+                            }
+                        },
+                        enabled = state.nightAuditReport != null &&
+                            !state.isBuildingNightAudit,
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("مشاركة التقرير") }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // الحذف admin/manager فقط مطابقة لعقد
+                        // DELETE الخادمي؛ الموظف/المشرف لا يريانه.
+                        if (state.telegramConfigured &&
+                            currentUser?.canManageTelegramConfig == true
+                        ) {
+                            TextButton(onClick = viewModel::clearTelegramSettings) {
+                                Text("حذف إعدادات Telegram")
+                            }
+                        } else {
+                            Spacer(Modifier.width(1.dp))
+                        }
+                        TextButton(onClick = { showNightAudit = false }) {
+                            Text("إغلاق")
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showTelegramSetup && currentUser?.isAdmin == true) {
+        TelegramSetupDialog(
+            title = "إعدادات Telegram",
+            description = "أدخل Bot Token وChat ID لإرسال تقرير إقفال اليوم. " +
+                "الحقول فارغة دائمًا ولا تُعرض القيم المحفوظة؛ الحفظ يستبدل " +
+                "الإعداد الحالي مشفرًا على هذا الجهاز ويرفعه للخادم المحمي " +
+                "ليصل بقية الأجهزة تلقائيًا.",
+            saveLabel = "حفظ Telegram",
+            skipLabel = "إغلاق",
+            onSave = { token, chatId ->
+                val error = viewModel.saveTelegramSettings(token, chatId)
+                if (error == null) showTelegramSetup = false
+                error
             },
-            dismissButton = {
-                TextButton(onClick = { showNightAudit = false }) { Text("إلغاء") }
-            },
-            shape = RoundedCornerShape(MarinaCardVariant.Section.cornerRadiusDp.dp),
-            containerColor = AppColors.SurfaceColor,
-            titleContentColor = AppColors.TextPrimary,
-            textContentColor = AppColors.TextPrimary
+            onSkip = { showTelegramSetup = false }
         )
     }
 
@@ -428,17 +585,17 @@ private object DartColors {
     val purple: Color
         @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
             MarinaPalette.Violet // 5.66:1 on white
-        } else Color(0xFFD0BCFF) // 10.63:1 on the dark surface
+        } else MarinaPalette.SectionPurpleOnDark
     val indigo: Color
         @Composable get() = MaterialTheme.colorScheme.onPrimaryContainer
     val brown: Color
         @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
             MarinaPalette.Walnut // 6.43:1 on white
-        } else Color(0xFFD8BFA3) // 10.27:1 on the dark surface
+        } else MarinaPalette.SectionBrownOnDark
     val teal: Color
         @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) {
-            Color(0xFF00695C) // 6.61:1 on white
-        } else Color(0xFF80CBC4) // 9.71:1 on the dark surface
+            MarinaPalette.SectionTeal
+        } else MarinaPalette.SectionTealOnDark
     val amber700: Color
         @Composable get() = AppColors.WarningColor
     val grey: Color
@@ -457,7 +614,9 @@ private data class HubItem(
     /** وحدة الصلاحيات اللازمة لظهور البطاقة (null = كل من دخل الإعدادات). */
     val module: String? = null,
     /** بطاقة مدير فقط (نسخ شامل/محلي/صيانة/مستخدمون) — لا تظهر لغيره. */
-    val adminOnly: Boolean = false
+    val adminOnly: Boolean = false,
+    /** بطاقة أدوار إدارية فقط (تقرير مالي) — لا تظهر لموظف عادي. */
+    val managerialOnly: Boolean = false
 )
 
 /**

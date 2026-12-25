@@ -255,4 +255,24 @@ class HotelTimeEngineTest {
         val future = "2026-12-25 08:00:00"
         assertEquals("2026-12-24", HotelTimeEngine.computeHotelDayKey(future))
     }
+
+    @Test
+    fun `salary withdrawal hotel day stored key wins and legacy derives by 1401`() {
+        // سحب 2026-12-25 01:00 بلا مفتاح = يوم فندقي 2026-12-24،
+        // والمفتاح المخزّن يغلب، والفارغ كالغائب، والثواني تُرفع لميلي.
+        val earlyMorning = HotelTimeEngine.atHotelTime(2026, 12, 25, 1, 0)
+        assertEquals(
+            "2026-12-24",
+            HotelTimeEngine.resolveWithdrawalHotelDayKey(null, earlyMorning)
+        )
+        assertEquals(
+            "2026-12-24",
+            HotelTimeEngine.resolveWithdrawalHotelDayKey("  ", earlyMorning / 1000)
+        )
+        assertEquals(
+            "2026-12-20",
+            HotelTimeEngine.resolveWithdrawalHotelDayKey("2026-12-20", earlyMorning)
+        )
+        assertNull(HotelTimeEngine.resolveWithdrawalHotelDayKey(null, 0L))
+    }
 }

@@ -40,9 +40,7 @@ class PushActorPermissionRevokedTest {
                     )
                 )
             ),
-            deviceId = "device-1",
-            // جلسة إرسال مختلفة لا تعيد نسبة عملية منشئها محفوظ.
-            fallbackActor = WorkerPushActor("other-user", 9)
+            deviceId = "device-1"
         )
 
         assertEquals(WorkerPushActor("user-uuid-1", 3), operation.actor)
@@ -54,14 +52,15 @@ class PushActorPermissionRevokedTest {
     }
 
     @Test
-    fun `legacy row without stored actor falls back to current session actor`() {
+    fun `legacy row without stored actor sends no invented actor`() {
+        // لا نسبة مخترعة من جلسة الإرسال: الإرثي بلا منشئ محفوظ
+        // يسافر بلا actor، فلا تُغسل عملية منشئ مجهول/مسحوب الصلاحية.
         val operation = PushWireContract.buildOperation(
             row(mapOf("local_uuid" to "room-1", "name" to "101")),
-            deviceId = "device-1",
-            fallbackActor = PushWireContract.actorOf("user-uuid-2", 5)
+            deviceId = "device-1"
         )
 
-        assertEquals(WorkerPushActor("user-uuid-2", 5), operation.actor)
+        assertNull(operation.actor)
     }
 
     @Test
@@ -72,8 +71,7 @@ class PushActorPermissionRevokedTest {
 
         val operation = PushWireContract.buildOperation(
             row(mapOf("local_uuid" to "room-1", "name" to "101")),
-            deviceId = "device-1",
-            fallbackActor = PushWireContract.actorOf(null, 0)
+            deviceId = "device-1"
         )
 
         assertNull(operation.actor)

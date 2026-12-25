@@ -43,6 +43,9 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 /** حالة شاشة إدارة الضيوف — نظير providers في settings_guests.dart. */
 data class GuestsUiState(
@@ -51,7 +54,7 @@ data class GuestsUiState(
     val rooms: List<Room> = emptyList(),
     val loadError: String? = null,
     val isBusy: Boolean = false,
-    val snackbar: AppSnackbar? = null,
+    val events: UiEventQueue<AppSnackbar> = UiEventQueue(),
     /** تعديلات السعر النشطة لكل حجز بمعرّفه المحلي. */
     val adjustmentsByBooking: Map<Long, List<BookingPriceAdjustment>> = emptyMap()
 ) {
@@ -199,14 +202,11 @@ class GuestsViewModel @Inject constructor(
         observe()
     }
 
-    fun consumeSnackbar() {
-        _state.value = _state.value.copy(snackbar = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     fun showMessage(text: String, isError: Boolean = false) {
-        _state.value = _state.value.copy(
-            snackbar = AppSnackbar(text, if (isError) AppColors.DangerActionColor else null)
-        )
+        _state.update { it.copy(events = it.events.enqueue(AppSnackbar(text, if (isError) AppColors.DangerActionColor else null))) }
     }
 
     /**
@@ -530,12 +530,10 @@ class GuestsViewModel @Inject constructor(
                 }
                 if (hasChanges) {
                     pushToCloud()
-                    _state.value = _state.value.copy(
-                        snackbar = AppSnackbar(
+                    _state.update { it.copy(events = it.events.enqueue(AppSnackbar(
                             "تم تعديل تاريخ الدخول وإعادة حساب المبالغ بنجاح",
                             AppColors.SuccessActionColor
-                        )
-                    )
+                        ))) }
                 }
             } catch (e: Exception) {
                 showMessage("تعذر تعديل تاريخ الدخول: ${e.message}", isError = true)
@@ -645,16 +643,14 @@ class GuestsViewModel @Inject constructor(
                     }
                 }
                 pushToCloud()
-                _state.value = _state.value.copy(
-                    snackbar = AppSnackbar(
+                _state.update { it.copy(events = it.events.enqueue(AppSnackbar(
                         if (hasRoomChanges) {
                             "تم تحديث بيانات الضيف ونقل البيانات المالية بنجاح"
                         } else {
                             "تم تحديث بيانات الضيف بنجاح"
                         },
                         AppColors.SuccessActionColor
-                    )
-                )
+                    ))) }
                 onDone(true)
             } catch (e: Exception) {
                 showMessage("تعذر حفظ التغييرات: ${e.message}", isError = true)
@@ -695,9 +691,7 @@ class GuestsViewModel @Inject constructor(
             try {
                 block()
                 pushToCloud()
-                _state.value = _state.value.copy(
-                    snackbar = AppSnackbar(success, successColor)
-                )
+                _state.update { it.copy(events = it.events.enqueue(AppSnackbar(success, successColor))) }
             } catch (e: Exception) {
                 showMessage("$failurePrefix: ${e.message}", isError = true)
             } finally {

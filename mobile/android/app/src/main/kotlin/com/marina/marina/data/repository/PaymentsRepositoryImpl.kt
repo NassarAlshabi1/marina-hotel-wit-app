@@ -108,7 +108,7 @@ class PaymentsRepositoryImpl @Inject constructor(
                 linkedDebt = entity,
                 linkedAppliedAmount = wholeAmount,
                 debtNote = debtNote,
-                debtPaymentDate = payment.hotelDayKey
+                debtPaymentDate = payment.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
                     ?: HotelTimeEngine.computeHotelDayKey(paymentDate)
                     ?: HotelTimeEngine.currentHotelDayKey()
             )
@@ -134,7 +134,7 @@ class PaymentsRepositoryImpl @Inject constructor(
             // computeHotelDayKey لا parseDate+hotelDayKey: التاريخ بلا وقت
             // يدل على يومه نفسه (يُثبَّت عند حدّ 14:01)، بينما تحليله
             // منتصفَ ليلٍ كان يرمي الدفعة لليوم الفندقي السابق.
-            hotelDayKey = payment.hotelDayKey
+            hotelDayKey = payment.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
                 ?: HotelTimeEngine.computeHotelDayKey(payment.paymentDate)
                 ?: HotelTimeEngine.currentHotelDayKey(),
             receivedByUserId = payment.receivedByUserId ?: PaymentSessionContext.userId,
@@ -669,7 +669,19 @@ class PaymentsRepositoryImpl @Inject constructor(
     }
 
     override fun watchTotalByHotelDayKey(hotelDayKey: String): Flow<Double> =
-        paymentsDao.watchTotalByHotelDayKey(hotelDayKey, "$hotelDayKey%")
+        // مرشحو اليوم ثم حسم 14:01 حرفياً: مجموع SQL ببادئة التاريخ
+        // التقويمي كان يحسب دفعة 09:00 بلا مفتاح في يومها التقويمي
+        // ويفقد دفعة صباح اليوم التالي المنتمية لهذا اليوم الفندقي.
+        paymentsDao.watchByHotelDayCandidates(hotelDayKey).map { entities ->
+            entities.map { it.toDomain() }
+                .filter {
+                    !it.isVoided && !it.isPendingBalance &&
+                        HotelTimeEngine.resolvePaymentHotelDayKey(
+                            it.hotelDayKey, it.paymentDate
+                        ) == hotelDayKey
+                }
+                .sumOf { it.amount }
+        }
 
     override fun watchTotalByCurrentPaymentSession(): Flow<Double> {
         val userId = PaymentSessionContext.userId ?: return flowOf(0.0)

@@ -25,6 +25,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 /**
  * ✅ (2026-09-24) حالة شاشة «إعدادات المزامنة» — نقل 1:1 لـ
@@ -89,7 +92,7 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
         val isSaving: Boolean = false,
         val isManualSyncing: Boolean = false,
         val isSyncing: Boolean = false,
-        val snackbar: SnackbarMessage? = null
+        val events: UiEventQueue<SnackbarMessage> = UiEventQueue()
     )
 
     private val _state = MutableStateFlow(CloudflareSyncSettingsUiState())
@@ -233,16 +236,9 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 syncPreferences.setSyncIntervalMinutes(minutes)
-                _state.value = _state.value.copy(
-                    isSaving = false,
-                    syncIntervalMinutes = minutes,
-                    snackbar = SnackbarMessage("تم ضبط فترة المزامنة على كل $minutes دقيقة", success = true)
-                )
+                _state.update { it.copy(isSaving = false, syncIntervalMinutes = minutes, events = it.events.enqueue(SnackbarMessage("تم ضبط فترة المزامنة على كل $minutes دقيقة", success = true))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    isSaving = false,
-                    snackbar = SnackbarMessage("تعذر تحديث فترة المزامنة. حاول مرة أخرى.", success = false)
-                )
+                _state.update { it.copy(isSaving = false, events = it.events.enqueue(SnackbarMessage("تعذر تحديث فترة المزامنة. حاول مرة أخرى.", success = false))) }
             }
         }
     }
@@ -271,15 +267,9 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 persist()
-                _state.value = _state.value.update().copy(
-                    isSaving = false,
-                    snackbar = SnackbarMessage(successMessage, success = true)
-                )
+                _state.update { it.copy(isSaving = false, events = it.events.enqueue(SnackbarMessage(successMessage, success = true))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    isSaving = false,
-                    snackbar = SnackbarMessage("تعذر حفظ الإعداد. حاول مرة أخرى.", success = false)
-                )
+                _state.update { it.copy(isSaving = false, events = it.events.enqueue(SnackbarMessage("تعذر حفظ الإعداد. حاول مرة أخرى.", success = false))) }
             }
         }
     }
@@ -299,23 +289,14 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
             val normalized = try {
                 workerEndpoints.setCustomUrl(_state.value.customUrlField)
             } catch (e: IllegalArgumentException) {
-                _state.value = _state.value.copy(
-                    snackbar = SnackbarMessage(e.message ?: "رابط غير صالح", success = false)
-                )
+                _state.update { it.copy(events = it.events.enqueue(SnackbarMessage(e.message ?: "رابط غير صالح", success = false))) }
                 return@launch
             }
-            _state.value = _state.value.copy(
-                customUrlField = normalized ?: "",
-                hasCustomEndpoint = workerEndpoints.hasCustom,
-                activeHost = hostOf(workerEndpoints.active),
-                endpointProbeResult = null,
-                endpointProbeOk = null,
-                snackbar = SnackbarMessage(
+            _state.update { it.copy(customUrlField = normalized ?: "", hasCustomEndpoint = workerEndpoints.hasCustom, activeHost = hostOf(workerEndpoints.active), endpointProbeResult = null, endpointProbeOk = null, events = it.events.enqueue(SnackbarMessage(
                     if (normalized == null) "تم مسح النطاق المخصّص — الرجوع للنطاق المدمج"
                     else "تم حفظ النطاق: $normalized",
                     success = true
-                )
-            )
+                ))) }
             if (normalized != null) probeCustomEndpoint()
         }
     }
@@ -325,18 +306,9 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 workerEndpoints.setCustomUrl(null)
-                _state.value = _state.value.copy(
-                    customUrlField = "",
-                    hasCustomEndpoint = false,
-                    activeHost = hostOf(workerEndpoints.active),
-                    endpointProbeResult = null,
-                    endpointProbeOk = null,
-                    snackbar = SnackbarMessage("تم المسح — الرجوع للنطاق المدمج workers.dev", success = true)
-                )
+                _state.update { it.copy(customUrlField = "", hasCustomEndpoint = false, activeHost = hostOf(workerEndpoints.active), endpointProbeResult = null, endpointProbeOk = null, events = it.events.enqueue(SnackbarMessage("تم المسح — الرجوع للنطاق المدمج workers.dev", success = true))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    snackbar = SnackbarMessage("تعذر المسح: $e", success = false)
-                )
+                _state.update { it.copy(events = it.events.enqueue(SnackbarMessage("تعذر المسح: $e", success = false))) }
             }
         }
     }
@@ -552,12 +524,11 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
     }
 
     private fun showSyncSnack(success: Boolean, message: String) {
-        _state.value = _state.value.copy(snackbar = SnackbarMessage(message, success = success))
+        _state.update { it.copy(events = it.events.enqueue(SnackbarMessage(message, success = success))) }
     }
 
-    fun consumeSnackbar() {
-        _state.value = _state.value.copy(snackbar = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     // ─── مساعدات ─────────────────────────────────────────────────
 

@@ -163,6 +163,41 @@ class Audit20261220FixesTest {
         assertEquals(2, dao.getPendingPrimary().first().size)
     }
 
+    @Test
+    fun coalesceKeepsOriginalActorAndAdminRowAdoptsLaterActor() = runBlocking {
+        val dao = db.outboxDao()
+        suspend fun coalesce(uuid: String, payload: String, ts: Long): Long =
+            dao.coalesceOrInsert(
+                "rooms", uuid, "update", ts,
+                OutboxEntity(
+                    entity = "rooms", op = "update", localUuid = uuid,
+                    payload = payload, clientTs = ts,
+                    idempotencyKey = "key-$uuid-$ts"
+                ),
+                "__base", "", "__actor"
+            )
+        // منشئ أصلي ثم تعديل مستخدم آخر: النسبة لا تُغسل للأحدث.
+        coalesce(
+            "room-actor",
+            """{"name":"a","__actor":{"appUserUuid":"user-a","credentialsVersion":1}}""", 1L
+        )
+        val mergedId = coalesce(
+            "room-actor",
+            """{"name":"b","__actor":{"appUserUuid":"user-b","credentialsVersion":2}}""", 2L
+        )
+        val merged = dao.getById(mergedId)!!.payload
+        assertTrue(merged.contains("user-a"))
+        assertFalse(merged.contains("user-b"))
+        assertTrue(merged.contains("\"b\""))
+        // إنشاء admin بلا actor ثم تعديل بشري: يتبنى actor المعدِّل.
+        coalesce("room-admin", """{"name":"a"}""", 1L)
+        val adoptedId = coalesce(
+            "room-admin",
+            """{"name":"b","__actor":{"appUserUuid":"user-b","credentialsVersion":2}}""", 2L
+        )
+        assertTrue(dao.getById(adoptedId)!!.payload.contains("user-b"))
+    }
+
     // ─── 10: هوية حجز فارغة ─────────────────────────────────────
 
     @Test

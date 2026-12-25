@@ -47,7 +47,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -75,6 +74,7 @@ import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.components.MarinaTopAppBar
 import kotlin.math.roundToInt
+import com.marina.marina.presentation.common.CollectUiEvents
 
 // ─── Theme-aware semantic shades (filled actions use separate strong tones). ───
 private val Grey: Color
@@ -107,13 +107,13 @@ fun PaymentsMainScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message
-        if (msg != null) {
-            snackbarTone = state.tone
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeMessage()
-        }
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarTone = event.tone
+        snackbarHostState.showSnackbar(event.text)
     }
 
     MarinaTheme {

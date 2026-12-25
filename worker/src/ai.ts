@@ -2,6 +2,7 @@
 // The model may classify a request, but never supplies executable SQL.
 
 import { Database } from './database';
+import { buildDailyReport, dailyReportRow, formatDailyReportText } from './daily-report';
 
 export interface AiBinding {
   run(model: string, input: unknown): Promise<unknown>;
@@ -309,7 +310,7 @@ kind واحد فقط من: query, add_expense, update_room_price, record_payment
 - salary_expenses: إجمالي مصروفات الموظفين والرواتب النقدية لكل الموظفين.
 - employee_withdrawals: سحوبات وسلف وخصومات موظف أو الموظفين؛ employeeName إن ذُكر اسم، والفترة إن ذُكرت، وإلا كل الفترة منذ التحاقه.
 - employee_salary: استحقاق موظف (الأشهر والراتب الأساسي والمستحق والصافي)؛ الاسم اختياري.
-- daily_summary: ملخص اليوم (إيرادات ومصروفات وحركة اليوم).
+- daily_summary: تقرير اليوم الفندقي الشامل (تنفيذي، غرف/إشغال، حركة وصولات/مغادرات، إيراد/مصروف/رواتب/صافي، أرصدة وديون، تنبيهات)؛ ضع dateFrom/dateTo إن ذُكر يوم أو فترة، وإلا اتركهما فارغين لليوم الحالي.
 - rooms_available: الغرف الشاغرة الآن فقط. rooms_all: كل الغرف وحالتها وأسعارها.
 - current_guests: النزلاء الموجودون حالياً. bookings_current: الحجوزات النشطة.
 - guest_search: البحث عن نزيل باسمه (guestName) أو رقم غرفته (roomNumber) — أحدهما إلزامي.
@@ -1126,12 +1127,20 @@ async function runQuery(
       return { rows: result.results };
     }
     case 'daily_summary': {
+      // ✅ (2026-12-25) تقرير شامل باليوم الفندقي (daily-report.ts)
+      // بدل مصروفات تقويمية فقط بلا ملخص: تنفيذي/غرف/حركة/مالي/
+      // أرصدة/تنبيهات، بريالات كاملة وأرقام إنجليزية. مدى صالح
+      // كامل يُحترم (بحد 366 يوماً)، وحدّ واحد صالح = ذلك اليوم،
+      // وغيابهما = اليوم الحالي — لا مدى مقلوب صامت.
       const today = utcDate(0);
-      const result = await env.DB.prepare(
-        `SELECT date, COALESCE(SUM(amount),0) AS total_expenses, COUNT(*) AS entries
-         FROM expenses WHERE deleted_at IS NULL AND date >= ? AND date <= ? GROUP BY date ORDER BY date DESC LIMIT 366`,
-      ).bind(plan.dateFrom ?? today, plan.dateTo ?? today).all();
-      return { rows: result.results };
+      const hasRange = validDate(plan.dateFrom) && validDate(plan.dateTo) && plan.dateFrom! <= plan.dateTo!;
+      const single = validDate(plan.dateFrom) ? plan.dateFrom! : validDate(plan.dateTo) ? plan.dateTo! : today;
+      const from = hasRange ? plan.dateFrom! : single;
+      const to = hasRange
+        ? (daysBetween(from, plan.dateTo!).length > 366 ? offsetDate(from, 365) : plan.dateTo!)
+        : single;
+      const report = await buildDailyReport(env.DB, from, to);
+      return { rows: [dailyReportRow(report)], answer: formatDailyReportText(report) };
     }
     case 'occupancy_summary':
       return queryOccupancySummary(env);

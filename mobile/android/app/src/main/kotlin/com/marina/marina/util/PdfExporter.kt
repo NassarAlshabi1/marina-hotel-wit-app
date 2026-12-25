@@ -491,7 +491,7 @@ object PdfExporter {
         }
         val measurement = PageCursor(null, fonts, stamp)
         render(measurement)
-        val file = File(context.cacheDir, fileName)
+        val file = resolveWithinDirectory(context.cacheDir, fileName)
         val doc = PdfDocument()
         val cursor = PageCursor(doc, fonts, stamp, measurement.pageNo)
         try {
@@ -1272,7 +1272,7 @@ object PdfExporter {
         }
 
         val totalPages = render(null, 0)
-        val file = File(context.cacheDir, fileName)
+        val file = resolveWithinDirectory(context.cacheDir, fileName)
         val doc = PdfDocument()
         try {
             render(doc, totalPages)
@@ -1307,7 +1307,7 @@ object PdfExporter {
         val pageH = 595
         val margin = 16f
         val width = pageW - 2 * margin
-        val file = File(context.cacheDir, fileName)
+        val file = resolveWithinDirectory(context.cacheDir, fileName)
         val doc = PdfDocument()
         try {
             var pageNo = 1
@@ -1664,7 +1664,7 @@ object PdfExporter {
         }
         val measurement = newCursor(null, 0)
         render(measurement)
-        val file = File(context.cacheDir, fileName)
+        val file = resolveWithinDirectory(context.cacheDir, fileName)
         val doc = PdfDocument()
         val cursor = newCursor(doc, measurement.pageNo)
         try {
@@ -1937,6 +1937,30 @@ object PdfExporter {
         } catch (_: Exception) {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("whatsapp://send?text=$encoded")))
         }
+    }
+
+    /**
+     * مصرف كتابة PDF: اسم وارد (نزيل/موظف/عنوان) قد يحمل `../`
+     * أو فواصل Windows فيكتب خارج cache. يُؤخذ آخر مقطع فقط،
+     * ويُتحقق أن الأب القانوني هو المجلد نفسه؛ أي هروب يرمي
+     * صراحة بدل كتابة صامتة فوق ملف آخر.
+     */
+    internal fun resolveWithinDirectory(dir: File, fileName: String): File {
+        val lastSegment = fileName.substringAfterLast('/').substringAfterLast('\\')
+        val cleaned = lastSegment
+            .map { ch ->
+                if (ch.code < 0x20 || ch in "\\/:*?\"<>|") '_' else ch
+            }
+            .joinToString("")
+            .trim()
+            .trimStart('.')
+            .trimEnd('.', ' ')
+        val safeName = cleaned.ifBlank { "report.pdf" }
+        val dest = File(dir, safeName)
+        require(dest.canonicalFile.parentFile == dir.canonicalFile) {
+            "اسم ملف PDF غير آمن"
+        }
+        return dest
     }
 
     /**

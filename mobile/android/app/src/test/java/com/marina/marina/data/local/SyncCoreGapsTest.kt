@@ -21,7 +21,12 @@ import com.marina.marina.data.repository.SyncIngestorRegistry
 import com.marina.marina.di.DatabaseModule
 import com.marina.marina.di.EncryptedSharedPreferencesManager
 import java.lang.reflect.Proxy
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -95,12 +100,20 @@ class SyncCoreGapsTest {
         db.close()
     }
 
-    private fun outboxRepository(pushFailure: Throwable? = null): OutboxRepository {
+    private fun outboxRepository(
+        pushFailure: Throwable? = null,
+        pushEntered: CountDownLatch? = null,
+        pushRelease: CountDownLatch? = null
+    ): OutboxRepository {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val workerApi = Proxy.newProxyInstance(
             CloudflareWorkerApi::class.java.classLoader,
             arrayOf(CloudflareWorkerApi::class.java)
         ) { _, method, _ ->
+            if (method.name == "push" && pushEntered != null) {
+                pushEntered.countDown()
+                pushRelease?.await(10, TimeUnit.SECONDS)
+            }
             if (method.name == "push" && pushFailure != null) throw pushFailure
             throw AssertionError("Unexpected network call in local test: ${method.name}")
         } as CloudflareWorkerApi
@@ -235,9 +248,11 @@ class SyncCoreGapsTest {
             outboxRepository(pushFailure = failure).processPendingDetailed()
             fail("push failure must propagate")
         } catch (thrown: Throwable) {
-            // لا هوية مرجعية: stacktrace recovery في kotlinx-coroutines
-            // ينسخ الاستثناء عند عبوره حدّ withContext(IO) ويجعل الأصلي
-            // سبباً للنسخة. العقد انتشار الفشل نوعاً ورسالةً وأصلاً.
+            // لا هوية مرجعية: اختبارات الوحدة تعمل بالتأكيدات مفعّلة،
+            // فينسخ stacktrace recovery في kotlinx-coroutines الاستثناء
+            // عند عبوره حدّ withContext(IO) في خدمة الدفع ويجعل الأصلي
+            // سبباً للنسخة. العقد هو انتشار الفشل نفسه نوعاً ورسالةً
+            // وأصلاً، لا بقاء الكائن ذاته.
             assertEquals(failure.javaClass, thrown.javaClass)
             assertEquals(failure.message, thrown.message)
             assertTrue(thrown === failure || thrown.cause === failure)
@@ -247,6 +262,42 @@ class SyncCoreGapsTest {
         assertNull(row.processingStartedAt)
         assertNull(row.processingWorker)
         assertFalse(row.deliveredToPrimary)
+    }
+
+    // استرداد الإقلاع الشامل/بمهلة لا يفك حجز دورة تصريف حية:
+    // القفل تفرضه دالة الاسترداد نفسها لا مستدعيها.
+    @Test
+    fun recoverySkipsWhileDrainIsLive() = runBlocking {
+        preferences.saveAuthToken("test-worker-token")
+        val dao = db.outboxDao()
+        val id = dao.insert(
+            OutboxEntity(
+                entity = "rooms", op = "update", localUuid = "room-live-drain",
+                payload = """{"local_uuid":"room-live-drain","price":120}""",
+                clientTs = 1L, idempotencyKey = "live-drain-key"
+            )
+        )
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val repo = outboxRepository(
+            pushFailure = RuntimeException("network down"),
+            pushEntered = entered, pushRelease = release
+        )
+        val drain = async(Dispatchers.IO) {
+            runCatching { repo.processPendingDetailed() }
+        }
+        try {
+            assertTrue(withContext(Dispatchers.IO) { entered.await(10, TimeUnit.SECONDS) })
+            assertEquals("processing", dao.getById(id)!!.processingStatus)
+            assertEquals(0, repo.recoverStaleProcessing())
+            assertEquals(0, repo.recoverTimedOutProcessing(Long.MAX_VALUE / 2))
+            assertEquals("processing", dao.getById(id)!!.processingStatus)
+        } finally {
+            release.countDown()
+        }
+        drain.await()
+        // بعد انتهاء الدورة عاد الصف pending بمسار الفشل العابر نفسه.
+        assertEquals("pending", dao.getById(id)!!.processingStatus)
     }
 
     @Test

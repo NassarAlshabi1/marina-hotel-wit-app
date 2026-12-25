@@ -5,12 +5,15 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -81,6 +84,24 @@ class DataStoreCorruptionTest {
         }.first()
         assertTrue(recovered.asMap().isEmpty())
         assertEquals(listOf("cf_d1_backup_settings"), reported)
+    }
+
+    @Test
+    fun ioFailureDoesNotEndLongCollectorLaterUpdatesArrive() = runBlocking {
+        // عطل IO عابر ثم تعافٍ: المجمّع الطويل يرى الفارغ أولاً ثم
+        // التحديث اللاحق، لا ينتهي التدفق عند أول خطأ.
+        val key = stringPreferencesKey("alerts_json_v2")
+        var attempts = 0
+        val flaky = fakeStore(flow {
+            attempts++
+            if (attempts == 1) throw IOException("transient")
+            emit(preferencesOf(key to "[1]"))
+        })
+        val seen = flaky.safePreferencesData("blacklist_alerts", retryDelayMillis = 0L) { _, _ -> }
+            .take(2).toList()
+        assertTrue(seen[0].asMap().isEmpty())
+        assertEquals("[1]", seen[1][key])
+        assertEquals(2, attempts)
     }
 
     @Test

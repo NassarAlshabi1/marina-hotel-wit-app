@@ -116,8 +116,8 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                     isLoading = false,
                     selectableBookings = selectable,
                     selectedBooking = selected,
-                    fromDate = selected?.checkinDate?.take(10) ?: "",
-                    toDate = selected?.let { resolveCheckout(it) } ?: "",
+                    fromDate = selected?.let { hotelPeriod(it).first } ?: "",
+                    toDate = selected?.let { hotelPeriod(it).second } ?: "",
                     events = _state.value.events
                 )
                 loadedBookingId = preselectedBookingId
@@ -140,8 +140,8 @@ class CreateDebtFromBookingViewModel @Inject constructor(
         val booking = _state.value.selectableBookings.find { it.id == bookingId } ?: return
         _state.value = _state.value.copy(
             selectedBooking = booking,
-            fromDate = booking.checkinDate.take(10),
-            toDate = resolveCheckout(booking),
+            fromDate = hotelPeriod(booking).first,
+            toDate = hotelPeriod(booking).second,
             computation = null
         )
     }
@@ -357,12 +357,28 @@ class CreateDebtFromBookingViewModel @Inject constructor(
         return consumed
     }
 
-    /** Dart _resolveCheckout (l.503-517): actual → planned → now. */
-    private fun resolveCheckout(booking: Booking): String {
-        val actual = booking.actualCheckout?.takeIf { it.isNotEmpty() }?.let { HotelTimeEngine.parseDate(it) }
-        if (actual != null) return HotelTimeEngine.formatIso(actual).take(10)
-        val planned = booking.checkoutDate?.takeIf { it.isNotEmpty() }?.let { HotelTimeEngine.parseDate(it) }
-        if (planned != null) return HotelTimeEngine.formatIso(planned).take(10)
-        return HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10)
+    /**
+     * فترة الدين بأيام فندقية: من = يوم الدخول الفندقي المحلول
+     * (المخزّن يغلب؛ دخول 01:00 صباحاً ليومه السابق)، إلى = من +
+     * ليالي الإقامة بحدّ 14:01 — فرق التواريخ التقويمية كان ينقص
+     * ليلة عند دخول صباحي أو خروج بعد القطع فينقص مبلغ الدين.
+     */
+    private fun hotelPeriod(booking: Booking): Pair<String, String> {
+        val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate)
+        val fromKey = HotelTimeEngine.resolvePaymentHotelDayKey(
+            booking.hotelDayCheckin, booking.checkinDate
+        ) ?: HotelTimeEngine.currentHotelDayKey()
+        val checkoutMillis = booking.actualCheckout?.takeIf { it.isNotEmpty() }
+            ?.let { HotelTimeEngine.parseDate(it) }
+            ?: booking.checkoutDate?.takeIf { it.isNotEmpty() }
+                ?.let { HotelTimeEngine.parseDate(it) }
+            ?: System.currentTimeMillis()
+        val nights = if (checkinMillis != null) {
+            HotelTimeEngine.nightsWithCutoff(checkinMillis, checkoutMillis)
+        } else {
+            1
+        }
+        val toKey = HotelTimeEngine.shiftCalendarDateKey(fromKey, nights) ?: fromKey
+        return fromKey to toKey
     }
 }

@@ -10,16 +10,21 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.UiMessage
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 data class NotesUiState(
     val isLoading: Boolean = false,
     val notes: List<ShiftNote> = emptyList(),
     val tab: Int = 0, // 0 = all, 1 = unread, 2 = high priority
     val error: String? = null,
-    val message: String? = null
+    val events: UiEventQueue<UiMessage> = UiEventQueue()
 ) {
     val filtered: List<ShiftNote>
         get() = when (tab) {
@@ -44,6 +49,10 @@ class NotesViewModel @Inject constructor(
     init {
         shiftNotesRepository.getAll().onEach { notes ->
             _state.value = _state.value.copy(isLoading = false, notes = notes, error = null)
+        }.catch { e ->
+            _state.value = _state.value.copy(
+                isLoading = false, error = e.message ?: "تعذر تحميل الملاحظات"
+            )
         }.launchIn(viewModelScope)
     }
 
@@ -51,22 +60,21 @@ class NotesViewModel @Inject constructor(
         _state.value = _state.value.copy(tab = tab)
     }
 
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     fun saveNote(note: ShiftNote) {
         viewModelScope.launch {
             try {
                 if (note.id == 0L) {
                     shiftNotesRepository.insert(note)
-                    _state.value = _state.value.copy(message = "تمت إضافة الملاحظة")
+                    _state.update { it.copy(events = it.events.enqueue(UiMessage("تمت إضافة الملاحظة"))) }
                 } else {
                     shiftNotesRepository.update(note)
-                    _state.value = _state.value.copy(message = "تم تحديث الملاحظة")
+                    _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تحديث الملاحظة"))) }
                 }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message)
+                _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
         }
     }
@@ -75,16 +83,14 @@ class NotesViewModel @Inject constructor(
         // بوابة إنجاز الملاحظة: notes.complete الصريح أو notes.update
         // الفعلي أو المدير — حارس منطق لا إخفاء زر فقط.
         if (userSessionManager.currentUser.value?.canCompleteNotes != true) {
-            _state.value = _state.value.copy(
-                error = "ليست لديك صلاحية إنجاز الملاحظة — راجع مدير النظام"
-            )
+            _state.update { it.copy(events = it.events.enqueue(UiMessage("ليست لديك صلاحية إنجاز الملاحظة — راجع مدير النظام", isError = true))) }
             return
         }
         viewModelScope.launch {
             try {
                 shiftNotesRepository.markRead(note.id)
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message)
+                _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
         }
     }
@@ -93,9 +99,9 @@ class NotesViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 shiftNotesRepository.delete(note.id)
-                _state.value = _state.value.copy(message = "تم حذف الملاحظة")
+                _state.update { it.copy(events = it.events.enqueue(UiMessage("تم حذف الملاحظة"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(error = e.message)
+                _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
         }
     }

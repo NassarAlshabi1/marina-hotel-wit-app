@@ -1,6 +1,9 @@
 package com.marina.marina.presentation.common
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -64,6 +67,25 @@ class UiEventQueueTest {
             queue.pending.map { it.payload }
         )
         assertEquals(listOf(1L, 2L, 3L), queue.pending.map { it.id })
+    }
+
+    private data class State(val events: UiEventQueue<UiMessage> = UiEventQueue())
+
+    @Test
+    fun `state helpers keep identical messages and consume by identity once`() {
+        val state = MutableStateFlow(State())
+        state.enqueueUiEvent({ it.events }, { s, q -> s.copy(events = q) }, UiMessage("تم الحفظ"))
+        state.enqueueUiEvent({ it.events }, { s, q -> s.copy(events = q) }, UiMessage("تم الحفظ"))
+
+        assertEquals(listOf(1L, 2L), state.value.events.pending.map { it.id })
+        assertTrue(
+            state.consumeUiEvent({ it.events }, { s, q -> s.copy(events = q) }, 1L)
+        )
+        // استهلاك الهوية نفسها ثانيةً لا يعرض ولا يمسح الرسالة المطابقة التالية.
+        assertFalse(
+            state.consumeUiEvent({ it.events }, { s, q -> s.copy(events = q) }, 1L)
+        )
+        assertEquals(listOf(2L), state.value.events.pending.map { it.id })
     }
 
     @Test

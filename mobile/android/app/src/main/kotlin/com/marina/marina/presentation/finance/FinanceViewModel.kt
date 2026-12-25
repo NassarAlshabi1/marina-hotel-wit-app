@@ -17,12 +17,17 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.UiMessage
+import com.marina.marina.presentation.common.consumeUiEvent
+import com.marina.marina.presentation.common.enqueueUiEvent
 
 /**
  * مجموعة مدفوعات اليوم الفندقي — نظير تجميع `_buildTodayPayments` في Dart:
@@ -45,8 +50,7 @@ data class FinanceUiState(
     val paymentGroups: List<RoomPaymentGroup> = emptyList(),
     val paymentsCount: Int = 0,
     val activeBookings: List<Booking> = emptyList(),
-    val error: String? = null,
-    val message: String? = null
+    val events: UiEventQueue<UiMessage> = UiEventQueue()
 ) {
     val balance: Double get() = todayIncome - todayExpenses
     val isDeficit: Boolean get() = balance < 0
@@ -58,7 +62,8 @@ data class FinanceUiState(
  *  • الايراد = مدفوعات اليوم الفندقي غير الملغاة وغير المعلّقة (`is_voided = 0
  *    AND is_pending_balance = 0` مع حلّ مفتاح اليوم من المفتاح المخزن أو من
  *    تاريخ الدفعة — نظير `watchTotalByHotelDayKey` الدارتي).
- *  • المصروفات = غير المحذوفة بمفتاح اليوم أو بتاريخ يبدأ بمفتاح اليوم.
+ *  • المصروفات = غير المحذوفة بيومها الفندقي المحلول (المخزّن يغلب،
+ *    والغائب يُشتق من وقت التسجيل بحدّ 14:01).
  *  • تفاصيل المدفوعات مجمّعة حسب الغرفة (الغرف تصاعدياً ثم المدفوعات العامة).
  *  • بلا دفعات سريعة من الصندوق: المرجع الدارتي لا يوفّر مساراً للدفع
  *    المستقل خارج الحجز (أُزيل زر الدفع السريع بتوجيه المالك 2026-12-13).
@@ -122,18 +127,24 @@ class FinanceViewModel @Inject constructor(
                     todayExpenses = todayExpenses,
                     paymentGroups = groups,
                     paymentsCount = todayPayments.size,
-                    activeBookings = activeBookings.sortedBy { it.roomNumber },
-                    error = null
+                    activeBookings = activeBookings.sortedBy { it.roomNumber }
                 )
             }
-        }.flowOn(Dispatchers.Default).onEach { newState ->
-            _state.value = newState.copy(message = _state.value.message)
+        }.flowOn(Dispatchers.Default).catch { e ->
+            // كان خطأ التحميل يرمي في نطاق ViewModel بلا عرض؛ الآن حدث مرئي.
+            _state.enqueueUiEvent(
+                { it.events }, { state, queue -> state.copy(events = queue) },
+                UiMessage(e.message ?: "تعذر تحميل بيانات المالية", isError = true)
+            )
+            _state.value = _state.value.copy(isLoading = false)
+        }.onEach { newState ->
+            // الطابور يبقى فوق لقطة البيانات الجديدة فلا تضيع رسالة معلّقة.
+            _state.value = newState.copy(events = _state.value.events)
         }.launchIn(viewModelScope)
     }
 
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     private companion object {
         /** نفس إيقاع DashboardViewModel — إعادة بناء عند عبور بداية اليوم الفندقي. */

@@ -131,13 +131,17 @@ interface DebtsDao {
         toHotelDay: String
     ): List<DebtEntity>
 
-    /** صفحة بحث شامل مقيدة: حياة/نطاق تاريخ دفع في SQL + LIMIT (بند 16). */
+    /** صفحة بحث شامل: مرشّحو نطاق يوم فندقي بوسادة ‎-1/+2 في SQL + LIMIT؛ الخدمة تحسم المفتاح حرفياً. */
     @Query(
         """
         SELECT * FROM debts
         WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
-          AND (:fromDay IS NULL OR payment_date >= :fromDay)
-          AND (:toDay IS NULL OR payment_date <= :toDay)
+          AND (:fromDay IS NULL
+               OR payment_date >= date(:fromDay, '-1 day')
+               OR payment_date NOT GLOB '????-??-??*')
+          AND (:toDay IS NULL
+               OR payment_date < date(:toDay, '+2 days')
+               OR payment_date NOT GLOB '????-??-??*')
         ORDER BY payment_date DESC, id DESC
         LIMIT :limit OFFSET :offset
         """

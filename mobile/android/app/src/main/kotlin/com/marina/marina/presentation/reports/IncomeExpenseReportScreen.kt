@@ -269,7 +269,8 @@ private fun IncomeExpenseGroupCard(group: ReportGroup) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(entry.description, fontSize = 11.sp, maxLines = 1)
                         Text(
-                            "${java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(java.util.Date(entry.date))} • " +
+                            // تاريخ القيد يومه الفندقي المحلول لا تقويمي تسجيله.
+                            "${entry.dateKey.replace('-', '/')} • " +
                                 when {
                                     entry.isIncome -> "دخل"
                                     entry.isSalary -> "راتب"
@@ -324,7 +325,6 @@ internal fun exportIncomeExpensePdf(
     val margin = state.profitMargin
     fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
     val band = PdfExporter.PdfTitleStyle.BAND
-    val dateFmt = java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }
 
     val revenueRows = state.entries.filter { it.isIncome }.sortedBy { it.date }
     val expenseRows = state.entries.filter { !it.isIncome }.sortedBy { it.date }
@@ -365,7 +365,7 @@ internal fun exportIncomeExpensePdf(
                 headers = listOf("#", "التاريخ", "الغرفة", "النزيل", "طريقة الدفع", "نوع الإيراد", "المبلغ"),
                 rows = revenueRows.mapIndexed { i, e ->
                     listOf(
-                        "${i + 1}", dateFmt.format(java.util.Date(e.date)),
+                        "${i + 1}", e.dateKey.replace('-', '/'),
                         e.roomNumber.ifBlank { "-" }, e.guestName.ifBlank { "-" },
                         translateMethod(e.paymentMethod).ifBlank { "-" },
                         incomeTypeArabic(e.revenueType), fmt(e.amount)
@@ -412,7 +412,7 @@ internal fun exportIncomeExpensePdf(
                 headers = listOf("#", "التاريخ", "النوع", "الوصف", "المبلغ"),
                 rows = expenseRows.mapIndexed { i, e ->
                     listOf(
-                        "${i + 1}", dateFmt.format(java.util.Date(e.date)),
+                        "${i + 1}", e.dateKey.replace('-', '/'),
                         if (e.isSalary) "رواتب" else e.revenueType.ifBlank { "-" },
                         e.description.ifBlank { "-" }, fmt(e.amount)
                     )

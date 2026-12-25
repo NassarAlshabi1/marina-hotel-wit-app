@@ -1348,3 +1348,28 @@ CREATE TABLE IF NOT EXISTS sync_write_times (
   edited_at INTEGER NOT NULL,
   PRIMARY KEY (entity, local_uuid)
 );
+
+-- ═══════════════════════════════════════════════════════════════
+--  0020 — إعداد Telegram المركزي المشفَّر (انظر
+--  migrations/0020_telegram_config.sql وsrc/telegram-config.ts):
+--  صف وحيد بنص مشفر AES-GCM فقط، خارج كيانات المزامنة عمداً —
+--  لا pull/push/outbox. التدقيق بلا قيم.
+-- ═══════════════════════════════════════════════════════════════
+CREATE TABLE IF NOT EXISTS telegram_config (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  ciphertext TEXT NOT NULL,
+  iv TEXT NOT NULL,
+  key_version INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE IF NOT EXISTS telegram_config_audit (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  action TEXT NOT NULL,
+  actor_username TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_telegram_config_audit_created
+  ON telegram_config_audit(created_at);

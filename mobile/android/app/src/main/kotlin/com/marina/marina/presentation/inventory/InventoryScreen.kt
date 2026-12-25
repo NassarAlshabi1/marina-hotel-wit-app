@@ -82,6 +82,7 @@ import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.components.MarinaToolbarActionButton
 import kotlinx.coroutines.launch
 import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.presentation.common.CollectUiEvents
 
 /**
  * شاشة المخزون — نقل 1:1 لـ inventory_screen.dart (فرع
@@ -102,6 +103,14 @@ fun InventoryScreen(
     var movementType by remember { mutableStateOf("in") }
     var stockItem by remember { mutableStateOf<InventoryItem?>(null) }
     val scope = rememberCoroutineScope()
+
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showAppSnackbar(event)
+    }
 
     fun showMessage(message: String) {
         scope.launch { snackbarHostState.showAppSnackbar(AppSnackbar(message)) }

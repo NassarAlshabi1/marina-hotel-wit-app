@@ -537,11 +537,14 @@ class LocalBackupService @Inject constructor(
      */
     suspend fun restoreFromLocalBackup(filePath: String): RestoreOutcome =
         withContext(Dispatchers.IO) {
-            val name = filePath.substringAfterLast('/')
+            val backupFile = requireBackupFile(filePath)
+            val name = backupFile.name
             if (name.endsWith(".sqlite") || name.endsWith(".db")) {
                 error("استعادة SQLite موقوفة مؤقتًا لحماية البيانات؛ يلزم مسار استعادة آمن لقاعدة مغلقة")
             } else {
-                syncRunner.withExclusiveLocalRestore { restoreFromJsonBackup(filePath) }
+                syncRunner.withExclusiveLocalRestore {
+                    restoreFromJsonBackup(backupFile.absolutePath)
+                }
             }
         }
 
@@ -762,11 +765,17 @@ class LocalBackupService @Inject constructor(
 
     /** مشاركة نسخة عبر FileProvider — نظير shareBackup في Dart. */
     suspend fun shareBackup(filePath: String) = withContext(Dispatchers.IO) {
-        val src = File(filePath)
+        val src = requireBackupFile(filePath)
         if (!src.exists()) throw Exception("الملف غير موجود")
         // انسخ إلى cache ليغطيه FileProvider (يغطي cache_path فقط)
         val cacheDir = File(context.cacheDir, "backups").apply { mkdirs() }
-        val target = File(cacheDir, src.name)
+        val target = File(
+            cacheDir,
+            sanitizeImportedFileName(src.name) ?: "backup.json.gz"
+        )
+        require(target.canonicalFile.parentFile == cacheDir.canonicalFile) {
+            "اسم ملف المشاركة غير آمن"
+        }
         FileInputStream(src).use { inp -> FileOutputStream(target).use { out -> inp.copyTo(out) } }
         val uri = androidx.core.content.FileProvider.getUriForFile(
             context, context.packageName + ".fileprovider", target
@@ -855,7 +864,7 @@ class LocalBackupService @Inject constructor(
      */
     suspend fun copyBackupToUri(filePath: String, destination: Uri) =
         withContext(Dispatchers.IO) {
-            val src = File(filePath)
+            val src = requireBackupFile(filePath)
             require(src.isFile) { "الملف غير موجود" }
             require(src.length() <= MAX_BACKUP_FILE_BYTES) {
                 "حجم النسخة يتجاوز سقف الإخراج المسموح"
@@ -879,9 +888,26 @@ class LocalBackupService @Inject constructor(
         }
     }
 
+    /**
+     * مسار نسخة وارد من الواجهة/القائمة لا يُقرأ ولا يُحذف ولا
+     * يُشارك إلا داخل مجلد النسخ الخاص أو العام القديم قانونيًا؛
+     * `../` أو رابط رمزي هارب يُرفض قبل لمس البيانات الحية.
+     */
+    private fun requireBackupFile(filePath: String): File {
+        val file = File(filePath).canonicalFile
+        val allowedParents = listOfNotNull(
+            appPrivateBackupDirectory().canonicalFile,
+            legacyPublicBackupDirectory()?.canonicalFile
+        )
+        require(file.parentFile in allowedParents) {
+            "مسار النسخة خارج مجلد النسخ الاحتياطية"
+        }
+        return file
+    }
+
     /** حذف نسخة (مع ملف الميتاداتا الجانبي إن وجد). */
     suspend fun deleteLocalBackup(filePath: String) = withContext(Dispatchers.IO) {
-        val f = File(filePath)
+        val f = requireBackupFile(filePath)
         if (f.exists()) f.delete()
         if (f.name.endsWith(".db") || f.name.endsWith(".sqlite")) {
             val sidecar = File(f.parentFile, removeExt(f.name) + ".metadata.json")

@@ -97,6 +97,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.presentation.common.CollectUiEvents
 
 /**
  * شاشة سجل المعلومية — نقل 1:1 لـ information_screen.dart (فرع
@@ -130,11 +131,12 @@ fun InformationScreen(
         if (searchVisible) searchFocusRequester.requestFocus()
     }
 
-    LaunchedEffect(state.snackbar) {
-        state.snackbar?.let {
-            snackbarHostState.showAppSnackbar(it)
-            viewModel.consumeSnackbar()
-        }
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showAppSnackbar(event)
     }
 
     // نظير PopScope(canPop: !hasUnsyncedChanges) + _showDiscardDialog —

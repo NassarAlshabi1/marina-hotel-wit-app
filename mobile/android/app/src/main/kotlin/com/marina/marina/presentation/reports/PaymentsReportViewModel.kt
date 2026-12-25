@@ -127,8 +127,12 @@ class PaymentsReportViewModel @Inject constructor(
                 var unattributedTotal = 0.0
                 val rows = payments.mapNotNull { p ->
                     val booking = resolveBooking(p)
-                    // Unparseable paymentDate rows are skipped (Dart l.186-191).
-                    if (HotelTimeEngine.parseDate(p.paymentDate) == null) return@mapNotNull null
+                    // دفعة بمفتاح فندقي مخزّن صالح لا تسقط من التقرير
+                    // لتعذر تحليل تاريخ تسجيلها؛ تسقط فقط بلا يوم محسوم.
+                    if (HotelTimeEngine.resolvePaymentHotelDayKey(
+                            p.hotelDayKey, p.paymentDate
+                        ) == null
+                    ) return@mapNotNull null
                     if (booking == null) {
                         // سجل الاستثناء: دفعة بلا حجز قابل للحل (Dart l.442-457).
                         unattributedCount++

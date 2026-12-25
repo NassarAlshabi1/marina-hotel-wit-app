@@ -16,6 +16,9 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 /**
  * حالة شاشة المخزون — نظير inventoryItemsProvider + authProvider.canPerform
@@ -27,7 +30,7 @@ data class InventoryUiState(
     val loadError: String? = null,
     val canCreate: Boolean = false,
     val canUpdate: Boolean = false,
-    val snackbar: AppSnackbar? = null
+    val events: UiEventQueue<AppSnackbar> = UiEventQueue()
 )
 
 @HiltViewModel
@@ -71,9 +74,8 @@ class InventoryViewModel @Inject constructor(
         observe()
     }
 
-    fun consumeSnackbar() {
-        _state.value = _state.value.copy(snackbar = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     /** نظير _showAddItemDialog: الإنشاء محصور بصلاحية inventory.create. */
     fun addItem(name: String, unit: String, category: String, initialQuantity: Int, minimumQuantity: Int) {
@@ -88,11 +90,9 @@ class InventoryViewModel @Inject constructor(
                         minimumQuantity = minimumQuantity.toDouble()
                     )
                 )
-                _state.value = _state.value.copy(snackbar = AppSnackbar("تمت إضافة الصنف"))
+                _state.update { it.copy(events = it.events.enqueue(AppSnackbar("تمت إضافة الصنف"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    snackbar = AppSnackbar("تعذر إضافة الصنف: ${friendlyErrorMessage(e)}")
-                )
+                _state.update { it.copy(events = it.events.enqueue(AppSnackbar("تعذر إضافة الصنف: ${friendlyErrorMessage(e)}"))) }
             }
         }
     }
@@ -103,16 +103,12 @@ class InventoryViewModel @Inject constructor(
             inventoryRepository.recordMovement(item.id, movementType, quantity.toDouble(), note)
                 .fold(
                     onSuccess = {
-                        _state.value = _state.value.copy(
-                            snackbar = AppSnackbar(
+                        _state.update { it.copy(events = it.events.enqueue(AppSnackbar(
                                 if (movementType == "in") "تم تسجيل الوارد" else "تم تسجيل الصرف"
-                            )
-                        )
+                            ))) }
                     },
                     onFailure = { e ->
-                        _state.value = _state.value.copy(
-                            snackbar = AppSnackbar("تعذر تسجيل الحركة: ${e.message}")
-                        )
+                        _state.update { it.copy(events = it.events.enqueue(AppSnackbar("تعذر تسجيل الحركة: ${e.message}"))) }
                     }
                 )
         }
@@ -124,12 +120,10 @@ class InventoryViewModel @Inject constructor(
             inventoryRepository.recordMovement(item.id, "adjustment", actualQuantity.toDouble(), note)
                 .fold(
                     onSuccess = {
-                        _state.value = _state.value.copy(snackbar = AppSnackbar("تم اعتماد الجرد"))
+                        _state.update { it.copy(events = it.events.enqueue(AppSnackbar("تم اعتماد الجرد"))) }
                     },
                     onFailure = { e ->
-                        _state.value = _state.value.copy(
-                            snackbar = AppSnackbar("تعذر اعتماد الجرد: ${e.message}")
-                        )
+                        _state.update { it.copy(events = it.events.enqueue(AppSnackbar("تعذر اعتماد الجرد: ${e.message}"))) }
                     }
                 )
         }

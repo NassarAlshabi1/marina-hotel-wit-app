@@ -19,7 +19,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -53,11 +52,6 @@ fun SalaryEntitlementsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
     var expandedEmployee by remember { mutableStateOf<Long?>(null) }
-
-    LaunchedEffect(state.message, state.error) {
-        (state.message ?: state.error)?.let { snackbar.showSnackbar(it) }
-        viewModel.consumeMessage()
-    }
 
     MarinaTheme {
         Scaffold(
@@ -270,7 +264,7 @@ private fun EntitlementCard(
                         ent.transactions.take(6).forEach { t ->
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
-                                    "${t.type} • ${t.date.take(10)}" + (t.note.takeIf { it.isNotBlank() }?.let { " — $it" } ?: ""),
+                                    "${t.type} • ${t.hotelDayKey ?: t.date.take(10)}" + (t.note.takeIf { it.isNotBlank() }?.let { " — $it" } ?: ""),
                                     style = AppTypography.labelSmall, color = AppColors.TextSecondary,
                                     maxLines = 1
                                 )

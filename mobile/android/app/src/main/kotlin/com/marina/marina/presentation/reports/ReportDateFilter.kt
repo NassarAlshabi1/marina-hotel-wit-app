@@ -25,13 +25,18 @@ fun ReportDateFilter(
     val context = LocalContext.current
 
     fun pickDate(isFrom: Boolean) {
-        val cal = Calendar.getInstance().apply {
+        // حدود اليوم الفندقي بتوقيت عدن لا منطقة الجهاز.
+        val hotelZone = java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)
+        val cal = Calendar.getInstance(hotelZone).apply {
             timeInMillis = if (isFrom) range.from else range.to
         }
         android.app.DatePickerDialog(
             context,
             { _, y, m, d ->
-                val picked = Calendar.getInstance().apply { set(y, m, d, 12, 0, 0) }
+                val picked = Calendar.getInstance(hotelZone).apply {
+                    clear()
+                    set(y, m, d, 12, 0, 0)
+                }
                 if (isFrom) {
                     // From-date snaps to 14:01 (Dart _pickDate).
                     picked.set(Calendar.HOUR_OF_DAY, HotelTimeEngine.BOUNDARY_HOUR)

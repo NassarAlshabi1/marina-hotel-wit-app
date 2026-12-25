@@ -114,7 +114,14 @@ class FullDatabaseExportService @Inject constructor(
     /** مشاركة ملف التصدير — نظير ExportService.shareFile مع subject. */
     suspend fun shareFile(file: File, subject: String) = withContext(Dispatchers.IO) {
         val cacheDir = File(context.cacheDir, "backups").apply { mkdirs() }
-        val target = File(cacheDir, file.name)
+        val target = File(
+            cacheDir,
+            LocalBackupService.sanitizeImportedFileName(file.name)
+                ?: "marina_hotel_database.xlsx"
+        )
+        require(target.canonicalFile.parentFile == cacheDir.canonicalFile) {
+            "اسم ملف المشاركة غير آمن"
+        }
         file.copyTo(target, overwrite = true)
         val uri: Uri = androidx.core.content.FileProvider.getUriForFile(
             context, context.packageName + ".fileprovider", target

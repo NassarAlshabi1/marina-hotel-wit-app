@@ -32,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +56,7 @@ import com.marina.marina.data.sync.ConflictReport
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppColors
+import com.marina.marina.presentation.common.CollectUiEvents
 
 private enum class ConflictAction { ADOPT_LOCAL, ADOPT_SERVER, DISMISS }
 
@@ -79,11 +79,12 @@ fun ConflictResolutionScreen(
     var pending by remember { mutableStateOf<Pair<SyncConflictEntity, ConflictAction>?>(null) }
     var pendingDiscard by remember { mutableStateOf<OutboxEntity?>(null) }
 
-    LaunchedEffect(state.message) {
-        state.message?.let {
-            snackbar.showSnackbar(it)
-            viewModel.clearMessage()
-        }
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbar.showSnackbar(event.text)
     }
 
     val total = state.conflicts.size + state.errors.size + deadLetter.size

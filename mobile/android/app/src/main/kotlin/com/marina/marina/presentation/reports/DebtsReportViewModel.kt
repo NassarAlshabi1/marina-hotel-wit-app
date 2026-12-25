@@ -81,11 +81,12 @@ class DebtsReportViewModel @Inject constructor(
                 // مفتاح اليوم الفندقي لا منتصف الليل: paymentDate تاريخ
                 // فقط هو مفتاح يومه الفندقي، والطابع الكامل يُحلّ بحدّ
                 // 14:01 — دين صباحي لا يسقط من تقرير يومه.
-                fun debtHotelDay(debt: Debt): String? {
-                    val raw = debt.paymentDate.trim()
-                    if (raw.length == 10) return raw
-                    return HotelTimeEngine.resolvePaymentHotelDayKey(null, raw)
-                }
+                fun debtHotelDay(debt: Debt): String? =
+                    // مفتاح الإغلاق المخزّن يغلب؛ وبدونه paymentDate:
+                    // تاريخ فقط = يومه نفسه، وطابع كامل بحدّ 14:01.
+                    HotelTimeEngine.resolvePaymentHotelDayKey(
+                        debt.hotelDayClosed, debt.paymentDate
+                    )
                 val rows = all.filter { debt ->
                     val key = debtHotelDay(debt) ?: return@filter false
                     key >= range.fromHotelDayKey && key <= range.toHotelDayKey

@@ -98,15 +98,18 @@ class ReportsHubViewModel @Inject constructor(
             roomsRepository.getAll()
         ) { payments, expenses, debts, rooms ->
             val hotelDay = HotelTimeEngine.currentHotelDayKey()
-            // Dart l.87-116: hotel-day key equality + legacy date LIKE fallback,
-            // voided + pending-balance excluded (الأرصدة المعلقة ليست نقداً مستلماً).
+            // اليوم الفندقي بالمفتاح المحلول (المخزّن يغلب، والغائب/
+            // الفارغ يُشتق من وقت التسجيل بحدّ 14:01) — لا بادئة
+            // التاريخ التقويمي. الملغاة والمعلّقة خارج الاحتساب.
             val dayIncome = payments.filter {
-                !it.isVoided && !it.isPendingBalance && (it.hotelDayKey == hotelDay ||
-                    (it.hotelDayKey == null && it.paymentDate.startsWith(hotelDay)))
+                !it.isVoided && !it.isPendingBalance &&
+                    HotelTimeEngine.resolvePaymentHotelDayKey(
+                        it.hotelDayKey, it.paymentDate
+                    ) == hotelDay
             }.sumOf { it.amount }
             val dayExpenses = expenses.filter {
-                it.hotelDayKey == hotelDay ||
-                    (it.hotelDayKey == null && it.date.startsWith(hotelDay))
+                HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.date) ==
+                    hotelDay
             }.sumOf { it.amount }
             val unsettled = debts.filter { !it.isSettled }
             // Dart l.127-136: occupancy = busy rooms / total rooms.
@@ -226,15 +229,6 @@ class ReportsHubViewModel @Inject constructor(
         }
     }
 
-    /** هل احتل هذا الحجز اليوم الفندقي المعطى؟ (دخول ≤ اليوم < خروج فعلي/مخطط)
-     *  المقارنة على مفاتيح 'yyyy-MM-dd' النصية — نظير `_occupiedOnHotelDay`. */
-    private fun occupiedOnHotelDay(checkinDate: String, actualCheckout: String?, checkoutDate: String?, dayKey: String): Boolean {
-        val checkin = if (checkinDate.length >= 10) checkinDate.substring(0, 10) else checkinDate
-        if (checkin > dayKey) return false
-        val end = actualCheckout ?: checkoutDate ?: ""
-        if (end.length >= 10 && end.substring(0, 10) <= dayKey) return false
-        return true
-    }
 
     /** مفتاح اليوم الفندقي قبل [days] يوم — نفس عقد Dart getHotelDayKey(dateTime:). */
     private fun hotelDayKeyDaysAgo(days: Int): String {
@@ -255,4 +249,37 @@ class ReportsHubViewModel @Inject constructor(
         cal.set(Calendar.MILLISECOND, 0)
         return HotelTimeEngine.hotelDayKey(cal.timeInMillis)
     }
+}
+
+/**
+ * هل احتل الحجز اليوم الفندقي [dayKey]؟ الحضور داخل نافذة اليوم
+ * [14:01، 14:01 التالي): دخول 01:00 صباحاً يحتل اليوم الفندقي
+ * السابق، وخروج 15:00 يحتل يومه. مقارنة بادئات التاريخ التقويمي
+ * كانت تُسقط الحالتين. تاريخ بلا وقت يدل على يومه نفسه.
+ */
+internal fun occupiedOnHotelDay(
+    checkinDate: String,
+    actualCheckout: String?,
+    checkoutDate: String?,
+    dayKey: String
+): Boolean {
+    val dayStart = HotelTimeEngine.parseDate("$dayKey 14:01:00") ?: return false
+    val dayEnd = HotelTimeEngine.hotelDayEnd(dayStart)
+    // تاريخ بلا وقت يدل على يومه الفندقي نفسه فيُثبَّت عند 14:01،
+    // لا منتصف ليل يرميه لليوم السابق.
+    fun instantOf(raw: String): Long? {
+        val trimmed = raw.trim()
+        return if (trimmed.length == 10) {
+            HotelTimeEngine.parseDate("$trimmed 14:01:00")
+        } else {
+            HotelTimeEngine.parseDate(trimmed)
+        }
+    }
+    val checkin = instantOf(checkinDate) ?: return false
+    if (checkin >= dayEnd) return false
+    val endRaw = actualCheckout?.takeIf { it.isNotBlank() }
+        ?: checkoutDate?.takeIf { it.isNotBlank() }
+        ?: return true
+    val end = instantOf(endRaw) ?: return true
+    return end > dayStart
 }

@@ -295,13 +295,23 @@ interface BookingsDao {
     )
     suspend fun listRoomPriceInputs(): List<BookingRoomPriceRow>
 
-    /** صفحة بحث شامل مقيدة: حياة/نطاق تاريخ دخول في SQL + LIMIT (بند 16). */
+    /** صفحة بحث شامل: مرشّحو يوم دخول فندقي بوسادة ‎-1/+2 في SQL + LIMIT؛ الخدمة تحسم المفتاح حرفياً. */
     @Query(
         """
         SELECT * FROM bookings
         WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
-          AND (:fromDay IS NULL OR checkin_date >= :fromDay)
-          AND (:toDay IS NULL OR checkin_date <= :toDay)
+          AND (:fromDay IS NULL
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_checkin, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                   AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_checkin, ''), CHAR(9), ' '), CHAR(10), ' ')) >= :fromDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_checkin, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
+                   AND (checkin_date >= date(:fromDay, '-1 day')
+                        OR checkin_date NOT GLOB '????-??-??*')))
+          AND (:toDay IS NULL
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_checkin, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                   AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_checkin, ''), CHAR(9), ' '), CHAR(10), ' ')) <= :toDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_checkin, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
+                   AND (checkin_date < date(:toDay, '+2 days')
+                        OR checkin_date NOT GLOB '????-??-??*')))
         ORDER BY checkin_date DESC, id DESC
         LIMIT :limit OFFSET :offset
         """

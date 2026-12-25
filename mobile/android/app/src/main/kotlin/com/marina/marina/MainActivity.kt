@@ -25,15 +25,25 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.rememberNavController
+import com.marina.marina.data.telegram.TelegramConfigFetchOutcome
+import com.marina.marina.data.telegram.TelegramConfigSyncCoordinator
+import com.marina.marina.data.telegram.TelegramSettingsStore
+import com.marina.marina.data.telegram.telegramAccountId
+import com.marina.marina.data.telegram.userMessage
+import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.navigation.MarinaNavGraph
 import com.marina.marina.navigation.Screen
 import com.marina.marina.presentation.auth.AuthViewModel
+import com.marina.marina.presentation.telegram.TelegramSetupDialog
 import com.marina.marina.ui.theme.MarinaTheme
 import dagger.hilt.android.AndroidEntryPoint
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @javax.inject.Inject lateinit var autoSyncEngine: com.marina.marina.data.sync.AutoSyncEngine
+    @javax.inject.Inject lateinit var telegramSettingsStore: TelegramSettingsStore
+    @javax.inject.Inject lateinit var telegramConfigSync: TelegramConfigSyncCoordinator
+    @javax.inject.Inject lateinit var syncRepository: SyncRepository
 
     override fun onStart() {
         super.onStart()
@@ -66,8 +76,66 @@ class MainActivity : ComponentActivity() {
                         // واستبدال الشجرة عندها كان يمسح نموذج
                         // الدخول (الاسم/كلمة المرور) عند الفشل.
                         var sessionResolved by remember { mutableStateOf(false) }
+                        var showTelegramFirstRun by remember { mutableStateOf(false) }
+                        var telegramSyncTrigger by remember { mutableStateOf(0) }
+                        val syncState by syncRepository.syncState
+                            .collectAsStateWithLifecycle()
                         LaunchedEffect(authState.isRestoring) {
                             if (!authState.isRestoring) sessionResolved = true
+                        }
+                        // جلب إعداد Telegram مرة واحدة لكل تثبيت/حساب
+                        // لجميع المستخدمين بعد الدخول، ويُعاد بعد كل
+                        // مزامنة ناجحة منشورة إن فشلت المحاولة الأولى.
+                        // يُحفظ مشفرًا ويعمل تلقائيًا؛ حوار الإدخال
+                        // للمدير فقط وفقط عند configured=false خادميًا.
+                        // فشل الشبكة/503 لا يمنع الأوفلاين ولا يعلّم
+                        // الإتمام، ويُعاد بتراجع متصاعد أثناء الجلسة.
+                        val currentUser = authState.currentUser
+                        val telegramAccountKey = currentUser?.let {
+                            telegramAccountId(it.cloudUserId, it.username)
+                        }
+                        LaunchedEffect(
+                            sessionResolved,
+                            authState.isAuthenticated,
+                            telegramAccountKey,
+                            currentUser?.canManageTelegramConfig,
+                            syncState.lastSyncAt,
+                            telegramSyncTrigger
+                        ) {
+                            if (!sessionResolved ||
+                                !authState.isAuthenticated ||
+                                telegramAccountKey == null ||
+                                currentUser == null
+                            ) {
+                                showTelegramFirstRun = false
+                                return@LaunchedEffect
+                            }
+                            var retryDelayMs = 60_000L
+                            while (true) {
+                                // جلسة مدير تُكمل أيضًا أي حذف
+                                // خادمي معلّق قبل أي جلب؛ جلسة
+                                // موظف لا تجلب فوق حذف معلّق.
+                                val outcome = telegramConfigSync.ensureFetchedOnce(
+                                    accountId = telegramAccountKey,
+                                    canManageConfig =
+                                        currentUser.canManageTelegramConfig
+                                )
+                                showTelegramFirstRun =
+                                    telegramSettingsStore.shouldPromptOnFirstRun(
+                                        accountId = telegramAccountKey,
+                                        isAdmin = currentUser.isAdmin
+                                    )
+                                if (outcome !=
+                                    TelegramConfigFetchOutcome.UNAVAILABLE &&
+                                    outcome !=
+                                    TelegramConfigFetchOutcome.RETRYABLE_FAILURE
+                                ) {
+                                    break
+                                }
+                                kotlinx.coroutines.delay(retryDelayMs)
+                                retryDelayMs =
+                                    (retryDelayMs * 2).coerceAtMost(15 * 60_000L)
+                            }
                         }
                         // POST_NOTIFICATIONS يُطلب بعد الدخول لا عند
                         // الفتح (تدقيق بند 24): حوار الإذن فوق شاشة
@@ -106,6 +174,52 @@ class MainActivity : ComponentActivity() {
                                     Screen.Login.route
                                 }
                             )
+                            if (showTelegramFirstRun &&
+                                authState.isAuthenticated &&
+                                authState.currentUser?.isAdmin == true &&
+                                telegramAccountKey != null
+                            ) {
+                                TelegramSetupDialog(
+                                    title = "إعداد Telegram (اختياري)",
+                                    description = "لا يوجد إعداد Telegram على الخادم بعد. " +
+                                        "لإرسال تقرير إقفال اليوم، أدخل Bot Token " +
+                                        "وChat ID؛ يُحفظان مشفرين على هذا الجهاز " +
+                                        "ويُرفعان للخادم المحمي ليصلا بقية الأجهزة " +
+                                        "تلقائيًا. يمكنك التخطي ومتابعة العمل أوفلاين، " +
+                                        "ولن يظهر هذا الطلب تلقائيًا بعد الحفظ أو " +
+                                        "التخطي؛ يبقى الإعداد متاحًا للمدير من الإعدادات.",
+                                    saveLabel = "حفظ ومتابعة",
+                                    skipLabel = "تخطي الآن",
+                                    onSave = { token, chatId ->
+                                        val admin = authState.currentUser
+                                        val saveResult = admin?.let {
+                                            telegramConfigSync.saveLocalAsManager(
+                                                accountId = telegramAccountKey,
+                                                canManageConfig = it.isAdmin,
+                                                botToken = token,
+                                                chatId = chatId
+                                            )
+                                        }
+                                        val error = saveResult?.userMessage
+                                            ?: if (saveResult == null) {
+                                                "إعدادات Telegram متاحة لمدير النظام فقط"
+                                            } else {
+                                                null
+                                            }
+                                        if (error == null) {
+                                            showTelegramFirstRun = false
+                                            // PUT فوري؛ فشله يبقي علم المعلّق
+                                            // ويعيد المحفّز المحاولة بتراجع.
+                                            telegramSyncTrigger++
+                                        }
+                                        error
+                                    },
+                                    onSkip = {
+                                        telegramSettingsStore.dismissFirstRunPrompt()
+                                        showTelegramFirstRun = false
+                                    }
+                                )
+                            }
                         }
                     }
                 }

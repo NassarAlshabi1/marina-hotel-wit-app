@@ -40,7 +40,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -68,6 +67,7 @@ import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.SidebarMenuButton
+import com.marina.marina.presentation.common.CollectUiEvents
 
 /**
  * الصندوق والمالية — مواءمة مرجعية حرفية لـ `mobile/lib/screens/finance/finance_screen.dart`
@@ -90,12 +90,12 @@ fun FinanceScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeMessage()
-        }
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showSnackbar(event.text)
     }
 
     MarinaTheme {

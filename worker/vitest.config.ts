@@ -36,6 +36,12 @@ export default defineWorkersConfig({
             // ✅ (2026-09-28) سر جسر pages.dev للاختبارات فقط (الإنتاج =
             // Cloudflare Secret عبر wrangler secret put RELAY_SECRET).
             RELAY_SECRET: 'test-relay-secret-0123456789abcdef',
+            // ✅ (2026-12-25) سر تشفير إعداد Telegram للاختبارات فقط
+            // (الإنتاج = Cloudflare Secret عبر wrangler secret put
+            // TELEGRAM_CONFIG_ENCRYPTION_SECRET). غيابه يُختبر باستدعاء
+            // المعالج مباشرة ببيئة بلا السر — fail-closed 503.
+            TELEGRAM_CONFIG_ENCRYPTION_SECRET:
+              'test-only-telegram-config-secret-0123456789',
           },
         },
       },

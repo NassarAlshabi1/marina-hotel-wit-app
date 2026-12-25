@@ -35,6 +35,7 @@ import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.presentation.common.can
 import com.marina.marina.presentation.common.rememberCurrentUser
+import com.marina.marina.presentation.common.CollectUiEvents
 
 @Composable
 fun RoomsListScreen(
@@ -52,12 +53,12 @@ fun RoomsListScreen(
     var editingRoom by remember { mutableStateOf<Room?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeMessage()
-        }
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showSnackbar(event.text)
     }
 
     MarinaTheme {

@@ -188,16 +188,22 @@ object SalaryMirrorMatcher {
         return expReasonRegex.containsMatchIn(rawReason)
     }
 
-    /** مقارنة اليوم: hotelDayKey عند توفرهما، وإلا التاريخ التقويمي. */
+    /**
+     * مقارنة اليوم الفندقي المحلول للطرفين (المخزّن يغلب، والغائب
+     * يُشتق من وقت التسجيل بحدّ 14:01): مرآة سُجّلت 01:00 صباحاً
+     * بلا مفتاح تطابق مصروف يومها الفندقي السابق، لا تسقط لمقارنة
+     * تاريخ تقويمي لا يتساوى أصلاً مع طابع كامل.
+     */
     private fun sameDay(
         e: MirrorExpenseCandidate,
         withdrawalHotelDayKey: String?,
         withdrawDate: String
     ): Boolean {
-        val eDay = (e.hotelDayKey ?: "").trim()
-        val wDay = (withdrawalHotelDayKey ?: "").trim()
-        if (eDay.isNotEmpty() && wDay.isNotEmpty()) return eDay == wDay
-        val eDate = (e.date ?: "").trim()
-        return eDate.isNotEmpty() && eDate == withdrawDate.trim()
+        val eDay = HotelTimeEngine.resolvePaymentHotelDayKey(e.hotelDayKey, e.date)
+            ?: return false
+        val wDay = HotelTimeEngine.resolvePaymentHotelDayKey(
+            withdrawalHotelDayKey, withdrawDate
+        ) ?: return false
+        return eDay == wDay
     }
 }

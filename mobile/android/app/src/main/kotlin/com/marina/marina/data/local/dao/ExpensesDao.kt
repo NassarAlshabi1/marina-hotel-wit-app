@@ -35,22 +35,6 @@ interface ExpensesDao {
     suspend fun getByLocalUuid(localUuid: String): ExpenseEntity?
 
     /**
-     * Live total of expenses for a hotel day, ported 1:1 from the Flutter
-     * app's expenses repo. Legacy rows without `hotel_day_key` fall back to
-     * matching `date LIKE 'yyyy-MM-dd%'`. Salary-advance cash-outs count as
-     * today's expenses (same contract as the Flutter `todayExpensesProvider`).
-     */
-    @Query(
-        """
-        SELECT COALESCE(SUM(amount), 0.0) FROM expenses
-        WHERE deleted_at IS NULL
-          AND (hotel_day_key = :hotelDayKey
-               OR (hotel_day_key IS NULL AND date LIKE :hotelDayKeyPrefix))
-        """
-    )
-    fun watchTotalByHotelDayKey(hotelDayKey: String, hotelDayKeyPrefix: String): Flow<Double>
-
-    /**
      * Report query ported from Dart `ExpensesDao.listFilteredByHotelDay`
      * (expenses_dao.dart:111-174): hotel-day range with a one-day lower and
      * two-day upper calendar cushion for legacy `date` values; the repository
@@ -61,13 +45,15 @@ interface ExpensesDao {
         SELECT * FROM expenses
         WHERE deleted_at IS NULL
           AND (:fromHotelDay IS NULL
-               OR hotel_day_key IS NOT NULL AND hotel_day_key >= :fromHotelDay
-               OR (hotel_day_key IS NULL AND
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                   AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) >= :fromHotelDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = '' AND
                    (date >= date(:fromHotelDay, '-1 day')
                     OR date NOT GLOB '????-??-??*')))
           AND (:toHotelDay IS NULL
-               OR hotel_day_key IS NOT NULL AND hotel_day_key <= :toHotelDay
-               OR (hotel_day_key IS NULL AND
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                   AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <= :toHotelDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = '' AND
                    (:toHotelDayExclusive IS NULL
                     OR date < :toHotelDayExclusive
                     OR date NOT GLOB '????-??-??*')))
@@ -103,21 +89,25 @@ interface ExpensesDao {
     suspend fun setWithdrawalUuid(id: Long, uuid: String): Int
 
     /**
-     * مجموع مصروفات يوم المالية SUM في SQL (بند 7/16) بمسند شاشة
-     * المالية حرفياً: مفتاح مطابق، أو مفتاح NULL/فارغ وتاريخ يبدأ
-     * بالمفتاح. يختلف عن watchTotalByHotelDayKey الذي لا يقبل المفتاح
-     * الفارغ '' — لا يُستبدل أحدهما بالآخر.
+     * مرشّحو مصروفات يوم فندقي واحد بدل SUM ببادئة التاريخ التقويمي:
+     * مفتاح مخزّن مطابق بعد trim، أو مفتاح فارغ مع تاريخ ضمن وسادة
+     * ‎-1/+2 يوم (حدّ 14:01) أو تاريخ غير ISO. مجموعة فوقية مقصودة —
+     * المستودع يطبّق resolvePaymentHotelDayKey حرفياً بعدها فلا
+     * يُحسب مصروف 09:00 صباحاً في يومه التقويمي بل الفندقي السابق.
      */
     @Query(
         """
-        SELECT COALESCE(SUM(amount), 0.0) FROM expenses
+        SELECT * FROM expenses
         WHERE deleted_at IS NULL
-          AND (hotel_day_key = :hotelDayKey
+          AND (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = :hotelDayKey
                OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
-                   AND date LIKE :hotelDayKeyPrefix))
+                   AND ((date >= date(:hotelDayKey, '-1 day')
+                         AND date < date(:hotelDayKey, '+2 days'))
+                        OR date NOT GLOB '????-??-??*')))
+        ORDER BY date DESC
         """
     )
-    fun watchFinanceTotalByHotelDayKey(hotelDayKey: String, hotelDayKeyPrefix: String): Flow<Double>
+    fun watchByHotelDayCandidates(hotelDayKey: String): Flow<List<ExpenseEntity>>
 
     /** أنواع المصروفات المميزة لقائمة تقرير المصروفات بدل تحميل الجدول (بند 16). */
     @Query("SELECT DISTINCT expense_type FROM expenses WHERE deleted_at IS NULL")
@@ -129,11 +119,17 @@ interface ExpensesDao {
         SELECT * FROM expenses
         WHERE (:includeDeleted = 1 OR deleted_at IS NULL)
           AND (:fromDay IS NULL
-               OR (hotel_day_key IS NOT NULL AND hotel_day_key >= :fromDay)
-               OR (hotel_day_key IS NULL AND date >= :fromDay))
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                   AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) >= :fromDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
+                   AND (date >= date(:fromDay, '-1 day')
+                        OR date NOT GLOB '????-??-??*')))
           AND (:toDay IS NULL
-               OR (hotel_day_key IS NOT NULL AND hotel_day_key <= :toDay)
-               OR (hotel_day_key IS NULL AND date <= :toDay))
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                   AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <= :toDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
+                   AND (date < date(:toDay, '+2 days')
+                        OR date NOT GLOB '????-??-??*')))
         ORDER BY date DESC, id DESC
         LIMIT :limit OFFSET :offset
         """

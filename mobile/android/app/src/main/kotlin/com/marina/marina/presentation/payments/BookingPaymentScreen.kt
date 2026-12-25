@@ -94,9 +94,6 @@ import com.marina.marina.components.MarinaToolbarActionButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 // ─── Theme-aware semantic shades used by payment and booking surfaces. ───
 internal val GreenPrimary: Color
@@ -1108,13 +1105,13 @@ private fun SummaryAmountChip(label: String, amount: Double, color: Color, modif
  */
 @Composable
 private fun LastPaymentCard(payment: Payment) {
-    val dateText = remember(payment.paymentDate) {
-        val millis = HotelTimeEngine.parseDate(payment.paymentDate)
-        if (millis != null) {
-            SimpleDateFormat("yyyy/MM/dd", Locale.US).format(Date(millis))
-        } else {
-            payment.paymentDate.take(10)
-        }
+    // التاريخ المعروض هو اليوم الفندقي المحسوم لا التقويمي: دفعة
+    // 2026-12-25 01:00 تُعرض 2026/12/24 (حدّ 14:01)، والمفتاح
+    // المخزّن يغلب التاريخ كما في كل تصنيف دفعات اليوم.
+    val dateText = remember(payment.hotelDayKey, payment.paymentDate) {
+        HotelTimeEngine.resolvePaymentHotelDayKey(payment.hotelDayKey, payment.paymentDate)
+            ?.replace('-', '/')
+            ?: payment.paymentDate.take(10).replace('-', '/')
     }
     MarinaCard(
         modifier = Modifier

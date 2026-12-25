@@ -19,9 +19,13 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
+import com.marina.marina.presentation.common.consumeUiEvent
+import kotlinx.coroutines.flow.update
 
 /** Kind mirrors the Dart SnackBar backgroundColor for exact parity. */
 enum class DebtsMsgKind { DEFAULT, SUCCESS_GREEN, ERROR_RED, ERROR_RED900, ORANGE, BLUE }
@@ -36,7 +40,7 @@ data class DebtsUiState(
     val debts: List<Debt> = emptyList(),
     val searchQuery: String = "",
     val statusFilter: String = "all", // all | pending | settled | overdue (Dart _filterStatus)
-    val message: DebtsUiMessage? = null,
+    val events: UiEventQueue<DebtsUiMessage> = UiEventQueue(),
     val share: DebtsWhatsAppShare? = null,
     val isSendingWhatsApp: Boolean = false,
     val error: String? = null
@@ -99,6 +103,11 @@ class DebtsViewModel @Inject constructor(
     init {
         debtsRepository.getAll().onEach { debts ->
             _state.value = _state.value.copy(isLoading = false, debts = debts, error = null)
+        }.catch { e ->
+            // خطأ تحميل دائم في جسم الشاشة، لا حدث Snackbar عابر.
+            _state.value = _state.value.copy(
+                isLoading = false, error = e.message ?: "تعذر تحميل الديون"
+            )
         }.launchIn(viewModelScope)
     }
 
@@ -110,9 +119,8 @@ class DebtsViewModel @Inject constructor(
         _state.value = _state.value.copy(statusFilter = filter)
     }
 
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null)
-    }
+    fun consumeEvent(id: Long): Boolean =
+        _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
     fun consumeShare() {
         _state.value = _state.value.copy(share = null, isSendingWhatsApp = false)
@@ -123,12 +131,10 @@ class DebtsViewModel @Inject constructor(
         userSessionManager.currentUser.value?.canSettleDebts == true
 
     private fun rejectSettle() {
-        _state.value = _state.value.copy(
-            message = DebtsUiMessage(
+        _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage(
                 "ليست لديك صلاحية سداد الدين — راجع مدير النظام",
                 DebtsMsgKind.ERROR_RED900
-            )
-        )
+            ))) }
     }
 
     /** Dart _markAsSettled (l.797-846) — ببوابة [canSettle]. */
@@ -169,13 +175,9 @@ class DebtsViewModel @Inject constructor(
                     )
                 }
                 pushLocalChanges()
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage("تم تسجيل سداد دين ${debt.guestName}")
-                )
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("تم تسجيل سداد دين ${debt.guestName}"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage("فشل تسجيل السداد: ${e.message}", DebtsMsgKind.ERROR_RED900)
-                )
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("فشل تسجيل السداد: ${e.message}", DebtsMsgKind.ERROR_RED900))) }
             }
         }
     }
@@ -193,18 +195,14 @@ class DebtsViewModel @Inject constructor(
             // ريالات كاملة فقط: أي كسر مدخل يُقصّ نحو الصفر.
             val wholeAmount = CurrencyFormatter.truncate(amount)
             if (wholeAmount <= 0) {
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage("⚠️ المبلغ غير صالح", DebtsMsgKind.ERROR_RED)
-                )
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("⚠️ المبلغ غير صالح", DebtsMsgKind.ERROR_RED))) }
                 return@launch
             }
             if (wholeAmount > CurrencyFormatter.truncate(debt.remainingAmount)) {
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage(
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage(
                         "⚠️ المبلغ يتجاوز المتبقي (${CurrencyFormatter.formatAmount(debt.remainingAmount)})",
                         DebtsMsgKind.ERROR_RED
-                    )
-                )
+                    ))) }
                 return@launch
             }
             try {
@@ -216,18 +214,8 @@ class DebtsViewModel @Inject constructor(
                 payments.add(Triple(wholeAmount, paymentDate, note.trim()))
                 val newNote = buildPaymentHistoryNote(debt.note, payments)
 
-                // تاريخ اليوم التقويمي المختار صباحاً يعني الآن: ختم
-                // كامل كي يقع في يومه الفندقي الصحيح؛ تاريخ آخر مختار
-                // صراحة يبقى يومه الفندقي كما اختير.
-                val nowMillis = System.currentTimeMillis()
                 val effectivePaymentDate =
-                    if (paymentDate.take(10) ==
-                        HotelTimeEngine.formatIso(nowMillis).take(10)
-                    ) {
-                        HotelTimeEngine.formatIso(nowMillis)
-                    } else {
-                        paymentDate
-                    }
+                    effectiveDebtPaymentDate(paymentDate, System.currentTimeMillis())
                 // دفعة مرتبطة + تحديث الدين (بسجل دفعاته) ذرياً.
                 paymentsRepository.settleDebtWithPayment(
                     debt = debt,
@@ -237,17 +225,13 @@ class DebtsViewModel @Inject constructor(
                     paymentNotes = note.trim().ifBlank { "دفعة جزئية من دين ${debt.guestName}" }
                 )
                 pushLocalChanges()
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage(
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage(
                         "✅ تم تسجيل دفعة ${CurrencyFormatter.formatAmount(wholeAmount)} بتاريخ $paymentDate" +
                             if (isSettled) " — تمت تسوية الدين بالكامل" else "",
                         DebtsMsgKind.BLUE
-                    )
-                )
+                    ))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage("فشل تسجيل الدفعة: ${e.message}", DebtsMsgKind.ERROR_RED)
-                )
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("فشل تسجيل الدفعة: ${e.message}", DebtsMsgKind.ERROR_RED))) }
             }
         }
     }
@@ -277,12 +261,10 @@ class DebtsViewModel @Inject constructor(
                     // صندوق: الزيادة/الإغلاق عبر سداد كامل/جزئي فقط.
                     val existingPaid = CurrencyFormatter.truncate(existing.paidAmount)
                     if (wholePaid > existingPaid || remaining <= 0.0) {
-                        _state.value = _state.value.copy(
-                            message = DebtsUiMessage(
+                        _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage(
                                 "لا يُغلق الدين ولا يُرفع مدفوعه من التعديل — استخدم سداد كامل/جزئي لتسجيل النقد في الصندوق",
                                 DebtsMsgKind.ERROR_RED
-                            )
-                        )
+                            ))) }
                         return@launch
                     }
                 }
@@ -323,15 +305,11 @@ class DebtsViewModel @Inject constructor(
                     )
                 }
                 pushLocalChanges()
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage(
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage(
                         if (existing == null) "تم إضافة الدين بنجاح" else "تم تحديث الدين بنجاح"
-                    )
-                )
+                    ))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage("فشل حفظ الدين: ${e.message}", DebtsMsgKind.ERROR_RED)
-                )
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("فشل حفظ الدين: ${e.message}", DebtsMsgKind.ERROR_RED))) }
             }
         }
     }
@@ -342,13 +320,9 @@ class DebtsViewModel @Inject constructor(
             try {
                 debtsRepository.softDelete(debt.id)
                 pushLocalChanges()
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage("تم حذف دين ${debt.guestName}")
-                )
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("تم حذف دين ${debt.guestName}"))) }
             } catch (e: Exception) {
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage("فشل حذف الدين: ${e.message}", DebtsMsgKind.ERROR_RED900)
-                )
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("فشل حذف الدين: ${e.message}", DebtsMsgKind.ERROR_RED900))) }
             }
         }
     }
@@ -372,16 +346,12 @@ class DebtsViewModel @Inject constructor(
             }
 
             if (phone.isEmpty()) {
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage("لا يوجد رقم هاتف لهذا النزيل", DebtsMsgKind.ORANGE)
-                )
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("لا يوجد رقم هاتف لهذا النزيل", DebtsMsgKind.ORANGE))) }
                 return@launch
             }
             val cleanedPhone = cleanAndFormatPhone(phone)
             if (cleanedPhone.isEmpty()) {
-                _state.value = _state.value.copy(
-                    message = DebtsUiMessage("رقم الهاتف غير صالح", DebtsMsgKind.ORANGE)
-                )
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("رقم الهاتف غير صالح", DebtsMsgKind.ORANGE))) }
                 return@launch
             }
 
@@ -504,3 +474,17 @@ internal fun cleanAndFormatPhone(phone: String): String {
     }
     return digitsOnly
 }
+
+/**
+ * تاريخ سداد جزئي مختار من المنتقي هو **يوم فندقي**: اختيار اليوم
+ * الفندقي الحالي يعني الآن فيُختم بوقت التسجيل الفعلي (01:00 صباحاً
+ * يبقى في يومه الفندقي السابق)، واختيار يوم آخر صراحة يبقى تاريخاً
+ * بلا وقت يدل على يومه الفندقي نفسه. المقارنة بالتاريخ التقويمي
+ * كانت تنقل سداد الصباح لليوم التالي عند اختيار تاريخه التقويمي.
+ */
+internal fun effectiveDebtPaymentDate(paymentDate: String, nowMillis: Long): String =
+    if (paymentDate.trim().take(10) == HotelTimeEngine.hotelDayKey(nowMillis)) {
+        HotelTimeEngine.formatIso(nowMillis)
+    } else {
+        paymentDate
+    }

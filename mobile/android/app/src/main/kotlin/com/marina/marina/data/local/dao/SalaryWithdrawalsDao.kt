@@ -20,8 +20,29 @@ interface SalaryWithdrawalsDao {
     @Query("SELECT * FROM salary_withdrawals WHERE deleted_at IS NULL AND employee_id = :employeeId ORDER BY withdraw_date DESC")
     fun getByEmployee(employeeId: Long): Flow<List<SalaryWithdrawalEntity>>
 
-    @Query("SELECT * FROM salary_withdrawals WHERE deleted_at IS NULL AND hotel_day_key = :hotelDayKey ORDER BY withdraw_date DESC")
-    fun getByHotelDay(hotelDayKey: String): Flow<List<SalaryWithdrawalEntity>>
+    /**
+     * مرشّحو يوم فندقي: مفتاح مطابق بعد trim، أو مفتاح فارغ ولحظة سحب
+     * ضمن وسادة اليوم (ميلي أو ثوانٍ إرثية). مجموعة فوقية — المستدعي
+     * يحسم بـresolveWithdrawalHotelDayKey حرفياً.
+     */
+    @Query(
+        """
+        SELECT * FROM salary_withdrawals
+        WHERE deleted_at IS NULL
+          AND (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = :hotelDayKey
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
+                   AND ((withdraw_date >= :fromMillis AND withdraw_date < :toMillisExclusive)
+                        OR (withdraw_date >= :fromMillis / 1000
+                            AND withdraw_date < :toMillisExclusive / 1000
+                            AND withdraw_date < 100000000000))))
+        ORDER BY withdraw_date DESC
+        """
+    )
+    fun getByHotelDayCandidates(
+        hotelDayKey: String,
+        fromMillis: Long,
+        toMillisExclusive: Long
+    ): Flow<List<SalaryWithdrawalEntity>>
 
     @Query("SELECT COALESCE(SUM(amount), 0) FROM salary_withdrawals WHERE deleted_at IS NULL AND employee_id = :employeeId")
     suspend fun getTotalForEmployee(employeeId: Long): Double
@@ -72,10 +93,14 @@ interface SalaryWithdrawalsDao {
         """
         SELECT * FROM salary_withdrawals
         WHERE deleted_at IS NULL
-          AND ((hotel_day_key IS NOT NULL
-                AND hotel_day_key >= :fromHotelDay AND hotel_day_key <= :toHotelDay)
-               OR (hotel_day_key IS NULL
-                   AND withdraw_date >= :fromMillis AND withdraw_date < :toMillisExclusive))
+          AND ((TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <> ''
+                AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) >= :fromHotelDay
+                AND TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) <= :toHotelDay)
+               OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
+                   AND ((withdraw_date >= :fromMillis AND withdraw_date < :toMillisExclusive)
+                        OR (withdraw_date >= :fromMillis / 1000
+                            AND withdraw_date < :toMillisExclusive / 1000
+                            AND withdraw_date < 100000000000))))
         ORDER BY withdraw_date DESC
         """
     )

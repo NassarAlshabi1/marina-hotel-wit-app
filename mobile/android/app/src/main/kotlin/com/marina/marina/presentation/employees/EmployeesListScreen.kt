@@ -33,6 +33,7 @@ import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
+import com.marina.marina.presentation.common.CollectUiEvents
 
 @Composable
 fun EmployeesListScreen(
@@ -56,12 +57,12 @@ fun EmployeesListScreen(
     var deletingEmployee by remember { mutableStateOf<Employee?>(null) }
 
     val snackbarHostState = remember { SnackbarHostState() }
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message
-        if (msg != null) {
-            snackbarHostState.showSnackbar(msg)
-            viewModel.consumeMessage()
-        }
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showSnackbar(event.text)
     }
 
     MarinaTheme {
@@ -205,7 +206,7 @@ fun EmployeesListScreen(
         var reason by remember { mutableStateOf("") }
         var selectedType by remember { mutableStateOf("فصل") }
         var date by remember {
-            mutableStateOf(com.marina.marina.domain.util.HotelTimeEngine.formatIso(System.currentTimeMillis()).take(10))
+            mutableStateOf(com.marina.marina.domain.util.HotelTimeEngine.currentHotelDayKey())
         }
         var dateError by remember { mutableStateOf<String?>(null) }
         AlertDialog(

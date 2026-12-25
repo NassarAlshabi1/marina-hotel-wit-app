@@ -75,6 +75,15 @@ data class AuthUser(
         get() = isAdmin || userType.trim().lowercase() == "manager"
 
     /**
+     * رفع/حذف إعداد Telegram المركزي: admin/manager فقط، مطابقة
+     * لبوابة الـWorker (`PUT`/`DELETE /api/telegram-config` —
+     * staff ‏403). المشرف والموظف لا يريان زر الحذف ولا يحذفان؛
+     * الجلب وحده متاح لكل مصادَق ليعمل الإعداد على كل جهاز.
+     */
+    val canManageTelegramConfig: Boolean
+        get() = isAdmin || userType.trim().lowercase() == "manager"
+
+    /**
      * سداد دين كامل/جزئي — قواعد المنح (2026-12-16):
      *  • المدير/`all` أو المفتاح الصريح `debts.settle`: دائماً (محصّل
      *    يُمنح السداد دون تعديل سجل الدين).

@@ -74,16 +74,14 @@ object PushWireContract {
     }
 
     /**
-     * @param fallbackActor actor الجلسة الحالية وقت الإرسال —
-     * يُستعمل فقط لصف بلا منشئ محفوظ (إرثي/مستعاد/أُدرج قبل
-     * استعادة الجلسة)؛ حدّه المعلن: عملية من مستخدم سابق على
-     * الجهاز نفسه بلا actor محفوظ تُنسب للجلسة الحالية. الصف
-     * ذو المنشئ المحفوظ لا يُعاد نسبه أبداً.
+     * actor العملية هو منشئها المحفوظ وقت الإدراج وحده: صف بلا
+     * منشئ محفوظ (إرثي/مستعاد/admin مدمج) يُرسل بلا actor، ولا
+     * تُخترع له نسبة من جلسة الإرسال الحالية — ذلك غسل لنسبة
+     * عملية قد تكون لمن سُحبت صلاحيته.
      */
     fun buildOperation(
         row: OutboxEntity,
-        deviceId: String,
-        fallbackActor: WorkerPushActor? = null
+        deviceId: String
     ): WorkerPushOperation {
         val entity = canonicalEntity(row.entity)
         val operation = mapOperation(row.op)
@@ -94,9 +92,7 @@ object PushWireContract {
         val uploadBookingTotals = entity == "bookings" &&
             isTruthyMarker(rawPayload.remove(UPLOAD_BOOKING_TOTALS_KEY))
         val rawBase = rawPayload.remove(BASE_PAYLOAD_KEY) as? Map<*, *>
-        // منشئ العملية المحفوظ وقت الإدراج يغلب جلسة الإرسال دائماً.
         val actor = parseStoredActor(rawPayload.remove(ACTOR_PAYLOAD_KEY))
-            ?: fallbackActor
         val base = if (operation == "update" && rawBase != null) {
             normalizeBase(entity, rawBase)
         } else {

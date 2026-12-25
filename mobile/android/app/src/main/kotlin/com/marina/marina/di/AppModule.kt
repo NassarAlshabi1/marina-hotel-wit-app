@@ -120,7 +120,9 @@ class EncryptedSharedPreferencesManager @Inject constructor(
             "session_issued_at_ms",
             "fcm_token",
             "cf_password_override_secure",
-            "cf_d1_api_token"
+            "cf_d1_api_token",
+            "telegram_bot_token",
+            "telegram_chat_id"
         )
 
         @Volatile private var cachedKey: javax.crypto.SecretKey? = null
@@ -249,6 +251,14 @@ class EncryptedSharedPreferencesManager @Inject constructor(
         prefs().edit().putBoolean(key, value).commit()
     }
 
+    /** كتابة أعلام مترابطة في commit واحد مع إرجاع نجاح القرص فعليًا. */
+    fun putBooleansDurable(values: Map<String, Boolean>): Boolean {
+        if (values.isEmpty()) return true
+        val editor = prefs().edit()
+        values.forEach { (key, value) -> editor.putBoolean(key, value) }
+        return editor.commit()
+    }
+
     fun getString(key: String): String? {
         val raw = prefs().getString(key, null) ?: return null
         if (key !in SECRET_KEYS) return raw
@@ -269,6 +279,52 @@ class EncryptedSharedPreferencesManager @Inject constructor(
             }
         }
         return raw
+    }
+
+    /**
+     * حفظ أسرار fail-closed لاعتمادات اختيارية (Telegram): لا كتابة
+     * إطلاقًا إن تعذر التشفير بـKeystore، ولا تراجع لنص صريح. تُكتب
+     * القيم المشفرة والأعلام المرافقة في commit واحد، فلا يظهر إعداد
+     * مكتمل بنصف اعتماد.
+     */
+    fun saveSecretStringsStrict(
+        values: Map<String, String>,
+        booleanValues: Map<String, Boolean> = emptyMap()
+    ): Boolean {
+        if (values.isEmpty() || values.keys.any { it !in SECRET_KEYS }) return false
+        val key = secretKey() ?: return false
+        val encrypted = mutableMapOf<String, String>()
+        for ((name, value) in values) {
+            if (value.isEmpty()) return false
+            encrypted[name] = SecretValueCodec.encryptOrNull(key, value) ?: return false
+        }
+        val editor = prefs().edit()
+        encrypted.forEach { (name, value) -> editor.putString(name, value) }
+        booleanValues.forEach { (name, value) -> editor.putBoolean(name, value) }
+        return editor.commit()
+    }
+
+    /**
+     * قراءة سرّ fail-closed: القيمة الصريحة لا تُسلَّم ولا تُرحَّل هنا؛
+     * اعتمادات Telegram لا تُقبل إلا مشفرة بـKeystore كما كُتبت.
+     */
+    fun getSecretStringStrict(key: String): String? {
+        if (key !in SECRET_KEYS) return null
+        val raw = prefs().getString(key, null) ?: return null
+        if (!SecretValueCodec.isEncrypted(raw)) return null
+        val keyMaterial = secretKey() ?: return null
+        return SecretValueCodec.decrypt(keyMaterial, raw)?.takeIf { it.isNotEmpty() }
+    }
+
+    /** حذف متين لمجموعة مفاتيح وأعلامها في commit واحد. */
+    fun removeKeysDurable(
+        keys: Collection<String>,
+        booleanValues: Map<String, Boolean> = emptyMap()
+    ): Boolean {
+        val editor = prefs().edit()
+        keys.forEach { editor.remove(it) }
+        booleanValues.forEach { (name, value) -> editor.putBoolean(name, value) }
+        return editor.commit()
     }
 
     fun removeString(key: String) {

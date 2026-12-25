@@ -75,6 +75,61 @@ class PaymentSummaryStateTest {
     }
 
     @Test
+    fun `payments overview legacy rows follow hotel day not calendar prefix`() {
+        val now = System.currentTimeMillis()
+        val todayKey = HotelTimeEngine.currentHotelDayKey()
+        val previousKey = HotelTimeEngine.shiftCalendarDateKey(todayKey, -1)!!
+        // صباح اليوم التقويمي التالي قبل 14:01 = اليوم الفندقي الحالي.
+        val nextMorning = HotelTimeEngine.formatIso(
+            HotelTimeEngine.hotelDayEnd(now) - 13L * 3600 * 1000
+        )
+        // قبل بداية اليوم الفندقي الحالي = يوم سابق ولو شارك التاريخ.
+        val beforeStart = HotelTimeEngine.formatIso(
+            HotelTimeEngine.hotelDayStart(now) - 5L * 3600 * 1000
+        )
+        val state = PaymentsUiState(
+            payments = listOf(
+                Payment(id = 1, amount = 1000.0, paymentDate = nextMorning, hotelDayKey = ""),
+                Payment(id = 2, amount = 2000.0, paymentDate = beforeStart),
+                // المفتاح المخزّن يغلب وقت التسجيل.
+                Payment(
+                    id = 3, amount = 4000.0,
+                    paymentDate = HotelTimeEngine.formatIso(now),
+                    hotelDayKey = previousKey
+                )
+            )
+        )
+        assertEquals(listOf(1L), state.todayPayments.map { it.id })
+        assertEquals(1000.0, state.todayTotal, 0.001)
+    }
+
+    @Test
+    fun `history date range classifies by resolved hotel day`() {
+        val from = HotelTimeEngine.atHotelTime(2026, 12, 24, 14, 1)
+        val state = PaymentHistoryUiState(
+            payments = listOf(
+                // 01:00 صباح 25 = اليوم الفندقي 24.
+                Payment(id = 1, amount = 1000.0, paymentDate = "2026-12-25 01:00"),
+                // 09:00 صباح 24 = اليوم الفندقي 23.
+                Payment(id = 2, amount = 2000.0, paymentDate = "2026-12-24 09:00"),
+                // مفتاح مخزّن داخل النطاق يغلب وقت تسجيل خارجه.
+                Payment(
+                    id = 3, amount = 4000.0, paymentDate = "2026-12-26 15:00",
+                    hotelDayKey = "2026-12-24"
+                ),
+                Payment(
+                    id = 4, amount = 8000.0, paymentDate = "2026-12-24 15:00",
+                    hotelDayKey = "2026-12-25"
+                )
+            ),
+            fromDate = from,
+            toDate = HotelTimeEngine.hotelDayEnd(from) - 1L
+        )
+        assertEquals(setOf(1L, 3L), state.visible.map { it.id }.toSet())
+        assertEquals(5000.0, state.totalAmount, 0.001)
+    }
+
+    @Test
     fun `void button only for counted payments of current hotel day`() {
         val todayKey = HotelTimeEngine.currentHotelDayKey()
         val previousKey = HotelTimeEngine.shiftCalendarDateKey(todayKey, -1)!!

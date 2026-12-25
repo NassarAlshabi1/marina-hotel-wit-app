@@ -32,7 +32,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -58,6 +57,7 @@ import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
+import com.marina.marina.presentation.common.CollectUiEvents
 
 /**
  * SettingsCustomListsScreen — نظير Flutter `SettingsCustomListsScreen` (settings_custom_lists.dart).
@@ -76,17 +76,17 @@ fun SettingsCustomListsScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var editingItem by remember { mutableStateOf<CustomListItemEntity?>(null) }
     var deleteConfirmItem by remember { mutableStateOf<CustomListItemEntity?>(null) }
-    LaunchedEffect(state.message, state.error) {
-        val msg = state.error ?: state.message
-        if (msg != null) {
-            snackbarHostState.showSnackbar(
-                MarinaSnackbarVisuals(
-                    message = msg,
-                    type = if (state.error != null) MarinaSnackbarType.ERROR else MarinaSnackbarType.SUCCESS
-                )
+    CollectUiEvents(
+        state = viewModel.state,
+        queue = { it.events },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showSnackbar(
+            MarinaSnackbarVisuals(
+                message = event.text,
+                type = if (event.isError) MarinaSnackbarType.ERROR else MarinaSnackbarType.SUCCESS
             )
-            viewModel.consumeMessage()
-        }
+        )
     }
 
     val tabs = listOf(

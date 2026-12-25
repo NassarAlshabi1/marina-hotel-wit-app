@@ -98,6 +98,18 @@ class AuthUserPermissionGatesTest {
     }
 
     @Test
+    fun `telegram config delete is admin or manager only`() {
+        // مطابقة عقد DELETE /api/telegram-config الخادمي:
+        // الموظف والمشرف لا يريان الحذف ولا يحذفان.
+        assertTrue(user("admin").canManageTelegramConfig)
+        assertTrue(user("manager").canManageTelegramConfig)
+        assertTrue(user("employee", "all").canManageTelegramConfig)
+        assertFalse(user("supervisor", "settings").canManageTelegramConfig)
+        assertFalse(user("employee", "settings").canManageTelegramConfig)
+        assertFalse(user("accountant").canManageTelegramConfig)
+    }
+
+    @Test
     fun `legacy payments module key and delete imply neither void nor discount`() {
         val legacyModule = user("employee", "payments")
         assertFalse(legacyModule.canVoidPayments)

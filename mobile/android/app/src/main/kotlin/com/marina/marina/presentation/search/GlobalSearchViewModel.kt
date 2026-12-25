@@ -10,7 +10,6 @@ import com.marina.marina.data.search.SearchEntityKind
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.util.Calendar
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -171,31 +170,19 @@ class GlobalSearchViewModel @Inject constructor(
         }
     }
 
-    /** نظير `_currentDayRange` — نطاق الأيام الفندقية حسب النمط. */
+    /**
+     * نطاق الأيام الفندقية حسب النمط، مشتق من مفتاح اليوم الفندقي
+     * الحالي نفسه: أسبوع = اليوم و6 قبله، شهر = أول شهر اليوم
+     * الفندقي (01:00 أول الشهر تقويمياً ما يزال شهراً سابقاً فندقياً).
+     */
     private fun currentDayRange(s: GlobalSearchUiState): Pair<String?, String?> {
         val today = HotelTimeEngine.currentHotelDayKey()
         return when (s.dateMode) {
             SearchDateMode.ALL -> null to null
             SearchDateMode.TODAY -> today to today
-            SearchDateMode.WEEK -> {
-                // 6 أيام مضت عند 14:01 — بداية اليوم الفندقي قبل 6 أيام
-                val cal = Calendar.getInstance()
-                cal.add(Calendar.DAY_OF_YEAR, -6)
-                cal.set(Calendar.HOUR_OF_DAY, 14)
-                cal.set(Calendar.MINUTE, 1)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                HotelTimeEngine.hotelDayKey(cal.timeInMillis) to today
-            }
-            SearchDateMode.MONTH -> {
-                val cal = Calendar.getInstance()
-                cal.set(Calendar.DAY_OF_MONTH, 1)
-                cal.set(Calendar.HOUR_OF_DAY, 14)
-                cal.set(Calendar.MINUTE, 1)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                HotelTimeEngine.hotelDayKey(cal.timeInMillis) to today
-            }
+            SearchDateMode.WEEK ->
+                HotelTimeEngine.shiftCalendarDateKey(today, -6) to today
+            SearchDateMode.MONTH -> today.take(7) + "-01" to today
             SearchDateMode.CUSTOM -> s.customFromDay to s.customToDay
         }
     }

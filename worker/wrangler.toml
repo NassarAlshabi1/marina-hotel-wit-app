@@ -68,6 +68,12 @@ new_sqlite_classes = ["RealtimeHubDO"]
 # src/ai.ts — the deployed [ai] binding currently fails in
 # production, so classify() falls back to the REST API with this
 # token. Set via: wrangler secret put AI_TOKEN
+#
+# ✅ (2026-12-25) TELEGRAM_CONFIG_ENCRYPTION_SECRET is a Cloudflare
+# Secret too: random value ≥ 32 chars encrypting the central
+# Telegram bot config in D1 (src/telegram-config.ts). Without it
+# PUT /api/telegram-config fails closed (503, nothing stored).
+# Set via: wrangler secret put TELEGRAM_CONFIG_ENCRYPTION_SECRET
 [vars]
 # ✅ (2026-09-15) عقد المصادقة: "0" = توكن طويل الأجل بلا انتهاء تلقائي.
 # الإبطال المقصود يدوي فقط: تدوير JWT_SECRET يُبطل كل التوكنات دفعة واحدة.

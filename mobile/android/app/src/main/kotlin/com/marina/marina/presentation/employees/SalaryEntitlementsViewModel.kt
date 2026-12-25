@@ -33,8 +33,8 @@ data class SalaryEntitlementsUiState(
     val totalNet: Double = 0.0,
     // Dart monthly cycle card per employee (expandable) — keyed by employee id.
     val cycleResults: Map<Long, SalaryEntitlementCalculator.CycleResult> = emptyMap(),
-    val error: String? = null,
-    val message: String? = null
+    /** خطأ تحميل دائم في جسم الشاشة؛ لا رسائل عابرة هنا. */
+    val error: String? = null
 ) {
     val isEmpty: Boolean get() = !isLoading && entitlements.isEmpty()
 }
@@ -96,7 +96,4 @@ class SalaryEntitlementsViewModel @Inject constructor(
         }
     }
 
-    fun consumeMessage() {
-        _state.value = _state.value.copy(message = null, error = null)
-    }
 }
