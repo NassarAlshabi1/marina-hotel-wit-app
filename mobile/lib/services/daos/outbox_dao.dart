@@ -2199,4 +2199,9 @@ const _entityTableMap = <String, String>{
   'inventory_items': 'inventory_items',
   'inventory_transactions': 'inventory_transactions',
   'devices': 'devices',
+  // ✅ (مطابقة Kotlin) سجل اليوم الفندقي والقوائم الديناميكية
+  // وسجلات التدقيق — غيابها كان يفشل رفع vector clock بصمت.
+  'hotel_day_ledger': 'hotel_day_ledger',
+  'custom_list_items': 'custom_list_items',
+  'audit_logs': 'audit_logs',
 };

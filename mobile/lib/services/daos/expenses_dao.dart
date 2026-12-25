@@ -3,6 +3,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 
+import '../../utils/expense_search.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
@@ -43,15 +44,22 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
             t.date.isSmallerOrEqualValue(to),
       );
     }
-    if (search != null && search.trim().isNotEmpty) {
-      final s = '%${search.trim()}%';
-      q.where((t) => t.description.like(s) | t.expenseType.like(s));
-    }
-    if (limit != null) {
-      q.limit(limit, offset: offset);
-    }
-    return q.get();
+    final rows = (await q.get())
+        .where((e) => _matchesSearch(e, search))
+        .toList(growable: false);
+    if (limit == null) return rows;
+    final start = (offset ?? 0).clamp(0, rows.length);
+    return rows.skip(start).take(limit).toList(growable: false);
   }
+
+  /// بحث المصروفات بعقده الموحّد (utils/expense_search.dart) — نفس
+  /// العقد الذي يطبّقه تقرير المصروفات على صفوفه المعروضة/المصدَّرة.
+  static bool _matchesSearch(Expense e, String? search) =>
+      ExpenseSearchQuery.parse(search).matches(
+        text: '${e.description} ${e.expenseType}',
+        dateText: '${e.date} ${e.hotelDayKey ?? ''}',
+        amount: e.amount,
+      );
 
   Future<List<Expense>> listFiltered({
     String? from,
@@ -162,17 +170,16 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
         q.where((t) => t.expenseType.equals(expenseType));
       }
     }
-    if (search != null && search.trim().isNotEmpty) {
-      final s = '%${search.trim()}%';
-      q.where((t) => t.description.like(s) | t.expenseType.like(s));
-    }
+    // البحث يُحسم في الذاكرة بتطبيع عربي فوق مرشحي النطاق (_matchesSearch).
     // ✅ استبعاد السلفة — تسبب تكرار بيانات لأن مبالغها تظهر أيضاً كأقساط خصم
     if (excludeAdvance) {
       q.where((t) => t.expenseType.equals('سلفة').not());
     }
 
     q.orderBy([(t) => OrderingTerm.desc(t.date)]);
-    final rows = await q.get();
+    final rows = (await q.get())
+        .where((e) => _matchesSearch(e, search))
+        .toList(growable: false);
     if (fromHotelDay == null && toHotelDay == null) return rows;
     // حسم نهائي باليوم الفندقي المحلول: المخزّن يغلب، والقديم بلا
     // مفتاح يُشتق من وقت التسجيل بحدّ 14:01 (صباح اليوم التالي ينتمي

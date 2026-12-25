@@ -36,9 +36,14 @@ import 'sync_closure_policy.dart'
         actorPayloadKey,
         basePayloadKey,
         bookingComputedWireFields,
+        isClearableOnUpdate,
         isTruthySyncMarker,
+        nonColumnWireFields,
         PushActor,
-        uploadBookingTotalsKey;
+        uploadBookingTotalsKey,
+        wireFieldAliases,
+        wireFieldMirrors;
+import 'wire_field_parity.dart' show applyLocalFieldMirrors;
 
 class PayloadNormalizer {
   PayloadNormalizer._();
@@ -134,7 +139,6 @@ Future<Map<String, dynamic>> buildPushOperation(
   OutboxData item, {
   required RowVectorClockResolver resolveRowVectorClock,
   String? deviceId,
-  PushActor? fallbackActor,
 }) async {
   final decodedPayload = jsonDecode(item.payload);
   if (decodedPayload is! Map<String, dynamic>) {
@@ -145,19 +149,18 @@ Future<Map<String, dynamic>> buildPushOperation(
     );
   }
   final rawPayload = decodedPayload;
-  // ✅ عقد actor: منفّذ العملية مختوم وقت الإدراج في outbox
-  // (`__actor`) فيُنسب لمنشئه ولو أرسلها جهاز/جلسة أخرى لاحقاً؛
-  // يُستخرج إلى حقل `actor` في العملية ولا يسافر داخل data أبداً.
-  // صف إرثي بلا ختم (أُدرج قبل العقد أو بإدراج مباشر) يأخذ
-  // [fallbackActor] جلسة الإرسال الحالية — حدّ معلن: نسبته
-  // للمرسِل لا لمنشئه الأصلي المجهول. بلا أيٍّ منهما (admin ثابت
-  // بلا cloud_user_id أو بلا جلسة بشرية) يُحذف الحقل كلياً —
-  // لا actor:null ولا هوية مخترعة.
-  final rawActor = rawPayload.remove(actorPayloadKey);
-  // ختم حاضر بهوية ونسخة فاسدة = صف سام يُعزل، لا يُشطب صامتاً
-  // فيسافر بلا فحص سحب صلاحية منشئه (PushActor.validatePayloadActor).
-  PushActor.validatePayloadActor(rawActor);
-  final actor = PushActor.fromPayloadValue(rawActor) ?? fallbackActor;
+  // ✅ عقد actor (تكافؤ Kotlin PushWireContract.buildOperation):
+  // منفّذ العملية هو منشئها المختوم وقت الإدراج في outbox
+  // (`__actor`) وحده، فيُنسب لمنشئه ولو أرسلها جهاز/جلسة أخرى
+  // لاحقاً؛ يُستخرج إلى حقل `actor` في العملية ولا يسافر داخل
+  // data أبداً. صف بلا ختم (إرثي/مستعاد/admin ثابت بلا
+  // cloud_user_id) يُرسل بلا actor — لا تُخترع له نسبة من جلسة
+  // الإرسال الحالية (ذلك غسل لنسبة عملية قد تكون لمن سُحبت
+  // صلاحيته). وختم تالف الشكل = غائب كما في Kotlin
+  // parseStoredActor، لا عزل dead-letter.
+  final actor = PushActor.fromPayloadValue(
+    rawPayload.remove(actorPayloadKey),
+  );
   // ✅ الدمج الثلاثي (تكافؤ Kotlin PushWireContract): لقطة base
   // تُستخرج من الحمولة المخزنة ولا تسافر داخل data أبداً — حقلها
   // على السلك `base` في العملية، وللتحديث فقط. غيابها يحذف الحقل
@@ -174,11 +177,55 @@ Future<Map<String, dynamic>> buildPushOperation(
       isTruthySyncMarker(rawPayload.remove(uploadBookingTotalsKey));
   // علامة على كيان آخر (ليالي التعديل/الحذف) تُستهلك أيضاً ولا تسافر.
   rawPayload.remove(uploadBookingTotalsKey);
+  final operation = mapOperation(item.op);
   final data = PayloadNormalizer.normalize(rawPayload);
+  // ✅ (مطابقة حقول Kotlin) مرآة الأسماء المحلية إلى مقابلها على
+  // السلك (employee_i_d→employee_id وأخواتها) — الخادم يفلتر
+  // الغريب فلا ضرر من بقاء الاسمين.
+  applyLocalFieldMirrors(entity, data);
   if (entity == 'bookings' && !uploadBookingTotals) {
     data.removeWhere((key, _) => bookingComputedWireFields.contains(key));
   }
-  final operation = mapOperation(item.op);
+  _applyWireFieldAliases(entity, data);
+  if (entity == 'salary_withdrawals') _normalizeWithdrawDate(data);
+  // هوية المزامنة UUID حصراً (مبدأ المالك، تكافؤ Kotlin): id
+  // الرقمي المحلي وserver_id ظل تشخيصي لا يسافران على السلك
+  // فيُفسَّرا هوية أو رابطاً على جهاز آخر. وحقول منتجات Dart
+  // الإرثية التي ليست أعمدة D1 تُشطب هنا لا عند الخادم صامتاً.
+  data.remove('id');
+  data.remove('server_id');
+  final nonColumn = nonColumnWireFields[entity];
+  if (nonColumn != null) {
+    data.removeWhere((key, _) => nonColumn.contains(key));
+  }
+  // ✅ مسح null الصريح (تكافؤ Kotlin فجوة #10): الحقول الممسوحة
+  // حاضرة في الحمولة بقيمة null. تُبقى عند التحديث فقط وللحقول
+  // القابلة للمسح — عند الإنشاء الغياب يعني الافتراضي الخادمي
+  // (null صريح لعمود NOT NULL يفشل الإدراج)، وعند الحذف الحمولة
+  // tombstone لا لقطة قيم. الـWorker يطبّق المفاتيح الحاضرة
+  // شاملة null الصريح فيصل المسح D1 بدل عودة القيمة القديمة
+  // عند السحب.
+  if (operation == 'update') {
+    // مرايا أسماء السلك (active→is_active): مسح المحلي/قيمته
+    // يجب أن يصلا عمود السلك أيضاً وإلا بقيت القيمة الخادمية.
+    wireFieldMirrors[entity]?.forEach((local, wire) {
+      if (data.containsKey(local) && !data.containsKey(wire)) {
+        data[wire] = data[local];
+      }
+    });
+    data.removeWhere(
+      (key, value) => value == null && !isClearableOnUpdate(entity, key),
+    );
+  } else {
+    // مرآة قيمة غير null عند الإنشاء أيضاً (Kotlin يضيفها عند
+    // الإدراج)؛ null عند الإنشاء/الحذف يُشطب كله أدناه.
+    wireFieldMirrors[entity]?.forEach((local, wire) {
+      if (data[local] != null && !data.containsKey(wire)) {
+        data[wire] = data[local];
+      }
+    });
+    data.removeWhere((_, value) => value == null);
+  }
   Map<String, dynamic>? base;
   if (operation == 'update' && rawBase is Map) {
     final baseMap = <String, dynamic>{
@@ -191,12 +238,22 @@ Future<Map<String, dynamic>> buildPushOperation(
       ..remove(basePayloadKey)
       ..remove(uploadBookingTotalsKey)
       ..remove(actorPayloadKey);
+    // نظير normalizeBase في Kotlin: مرايا الأسماء وحقول غير
+    // الأعمدة تُعامل في base كما في data حتى يقارن الخادم قيماً
+    // بصيغة السلك نفسها على الطرفين.
+    _applyWireFieldAliases(entity, normalized);
+    if (entity == 'salary_withdrawals') _normalizeWithdrawDate(normalized);
+    final baseNonColumn = nonColumnWireFields[entity];
+    if (baseNonColumn != null) {
+      normalized.removeWhere((key, _) => baseNonColumn.contains(key));
+    }
     // نظير normalizeBase في Kotlin: محسوبة الحجز تُشطب من base دائماً.
     if (entity == 'bookings') {
       normalized.removeWhere(
         (key, _) => bookingComputedWireFields.contains(key),
       );
     }
+    applyLocalFieldMirrors(entity, normalized);
     if (normalized.isNotEmpty) base = normalized;
   }
 
@@ -251,6 +308,67 @@ Future<Map<String, dynamic>> buildPushOperation(
     if (base != null) 'base': base,
     if (actor != null) 'actor': actor.toJson(),
   };
+}
+
+/// إعادة تسمية الأسماء المحلية الإرثية لأسماء السلك — نظير
+/// `PushWireContract.normalizeEntityFieldAliases` في Kotlin:
+/// إن غاب اسم السلك أخذ قيمة المحلي (شاملاً null قصد المسح
+/// الصريح فينتقل لاسم السلك أيضاً)، ويُشطب الاسم المحلي دائماً.
+void _applyWireFieldAliases(String entity, Map<String, dynamic> data) {
+  wireFieldAliases[entity]?.forEach((legacyName, canonicalName) {
+    if (!data.containsKey(canonicalName) && data.containsKey(legacyName)) {
+      data[canonicalName] = data[legacyName];
+    }
+    data.remove(legacyName);
+  });
+}
+
+/// عقد `withdraw_date` على السلك `yyyy-MM-dd` — نظير
+/// `PushWireContract.normalizeWithdrawDate` في Kotlin: المحلي
+/// قد يكون Long بالميلي/الثواني في حمولات إرثية فيُحوَّل هنا
+/// عند حد الدفع، والنص `yyyy-MM-dd` يمر كما هو، وISO بلا منطقة
+/// تاريخه الحرفي، وبمنطقة يُحوَّل لتاريخ عدن (Asia/Aden ثابت
+/// +03:00 بلا توقيت صيفي). ما لا يُفهم يبقى كما هو (لا تخمين) —
+/// الخادم يقبل الإرثي دفاعياً.
+void _normalizeWithdrawDate(Map<String, dynamic> data) {
+  final raw = data['withdraw_date'];
+  if (raw == null) return;
+  int? millis;
+  if (raw is num) {
+    final v = raw.toInt();
+    if (v > 0) {
+      millis = v >= PayloadNormalizer.millisThreshold ? v : v * 1000;
+    }
+  } else if (raw is String) {
+    final value = raw.trim();
+    if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return;
+    final asInt = int.tryParse(value);
+    if (asInt != null) {
+      if (asInt > 0) {
+        millis = asInt >= PayloadNormalizer.millisThreshold
+            ? asInt
+            : asInt * 1000;
+      }
+    } else if (RegExp(r'^\d{4}-\d{2}-\d{2}[T ].*').hasMatch(value) &&
+        !value.toLowerCase().endsWith('z') &&
+        !RegExp(r'[+-]\d{2}:?\d{2}$').hasMatch(value)) {
+      data['withdraw_date'] = value.substring(0, 10);
+      return;
+    } else {
+      final parsed = DateTime.tryParse(value);
+      if (parsed != null) millis = parsed.millisecondsSinceEpoch;
+    }
+  }
+  if (millis == null) return;
+  // تاريخ عدن التقويمي: UTC+3 ثابتاً.
+  final aden = DateTime.fromMillisecondsSinceEpoch(
+    millis,
+    isUtc: true,
+  ).add(const Duration(hours: 3));
+  data['withdraw_date'] =
+      '${aden.year.toString().padLeft(4, '0')}-'
+      '${aden.month.toString().padLeft(2, '0')}-'
+      '${aden.day.toString().padLeft(2, '0')}';
 }
 
 /// `create|update|delete` حصراً — نظير `PushWireContract.mapOperation`.

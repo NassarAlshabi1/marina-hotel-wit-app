@@ -3,8 +3,8 @@
 //
 //  اختبارات عقدية للمحاور الثلاثة لإصلاح «لم يتم سحب كل البيانات»:
 //
-//  1) فصل دورة الدفع عن السحب — فشل الرفع (شبكة) لا يمنع السحب،
-//     والتقرير يجمع فشلَي الدورتين بدل قطع الثانية بأولى.
+//  1) تكافؤ Kotlin: فشل الرفع يقطع الدورة فلا سحب فوق تعديلات
+//     محلية غير مؤكدة (بوابة outbox)، والفشل يُذكر بمصدره.
 //  2) منع السحب من إعلان النجاح مع جداول ناقصة — أخطاء الجداول
 //     الخادمية (errors[]) توقف السحب فوراً وتمنع أي تقدّم للـ
 //     checkpoint أو ضبط علامة full sync (السياسة الصارمة من فرع
@@ -261,8 +261,8 @@ void main() {
         expect(await pref('cf_last_pull_cursor'), isNull);
         expect(await pref('cf_full_sync_completed'), isNull);
         expect(manager.failedCollectionsInLastSync, contains('devices'));
-        // الصف السليم طُبق فعلاً (idempotent عند إعادة السحب لاحقاً).
-        expect(await roomsCount(), 1);
+        // تكافؤ Kotlin: أخطاء الجداول ترفض الصفحة قبل تطبيق أي صف.
+        expect(await roomsCount(), 0);
       },
     );
 
@@ -302,15 +302,15 @@ void main() {
         expect(await pref('cf_last_pull_cursor'), isNull);
         expect(await pref('cf_full_sync_completed'), isNull);
         expect(manager.failedCollectionsInLastSync, contains('devices'));
-        // الصفان السليمان (صفحتا الدورة) طُبّقا قبل التوقف.
-        expect(await roomsCount(), 2);
+        // الصفحة النظيفة الأولى طُبّقت؛ المعطوبة رُفضت قبل التطبيق.
+        expect(await roomsCount(), 1);
       },
     );
   });
 
-  group('عقد فصل الدفع عن السحب (محور 1)', () {
+  group('عقد قطع الدورة عند فشل الرفع (محور 1 — تكافؤ Kotlin)', () {
     test(
-      'فشل شبكة الدفع لا يمنع السحب: الصفوف تُسحب والفشل يُذكر صراحة',
+      'فشل شبكة الدفع يقطع السحب: لا صفوف ولا تقدم مؤشر والفشل مذكور',
       () async {
         final manager = await makeManager(
           _PushBrokenClient([
@@ -338,12 +338,12 @@ void main() {
         expect(result.status, SyncStatus.failed);
         expect(result.errorMessage, contains('push:'));
         expect(result.errorMessage, contains('Push network error'));
-        // …لكن السحب اكتمل وعُبّيت بياناته (قبل الإصلاح كان السحب
-        // يُقفز كلياً عند أول استثناء دفع).
-        expect(result.recordsPulled, 1);
-        expect(await roomsCount(), 1);
-        expect(await pref('cf_last_pull_cursor'), 1700000100);
-        expect(await pref('cf_full_sync_completed'), true);
+        // …والسحب مقطوع هذه الدورة: تعديل محلي غير مؤكد يحجب
+        // السحب حتى يُرفع (Kotlin performSyncNow + بوابة outbox).
+        expect(result.recordsPulled, 0);
+        expect(await roomsCount(), 0);
+        expect(await pref('cf_last_pull_cursor'), isNull);
+        expect(await pref('cf_full_sync_completed'), isNull);
       },
     );
   });

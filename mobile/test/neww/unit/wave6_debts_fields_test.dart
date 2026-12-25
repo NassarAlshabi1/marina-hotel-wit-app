@@ -318,7 +318,7 @@ void main() {
       // ✅ (2026-11-04) bump إلى 76 — قرار المالك: **لا عمود expense_kind**
       // (التصنيف من expense_type عبر SalaryExpenseClassifier) — إزالة
       // العمود وفهرسه من أجهزة شغّلت 75 القديم (Migration 76).
-      expect(db.schemaVersion, 76);
+      expect(db.schemaVersion, 77);
     });
   });
 

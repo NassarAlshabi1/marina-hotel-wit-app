@@ -31,15 +31,15 @@ import 'remote_change_notifier.dart';
 import 'resilient_http_client.dart';
 import 'sync/app_open_pull_gate.dart';
 import 'sync/fk_rules.dart';
+import 'sync/outbox_pull_policy.dart';
 import 'sync/payload_normalizer.dart';
 import 'sync/pull_apply_rules.dart';
+import 'sync/pull_parity_policy.dart';
 import 'sync/pull_quarantine.dart';
-import 'sync/push_actor.dart';
 import 'sync/sync_closure_policy.dart';
-import 'sync_core/smart_conflict_resolver.dart';
+import 'sync/wire_field_parity.dart' show applyWireFieldAliases;
 import 'sync_enums.dart';
 import 'sync_locks.dart';
-import 'vector_clock_service.dart';
 import 'worker_endpoints.dart';
 
 // ✅ المرحلة 3: التنفيذ الكامل للـ Realtime في cloudflare_realtime_sync.dart
@@ -301,6 +301,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// الحجر الصحي وسجل الانتظار — الحالة والسياسة في [PullQuarantine].
   final PullQuarantine _quarantine = PullQuarantine();
 
+  /// توسّع نطاق رؤية (مقيّد→مميّز) اكتُشف أثناء دورة سحب جارية
+  /// (إعادة دخول 401): تصفير المؤشر فوراً كان سيُطمس بتثبيت نهاية
+  /// الدورة، فيُؤجَّل لما بعد التثبيت ثم يُطلب replay كامل.
+  bool _roleReplayAfterCycle = false;
+
   /// ✅ سقف صفحات السحب في الدورة الواحدة — حلقة `while (hasMore)` بلا سقف
   /// كانت قد تعلق إلى الأبد أمام كاتب ساخن ينتج صفوفاً بلا توقف، حاجبةً
   /// كل مزامنة لاحقة عبر قفل re-entrancy ومستنزفةً البطارية. 100 صفحة ×
@@ -369,6 +374,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// التهيئة لأن ترحيل المخطط قد يضيف أعمدة أثناء عمر العملية.
   final Map<String, Set<String>> _localColumnsCache = <String, Set<String>>{};
 
+  /// معلومات أعمدة الجداول (نوع/إلزام/افتراضي) لافتراضيات الحقول
+  /// الغائبة عند التطبيق — نفس دورة حياة [_localColumnsCache].
+  final Map<String, List<Map<String, dynamic>>> _localColumnInfoCache =
+      <String, List<Map<String, dynamic>>>{};
+
   /// مفاتيح FK التي سُقِطت/عُدِّلت في هذه العملية (لمنع إغراق السجل).
   final Set<String> _fkLogSeen = <String>{};
 
@@ -409,6 +419,88 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
 
   /// ✅ P0-B: هل اكتملت المزامنة الكاملة؟ (للـ UI ولفظ السلوك)
   bool get isFullSyncCompleted => _fullSyncCompleted;
+
+  /// ✅ عزل أدوار السحب (تكافؤ Kotlin `notePullRoleScope`): صفوف
+  /// حساسة لا يراها غير المدير، فمؤشر تقدم في جلسة موظف يخفيها عن
+  /// جلسة مدير لاحقة على الجهاز نفسه إلى الأبد. توسّع مقيّد→مميّز
+  /// يصفّر المؤشر ويطلب replay كاملاً؛ التضييق لا يصفّر، والدور
+  /// المجهول لا يغيّر شيئاً. أثناء دورة سحب جارية يُؤجَّل التصفير
+  /// لما بعد تثبيت مؤشرها ([_roleReplayAfterCycle]).
+  Future<void> _notePullRoleScope(String? role) async {
+    final privileged = privilegedPullRole(role);
+    if (privileged == null) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final previous = prefs.safeString(pullRoleScopePrefsKey);
+      final action = pullRoleScopeAction(
+        previousScope: previous,
+        privileged: privileged,
+      );
+      if (action == PullRoleScopeAction.none) return;
+      await prefs.setString(
+        pullRoleScopePrefsKey,
+        pullRoleScopeName(privileged),
+      );
+      if (action != PullRoleScopeAction.resetCursorForReplay) return;
+      if (_syncInProgress) {
+        _roleReplayAfterCycle = true;
+        await prefs.setBool(pullRoleReplayPendingPrefsKey, true);
+        return;
+      }
+      await _resetCursorForRoleReplay(prefs);
+    } catch (e) {
+      debugPrint('⚠️ pull role scope note failed: $e');
+    }
+  }
+
+  Future<void> _resetCursorForRoleReplay(SharedPreferences prefs) async {
+    _lastPullCursor = 0;
+    _fullSyncCompleted = false;
+    await prefs.setInt('cf_last_pull_cursor', 0);
+    await prefs.remove(_kFullSyncCompletedKey);
+    await prefs.remove(pullRoleReplayPendingPrefsKey);
+    logError(
+      title: 'توسّع نطاق رؤية السحب — إعادة لعب كاملة',
+      message:
+          'انتقلت الجلسة من دور مقيّد إلى دور مميّز: صفوف حساسة '
+          '(app_users/رواتب/تدقيق) حجبها الخادم عن الجلسة السابقة '
+          'وتقدم المؤشر فوقها، فصُفّر المؤشر وعلامة full sync '
+          'ليُعاد السحب كاملاً ولا تختفي تلك الصفوف للأبد.',
+      category: ErrorCategory.sync,
+      source: 'sync:pull-role-scope',
+      severity: LogLevel.warning,
+    );
+  }
+
+  /// ✅ بوابة السحب الموحدة (تكافؤ Kotlin `pullGateBlockCount`):
+  /// عمليات محلية غير مؤكدة من الخادم (source=local ولم تُسلَّم)
+  /// تحجب أي سحب — المحلي وoutbox مصدر الحقيقة حتى يكتمل الرفع.
+  /// صفوف dead-letter المسلَّمة لا تحجب. قبل العدّ يُسترد
+  /// `processing` العالق كي لا يحبس صف ميت البوابة للأبد.
+  Future<int> _pullGateBlockCount() async {
+    final db = _db;
+    if (db == null) return 0;
+    try {
+      final cutoff = DateTime.now().millisecondsSinceEpoch ~/ 1000 - 300;
+      await db.customStatement(
+        "UPDATE outbox SET processing_status = 'pending', "
+        'processing_started_at = NULL, processing_worker = NULL, '
+        'processing_payload_version = NULL '
+        "WHERE processing_status = 'processing' AND "
+        '(processing_started_at IS NULL OR processing_started_at <= ?)',
+        [cutoff],
+      );
+    } catch (_) {
+      // فشل الاسترداد لا يمنع العدّ نفسه.
+    }
+    final row = await db
+        .customSelect(
+          'SELECT COUNT(*) AS c FROM outbox '
+          "WHERE source = 'local' AND delivered_to_primary = 0",
+        )
+        .getSingleOrNull();
+    return (row?.data['c'] as num?)?.toInt() ?? 0;
+  }
 
   // ─── Realtime status stream (used by UnifiedSyncOrchestrator) ──
   final _statusController = StreamController<SyncStatus>.broadcast();
@@ -504,6 +596,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     _lastError = null;
     _currentStatus = SyncStatus.idle;
     _localColumnsCache.clear();
+    _localColumnInfoCache.clear();
     _fkLogSeen.clear();
     // ✅ (مراجعة #2+#16) عزل حالة الحجر بين الاختبارات (singleton).
     // ✅ (2026-09-15) عزل سجل الانتظار بين الاختبارات (singleton).
@@ -531,7 +624,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final inFlight = _initializeInFlight;
     if (inFlight != null) return inFlight;
     if (_token != null && !forceRetry && !_isTokenExpired(_token!)) {
-      return Future<void>.value();
+      // توسّع دور على رمز قائم يصفّر مؤشر السحب قبل أي سحب به.
+      return _notePullRoleScope(jwtRoleClaim(_token));
     }
     final operation = _initializeInternal(
       database: database,
@@ -556,8 +650,13 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       // العملية — إعادة التهيئة الصريحة تُبطلُه فيُعاد قراءته طازجاً
       // (يطابق العقد الموثق على [_localColumnsCache]).
       _localColumnsCache.clear();
+      _localColumnInfoCache.clear();
     }
-    if (_token != null && !forceRetry && !_isTokenExpired(_token!)) return;
+    if (_token != null && !forceRetry && !_isTokenExpired(_token!)) {
+      // توسّع دور على رمز قائم يصفّر مؤشر السحب قبل أي سحب به.
+      await _notePullRoleScope(jwtRoleClaim(_token));
+      return;
+    }
     if (_token != null && _isTokenExpired(_token!)) {
       debugPrint('🔄 Cloudflare token expired/near expiry — refreshing');
       _token = null;
@@ -685,6 +784,12 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           _token = data['token'] as String?;
           Env.cloudflareAuthToken = _token;
           _initError = null;
+          // نطاق رؤية السحب من دور الدخول (أو ادعاء JWT عند غيابه).
+          final loginUser = data['user'];
+          await _notePullRoleScope(
+            (loginUser is Map ? loginUser['role']?.toString() : null) ??
+                jwtRoleClaim(_token),
+          );
           // ✅ نجاح تسجيل الدخول يصفّر تبريد المحاولة الكسولة.
           _lastLazyInitAttempt = null;
           debugPrint(
@@ -1235,12 +1340,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     int recordsPulled = 0;
     String? errorMessage;
 
-    // ✅ (2026-09-08) فصل دورة الدفع عن السحب — محاور إعادة الهيكلة:
-    // كان الدفع والسحب في try واحدة: أي استثناء من _pushOutbox (مثل
-    // «Push network error») يقطع السحب كلياً — جهاز عاجز عن الرفع
-    // (شبكة صاعدة فقط، DNS، timeout) كان يفقد السحب أيضاً وتبقى
-    // بياناته الخلفية قديمة إلى الأبد. الآن لكل دورة try/catch مستقل
-    // والتقارير مستقلة، والفشل المجمّع يُبنى من كلا الطرفين.
+    // ✅ تكافؤ Kotlin (performSyncNow): فشل الرفع يقطع الدورة فلا
+    // سحب فوق تعديلات محلية غير مؤكدة — الاستثناء الوحيد سحب دلتا
+    // فوري بعد رفض سحب صلاحية (ليصل app_users المحدّث فيعمل حارس
+    // الجلسة)، وهو نفسه محجوب ببوابة outbox داخل _pullChanges.
+    // التقارير تبقى مستقلة: خطأ الرفع لا يُبتلع في خطأ السحب.
     String? pushError;
     String? pullError;
     var permissionRevokedOnPush = false;
@@ -1264,7 +1368,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       // الدورة رفعاً فقط، ليصل app_users المحدّث فيعمل حارس
       // الجلسة ويقطعها الآن لا عند الدورة التالية. دلتا حصراً
       // عند فرضه (لا full bootstrap من رفض رفع).
-      if (pull || permissionRevokedOnPush) {
+      // فشل رفع بلا سحب صلاحية يقطع الدورة: لا سحب هذه الدورة.
+      if ((pull && pushError == null) || permissionRevokedOnPush) {
         try {
           recordsPulled = await _pullChanges(
             deltaOnly: deltaOnly || !pull,
@@ -1509,14 +1614,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     }
 
     final outboxDao = OutboxDao(_db!);
-    // actor احتياطي للصفوف الإرثية بلا ختم إدراج: جلسة الإرسال
-    // الحالية (حدّ معلن في buildPushOperation). المختومة تبقى
-    // منسوبة لمنشئها، وبلا جلسة/ثابت بلا cloud_user_id بلا actor.
-    final fallbackActor = await currentPushActor();
-
     final operations = <Map<String, dynamic>>[];
-    // ✅ عزل لكل صف عند البناء: حمولة تالفة/ختم actor فاسد
-    // (credentialsVersion غير رقمية) كان يرمي فيُفشل دفعة الرفع
+    // ✅ عزل لكل صف عند البناء: حمولة تالفة (ليست كائن JSON)
+    // كانت ترمي فيُفشل دفعة الرفع
     // كلها ويحجب السليمة في كل دورة. الآن يُدفن الصف وحده
     // dead-letter مرئياً (قابلاً للإحياء من شاشة التعارضات،
     // والإحياء يعيد ختم actor) وتسافر بقية الدفعة.
@@ -1535,7 +1635,6 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             item,
             resolveRowVectorClock: _rowVectorClock,
             deviceId: _deviceId,
-            fallbackActor: fallbackActor,
           ),
         );
       } catch (e) {
@@ -2102,6 +2201,33 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   Future<int> _pullChanges({bool deltaOnly = false}) async {
     if (_db == null) return 0;
 
+    // ✅ بوابة outbox (تكافؤ Kotlin): لا سحب — يدوياً أو تلقائياً أو
+    // كاملاً أو بعد رفض صلاحية — ما دامت عمليات محلية غير مؤكدة من
+    // الخادم. السحب فوقها كان يكتب فوق تعديلات لم تُرفع بعد.
+    final unacknowledged = await _pullGateBlockCount();
+    if (!OutboxPullPolicy.canPull(undeliveredOutboxCount: unacknowledged)) {
+      final message = OutboxPullPolicy.blockedMessage(
+        undeliveredOutboxCount: unacknowledged,
+      );
+      debugPrint('⏸️ $message');
+      throw Exception(message);
+    }
+
+    // replay دور معلّق من دورة ماتت قبل تثبيتها: صفّر قبل أي قراءة
+    // مؤشر حتى تبدأ هذه الدورة كاملة بنطاق الرؤية الجديد.
+    try {
+      final replayPrefs = await SharedPreferences.getInstance();
+      if (replayPrefs.safeBool(
+        pullRoleReplayPendingPrefsKey,
+        fallback: false,
+      )) {
+        _roleReplayAfterCycle = false;
+        await _resetCursorForRoleReplay(replayPrefs);
+      }
+    } catch (e) {
+      debugPrint('⚠️ pending role replay check failed: $e');
+    }
+
     // ✅ (2026-09-22 تسريع full sync) كاش دورة جديدة — لا يُرَث من دورة
     // سابقة (احتياط: صف أب قد يُحذف يدوياً/يُستعاد نسخة احتياطية بين
     // الدورتين، فلا نبني على افتراض بقائه صحيحاً للأبد).
@@ -2151,6 +2277,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     int totalPulled = 0;
     // ✅ (2026-09-10) عدّاد صفحات السحب المنجزة — يغذّي مؤشر التقدم.
     int pagesDone = 0;
+    // إعادة قراءات repair_pending المتتالية بلا تقدم مؤشر (سقف Kotlin: 3).
+    int repairRetries = 0;
     // ✅ سقف الصفحات (H2): يُكسر حلقة pagination عند بلوغه — تُضبط أدناه.
     var hitPageCap = false;
     // ✅ (2026-09-29) تغيّر جيل الخادم أثناء الدورة → إعادة من الصفر.
@@ -2160,6 +2288,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // مع enqueueOutbox:false — البيانات المشتقة تُحسب محلياً ولا تُرفع،
     // وإلا حلقة سحب/رفع لا نهائية بين الأجهزة).
     final pulledDerivedEntities = <String>{};
+    final affectedBookingUuids = <String>{};
     bool hasMore = true;
 
     // ✅ (2026-09-09) المؤجّل عبر الصفحات: صفوف أبناء علاقاتها لم تُحلّ
@@ -2171,15 +2300,24 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // (فرصة عادلة ثم عزل) بدل تجميد المؤشر إلى الأبد.
     final conflictedRecords =
         <({String entity, Map<String, dynamic> record})>[];
+    // ✅ فشل تطبيق صف بعينه (أو كيان مجهول/بلا UUID) يُعزل حجراً
+    // بحمولته والمؤشر يتقدم — تكافؤ Kotlin؛ تجميد المؤشر لصف واحد
+    // كان يعني جهازاً متوقفاً نهائياً لأن إعادة السحب لا تشفيه.
+    final failedRecords = <({String entity, Map<String, dynamic> record})>[];
     // P0-C: save initial cursor to restore on failure
     final initialCursor = _lastPullCursor;
     int pendingCursor = _lastPullCursor;
     bool hadError = false;
     String? errorMessage;
 
-    // Full Sync is explicit (fullSync()). Normal foreground/manual pulls are
-    // bounded delta pulls even before the first Bootstrap.
-    final wasFullSync = !deltaOnly && !_fullSyncCompleted;
+    // Full Sync is explicit (fullSync()) or a zero cursor / incomplete
+    // bootstrap (Kotlin: fullReplay عند cursor=0). Delta-only pulls
+    // never start a silent bootstrap even at cursor zero.
+    final wasFullSync = isFullPullCycle(
+      deltaOnly: deltaOnly,
+      fullSyncCompleted: _fullSyncCompleted,
+      cursor: _lastPullCursor,
+    );
     if (wasFullSync) {
       _isFullSyncInProgress = true;
       _fullSyncRemainingPages = -1;
@@ -2196,12 +2334,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // ✅ (2026-09-15) الدلتا تصعد إلى [deltaPullBatchSize] (طلب
     // المستخدم: تسريع الدلتا أيضاً) — مستقلة عن [batchSize] الذي يبقى
     // سقف دفع outbox.
-    // ✅ (2026-09-30) صفحات سحب أصغر على الأجهزة الضعيفة — تحليل JSON
-    // على الـ main isolate: صفحة 500/250 صف تجمّد الواجهة (~100-300ms)
-    // على أجهزة 1GB. القيم القصوى موثقة في [CloudflareConfig].
-    final pageLimit = wasFullSync
-        ? WeakDeviceOptimizer.instance.syncFullPullPageSize
-        : WeakDeviceOptimizer.instance.syncDeltaPullPageSize;
+    // ✅ تكافؤ Kotlin: صفحات ثابتة — كامل 500 ودلتا 250
+    // (FULL_PULL_BATCH_SIZE / DELTA_PULL_BATCH_SIZE).
+    final pageLimit = pullPageSizeFor(fullPull: wasFullSync);
     // ✅ (2026-09-10) السحب الكامل يطلب remaining الخادمي للمؤشر الدقيق
     // (COUNT batch واحد) — الدلتا بلا كلفة إضافية.
     // ✅ (2026-09-22 تسريع full sync) طلبه في كل صفحة كان يعني 24 استعلام
@@ -2234,6 +2369,45 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     }
 
     try {
+      // ✅ شفاء الحجر قبل الصفحات (تكافؤ Kotlin healQuarantinedBatch
+      // بسقف 500): سبب العزل قد زال (وصول أب/إصلاح خادم/ترقية) فيُطبَّق
+      // الصف من حمولته بلا إعادة سحب، ويدخل عدّاد الدورة ومتأثريها.
+      if (_quarantine.hasQuarantined) {
+        var healDirty = false;
+        for (final item in _quarantine.collectHealCandidates()) {
+          try {
+            final ok = await _applyChange(
+              item.entity,
+              item.record,
+              allowQuarantineSkip: false,
+            );
+            if (ok) {
+              final id = PullQuarantine.identity(
+                item.entity,
+                item.record['local_uuid']?.toString(),
+              );
+              if (_quarantine.noteQuarantineHealed(id)) {
+                healDirty = true;
+                totalPulled++;
+                pulledDerivedEntities.add(item.entity);
+                _collectAffectedBooking(
+                  affectedBookingUuids,
+                  item.entity,
+                  item.record,
+                );
+                HotelDayKeyFixService.markTableDirtyFromSync(item.entity);
+              }
+            }
+          } catch (_) {
+            // ما زال محجوباً — يبقى معزولاً (محاولة محلية صفرية الكلفة).
+          }
+        }
+        if (healDirty) {
+          await _quarantine.persist(
+            await SharedPreferences.getInstance(),
+          );
+        }
+      }
       while (hasMore) {
         // ✅ سقف الصفحات (H2): كاتب ساخن بلا توقف يجب ألا يحبس الدورة —
         // نخرج بنجاح جزئي والمؤشر تقدم عبر ما طُبِّق بسلامة.
@@ -2330,56 +2504,59 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           break;
         }
 
-        final changes = data['changes'] as List? ?? [];
-        // ✅ (2026-09-08) محور 2 — منع إعلان النجاح مع جداول ناقصة:
-        // أخطاء الجداول الخادمية (errors[]) = دورة فاشلة: لا pagination
-        // إضافي، لا تحرك checkpoint، لا علامة full sync. الصفوف السليمة
-        // في هذه الصفحة تُطبق، والدورة التالية تعيد المحاولة من المؤشر
-        // نفسه (idempotent عبر local_uuid) حتى يُشفي الخادم.
-        final tableErrors = data['errors'] as List? ?? [];
-        for (final e in tableErrors) {
-          debugPrint('⚠️ Pull: server skipped table: $e');
-          try {
-            final map = Map<String, dynamic>.from(e as Map);
-            final ent = map['entity']?.toString();
-            if (ent != null && ent.isNotEmpty) {
-              _failedCollectionsInLastSync.add(ent);
-            }
-          } catch (_) {
-            _failedCollectionsInLastSync.add('unknown-table-error');
-          }
-        }
-        if (tableErrors.isNotEmpty) {
-          // ✅ (2026-09-08) سياسة refactor/cloudflare-sync-pipeline:
-          // صفحة بها جداول مُتخطّاة توقف السحب فوراً — البيانات ناقصة
-          // والاستمرار على السليم يوهم بالاكتمال. لا يتحرك المؤشر إطلاقاً
-          // (التراجع لما قبل الدورة) وترمى الدورة كفاشلة.
-          hadError = true;
-          final skipDetail =
-              'Pull skipped ${tableErrors.length} remote table(s): '
-              '${tableErrors.join('; ')}';
-          errorMessage = skipDetail;
-          _failedCollectionsInLastSync.addAll(
-            tableErrors.map((e) {
-              if (e is Map && e['entity'] != null) {
-                return e['entity'].toString();
-              }
-              return 'pull';
-            }),
+        // ✅ عقد صفحة صارم (تكافؤ Kotlin pullDelta): مؤشر غائب/فاسد
+        // أو has_more غائب أو تراجع أو صفوف بلا تقدم أو توقف ترقيم
+        // أو أخطاء جداول خادمية = دورة فاشلة قبل تطبيق أي صف من
+        // الصفحة ولا تقدم مؤشر. الاستثناء الوحيد repair_pending
+        // فارغ بلا تقدم: إعادة قراءة المؤشر نفسه بسقف 3 محاولات.
+        final decision = validatePullPage(
+          data: data,
+          cursor: pendingCursor,
+          repairRetriesUsed: repairRetries,
+          pagesDone: pagesDone,
+          maxPagesPerCycle: _maxPullPagesPerCycle,
+        );
+        if (decision.verdict == PullPageVerdict.retryRepairPending) {
+          repairRetries++;
+          pagesDone++;
+          debugPrint(
+            '🔧 Pull: repair_pending at cursor $pendingCursor — '
+            're-reading (attempt $repairRetries/$repairPendingMaxRetries)',
           );
-          // ✅ (2026-09-09) تسجيل أخطاء Worker في مركز أخطاء المزامنة:
-          // أخطاء errors[] الخادمية = الجداول التي تخطاها الـ Worker
-          // (سبب مباشر لـ«البيانات غير مكتملة») — تُعرض للمستخدم مع
-          // اسم الجدول ورسالة الخادم الأصلية.
+          continue;
+        }
+        if (decision.verdict == PullPageVerdict.reject) {
+          hadError = true;
+          errorMessage = decision.error;
+          final tableErrors = data['errors'];
+          if (tableErrors is List) {
+            for (final e in tableErrors) {
+              _failedCollectionsInLastSync.add(
+                e is Map && e['entity'] != null
+                    ? e['entity'].toString()
+                    : 'pull',
+              );
+            }
+          } else {
+            _failedCollectionsInLastSync.add('pull');
+          }
           logError(
-            title: 'Worker تجاوز ${tableErrors.length} جدولاً أثناء السحب',
-            message: skipDetail,
+            title: 'صفحة سحب مرفوضة قبل التطبيق',
+            message:
+                '$errorMessage — لم تُطبَّق صفوف الصفحة ولم يتقدم '
+                'المؤشر؛ الدورة القادمة تعيد المحاولة من المؤشر نفسه.',
             category: ErrorCategory.worker,
             source: 'worker:pull',
           );
+          break;
         }
+        repairRetries = 0;
+        final changes = (data['changes'] as List?) ?? const [];
+        hasMore = data['has_more'] as bool;
+        final serverCursor = decision.nextCursor!;
+
         // ✅ (2026-09-09) تسجيل حالة تطبيع الطوابع الزمنية الخادمية:
-        // remaining > 0 يعني أن الخادم ما زال يعالج صفوفاً مسموومة
+        // remaining > 0 يعني أن الخادم ما زال يعالج صفوفاً مسمومة
         // (ميلي-ثانية) — تحذير مفيد لتشخيص بطء اكتمال السحب بعد
         // نشر worker الإصلاح، وليس فشلاً للدورة.
         final normalization = data['normalization'];
@@ -2403,11 +2580,6 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             );
           }
         }
-        // P0-C: server-derived cursor is authoritative, not device time
-        final serverCursor = int.tryParse(data['cursor']?.toString() ?? '0');
-        hasMore = data['has_more'] as bool? ?? false;
-        // البيانات ناقصة؛ لا نتابع pagination ولا نحرّك checkpoint.
-        if (hadError) hasMore = false;
 
         // ✅ (2026-09-17) حارس التسمم أثناء التشغيل: مؤشر خادم يتجاوز
         // server_time المُعلن في الرد نفسه بأكثر من هامش سنة = صفوف مسمومة
@@ -2417,7 +2589,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         // تُطبَّق أيضاً — طوابعها المسمومة كانت ستفوز بكل قرارات LWW المحلية
         // (سنة 2286!) إلى الأبد. (مرآة العتبة الخادمية FUTURE_TIMESTAMP_THRESHOLD.)
         final int? serverTime = (data['server_time'] as num?)?.toInt();
-        if (serverCursor != null && serverCursor > pendingCursor) {
+        if (serverCursor > pendingCursor) {
           final bool cursorSane =
               serverTime == null ||
               serverCursor <= serverTime + maxCursorAheadOfServerSec;
@@ -2442,31 +2614,27 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           pendingCursor = serverCursor;
         }
 
-        // P0-C: apply changes — الدفعة كاملة تُطبّق مع ترجمة FK وفلترة
-        // أعمدة وإعادة محاولة المؤجّل (2026-09-09). الصفوف الفاشلة
-        // حقيقياً أو غير القابلة للحل تُفسد الدورة كلها أدناه — لا
-        // تبتلع صمتاً بعد اليوم.
+        // P0-C: apply changes بترتيب الخادم كما وصلت (تكافؤ Kotlin:
+        // ingestPage بترتيب الصفحة؛ المؤجل علاقياً يذهب لسجل
+        // الانتظار الدائم ويُعاد بعد الصفحات). كيان مجهول أو ظرف
+        // مشوه لا يُسقط صامتاً: يدخل الحجر بحمولته مرئياً والمؤشر
+        // يتقدم (تكافؤ missing_entity في Kotlin).
         final batchRecords = <({String entity, Map<String, dynamic> record})>[];
         for (final change in changes) {
-          try {
-            final record = Map<String, dynamic>.from(change as Map);
-            final entity =
-                record['_entity'] as String? ?? _detectEntity(record);
-            record.remove('_entity'); // don't store this field in SQLite
-
-            if (entity != null) {
-              batchRecords.add((entity: entity, record: record));
-            } else {
-              debugPrint(
-                '⚠️ Pull: skipped record with unknown entity '
-                '(keys: ${record.keys.join(',')})',
-              );
-            }
-          } catch (e) {
-            // حارس تركيب السجل نفسه (ليس تطبيقه) — يُفسد الدورة أيضاً.
-            hadError = true;
-            errorMessage = 'Pull: malformed change envelope: $e';
-            debugPrint('⚠️ $errorMessage');
+          if (change is! Map) {
+            failedRecords.add((
+              entity: 'unknown',
+              record: <String, dynamic>{'_malformed_change': '$change'},
+            ));
+            continue;
+          }
+          final record = Map<String, dynamic>.from(change);
+          final entity = record['_entity'] as String? ?? _detectEntity(record);
+          record.remove('_entity'); // don't store this field in SQLite
+          if (entity == null || entity.isEmpty) {
+            failedRecords.add((entity: 'unknown', record: record));
+          } else {
+            batchRecords.add((entity: entity, record: record));
           }
         }
         // ✅ تسريع — إطلاق جلب الصفحة التالية قبل تطبيق الحالية:
@@ -2494,6 +2662,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             batchRecords,
             deferredSink: deferredRecords,
             conflictedSink: conflictedRecords,
+            failedSink: failedRecords,
           ),
         );
         totalPulled += report.appliedCount;
@@ -2514,23 +2683,23 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         );
 
         if (report.errors.isNotEmpty) {
-          hadError = true;
-          final errorSummary = report.errors.take(2).join(' | ');
-          errorMessage =
-              'Pull: ${report.errors.length} apply-failure(s): $errorSummary';
-          _failedCollectionsInLastSync.add('pull');
-          debugPrint('⚠️ $errorMessage');
+          // فشل تطبيق صفوف بعينها لا يفشل الدورة ولا يجمّد المؤشر:
+          // الصفوف في failedRecords وتُعزل حجراً أدناه بحمولتها.
+          debugPrint(
+            '⚠️ Pull: ${report.errors.length} apply-failure(s) '
+            'quarantined, cursor advances: '
+            '${report.errors.take(2).join(' | ')}',
+          );
         }
         pulledDerivedEntities.addAll(
           report.touchedEntities.intersection(_derivedRefreshEntities),
         );
-
-        // P0-C: contradictory state - has_more=true but empty changes
-        if (!hadError && changes.isEmpty && hasMore) {
-          debugPrint(
-            '⚠️ Pull returned has_more=true but empty changes - stopping',
+        for (final item in batchRecords) {
+          _collectAffectedBooking(
+            affectedBookingUuids,
+            item.entity,
+            item.record,
           );
-          hasMore = false;
         }
       }
 
@@ -2553,22 +2722,19 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           },
           errors: retryErrors,
           conflictedSink: conflictedRecords,
+          erroredSink: failedRecords,
         );
         if (retryErrors.isNotEmpty) {
-          hadError = true;
+          // فشل تطبيق مؤجل يُعزل حجراً بحمولته والمؤشر يتقدم
+          // (تكافؤ Kotlin) — مرئي في مركز الأخطاء لا مجمّد للدورة.
           final errorSummary = retryErrors.take(2).join(' | ');
-          errorMessage =
-              'Pull: ${retryErrors.length} apply-failure(s) on deferred '
-              'retry: $errorSummary';
-          _failedCollectionsInLastSync.add('pull');
-          debugPrint('⚠️ $errorMessage');
-          // ✅ (2026-09-09) فشل تطبيق سجلات مؤجلة — يظهر في مركز
-          // الأخطاء مع تفاصيل أول خطأين (سبب مباشر لبيانات ناقصة).
+          debugPrint(
+            '⚠️ Pull: ${retryErrors.length} deferred apply-failure(s) '
+            'quarantined: $errorSummary',
+          );
           logError(
-            title:
-                'فشل تطبيق ${retryErrors.length} سجلاً مؤجلاً بعد إعادة '
-                'المحاولة',
-            message: errorMessage,
+            title: 'فشل تطبيق ${retryErrors.length} سجلاً مؤجلاً — عُزل حجراً',
+            message: errorSummary,
             category: ErrorCategory.sync,
             source: 'sync:pull-apply',
           );
@@ -2627,9 +2793,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           // الأخطاء الفعلية (لا تعارض ولا تأجيل) تدخل المحاسبة أيضاً،
           // وما بقي مؤجلاً من السجل كذلك — ليزداد عدّاد حجبه نحو
           // العتبة بدل البقاء في الانتظار إلى الأبد.
+          // فشل تطبيق من سجل الانتظار يعزل فوراً كفشل الصفحة؛
+          // المؤجل علاقياً وحده يبقى على سلّم الانتظار.
+          failedRecords.addAll(ledgerErrored);
           unresolvedAfterRetry = [
             ...unresolvedAfterRetry,
-            ...ledgerErrored,
             ...ledgerRemaining,
           ];
           final failedIds = <String>{
@@ -2664,39 +2832,6 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             }
           }
         }
-        // شفاء المعزولين من حمولاتهم (بسقف لكل دورة).
-        if (_quarantine.hasQuarantined) {
-          final retryItems = _quarantine.collectHealCandidates();
-          for (final item in retryItems) {
-            try {
-              final ok = await _applyChange(
-                item.entity,
-                item.record,
-                allowQuarantineSkip: false,
-              );
-              if (ok) {
-                final id = PullQuarantine.identity(
-                  item.entity,
-                  item.record['local_uuid']?.toString(),
-                );
-                if (_quarantine.noteQuarantineHealed(id)) {
-                  ledgerDirty = true;
-                  totalPulled++;
-                  pulledDerivedEntities.add(item.entity);
-                  HotelDayKeyFixService.markTableDirtyFromSync(item.entity);
-                  debugPrint(
-                    '🏥 Pull: quarantined ${item.entity}/'
-                    '${item.record['local_uuid']} healed — parent arrived '
-                    'or key freed',
-                  );
-                }
-              }
-            } catch (_) {
-              // ما زال محجوباً — يبقى معزولاً بصمت (المحاولة محلية
-              // صفرية الكلفة).
-            }
-          }
-        }
       }
 
       // ✅ (2026-09-15) المحاسبة — سلّم الانتظار ثم الحجر بلا تجميد
@@ -2706,13 +2841,44 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       // لسجل الحجر. لا hadError هنا: الصفحات سليمة والمؤشر يتقدم —
       // الفئتان لا تُشفيان بإعادة سحب الصفحات أصلاً، وإعادة المحاولة
       // من الحمولة أوفر وأصح.
+      // ✅ فشل التطبيق/الكيان المجهول/غياب UUID: عزل فوري في الحجر
+      // بلا سلّم انتظار (تكافؤ Kotlin persistQuarantine) والمؤشر
+      // يتقدم؛ الشفاء من الحمولة قبل صفحات الدورة القادمة.
+      if (failedRecords.isNotEmpty) {
+        final uniqueFailed =
+            <String, ({String entity, Map<String, dynamic> record})>{
+              for (final item in failedRecords)
+                PullQuarantine.identityFor(item): item,
+            };
+        final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+        final promotion = _quarantine.promote(
+          uniqueFailed.values.toList(),
+          nowSec,
+        );
+        ledgerDirty = true;
+        if (promotion.fresh.isNotEmpty) {
+          final names = [
+            for (final item in promotion.fresh.take(3))
+              PullQuarantine.identityFor(item),
+          ];
+          logError(
+            title:
+                'سجلات مسحوبة غير قابلة للتطبيق (${promotion.fresh.length}) '
+                '— عُزلت حجراً والمؤشر تقدم',
+            message:
+                'السجلات: ${names.join(', ')} — فشل تطبيقها أو كيانها '
+                'مجهول أو بلا local_uuid. حُفظت حمولتها في الحجر '
+                'ويُعاد حلّها تلقائياً قبل صفحات كل دورة سحب.',
+            category: ErrorCategory.sync,
+            source: 'sync:pull-apply',
+            severity: LogLevel.warning,
+          );
+        }
+      }
       final quarantinePoolByIdentity =
           <String, ({String entity, Map<String, dynamic> record})>{
             for (final item in [...unresolvedAfterRetry, ...conflictedRecords])
-              PullQuarantine.identity(
-                item.entity,
-                item.record['local_uuid']?.toString(),
-              ): item,
+              PullQuarantine.identityFor(item): item,
           };
       if (quarantinePoolByIdentity.isNotEmpty) {
         final accounted = _quarantine.accountBlocked(quarantinePoolByIdentity);
@@ -2914,15 +3080,17 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       throw Exception('Pull failed: $errorMessage');
     }
 
-    // ✅ بناء مشتق بعد السحب (2026-09-05): الليالي (booking_nights)
-    // والإجماليات المخزنة صفوف مشتقة تُعاد الحسبة محلياً على كل جهاز
-    // (bookings_adapter.dart:183-186) — سحب تغييرات bookings/payments/
-    // adjustments دون إعادة بناء يترك الجهاز الآخر بأرقام قديمة.
+    // ✅ بناء مشتق بعد كل سحب ناجح (تكافؤ Kotlin
+    // refreshDerivedAfterCycle): كل الحجوزات النشطة تُعاد حسابها
+    // ولو كان السحب فارغاً أو متخطّى LWW، فلا تبقى إجماليات قديمة.
     // enqueueOutbox:false — مشتق لا يُرفع، وإلا حلقة لا نهائية.
-    // ✅ (2026-09-08) يُنفّذ الآن في الدورة السليمة والمتدهورة معاً —
-    // الصفوف السليمة المطبقة في دورة متدهورة تحتاج إعادة بناء أيضاً.
-    if (pulledDerivedEntities.isNotEmpty && totalPulled > 0) {
-      await _refreshDerivedAfterPull();
+    await _refreshDerivedAfterPull(affectedBookingUuids);
+
+    // توسّع دور اكتُشف أثناء الدورة: التصفير بعد تثبيت المؤشر حتى
+    // لا يُطمس، والدورة القادمة replay كامل بنطاق الرؤية الجديد.
+    if (_roleReplayAfterCycle) {
+      _roleReplayAfterCycle = false;
+      await _resetCursorForRoleReplay(prefs);
     }
 
     // Record wall-clock time only after a successful pull and checkpoint
@@ -2956,33 +3124,75 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     bool includeRemaining = false,
     bool includeNormalization = false,
   }) {
-    return _httpClient
-        .get(
-          Uri.parse('${CloudflareConfig.workerUrl}/api/sync/pull').replace(
-            queryParameters: {
-              'cursor': cursor.toString(),
-              'limit': limit.toString(),
-              // ✅ خطة 2.5: لا تُعد إلينا سجلات دفعناها نحن (echo) —
-              // الخادم يستثني device_id الخاص بنا من نتيجة السحب.
-              // السحب الكامل وحده يستثني هذا الفلتر (تعليق الدالة).
-              if (excludeOwnDevice)
-                if (_deviceId case final ownDevice? when ownDevice.isNotEmpty)
-                  'exclude_device': ownDevice,
-              // ✅ (2026-09-10) السحب الكامل فقط: COUNT خادمي للمتبقي
-              // (مؤشر التقدم الدقيق) — الدلتا بلا كلفة إضافية.
-              if (includeRemaining) 'include_remaining': '1',
-              if (includeNormalization) 'normalize_timestamps': '1',
-            },
-          ),
-          headers: {'Authorization': 'Bearer $_token'},
-        )
+    final uri = Uri.parse('${CloudflareConfig.workerUrl}/api/sync/pull')
+        .replace(
+          queryParameters: {
+            'cursor': cursor.toString(),
+            'limit': limit.toString(),
+            // ✅ خطة 2.5: لا تُعد إلينا سجلات دفعناها نحن (echo) —
+            // الخادم يستثني device_id الخاص بنا من نتيجة السحب.
+            // السحب الكامل وحده يستثني هذا الفلتر (تعليق الدالة).
+            if (excludeOwnDevice)
+              if (_deviceId case final ownDevice? when ownDevice.isNotEmpty)
+                'exclude_device': ownDevice,
+            // ✅ (2026-09-10) السحب الكامل فقط: COUNT خادمي للمتبقي
+            // (مؤشر التقدم الدقيق) — الدلتا بلا كلفة إضافية.
+            if (includeRemaining) 'include_remaining': '1',
+            if (includeNormalization) 'normalize_timestamps': '1',
+          },
+        );
+    return _getPullWithRelogin(uri);
+  }
+
+  /// GET سحب مع إعادة دخول واحدة عند 401 ثم إعادة الطلب نفسه —
+  /// تكافؤ Kotlin `pull()` (P0-18): التوكن يبقى حتى ينجح دخول
+  /// جديد، وفشل إعادة الدخول يعيد رد 401 الأصلي لفشل الدورة.
+  Future<http.Response> _getPullWithRelogin(Uri uri) async {
+    Future<http.Response> get() => _httpClient
+        .get(uri, headers: {'Authorization': 'Bearer $_token'})
         // ✅ (2026-09-17) 60 ثانية بدل 30: العميل المرِن قد ينفق 6 ثوانٍ
         // في المسار السريع ثم حتى 30 ثانية في نفق CONNECT الاحتياطي
         // (36 ثانية إجمالاً) — المهلة الخارجية 30 كانت تُجهض مسار
         // الاحتياط قبل اكتماله بـ TimeoutException «Future not completed»
-        // على الشبكات المتدهورة (تقرير الإنتاج 2026-09-16 05:43). الصفحة
-        // 200 صف × 22 جدولاً + تطبيع الصفحة الأولى تستحق الرحلة الكاملة.
+        // على الشبكات المتدهورة (تقرير الإنتاج 2026-09-16 05:43).
         .timeout(const Duration(seconds: 60));
+    final response = await get();
+    if (response.statusCode != 401) return response;
+    if (!await _reloginOnce()) return response;
+    return get();
+  }
+
+  /// إعادة دخول واحدة باعتمادات المزامنة المهيأة — تحدّث التوكن
+  /// ونطاق رؤية السحب دون لمس المؤشر أو حالة الحجر أثناء الدورة.
+  Future<bool> _reloginOnce() async {
+    try {
+      final response = await _httpClient
+          .post(
+            Uri.parse('${CloudflareConfig.workerUrl}/api/auth/login'),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'username': CloudflareConfig.username,
+              'password': CloudflareConfig.password,
+              'device_id': _deviceId,
+            }),
+          )
+          .timeout(const Duration(seconds: 60));
+      if (response.statusCode != 200) return false;
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final token = data['token']?.toString();
+      if (token == null || token.isEmpty) return false;
+      _token = token;
+      Env.cloudflareAuthToken = token;
+      final loginUser = data['user'];
+      await _notePullRoleScope(
+        (loginUser is Map ? loginUser['role']?.toString() : null) ??
+            jwtRoleClaim(token),
+      );
+      return true;
+    } catch (e) {
+      debugPrint('⚠️ pull re-login failed: $e');
+      return false;
+    }
   }
 
   /// أعمدة الجدول المحلي (PRAGMA table_info) مع كاش — أساس الفلترة
@@ -2999,6 +3209,78 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     return cols;
   }
 
+  /// حقول غائبة تصبح افتراضية (تكافؤ Kotlin: applyWireDefaults +
+  /// applyBaseDefaults + كتابة صف كامل) عدا الأساسيات: هوية الصف
+  /// (id/local_uuid/server_id/created_at*) وأعمدة الربط (*_uuid/*_id
+  /// — ترجمتها مسار FK مستقل وحفظها المحلي أولى من تصفيرها).
+  /// الإدراج: أعمدة NOT NULL بلا افتراضي قاعدة تُعبأ بقيمة نوعها
+  /// بدل فشل الصف كاملاً لقيد NOT NULL. التحديث: العمود الغائب
+  /// يعود لافتراضيه (صف كامل كما في Kotlin) لا يبقى قديماً صامتاً.
+  Future<Map<String, dynamic>> _withAbsentDefaults(
+    String tableName,
+    Map<String, dynamic> record, {
+    required bool forUpdate,
+  }) async {
+    var info = _localColumnInfoCache[tableName];
+    if (info == null) {
+      final rows = await _db!
+          .customSelect('PRAGMA table_info($tableName)')
+          .get();
+      info = [for (final row in rows) Map<String, dynamic>.from(row.data)];
+      _localColumnInfoCache[tableName] = info;
+    }
+    const basics = <String>{
+      'id',
+      'local_uuid',
+      'server_id',
+      'created_at',
+      'created_at_epoch',
+      'created_at_iso',
+    };
+    const baseDefaults = <String, dynamic>{
+      'created_at': 0,
+      'updated_at': 0,
+      'last_modified': 0,
+      'created_at_epoch': 0,
+      'last_modified_epoch': 0,
+      'version': 1,
+      'origin': 'local',
+      'vector_clock': '{}',
+      'device_id': '',
+      'sync_timestamp': 0,
+    };
+    final out = Map<String, dynamic>.from(record);
+    for (final col in info) {
+      final name = col['name']?.toString();
+      if (name == null || out.containsKey(name)) continue;
+      if (forUpdate &&
+          (basics.contains(name) ||
+              name.endsWith('_uuid') ||
+              name.endsWith('_id'))) {
+        continue;
+      }
+      final notNull = (col['notnull'] as num?)?.toInt() == 1;
+      if (!forUpdate && !notNull && !baseDefaults.containsKey(name)) {
+        continue;
+      }
+      if (baseDefaults.containsKey(name)) {
+        out[name] = baseDefaults[name];
+        continue;
+      }
+      final type = (col['type']?.toString() ?? '').toUpperCase();
+      out[name] = type.contains('INT') || type.contains('BOOL')
+          ? 0
+          : (type.contains('REAL') ||
+                type.contains('FLOA') ||
+                type.contains('DOUB'))
+          ? 0.0
+          : notNull
+          ? ''
+          : null;
+    }
+    return out;
+  }
+
   /// يسقط من الصف الوارد كل عمود لا يوجد في الجدول المحلي.
   ///
   /// الجذر (أ) لـ «لم يتم سحب كل البيانات»: بقايا مخطط D1 القديم
@@ -3009,6 +3291,10 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     String tableName,
     Map<String, dynamic> record,
   ) async {
+    // ✅ (مطابقة حقول Kotlin) ترجمة الأسماء المختلفة إلى الأعمدة
+    // المحلية قبل الفلترة — وإلا أُسقطت القيمة كعمود غريب
+    // (employee_id/current_quantity/transaction_type).
+    applyWireFieldAliases(tableName, record);
     final cols = await _localColumns(tableName);
     if (cols.isEmpty) return Map<String, dynamic>.of(record);
     final out = <String, dynamic>{};
@@ -3419,7 +3705,15 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // والصف المحلي القائم لا يُمس.
     if (entity == 'devices') return true;
 
-    if (record.isEmpty) return true;
+    // كيان/حمولة فارغة فشل مرئي يُعزل حجراً (تكافؤ Kotlin
+    // missing_entity) لا تخطٍّ صامت يبتلع الصف.
+    if (record.isEmpty) {
+      throw StateError('missing_entity: empty pull record');
+    }
+
+    // ✅ deleted_at=0 غياب لا حذفية (صفوف قديمة، تكافؤ Kotlin) —
+    // تركه كان يخفي الصف بشرط deleted_at IS NULL فيبدو غير مسحوب.
+    record = withoutZeroDeletedAt(record);
 
     // ✅ إصلاح «الحذف لا يصل إلى الأجهزة الأخرى» (مراجعة 2026-09-09 #1):
     // العقد المصحح — tombstone يصل في الدلتا من Worker المصلح ويُطبَّق
@@ -3436,14 +3730,17 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
 
     final tableName = CloudflareConfig.tableNameFor(entity);
     if (tableName == null) {
-      debugPrint('⚠️ Pull: no local table for entity "$entity" — skipped');
-      return true;
+      // كيان غير مدعوم مرئي في الحجر (تكافؤ Kotlin
+      // unsupported_entity) لا تخطٍّ صامت.
+      throw StateError('unsupported_entity: $entity');
     }
 
-    final localUuid = record['local_uuid'] as String?;
-    if (localUuid == null) return true;
+    final localUuid = record['local_uuid']?.toString();
+    if (localUuid == null || localUuid.isEmpty) {
+      throw StateError('missing_local_uuid: $entity');
+    }
 
-    final remoteUpdatedAt = record['updated_at'] as int? ?? 0;
+    final remoteUpdatedAt = epochSecondsOf(record['updated_at']) ?? 0;
 
     // ✅ (2026-09-09) الجذر (أ): فلترة الأعمدة ضد المخطط المحلي — أي
     // عمود خادمي غريب (sync_timestamp من مخطط D1 القديم وأشباهه)
@@ -3498,195 +3795,88 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
 
     if (existing != null) {
       final localData = Map<String, dynamic>.from(existing.data);
-      final localUpdatedAt = localData['updated_at'] as int? ?? 0;
       final localId = localData['id'];
 
-      // ✅ معالجة الحذف الناعم (soft delete) - البعيد يقول "محذوف"
-      final deletedAt = record['deleted_at'];
-      if (deletedAt != null) {
-        // ✅ P0-E: حتى لو كان المحلي أحدث، نطبّق الـ tombstone لأنه قرار نهائي
-        // من جهاز آخر. التعديل المعلّق في outbox يبقى فيه حتى الرفع، لكن
-        // حسمه صار حتمياً بعقد delete-vs-update (F1 2026-09-22): الخادم
-        // يرفض التعديل على صف محذوف بـ opStatus:'deleted' فيُحذف من
-        // outbox ويُختم محلياً بوعي (انظر _tombstoneLocalRowAfterLostEdit)
-        // — لا قبول صامت يحدّث tombstone ثم يمحو نسخة الجهاز بلا أثر.
-        await _db!.customStatement(
-          'UPDATE $tableName SET deleted_at = ?, updated_at = ?, last_modified = ? WHERE id = ?',
-          [deletedAt, remoteUpdatedAt, remoteUpdatedAt, localId],
-        );
-        _notifyTableTouched(tableName, UpdateKind.delete);
-        debugPrint('  🗑️ $entity/$localUuid: soft delete applied');
+      // ✅ LWW تكافؤ Kotlin: last_modified أولاً، التعادل لهيمنة
+      // ساعة المتجه ثم version والتعادل الكامل للمحلي، والوارد
+      // الأقدم طابعاً يفوز فقط بـversion أعلى (انزياح ساعة).
+      final localLastModified = epochSecondsOf(localData['last_modified']) ?? 0;
+      final remoteLastModified = epochSecondsOf(record['last_modified']) ?? 0;
+      final localVersion = (localData['version'] as num?)?.toInt() ?? 0;
+      final remoteVersion = (record['version'] as num?)?.toInt() ?? 0;
+      final localVc = localData['vector_clock'];
+      final remoteVc = record['vector_clock'];
+      final zeroedClock = isZeroedLocalClock(localVc, remoteVc);
+      final concurrent =
+          !zeroedClock && vectorClocksConcurrent(localVc, remoteVc);
 
-        // ✅ RemoteChangeNotifier: إشعار بعد apply ناجح
-        unawaited(
-          RemoteChangeNotifier.instance.onRemoteChangeApplied(
-            entity: entity,
-            record: record,
-            op: 'delete',
-          ),
-        );
-        return true;
-      }
-
-      // ✅ تخطي إذا كان السجل المحلي أحدث (LWW الأساسي)
-      if (localUpdatedAt > remoteUpdatedAt) {
-        // ✅ (fix M3) حارس انزياح الساعة: الطابع المحلي الأحدث لا يعني أن
-        // المحتوى أحدث — ساعة الجهاز قد تكون متقدمة. الخادم يزيد version
-        // عند كل كتابة، فإن كان الوارد من نسخة أعلى فهذا دليل مستقل عن
-        // الساعات على أنه الأحدث ونمضي به إلى مسار التطبيق/الدمج أدناه.
-        // بدون هذا: الجهاز متباعد الساعة يُسقط كل الوارد دائماً بينما
-        // المؤشر يتقدم فوقه فيلا لن يعود الصف في أي دلتا قادمة (فقد دائم).
-        final localVersion = localData['version'] as int? ?? 0;
-        final remoteVersion = record['version'] as int? ?? 0;
-        if (remoteVersion <= localVersion) {
-          // ✅ P0-F: تحقق هل يوجد تعديل محلي معلّق في outbox.
-          // إذا كان موجود، فنحن في حالة "تعارض" - السجل المحلي أحدث لكنه لم
-          // يُرفع بعد. السجل البعيد أقدم لكنه على الخادم. هذا تعارض محتمل
-          // لكن LWW هنا يعطي الأولوية للمحلي. سنرفع المحلي في الـ sync القادمة.
-          debugPrint(
-            '  ⏭️ $entity/$localUuid: محلي أحدث ($localUpdatedAt > $remoteUpdatedAt, v$localVersion >= v$remoteVersion) — تخطي',
-          );
-          return true;
-        }
-        debugPrint(
-          '  ↩️ $entity/$localUuid: طابع محلي أحدث لكن version الوارد أعلى '
-          '(v$remoteVersion > v$localVersion) — احتمال انزياح ساعة: تطبيق الوارد',
-        );
-      }
-
-      // ✅ بوابة تعارض السحب فوق تعديل معلّق (تكافؤ Kotlin): وارد
-      // مختلف جوهرياً فوق تعديل محلي لم يُرفع بعد لا يُكتب صامتاً
-      // فوقه — يبقى المحلي، ويُسجَّل تعارض مرئي بالحمولتين،
-      // والمعلّق يُرفع مع base فيحسمه الدمج الثلاثي. وارد مطابق
-      // للأساس (صدى ما قبل التعديل) يُتخطى بلا تعارض وبلا كتابة.
-      final pendingEdit = await _pendingOutboxEdit(entity, localUuid);
-      if (pendingEdit != null) {
-        Map<String, dynamic>? pendingBase;
-        try {
-          final pendingPayload =
-              jsonDecode(pendingEdit.payload) as Map<String, dynamic>;
-          final rawBase = pendingPayload[basePayloadKey];
-          if (rawBase is Map) {
-            pendingBase = PayloadNormalizer.normalize(
-              Map<String, dynamic>.from(rawBase),
-            );
-          }
-        } catch (_) {}
-        final remoteIsBaseEcho =
-            pendingBase != null &&
-            !hasSubstantiveDifference(pendingBase, filtered);
-        if (remoteIsBaseEcho) {
-          debugPrint(
-            '  ⏭️ $entity/$localUuid: وارد مطابق لأساس تعديل معلّق — تخطٍّ بلا كتابة',
-          );
-          return true;
-        }
-        if (pullGateDecision(
-              hasPendingLocalEdit: true,
-              local: localData,
-              remote: filtered,
-            ) ==
-            PullGateDecision.holdForConflict) {
-          await _upsertConflictRecord(
-            entity: entity,
-            localUuid: localUuid,
-            localPayload: jsonEncode(localData),
-            remotePayload: jsonEncode(filtered),
-            resolution: '',
-          );
-          logError(
-            title: 'تعارض سحب فوق تعديل معلّق: $entity',
-            message:
-                'وصل تعديل خادمي مختلف فوق تعديل محلي لم يُرفع بعد '
-                '($localUuid) — لم يُكتب فوقه؛ سُجّل تعارض مرئي '
-                'وسيُرفع المعلّق مع base للدمج الثلاثي.',
-            category: ErrorCategory.sync,
-            source: 'sync:pull-gate',
-            severity: LogLevel.warning,
-          );
-          return true;
-        }
-      }
-
-      // ✅ P0-F: السجل البعيد أحدث. طبّق SmartConflictResolver للتحقق
-      // هل هو تعارض حقيقي (concurrent) أم مجرد تحديث تسلسلي؟
-      // إذا كان تعارضاً حقيقياً ونتيجته مدمجة، نرفعها للخادم عبر outbox.
-      final localVcStr = (localData['vector_clock'] as String?) ?? '{}';
-      final remoteVcStr = (record['vector_clock'] as String?) ?? '{}';
-      final localVc = VectorClock.fromString(localVcStr);
-      final remoteVc = VectorClock.fromString(remoteVcStr);
-
-      // إذا كانت الـ vector clocks متزامنة (concurrent)، فهذا تعارض حقيقي
-      // نستخدم SmartConflictResolver لحله على مستوى الحقول.
-      if (localVc.isNotEmpty &&
-          remoteVc.isNotEmpty &&
-          localVc.isConcurrent(remoteVc)) {
-        final resolution = SmartConflictResolver.resolve(
+      // تعارض متزامن جوهري يُسجَّل مرئياً ثم يُحسم LWW صفاً كاملاً
+      // (تكافؤ Kotlin last_write_wins) — لا دمج حقول ولا enqueue.
+      if (concurrent && hasSubstantiveDifference(localData, filtered)) {
+        await _upsertConflictRecord(
           entity: entity,
-          localData: localData,
-          remoteData: filtered,
-          commonAncestor: null, // لا نحتفظ بـ ancestor حالياً
+          localUuid: localUuid,
+          localPayload: jsonEncode(localData),
+          remotePayload: jsonEncode(record),
+          resolution: 'last_write_wins',
         );
+      }
 
-        // اكتب النتيجة المدمجة محلياً
-        final mergedData = resolution.mergedData;
-        final cleanRecord = Map<String, dynamic>.from(mergedData);
-        cleanRecord.remove('id');
-        // ✅ (2026-09-17) حارس عقد الأعمدة: مخرجات المحلّل تُكتب في UPDATE
-        // خام مباشرة — أي مفتاح ليس عموداً فيزيائياً في الجدول المحلي
-        // (بقايا camelCase أو حقول مستقبلية غريبة) يُسقَط هنا بدل أن
-        // يُسقط الصف كله بـ SqliteException «no such column» (مرآة جذر
-        // (أ) على مسار الدمج — عطل app_users/user_1 الإنتاجي).
-        final safeRecord = await _filterToLocalColumns(tableName, cleanRecord);
-        if (safeRecord.isEmpty) {
-          debugPrint(
-            '  ⏭️ $entity/$localUuid: merged record has no local columns '
-            '— skipped',
+      final remoteWins =
+          zeroedClock ||
+          remoteWinsLww(
+            localLastModified: localLastModified,
+            remoteLastModified: remoteLastModified,
+            localVectorClock: localVc,
+            remoteVectorClock: remoteVc,
+            localVersion: localVersion,
+            remoteVersion: remoteVersion,
           );
-          return true;
-        }
-        final setClauses = safeRecord.keys.map((c) => '$c = ?').join(', ');
-        final values = safeRecord.values.map(_toDriftValue).toList();
-        await _db!.customStatement(
-          'UPDATE $tableName SET $setClauses WHERE id = ?',
-          [...values, localId],
-        );
-        _notifyTableTouched(tableName, UpdateKind.update);
-
-        // ✅ P0-F: إذا كانت النتيجة تحتاج رفع للخادم (pushedToRemote=true)،
-        // اكتبها في outbox ليتم رفعها في الـ sync القادمة.
-        if (resolution.pushedToRemote) {
-          try {
-            final outboxDao = OutboxDao(_db!);
-            await outboxDao.merge(
-              entity: entity,
-              op: 'update',
-              localUuid: localUuid,
-              payload: mergedData,
-              clientTs: DateTime.now().millisecondsSinceEpoch ~/ 1000,
-            );
-            debugPrint(
-              '  🤝 $entity/$localUuid: conflict resolved + queued for re-upload',
-            );
-          } catch (e) {
-            debugPrint('  ⚠️ Failed to queue merged conflict result: $e');
-          }
-        }
-
-        // ✅ RemoteChangeNotifier: إشعار بعد apply ناجح (merged conflict)
-        unawaited(
-          RemoteChangeNotifier.instance.onRemoteChangeApplied(
-            entity: entity,
-            record: record,
-            op: 'update',
-          ),
+      if (!remoteWins) {
+        debugPrint(
+          '  ⏭️ $entity/$localUuid: محلي يفوز LWW '
+          '(lm $localLastModified >= $remoteLastModified, '
+          'v$localVersion >= v$remoteVersion) — تخطي',
         );
         return true;
       }
 
-      // ✅ لا يوجد تعارض متزامن — البعيد أحدث تسلسلياً، اطبّقه مباشرة
-      final cleanRecord = Map<String, dynamic>.from(filtered);
+      // استبدال فوق تعديل محلي غير مسلّم يُسجَّل مرئياً قبل الكتابة
+      // (تكافؤ Kotlin pull_overwrite_local_pending) ثم يمضي LWW.
+      final pendingEdit = await _pendingOutboxEdit(entity, localUuid);
+      if (pendingEdit != null &&
+          hasSubstantiveDifference(localData, filtered)) {
+        await _upsertConflictRecord(
+          entity: entity,
+          localUuid: localUuid,
+          localPayload: jsonEncode(localData),
+          remotePayload: jsonEncode(filtered),
+          resolution: 'pull_overwrite_local_pending',
+        );
+        logError(
+          title: 'تعارض سحب فوق تعديل معلّق: $entity',
+          message:
+              'وصل تعديل خادمي فائز LWW فوق تعديل محلي لم يُرفع بعد '
+              '($localUuid) — سُجّل تعارض مرئي بالحمولتين وطُبّق '
+              'الوارد صفاً كاملاً.',
+          category: ErrorCategory.sync,
+          source: 'sync:pull-gate',
+          severity: LogLevel.warning,
+        );
+      }
+
+      // صف كامل: الحقول الغائبة افتراضية عدا الأساسيات/الروابط،
+      // وساعة المتجه تُدمج عند التزامن/الساعة المصفّرة.
+      final cleanRecord = await _withAbsentDefaults(
+        tableName,
+        filtered,
+        forUpdate: true,
+      );
       cleanRecord.remove('id');
+      if ((concurrent || zeroedClock) &&
+          cleanRecord.containsKey('vector_clock')) {
+        cleanRecord['vector_clock'] = mergedVectorClock(localVc, remoteVc);
+      }
       final setClauses = cleanRecord.keys.map((c) => '$c = ?').join(', ');
       final values = cleanRecord.values.map(_toDriftValue).toList();
       await _db!.customStatement(
@@ -3694,8 +3884,6 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         [...values, localId],
       );
       _notifyTableTouched(tableName, UpdateKind.update);
-
-      // ✅ RemoteChangeNotifier: إشعار بعد apply ناجح (sequential update)
       unawaited(
         RemoteChangeNotifier.instance.onRemoteChangeApplied(
           entity: entity,
@@ -3715,14 +3903,20 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         entity: entity,
         tableName: tableName,
         filtered: filtered,
-        remoteUpdatedAt: remoteUpdatedAt,
+        remoteLastModified: epochSecondsOf(record['last_modified']) ?? 0,
+        remoteVersion: (record['version'] as num?)?.toInt() ?? 0,
+        remoteVectorClock: record['vector_clock'],
       );
       if (dedupHandled) return true;
 
       // ✅ (2026-09-09) INSERT صريح بلا OR IGNORE: تجاهل القيود صمتاً
-      // كان يعني صفوفاً تضيع بلا أثر. أعمدة الصف مُفلترة وعلاقاته
-      // مُترجمة أعلاه — أي فشل هنا حقيقي ويُفشل الدورة بدل كتمه.
-      final cleanRecord = Map<String, dynamic>.from(filtered);
+      // كان يعني صفوفاً تضيع بلا أثر. الحقول الغائبة افتراضية
+      // (تكافؤ Kotlin) فلا يُعزل صف سليم لعمود NOT NULL غاب وحده.
+      final cleanRecord = await _withAbsentDefaults(
+        tableName,
+        filtered,
+        forUpdate: false,
+      );
       cleanRecord.remove('id');
 
       final columns = cleanRecord.keys.join(', ');
@@ -3789,7 +3983,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     required String entity,
     required String tableName,
     required Map<String, dynamic> filtered,
-    required int remoteUpdatedAt,
+    required int remoteLastModified,
+    required int remoteVersion,
+    required Object? remoteVectorClock,
   }) async {
     final keys = naturalUniqueKeys[entity];
     if (keys == null || keys.isEmpty) return false;
@@ -3808,17 +4004,24 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final whereClause = keys.map((k) => '$k = ?').join(' AND ');
     final existingRow = await _db!
         .customSelect(
-          'SELECT id, updated_at FROM $tableName WHERE $whereClause LIMIT 1',
+          'SELECT id, last_modified, version, vector_clock FROM $tableName WHERE $whereClause LIMIT 1',
           variables: [for (final v in keyValues) Variable(v)],
         )
         .getSingleOrNull();
     if (existingRow == null) return false;
 
     final localId = existingRow.data['id'];
-    final localUpdatedAt =
-        (existingRow.data['updated_at'] as num?)?.toInt() ?? 0;
+    final localLastModified =
+        epochSecondsOf(existingRow.data['last_modified']) ?? 0;
 
-    if (remoteUpdatedAt > localUpdatedAt) {
+    if (remoteWinsLww(
+      localLastModified: localLastModified,
+      remoteLastModified: remoteLastModified,
+      localVectorClock: existingRow.data['vector_clock'],
+      remoteVectorClock: remoteVectorClock,
+      localVersion: (existingRow.data['version'] as num?)?.toInt() ?? 0,
+      remoteVersion: remoteVersion,
+    )) {
       // LWW: الوارد أحدث — بياناته تُدمج في الصف المحلي. أعمدة الهوية
       // (id/local_uuid/server_id) لا تُمسّ: الهوية المحلية هي المرجع،
       // والظلّ يخص نسخة الصف الأصلية على الخادم.
@@ -3836,12 +4039,12 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       }
       debugPrint(
         '  ♻️ $entity: نسخة مكررة منطقياً دُمجت LWW في الصف المحلي '
-        '#$localId (wire updated_at=$remoteUpdatedAt > local=$localUpdatedAt)',
+        '#$localId (wire last_modified=$remoteLastModified > local=$localLastModified)',
       );
     } else {
       debugPrint(
         '  ⏭️ $entity: نسخة مكررة منطقياً أقدم من المحلي — تخطٍّ '
-        '(wire updated_at=$remoteUpdatedAt <= local=$localUpdatedAt)',
+        '(wire last_modified=$remoteLastModified <= local=$localLastModified)',
       );
     }
     // ✅ إشعار المستمعين — بيانات الليلة قد تغيّرت بالدمج.
@@ -3863,10 +4066,10 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// يعود في التقرير (unresolvable) وتُفسد الدورة — سياسة «لا نجاح
   /// مع جداول ناقصة» على طرف العميل أيضاً.
   ///
-  /// ✅ (2026-09-09) الصفوف التي ترمي تعارض قيد فريد حتمي (UNIQUE) لا
-  /// تُفشل الدورة مباشرة بعد اليوم — تُجمَع في conflictedSink وتذهب
-  /// إلى سلّم الحجر الصحي في المستدعي (فرصة عادلة ثم عزل) بدل تجميد
-  /// المؤشر إلى الأبد (السلوك الذي جمّد 398 ليلة).
+  /// فشل تطبيق أي صف — بما فيه تعارض UNIQUE — يُعزل حجراً فوراً
+  /// بحمولته (failedSink، تكافؤ Kotlin) بدل تجميد المؤشر؛ المؤجل
+  /// علاقياً وحده يمر بسجل الانتظار. conflictedSink باقٍ لتوافق
+  /// الاستدعاءات ولم يعد يُملأ.
   @visibleForTesting
   Future<PullApplyReport> applyPulledRecords(
     List<({String entity, Map<String, dynamic> record})> records,
@@ -3876,6 +4079,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     List<({String entity, Map<String, dynamic> record})> records, {
     List<({String entity, Map<String, dynamic> record})>? deferredSink,
     List<({String entity, Map<String, dynamic> record})>? conflictedSink,
+    List<({String entity, Map<String, dynamic> record})>? failedSink,
   }) async {
     var applied = 0;
     final touched = <String>{};
@@ -3883,15 +4087,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     var pending = List.of(records);
 
     for (var pass = 0; pass < 3 && pending.isNotEmpty; pass++) {
-      // رتّب كل محاولة، بما فيها الأولى، حتى لا يعتمد نجاح السحب على
-      // ترتيب updated_at العابر الذي يعيده الخادم. هذا يضمن وصول الآباء
-      // (rooms/employees/bookings) قبل الأبناء (nights/payments/salary_*),
-      // ويقلل دورات التأجيل وإعادة المحاولة في السحب الأولي.
-      pending.sort(
-        (a, b) => (pullApplyPriority[a.entity] ?? 9).compareTo(
-          pullApplyPriority[b.entity] ?? 9,
-        ),
-      );
+      // ترتيب الخادم كما وصل (تكافؤ Kotlin ingestPage): لا إعادة
+      // ترتيب بالأولوية — المؤجل علاقياً يُعاد في المرورات التالية
+      // ثم سجل الانتظار الدائم بعد الصفحات (pendingSyncLinks).
       final stillPending = <({String entity, Map<String, dynamic> record})>[];
       for (final item in pending) {
         try {
@@ -3904,14 +4102,12 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             stillPending.add(item);
           }
         } catch (e) {
-          // ✅ (2026-09-09) تعارض قيد فريد حتمي → سلّم الحجر في المستدعي
-          // بدل فشل الدورة إلى الأبد.
-          if (conflictedSink != null && _isUniqueConstraintError(e)) {
-            conflictedSink.add(item);
-          } else {
-            // فشل تطبيق حقيقي — يظهر في التقرير ويُفسد الدورة (لا كتم).
-            errors.add('${item.entity}/${item.record['local_uuid']}: $e');
-          }
+          // فشل تطبيق صف بعينه — بما فيه تعارض UNIQUE — يُعزل حجراً
+          // فوراً بحمولته (failedSink، تكافؤ Kotlin persistQuarantine)
+          // ويظهر في التقرير، ولا يجمّد مؤشر الدورة. المؤجل علاقياً
+          // وحده يمر بسجل الانتظار.
+          errors.add('${item.entity}/${item.record['local_uuid']}: $e');
+          failedSink?.add(item);
         }
       }
       final progressed = stillPending.length < pending.length;
@@ -3958,10 +4154,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// يُعاد بترتيب أولوية الآباء حتى محاولتين إضافيتين، ويعيد ما بقي
   /// غير محلول (يُفسد الدورة عند النهاية: تجميد المؤشر بلا full sync).
   ///
-  /// ✅ (2026-09-09) الصفوف التي ترمي تعارض قيد فريد (UNIQUE) تُجمَع
-  /// في [conflictedSink] وتذهب لسلّم الحجر الصحي — لم تعد ترمي الدورة
-  /// إلى تجميد أبدي (كان سبب تجميد 398 ليلة: تُحلّ علاقتها في إعادة
-  /// المحاولة ثم يصطدم INSERT بالمفتاح الفريد فيرمي استثناءً).
+  /// فشل التطبيق هنا — بما فيه UNIQUE — يذهب [erroredSink] ليعزل
+  /// حجراً فوراً عند المستدعي؛ [conflictedSink] لتوافق الاستدعاءات.
   Future<List<({String entity, Map<String, dynamic> record})>>
   _retryDeferredRecords(
     List<({String entity, Map<String, dynamic> record})> deferred, {
@@ -3972,11 +4166,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   }) async {
     var remaining = List.of(deferred);
     for (var pass = 0; pass < 2 && remaining.isNotEmpty; pass++) {
-      remaining.sort(
-        (a, b) => (pullApplyPriority[a.entity] ?? 9).compareTo(
-          pullApplyPriority[b.entity] ?? 9,
-        ),
-      );
+      // بترتيب الوصول الأصلي (ترتيب الخادم) كما في Kotlin
+      // retryPendingLinks — لا فرز أولوية.
       final stillPending = <({String entity, Map<String, dynamic> record})>[];
       for (final item in remaining) {
         try {
@@ -3987,15 +4178,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             stillPending.add(item);
           }
         } catch (e) {
-          if (conflictedSink != null && _isUniqueConstraintError(e)) {
-            conflictedSink.add(item);
-          } else {
-            errors.add('${item.entity}/${item.record['local_uuid']}: $e');
-            // ✅ (2026-09-15) الصف الفاشل فعلياً يصل للمستدعي عبر
-            // [erroredSink] ليدخل محاسبة سجل الانتظار بدل التسرب
-            // الصامت من القوائم (فشل ≠ مؤجل ≠ متعارض).
-            erroredSink?.add(item);
-          }
+          errors.add('${item.entity}/${item.record['local_uuid']}: $e');
+          // الصف الفاشل فعلياً — بما فيه UNIQUE — يصل للمستدعي عبر
+          // [erroredSink] ليعزل حجراً فوراً (تكافؤ Kotlin)، لا سلّم
+          // انتظار؛ المؤجل علاقياً وحده ينتظر.
+          erroredSink?.add(item);
         }
       }
       final progressed = stillPending.length < remaining.length;
@@ -4005,20 +4192,13 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     return remaining;
   }
 
-  /// ✅ (2026-09-09) كشف تعارض القيد الفريد (SqliteException 2067 —
-  /// SQLITE_CONSTRAINT_UNIQUE وأخواتها). مطابقة نصية على رسالة SQLite
-  /// القياسية لأن حزمة sqlite3 تلف الاستثناء بمشتقات متعددة عبر drift.
-  bool _isUniqueConstraintError(Object error) =>
-      error.toString().contains('UNIQUE constraint failed');
-
   // ─── تطبيق tombstone + الحجر الصحي + مسح التقارب (مراجعة 2026-09-09) ──
 
-  /// ✅ (مراجعة #1) تطبيق tombstone واردة في الدلتا: حذف ناعم للصف
-  /// المحلي المطابق بـ local_uuid — أو لا شيء إن لم يصل الصف لهذا
-  /// الجهاز قطّ. P0-E: tombstone يفوز حتى على تعديل محلي أحدث معلّق
-  /// في outbox — قرار الحذف نهائي من الجهاز المصدر (نفس دلالات
-  /// المسار الميت القديم في المسار update). blacklist يهبط في
-  /// blacklist_entries مباشرة (entityToTable — مواءمة Android).
+  /// ✅ تطبيق tombstone واردة (تكافؤ Kotlin): حذف ناعم للصف المحلي
+  /// المطابق بـlocal_uuid — لكن الحذفية الأقدم من المحلي تُرفض
+  /// ويُسجَّل تعارض مرئي، ولا يُمس outbox إطلاقاً (التعديل المعلّق
+  /// يحسمه عقد delete-vs-update عند الرفع). تعديل حيّ يخسر أمام
+  /// حذفية مطبَّقة يُسجَّل edit_vs_tombstone قبل التطبيق.
   Future<bool> _applyTombstone(
     String entity,
     Map<String, dynamic> record,
@@ -4028,130 +4208,111 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
 
     final tableName = CloudflareConfig.tableNameFor(entity);
     if (tableName == null) {
-      debugPrint('⏭️ Tombstone: no local table for "$entity" — skipped');
-      return true;
+      throw StateError('unsupported_entity: $entity');
     }
-    final localUuid = record['local_uuid'] as String?;
-    if (localUuid == null || localUuid.isEmpty) return true;
+    final localUuid = record['local_uuid']?.toString();
+    if (localUuid == null || localUuid.isEmpty) {
+      throw StateError('missing_local_uuid: $entity');
+    }
 
-    final deletedAt = record['deleted_at'];
-    final updatedAt = record['updated_at'] as int? ?? 0;
-    try {
-      final existing = await _db!
-          .customSelect(
-            'SELECT id FROM $tableName WHERE local_uuid = ?',
-            variables: [Variable<String>(localUuid)],
-          )
-          .getSingleOrNull();
-      if (existing == null) {
-        // الصف لم يصل هذا الجهاز قط — لا شيء يُحذف (idempotent).
-        debugPrint(
-          '⏭️ Tombstone: $entity/$localUuid not present locally — no-op',
-        );
-        await _quarantine.clear(entity, localUuid);
-        return true;
-      }
-      final localId = existing.data['id'];
-      final cols = await _localColumns(tableName);
-      if (cols.contains('deleted_at')) {
-        final hasLastModified = cols.contains('last_modified');
-        await _db!.customStatement(
-          'UPDATE $tableName SET deleted_at = ?, updated_at = ?'
-          '${hasLastModified ? ', last_modified = ?' : ''} WHERE id = ?',
-          [deletedAt, updatedAt, if (hasLastModified) updatedAt, localId],
-        );
-        _notifyTableTouched(tableName, UpdateKind.delete);
-      } else {
-        // جدول بلا حذف ناعم — الحذف الوحيد الممكن هو الصلب.
-        await _db!.customStatement('DELETE FROM $tableName WHERE id = ?', [
-          localId,
-        ]);
-        _notifyTableTouched(tableName, UpdateKind.delete);
-      }
-      debugPrint('  🗑️ $entity/$localUuid: remote tombstone applied');
-      unawaited(
-        RemoteChangeNotifier.instance.onRemoteChangeApplied(
-          entity: entity,
-          record: record,
-          op: 'delete',
-        ),
-      );
-      // ✅ (H1) الحذفية البعيدة بأولوية P0-E — أي عملية outbox معلقة لنفس
-      // الصف (تعديل محلي متزامن لم يُرفع) صارت لاغية منطقياً: دفعها لاحقاً
-      // يُحدِّث صفاً محذوفاً على الخادم (churn نسخة + إعادة بث الحذفية لكل
-      // الأجهزة) دون أي أثر مرئي. تُستبدل بحذف تأكيدي idempotent.
-      await _supersedePendingOpsWithTombstone(
-        entity: entity,
-        localUuid: localUuid,
-        deletedAt: deletedAt,
-        updatedAt: updatedAt,
+    final deletedAt = epochSecondsOf(record['deleted_at']) ?? 0;
+    final updatedAt = epochSecondsOf(record['updated_at']) ?? deletedAt;
+    final remoteVersion = (record['version'] as num?)?.toInt() ?? 0;
+    final existing = await _db!
+        .customSelect(
+          'SELECT * FROM $tableName WHERE local_uuid = ?',
+          variables: [Variable<String>(localUuid)],
+        )
+        .getSingleOrNull();
+    if (existing == null) {
+      // الصف لم يصل هذا الجهاز قط — لا شيء يُحذف (idempotent).
+      debugPrint(
+        '⏭️ Tombstone: $entity/$localUuid not present locally — no-op',
       );
       await _quarantine.clear(entity, localUuid);
-    } catch (e) {
-      // فشل قاعدة بيانات حقيقي — يُفسد الدورة (لا كتم).
-      throw Exception('Tombstone apply failed for $entity/$localUuid: $e');
+      return true;
     }
-    return true;
-  }
-
-  /// ✅ (H1) إبطال عمليات outbox المعلقة عند تطبيق حذفية بعيدة.
-  ///
-  /// العقد المعتمد (مؤكد من `OutboxDao.merge`):
-  ///  • صف واحد لكل (entity, local_uuid) في pending/processing، وعملية
-  ///    'delete' معلقة لا يستبدلها update أبداً — والـ update المعلقة
-  ///    يستبدلها delete (نفس عقد الحذف المحلي في الـ DAOs).
-  ///  • حمولة الحذف الرقيقة صالحة: `buildPushOperation` يضمّن local_uuid
-  ///    تلقائياً، و`deleteRecord` الخادمي idempotent على صف محذوف.
-  ///
-  /// لذلك: الاستبدال يحدث **فقط** عند وجود عملية معلقة غير-حذف فعلاً —
-  /// لا يُنشأ أي op جديد لكل tombstone تُسحب (لا دفع زائف)، ودفع الحذف
-  /// التأكيدي أرخص من دفع تحديث قديم فوق صف محذوف (الذي كان يقفز
-  /// بالنسخة ويعيد بث الحذفية لكل الأجهزة).
-  /// مساعد بحت: فشله لا يُفشل الحذفية (التقارب سليم بدونه).
-  Future<void> _supersedePendingOpsWithTombstone({
-    required String entity,
-    required String localUuid,
-    required Object? deletedAt,
-    required int updatedAt,
-  }) async {
-    final db = _db;
-    if (db == null) return;
-    try {
-      final rows = await db
-          .customSelect(
-            'SELECT op FROM outbox WHERE entity = ? AND local_uuid = ? '
-            'AND processing_status IN (?, ?) LIMIT 1',
-            variables: [
-              Variable.withString(entity),
-              Variable.withString(localUuid),
-              Variable.withString('pending'),
-              Variable.withString('processing'),
-            ],
-          )
-          .get();
-      final hasLiveOp = rows.any(
-        (row) => (row.data['op'] as String?) != 'delete',
-      );
-      if (!hasLiveOp) return;
-      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      await OutboxDao(db).merge(
+    final localData = Map<String, dynamic>.from(existing.data);
+    final localId = localData['id'];
+    final zeroedClock = isZeroedLocalClock(
+      localData['vector_clock'],
+      record['vector_clock'],
+    );
+    final stale =
+        !zeroedClock &&
+        isStaleRemoteTombstone(
+          localDeletedAt: epochSecondsOf(localData['deleted_at']),
+          localLastModified: epochSecondsOf(localData['last_modified']) ?? 0,
+          localVersion: (localData['version'] as num?)?.toInt() ?? 0,
+          remoteDeletedAt: deletedAt,
+          remoteVersion: remoteVersion,
+        );
+    if (stale) {
+      // حذفية أقدم تُرفض وتُسجَّل تعارضاً مرئياً — المحلي الأحدث
+      // يبقى، وoutbox لا يُمس.
+      await _upsertConflictRecord(
         entity: entity,
-        op: 'delete',
         localUuid: localUuid,
-        payload: <String, dynamic>{
-          'local_uuid': localUuid,
-          'deleted_at': deletedAt,
-          'updated_at': updatedAt,
-        },
-        clientTs: nowSec,
+        localPayload: jsonEncode(localData),
+        remotePayload: jsonEncode(record),
+        resolution: 'stale_tombstone_rejected',
       );
       debugPrint(
-        '  🗑️ $entity/$localUuid: remote tombstone superseded pending '
-        'local op(s) — confirmatory delete queued',
+        '  ⏭️ $entity/$localUuid: stale tombstone rejected '
+        '(deleted_at=$deletedAt) — conflict recorded',
       );
-    } catch (e) {
-      debugPrint('⚠️ tombstone outbox supersede skipped: $e');
+      return true;
     }
+
+    // تعديل حيّ يخسر أمام الحذف: تزامن ساعتين أو تعديل غير مسلّم
+    // يُسجَّل مرئياً قبل التطبيق بدل اختفائه صامتاً.
+    if (localData['deleted_at'] == null) {
+      final concurrent =
+          !zeroedClock &&
+          vectorClocksConcurrent(
+            localData['vector_clock'],
+            record['vector_clock'],
+          );
+      final pendingEdit = await _pendingOutboxEdit(entity, localUuid);
+      if ((concurrent || pendingEdit != null) &&
+          hasSubstantiveDifference(localData, record)) {
+        await _upsertConflictRecord(
+          entity: entity,
+          localUuid: localUuid,
+          localPayload: jsonEncode(localData),
+          remotePayload: jsonEncode(record),
+          resolution: 'edit_vs_tombstone',
+        );
+      }
+    }
+
+    final cols = await _localColumns(tableName);
+    if (cols.contains('deleted_at')) {
+      final hasLastModified = cols.contains('last_modified');
+      final stamp = updatedAt > deletedAt ? updatedAt : deletedAt;
+      await _db!.customStatement(
+        'UPDATE $tableName SET deleted_at = ?, updated_at = ?'
+        '${hasLastModified ? ', last_modified = ?' : ''} WHERE id = ?',
+        [deletedAt, stamp, if (hasLastModified) stamp, localId],
+      );
+      _notifyTableTouched(tableName, UpdateKind.delete);
+    } else {
+      // جدول بلا حذف ناعم — الحذف الوحيد الممكن هو الصلب.
+      await _db!.customStatement('DELETE FROM $tableName WHERE id = ?', [
+        localId,
+      ]);
+      _notifyTableTouched(tableName, UpdateKind.delete);
+    }
+    debugPrint('  🗑️ $entity/$localUuid: remote tombstone applied');
+    unawaited(
+      RemoteChangeNotifier.instance.onRemoteChangeApplied(
+        entity: entity,
+        record: record,
+        op: 'delete',
+      ),
+    );
+    await _quarantine.clear(entity, localUuid);
+    return true;
   }
 
   // ─── الحجر الصحي للصفوف اليتيمة (مراجعة #2+#16) ──────────────
@@ -4232,26 +4393,17 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       while (true) {
         final http.Response response;
         try {
-          response = await _httpClient
-              .get(
-                Uri.parse(
-                  '${CloudflareConfig.workerUrl}/api/sync/pull',
-                ).replace(
-                  queryParameters: <String, String>{
-                    'cursor': cursor.toString(),
-                    'limit': WeakDeviceOptimizer.instance.syncDeltaPullPageSize
-                        .toString(),
-                    'tombstones_only': '1',
-                    if (_deviceId case final ownDevice?
-                        when ownDevice.isNotEmpty)
-                      'exclude_device': ownDevice,
-                  },
-                ),
-                headers: {'Authorization': 'Bearer $_token'},
-              )
-              // ✅ (2026-09-17) 60 ثانية — نفس عقلية _fetchPullPage:
-              // headroom فوق مسار fast(6s)+tunnel(30s) للعميل المرِن.
-              .timeout(const Duration(seconds: 60));
+          response = await _getPullWithRelogin(
+            Uri.parse('${CloudflareConfig.workerUrl}/api/sync/pull').replace(
+              queryParameters: <String, String>{
+                'cursor': cursor.toString(),
+                'limit': deltaPullPageSize.toString(),
+                'tombstones_only': '1',
+                if (_deviceId case final ownDevice? when ownDevice.isNotEmpty)
+                  'exclude_device': ownDevice,
+              },
+            ),
+          );
         } catch (e) {
           debugPrint(
             '⚠️ tombstone sweep network failure (resumable from '
@@ -4300,9 +4452,14 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           }
         }
 
-        final serverCursor =
-            int.tryParse(data['cursor']?.toString() ?? '0') ?? 0;
-        final hasMore = data['has_more'] as bool? ?? false;
+        // عقد صارم كالمسار الرئيسي: غياب المؤشر/has_more = مسح
+        // غير مكتمل يُستأنف لاحقاً، لا اكتمال وهمي.
+        final serverCursor = epochSecondsOf(data['cursor']);
+        final hasMore = data['has_more'];
+        if (serverCursor == null || hasMore is! bool) {
+          debugPrint('⚠️ tombstone sweep: malformed page — aborting');
+          return null;
+        }
         if (serverCursor > cursor) {
           cursor = serverCursor;
           // ✅ إصلاح البطء: احفظ التقدم فوراً — فشل شبكي لاحق يستأنف من
@@ -4342,14 +4499,41 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// إعادة بناء الحقول المشتقة للحجوزات النشطة بعد سحب تغييرات مؤثرة.
   /// enqueueOutbox:false إجبارياً — البيانات المشتقة تُحسب محلياً على كل
   /// جهاز ولا تُرفع للخادم، وإلا سجّرت الأجهزة في حلقة سحب/رفع لا نهائية.
-  Future<void> _refreshDerivedAfterPull() async {
+  /// يجمع UUID الحجز المتأثر من صف مسحوب (تكافؤ جمع Kotlin في
+  /// SyncIngestorRegistry): الحجز نفسه بـlocal_uuid، وأبناؤه بحقل
+  /// ربط UUID أياً كانت صيغته على السلك.
+  static void _collectAffectedBooking(
+    Set<String> into,
+    String entity,
+    Map<String, dynamic> record,
+  ) {
+    if (!_derivedRefreshEntities.contains(entity)) return;
+    final uuid = entity == 'bookings'
+        ? record['local_uuid']
+        : record['booking_uuid'] ??
+              record['bookingUuidCache'] ??
+              record['booking_uuid_cache'];
+    final value = uuid?.toString().trim() ?? '';
+    if (value.isNotEmpty) into.add(value);
+  }
+
+  Future<void> _refreshDerivedAfterPull([
+    Set<String> affectedBookingUuids = const {},
+  ]) async {
     if (_db == null || _derivedRefreshRunning) return;
     _derivedRefreshRunning = true;
     try {
       final service = BookingDerivedFieldsService(_db!);
-      final refreshed = await service.refreshAllActiveBookings(
+      // ترقية «مؤقت» بعد 14:01 تبقى سلوك Dart القائم (عقد T6) —
+      // Kotlin يمرّر false هنا؛ الفرق موثّق لا يُغيَّر صامتاً.
+      var refreshed = await service.refreshAllActiveBookings(
         enqueueOutbox: false,
       );
+      if (affectedBookingUuids.isNotEmpty) {
+        refreshed += await service.refreshAffectedBookings(
+          affectedBookingUuids,
+        );
+      }
       debugPrint('🔄 Derived refresh after pull: $refreshed bookings rebuilt');
     } catch (e) {
       debugPrint('⚠️ Derived refresh after pull failed: $e');
@@ -4555,6 +4739,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   void reattachDatabase(AppDatabase database) {
     _db = database;
     _localColumnsCache.clear();
+    _localColumnInfoCache.clear();
     _failedCollectionsInLastSync.clear();
     _isFullSyncInProgress = false;
     _fullSyncRemainingPages = 0;
@@ -4581,6 +4766,24 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// إذا فشلت full sync جزئياً، تبقى العلامة false ويُعاد المحاولة في
   /// الـ sync التالي تلقائياً (لأن _pullChanges سيرى wasFullSync=true).
   Future<SyncResult> fullSync({bool push = false}) async {
+    // ✅ بوابة outbox قبل تصفير المؤشر (تكافؤ Kotlin performFullPull):
+    // سحب كامل مؤجل يترك نقطة التفتيش الحالية كما هي.
+    if (!push) {
+      final unacknowledged = await _pullGateBlockCount();
+      if (!OutboxPullPolicy.canPull(
+        undeliveredOutboxCount: unacknowledged,
+      )) {
+        final message = OutboxPullPolicy.blockedMessage(
+          undeliveredOutboxCount: unacknowledged,
+        );
+        return SyncResult(
+          status: SyncStatus.failed,
+          timestamp: DateTime.now(),
+          duration: Duration.zero,
+          errorMessage: message,
+        );
+      }
+    }
     clearHistory();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('cf_last_pull_cursor');

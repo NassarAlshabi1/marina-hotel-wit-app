@@ -232,6 +232,27 @@ class SyncPullScope {
       label: 'سجلات التدقيق',
       category: 'أخرى',
     ),
+    // ✅ (مطابقة Kotlin) سجل اليوم الفندقي والقوائم الديناميكية
+    // قابلان للسحب كسائر الكيانات — devices وحده لا يُسحب أبداً
+    // فليس في الكتالوج أصلاً.
+    PullCollectionMeta(
+      name: 'hotel_day_ledger',
+      label: 'سجل اليوم الفندقي',
+      category: 'أخرى',
+    ),
+    PullCollectionMeta(
+      name: 'custom_list_items',
+      label: 'القوائم الديناميكية',
+      category: 'أخرى',
+    ),
+    // app_users كيان سحب كامل منذ schemaVersion 66 وكان غائباً عن
+    // الكتالوج — بإضافته يصير الكتالوج 25 = سحب Kotlin (26 كياناً
+    // عدا devices الذي لا يُسحب أبداً).
+    PullCollectionMeta(
+      name: 'app_users',
+      label: 'حسابات المستخدمين',
+      category: 'أخرى',
+    ),
     if (SyncConstants.appSettingsSyncEnabled)
       PullCollectionMeta(
         name: 'app_settings',

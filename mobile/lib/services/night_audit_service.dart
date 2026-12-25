@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' as d;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../services/daos/outbox_dao.dart';
 import '../services/local_db.dart';
 import '../services/telegram/telegram_config.dart';
 import '../services/telegram/telegram_report_service.dart';
@@ -216,19 +217,47 @@ class NightAuditService {
         db.hotelDayLedger,
       )..where((t) => t.id.equals(existing.id))).write(companion);
       dlog(() => '📝 [NightAudit] Ledger updated for $hotelDayKey');
+      await _enqueueLedger(db, 'update', existing.localUuid);
     } else {
+      final localUuid = _generateUuid();
       await db
           .into(db.hotelDayLedger)
           .insert(
             companion.copyWith(
               createdAt: d.Value(now),
-              localUuid: d.Value(_generateUuid()),
+              localUuid: d.Value(localUuid),
               origin: const d.Value('local'),
               version: const d.Value(1),
             ),
           );
       dlog(() => '📝 [NightAudit] Ledger created for $hotelDayKey');
+      await _enqueueLedger(db, 'insert', localUuid);
     }
+  }
+
+  /// ✅ (مطابقة Kotlin) سجل اليوم الفندقي كيان مزامنة: الكتابة
+  /// المحلية تُرفع عبر outbox بهوية local_uuid (لقطة الصف كاملة).
+  Future<void> _enqueueLedger(
+    AppDatabase db,
+    String op,
+    String localUuid,
+  ) async {
+    if (localUuid.trim().isEmpty) return;
+    final row = await db
+        .customSelect(
+          'SELECT * FROM hotel_day_ledger WHERE local_uuid = ? LIMIT 1',
+          variables: [d.Variable<String>(localUuid)],
+        )
+        .getSingleOrNull();
+    if (row == null) return;
+    final payload = Map<String, dynamic>.from(row.data)..remove('id');
+    await OutboxDao(db).merge(
+      entity: 'hotel_day_ledger',
+      op: op,
+      localUuid: localUuid,
+      payload: payload,
+      clientTs: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+    );
   }
 
   String _generateUuid() {

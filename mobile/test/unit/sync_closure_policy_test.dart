@@ -59,7 +59,7 @@ void main() {
       );
     });
 
-    test('admin ثابت بلا cloud_user_id وبلا جلسة ونسخة 0: بلا actor', () {
+    test('admin ثابت بلا cloud_user_id وبلا جلسة: بلا actor', () {
       expect(
         PushActor.fromSessionJson({
           'username': 'admin',
@@ -69,13 +69,33 @@ void main() {
         isNull,
       );
       expect(PushActor.fromSessionJson(null), isNull);
+      // نسخة 0 الصريحة تُقبل (تكافؤ Kotlin actorOf — حساب إرثي
+      // نسخته الحية في D1 صفر والخادم يقارنها بالحية عنده).
       expect(
         PushActor.fromSessionJson({
           'cloud_user_id': 'user-uuid-1',
           'credentials_version': 0,
         }),
+        const PushActor(appUserUuid: 'user-uuid-1', credentialsVersion: 0),
+      );
+      expect(
+        PushActor.fromPayloadValue({
+          'appUserUuid': 'user-uuid-1',
+          'credentialsVersion': 0,
+        }),
+        const PushActor(appUserUuid: 'user-uuid-1', credentialsVersion: 0),
+      );
+      // غياب مفتاح النسخة وحده لا يُخترع صفراً، والسالبة تالفة.
+      expect(
+        PushActor.fromSessionJson({'cloud_user_id': 'user-uuid-1'}),
         isNull,
-        reason: 'نسخة 0 لقطة قبل عقد النسخة — لا تُقدَّم كمعلومة',
+      );
+      expect(
+        PushActor.fromPayloadValue({
+          'appUserUuid': 'user-uuid-1',
+          'credentialsVersion': -1,
+        }),
+        isNull,
       );
       expect(
         PushActor.fromPayloadValue({
@@ -101,11 +121,6 @@ void main() {
             },
           ),
           resolveRowVectorClock: (_, __) async => null,
-          // جلسة إرسال مختلفة لا تطمس نسبة المنشئ.
-          fallbackActor: const PushActor(
-            appUserUuid: 'sender-uuid',
-            credentialsVersion: 5,
-          ),
         );
         expect(op['actor'], {
           'appUserUuid': 'creator-uuid',
@@ -118,19 +133,32 @@ void main() {
       },
     );
 
-    test('صف إرثي بلا ختم يأخذ actor جلسة الإرسال احتياطاً', () async {
+    test('صف إرثي بلا ختم يُرسل بلا actor (لا نسبة لجلسة الإرسال)', () async {
       final op = await buildPushOperation(
         _item(payload: {'roomNumber': '101'}),
         resolveRowVectorClock: (_, __) async => null,
-        fallbackActor: const PushActor(
-          appUserUuid: 'sender-uuid',
-          credentialsVersion: 5,
-        ),
       );
-      expect(op['actor'], {
-        'appUserUuid': 'sender-uuid',
-        'credentialsVersion': 5,
-      });
+      expect(op.containsKey('actor'), isFalse);
+    });
+
+    test('ختم actor تالف = غائب كما في Kotlin، لا عزل ولا رمي', () async {
+      for (final corrupt in <Object?>[
+        'تالف',
+        {'appUserUuid': 'creator-uuid', 'credentialsVersion': 'ليست-رقماً'},
+        {'appUserUuid': 'creator-uuid'},
+        {'credentialsVersion': 2},
+      ]) {
+        final op = await buildPushOperation(
+          _item(payload: {'roomNumber': '101', actorPayloadKey: corrupt}),
+          resolveRowVectorClock: (_, __) async => null,
+        );
+        expect(op.containsKey('actor'), isFalse, reason: '$corrupt');
+        expect(
+          (op['data'] as Map<String, dynamic>).containsKey(actorPayloadKey),
+          isFalse,
+          reason: '$corrupt',
+        );
+      }
     });
 
     test('بلا ختم وبلا جلسة يُحذف actor كلياً (لا null)', () async {
@@ -405,6 +433,36 @@ void main() {
         -1,
       );
       expect(await db.select(db.outbox).get(), isEmpty);
+    });
+
+    test('ليالي تعديل السعر بسماح صريح تدخل outbox بعلامتها', () async {
+      final dao = OutboxDao(db);
+      final ids = await dao.mergeBatch([
+        {
+          'entity': 'booking_nights',
+          'op': 'update',
+          'localUuid': 'night-adj-1',
+          'payload': {
+            'local_uuid': 'night-adj-1',
+            'final_rate': 14000,
+            uploadBookingTotalsKey: 1,
+          },
+          'clientTs': 100,
+          'allowBookingNights': true,
+        },
+        {
+          // بلا سماح صريح تُحرس حتى داخل الدفعة نفسها.
+          'entity': 'booking_nights',
+          'op': 'update',
+          'localUuid': 'night-auto-1',
+          'payload': {'local_uuid': 'night-auto-1', 'final_rate': 12000},
+          'clientTs': 100,
+        },
+      ]);
+      expect(ids, hasLength(1));
+      final rows = await db.select(db.outbox).get();
+      expect(rows, hasLength(1));
+      expect(rows.single.localUuid, 'night-adj-1');
     });
 
     test('base الصريح يُحفظ ويبقى الأصلي عند دمج تعديل ثانٍ', () async {

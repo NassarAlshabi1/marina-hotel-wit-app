@@ -190,6 +190,17 @@ class $RoomsTable extends Rooms with TableInfo<$RoomsTable, Room> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -330,6 +341,7 @@ class $RoomsTable extends Rooms with TableInfo<$RoomsTable, Room> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     roomNumber,
@@ -480,6 +492,12 @@ class $RoomsTable extends Rooms with TableInfo<$RoomsTable, Room> {
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -641,6 +659,10 @@ class $RoomsTable extends Rooms with TableInfo<$RoomsTable, Room> {
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -711,6 +733,7 @@ class Room extends DataClass implements Insertable<Room> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String roomNumber;
@@ -739,6 +762,7 @@ class Room extends DataClass implements Insertable<Room> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.roomNumber,
@@ -780,6 +804,9 @@ class Room extends DataClass implements Insertable<Room> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -830,6 +857,9 @@ class Room extends DataClass implements Insertable<Room> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -874,6 +904,7 @@ class Room extends DataClass implements Insertable<Room> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       roomNumber: serializer.fromJson<String>(json['roomNumber']),
@@ -913,6 +944,7 @@ class Room extends DataClass implements Insertable<Room> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'roomNumber': serializer.toJson<String>(roomNumber),
@@ -944,6 +976,7 @@ class Room extends DataClass implements Insertable<Room> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? roomNumber,
@@ -972,6 +1005,7 @@ class Room extends DataClass implements Insertable<Room> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -1024,6 +1058,9 @@ class Room extends DataClass implements Insertable<Room> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -1069,6 +1106,7 @@ class Room extends DataClass implements Insertable<Room> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('roomNumber: $roomNumber, ')
@@ -1102,6 +1140,7 @@ class Room extends DataClass implements Insertable<Room> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     roomNumber,
@@ -1134,6 +1173,7 @@ class Room extends DataClass implements Insertable<Room> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.roomNumber == this.roomNumber &&
@@ -1164,6 +1204,7 @@ class RoomsCompanion extends UpdateCompanion<Room> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> roomNumber;
@@ -1192,6 +1233,7 @@ class RoomsCompanion extends UpdateCompanion<Room> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.roomNumber = const Value.absent(),
@@ -1221,6 +1263,7 @@ class RoomsCompanion extends UpdateCompanion<Room> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String roomNumber,
@@ -1257,6 +1300,7 @@ class RoomsCompanion extends UpdateCompanion<Room> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? roomNumber,
@@ -1286,6 +1330,7 @@ class RoomsCompanion extends UpdateCompanion<Room> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (roomNumber != null) 'room_number': roomNumber,
@@ -1320,6 +1365,7 @@ class RoomsCompanion extends UpdateCompanion<Room> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? roomNumber,
@@ -1349,6 +1395,7 @@ class RoomsCompanion extends UpdateCompanion<Room> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       roomNumber: roomNumber ?? this.roomNumber,
@@ -1414,6 +1461,9 @@ class RoomsCompanion extends UpdateCompanion<Room> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -1473,6 +1523,7 @@ class RoomsCompanion extends UpdateCompanion<Room> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('roomNumber: $roomNumber, ')
@@ -1675,6 +1726,17 @@ class $BookingsTable extends Bookings with TableInfo<$BookingsTable, Booking> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
@@ -2114,6 +2176,7 @@ class $BookingsTable extends Bookings with TableInfo<$BookingsTable, Booking> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     serverBookingId,
@@ -2289,6 +2352,12 @@ class $BookingsTable extends Bookings with TableInfo<$BookingsTable, Booking> {
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -2670,6 +2739,10 @@ class $BookingsTable extends Bookings with TableInfo<$BookingsTable, Booking> {
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -2840,6 +2913,7 @@ class Booking extends DataClass implements Insertable<Booking> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final int? serverBookingId;
@@ -2893,6 +2967,7 @@ class Booking extends DataClass implements Insertable<Booking> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     this.serverBookingId,
@@ -2959,6 +3034,9 @@ class Booking extends DataClass implements Insertable<Booking> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -3058,6 +3136,9 @@ class Booking extends DataClass implements Insertable<Booking> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -3151,6 +3232,7 @@ class Booking extends DataClass implements Insertable<Booking> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       serverBookingId: serializer.fromJson<int?>(json['serverBookingId']),
@@ -3217,6 +3299,7 @@ class Booking extends DataClass implements Insertable<Booking> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'serverBookingId': serializer.toJson<int?>(serverBookingId),
@@ -3275,6 +3358,7 @@ class Booking extends DataClass implements Insertable<Booking> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     Value<int?> serverBookingId = const Value.absent(),
@@ -3328,6 +3412,7 @@ class Booking extends DataClass implements Insertable<Booking> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -3424,6 +3509,9 @@ class Booking extends DataClass implements Insertable<Booking> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -3542,6 +3630,7 @@ class Booking extends DataClass implements Insertable<Booking> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('serverBookingId: $serverBookingId, ')
@@ -3600,6 +3689,7 @@ class Booking extends DataClass implements Insertable<Booking> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     serverBookingId,
@@ -3657,6 +3747,7 @@ class Booking extends DataClass implements Insertable<Booking> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.serverBookingId == this.serverBookingId &&
@@ -3712,6 +3803,7 @@ class BookingsCompanion extends UpdateCompanion<Booking> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<int?> serverBookingId;
@@ -3765,6 +3857,7 @@ class BookingsCompanion extends UpdateCompanion<Booking> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.serverBookingId = const Value.absent(),
@@ -3819,6 +3912,7 @@ class BookingsCompanion extends UpdateCompanion<Booking> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.serverBookingId = const Value.absent(),
@@ -3882,6 +3976,7 @@ class BookingsCompanion extends UpdateCompanion<Booking> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<int>? serverBookingId,
@@ -3936,6 +4031,7 @@ class BookingsCompanion extends UpdateCompanion<Booking> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (serverBookingId != null) 'server_booking_id': serverBookingId,
@@ -3994,6 +4090,7 @@ class BookingsCompanion extends UpdateCompanion<Booking> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<int?>? serverBookingId,
@@ -4048,6 +4145,7 @@ class BookingsCompanion extends UpdateCompanion<Booking> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       serverBookingId: serverBookingId ?? this.serverBookingId,
@@ -4138,6 +4236,9 @@ class BookingsCompanion extends UpdateCompanion<Booking> {
     }
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
+    }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
     }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
@@ -4271,6 +4372,7 @@ class BookingsCompanion extends UpdateCompanion<Booking> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('serverBookingId: $serverBookingId, ')
@@ -4500,6 +4602,17 @@ class $BookingNotesTable extends BookingNotes
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -4583,6 +4696,17 @@ class $BookingNotesTable extends BookingNotes
     requiredDuringInsert: false,
     defaultValue: const Constant(1),
   );
+  static const VerificationMeta _bookingUuidCacheMeta = const VerificationMeta(
+    'bookingUuidCache',
+  );
+  @override
+  late final GeneratedColumn<String> bookingUuidCache = GeneratedColumn<String>(
+    'booking_uuid_cache',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     localUuid,
@@ -4601,6 +4725,7 @@ class $BookingNotesTable extends BookingNotes
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     bookingId,
@@ -4608,6 +4733,7 @@ class $BookingNotesTable extends BookingNotes
     alertType,
     alertUntil,
     isActive,
+    bookingUuidCache,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -4749,6 +4875,12 @@ class $BookingNotesTable extends BookingNotes
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -4795,6 +4927,15 @@ class $BookingNotesTable extends BookingNotes
       context.handle(
         _isActiveMeta,
         isActive.isAcceptableOrUnknown(data['is_active']!, _isActiveMeta),
+      );
+    }
+    if (data.containsKey('booking_uuid_cache')) {
+      context.handle(
+        _bookingUuidCacheMeta,
+        bookingUuidCache.isAcceptableOrUnknown(
+          data['booking_uuid_cache']!,
+          _bookingUuidCacheMeta,
+        ),
       );
     }
     return context;
@@ -4870,6 +5011,10 @@ class $BookingNotesTable extends BookingNotes
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -4898,6 +5043,10 @@ class $BookingNotesTable extends BookingNotes
         DriftSqlType.int,
         data['${effectivePrefix}is_active'],
       )!,
+      bookingUuidCache: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}booking_uuid_cache'],
+      ),
     );
   }
 
@@ -4924,6 +5073,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final int bookingId;
@@ -4931,6 +5081,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
   final String alertType;
   final String? alertUntil;
   final int isActive;
+  final String? bookingUuidCache;
   const BookingNote({
     required this.localUuid,
     this.serverId,
@@ -4948,6 +5099,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.bookingId,
@@ -4955,6 +5107,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
     required this.alertType,
     this.alertUntil,
     required this.isActive,
+    this.bookingUuidCache,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -4985,6 +5138,9 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -4996,6 +5152,9 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
       map['alert_until'] = Variable<String>(alertUntil);
     }
     map['is_active'] = Variable<int>(isActive);
+    if (!nullToAbsent || bookingUuidCache != null) {
+      map['booking_uuid_cache'] = Variable<String>(bookingUuidCache);
+    }
     return map;
   }
 
@@ -5027,6 +5186,9 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -5038,6 +5200,9 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
           ? const Value.absent()
           : Value(alertUntil),
       isActive: Value(isActive),
+      bookingUuidCache: bookingUuidCache == null && nullToAbsent
+          ? const Value.absent()
+          : Value(bookingUuidCache),
     );
   }
 
@@ -5063,6 +5228,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       bookingId: serializer.fromJson<int>(json['bookingId']),
@@ -5070,6 +5236,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
       alertType: serializer.fromJson<String>(json['alertType']),
       alertUntil: serializer.fromJson<String?>(json['alertUntil']),
       isActive: serializer.fromJson<int>(json['isActive']),
+      bookingUuidCache: serializer.fromJson<String?>(json['bookingUuidCache']),
     );
   }
   @override
@@ -5092,6 +5259,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'bookingId': serializer.toJson<int>(bookingId),
@@ -5099,6 +5267,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
       'alertType': serializer.toJson<String>(alertType),
       'alertUntil': serializer.toJson<String?>(alertUntil),
       'isActive': serializer.toJson<int>(isActive),
+      'bookingUuidCache': serializer.toJson<String?>(bookingUuidCache),
     };
   }
 
@@ -5119,6 +5288,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     int? bookingId,
@@ -5126,6 +5296,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
     String? alertType,
     Value<String?> alertUntil = const Value.absent(),
     int? isActive,
+    Value<String?> bookingUuidCache = const Value.absent(),
   }) => BookingNote(
     localUuid: localUuid ?? this.localUuid,
     serverId: serverId.present ? serverId.value : this.serverId,
@@ -5143,6 +5314,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -5152,6 +5324,9 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
     alertType: alertType ?? this.alertType,
     alertUntil: alertUntil.present ? alertUntil.value : this.alertUntil,
     isActive: isActive ?? this.isActive,
+    bookingUuidCache: bookingUuidCache.present
+        ? bookingUuidCache.value
+        : this.bookingUuidCache,
   );
   BookingNote copyWithCompanion(BookingNotesCompanion data) {
     return BookingNote(
@@ -5187,6 +5362,9 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -5198,6 +5376,9 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
           ? data.alertUntil.value
           : this.alertUntil,
       isActive: data.isActive.present ? data.isActive.value : this.isActive,
+      bookingUuidCache: data.bookingUuidCache.present
+          ? data.bookingUuidCache.value
+          : this.bookingUuidCache,
     );
   }
 
@@ -5220,13 +5401,15 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('bookingId: $bookingId, ')
           ..write('noteText: $noteText, ')
           ..write('alertType: $alertType, ')
           ..write('alertUntil: $alertUntil, ')
-          ..write('isActive: $isActive')
+          ..write('isActive: $isActive, ')
+          ..write('bookingUuidCache: $bookingUuidCache')
           ..write(')'))
         .toString();
   }
@@ -5249,6 +5432,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     bookingId,
@@ -5256,6 +5440,7 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
     alertType,
     alertUntil,
     isActive,
+    bookingUuidCache,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -5277,13 +5462,15 @@ class BookingNote extends DataClass implements Insertable<BookingNote> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.bookingId == this.bookingId &&
           other.noteText == this.noteText &&
           other.alertType == this.alertType &&
           other.alertUntil == this.alertUntil &&
-          other.isActive == this.isActive);
+          other.isActive == this.isActive &&
+          other.bookingUuidCache == this.bookingUuidCache);
 }
 
 class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
@@ -5303,6 +5490,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<int> bookingId;
@@ -5310,6 +5498,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
   final Value<String> alertType;
   final Value<String?> alertUntil;
   final Value<int> isActive;
+  final Value<String?> bookingUuidCache;
   const BookingNotesCompanion({
     this.localUuid = const Value.absent(),
     this.serverId = const Value.absent(),
@@ -5327,6 +5516,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.bookingId = const Value.absent(),
@@ -5334,6 +5524,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
     this.alertType = const Value.absent(),
     this.alertUntil = const Value.absent(),
     this.isActive = const Value.absent(),
+    this.bookingUuidCache = const Value.absent(),
   });
   BookingNotesCompanion.insert({
     required String localUuid,
@@ -5352,6 +5543,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required int bookingId,
@@ -5359,6 +5551,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
     required String alertType,
     this.alertUntil = const Value.absent(),
     this.isActive = const Value.absent(),
+    this.bookingUuidCache = const Value.absent(),
   }) : localUuid = Value(localUuid),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
@@ -5383,6 +5576,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<int>? bookingId,
@@ -5390,6 +5584,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
     Expression<String>? alertType,
     Expression<String>? alertUntil,
     Expression<int>? isActive,
+    Expression<String>? bookingUuidCache,
   }) {
     return RawValuesInsertable({
       if (localUuid != null) 'local_uuid': localUuid,
@@ -5408,6 +5603,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (bookingId != null) 'booking_id': bookingId,
@@ -5415,6 +5611,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
       if (alertType != null) 'alert_type': alertType,
       if (alertUntil != null) 'alert_until': alertUntil,
       if (isActive != null) 'is_active': isActive,
+      if (bookingUuidCache != null) 'booking_uuid_cache': bookingUuidCache,
     });
   }
 
@@ -5435,6 +5632,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<int>? bookingId,
@@ -5442,6 +5640,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
     Value<String>? alertType,
     Value<String?>? alertUntil,
     Value<int>? isActive,
+    Value<String?>? bookingUuidCache,
   }) {
     return BookingNotesCompanion(
       localUuid: localUuid ?? this.localUuid,
@@ -5460,6 +5659,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       bookingId: bookingId ?? this.bookingId,
@@ -5467,6 +5667,7 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
       alertType: alertType ?? this.alertType,
       alertUntil: alertUntil ?? this.alertUntil,
       isActive: isActive ?? this.isActive,
+      bookingUuidCache: bookingUuidCache ?? this.bookingUuidCache,
     );
   }
 
@@ -5521,6 +5722,9 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -5541,6 +5745,9 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
     }
     if (isActive.present) {
       map['is_active'] = Variable<int>(isActive.value);
+    }
+    if (bookingUuidCache.present) {
+      map['booking_uuid_cache'] = Variable<String>(bookingUuidCache.value);
     }
     return map;
   }
@@ -5564,13 +5771,15 @@ class BookingNotesCompanion extends UpdateCompanion<BookingNote> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('bookingId: $bookingId, ')
           ..write('noteText: $noteText, ')
           ..write('alertType: $alertType, ')
           ..write('alertUntil: $alertUntil, ')
-          ..write('isActive: $isActive')
+          ..write('isActive: $isActive, ')
+          ..write('bookingUuidCache: $bookingUuidCache')
           ..write(')'))
         .toString();
   }
@@ -5764,6 +5973,17 @@ class $ShiftNotesTable extends ShiftNotes
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -5883,6 +6103,7 @@ class $ShiftNotesTable extends ShiftNotes
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     title,
@@ -6033,6 +6254,12 @@ class $ShiftNotesTable extends ShiftNotes
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -6164,6 +6391,10 @@ class $ShiftNotesTable extends ShiftNotes
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -6226,6 +6457,7 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String title;
@@ -6252,6 +6484,7 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.title,
@@ -6291,6 +6524,9 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -6335,6 +6571,9 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -6373,6 +6612,7 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       title: serializer.fromJson<String>(json['title']),
@@ -6404,6 +6644,7 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'title': serializer.toJson<String>(title),
@@ -6433,6 +6674,7 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? title,
@@ -6459,6 +6701,7 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -6505,6 +6748,9 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -6538,6 +6784,7 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('title: $title, ')
@@ -6569,6 +6816,7 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     title,
@@ -6599,6 +6847,7 @@ class ShiftNote extends DataClass implements Insertable<ShiftNote> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.title == this.title &&
@@ -6627,6 +6876,7 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> title;
@@ -6653,6 +6903,7 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.title = const Value.absent(),
@@ -6680,6 +6931,7 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String title,
@@ -6712,6 +6964,7 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? title,
@@ -6739,6 +6992,7 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (title != null) 'title': title,
@@ -6768,6 +7022,7 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? title,
@@ -6795,6 +7050,7 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       title: title ?? this.title,
@@ -6858,6 +7114,9 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -6907,6 +7166,7 @@ class ShiftNotesCompanion extends UpdateCompanion<ShiftNote> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('title: $title, ')
@@ -7109,6 +7369,17 @@ class $BlacklistEntriesTable extends BlacklistEntries
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -7234,6 +7505,7 @@ class $BlacklistEntriesTable extends BlacklistEntries
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     name,
@@ -7385,6 +7657,12 @@ class $BlacklistEntriesTable extends BlacklistEntries
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -7523,6 +7801,10 @@ class $BlacklistEntriesTable extends BlacklistEntries
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -7590,6 +7872,7 @@ class BlacklistEntryRow extends DataClass
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String name;
@@ -7617,6 +7900,7 @@ class BlacklistEntryRow extends DataClass
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.name,
@@ -7657,6 +7941,9 @@ class BlacklistEntryRow extends DataClass
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -7710,6 +7997,9 @@ class BlacklistEntryRow extends DataClass
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -7757,6 +8047,7 @@ class BlacklistEntryRow extends DataClass
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
@@ -7789,6 +8080,7 @@ class BlacklistEntryRow extends DataClass
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
@@ -7819,6 +8111,7 @@ class BlacklistEntryRow extends DataClass
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? name,
@@ -7846,6 +8139,7 @@ class BlacklistEntryRow extends DataClass
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -7893,6 +8187,9 @@ class BlacklistEntryRow extends DataClass
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -7933,6 +8230,7 @@ class BlacklistEntryRow extends DataClass
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
@@ -7965,6 +8263,7 @@ class BlacklistEntryRow extends DataClass
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     name,
@@ -7996,6 +8295,7 @@ class BlacklistEntryRow extends DataClass
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.name == this.name &&
@@ -8025,6 +8325,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> name;
@@ -8052,6 +8353,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -8080,6 +8382,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String name,
@@ -8112,6 +8415,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? name,
@@ -8140,6 +8444,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (name != null) 'name': name,
@@ -8170,6 +8475,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? name,
@@ -8198,6 +8504,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       name: name ?? this.name,
@@ -8262,6 +8569,9 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -8314,6 +8624,7 @@ class BlacklistEntriesCompanion extends UpdateCompanion<BlacklistEntryRow> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
@@ -8517,6 +8828,17 @@ class $CustomListItemsTable extends CustomListItems
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -8621,6 +8943,7 @@ class $CustomListItemsTable extends CustomListItems
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     listKey,
@@ -8769,6 +9092,12 @@ class $CustomListItemsTable extends CustomListItems
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -8888,6 +9217,10 @@ class $CustomListItemsTable extends CustomListItems
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -8942,6 +9275,7 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String listKey;
@@ -8966,6 +9300,7 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.listKey,
@@ -9003,6 +9338,9 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -9043,6 +9381,9 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -9077,6 +9418,7 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       listKey: serializer.fromJson<String>(json['listKey']),
@@ -9106,6 +9448,7 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'listKey': serializer.toJson<String>(listKey),
@@ -9133,6 +9476,7 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? listKey,
@@ -9157,6 +9501,7 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -9201,6 +9546,9 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -9232,6 +9580,7 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('listKey: $listKey, ')
@@ -9261,6 +9610,7 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     listKey,
@@ -9289,6 +9639,7 @@ class CustomListItem extends DataClass implements Insertable<CustomListItem> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.listKey == this.listKey &&
@@ -9315,6 +9666,7 @@ class CustomListItemsCompanion extends UpdateCompanion<CustomListItem> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> listKey;
@@ -9339,6 +9691,7 @@ class CustomListItemsCompanion extends UpdateCompanion<CustomListItem> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.listKey = const Value.absent(),
@@ -9364,6 +9717,7 @@ class CustomListItemsCompanion extends UpdateCompanion<CustomListItem> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String listKey,
@@ -9394,6 +9748,7 @@ class CustomListItemsCompanion extends UpdateCompanion<CustomListItem> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? listKey,
@@ -9419,6 +9774,7 @@ class CustomListItemsCompanion extends UpdateCompanion<CustomListItem> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (listKey != null) 'list_key': listKey,
@@ -9446,6 +9802,7 @@ class CustomListItemsCompanion extends UpdateCompanion<CustomListItem> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? listKey,
@@ -9471,6 +9828,7 @@ class CustomListItemsCompanion extends UpdateCompanion<CustomListItem> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       listKey: listKey ?? this.listKey,
@@ -9532,6 +9890,9 @@ class CustomListItemsCompanion extends UpdateCompanion<CustomListItem> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -9575,6 +9936,7 @@ class CustomListItemsCompanion extends UpdateCompanion<CustomListItem> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('listKey: $listKey, ')
@@ -9775,6 +10137,17 @@ class $EmployeesTable extends Employees
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -9914,6 +10287,7 @@ class $EmployeesTable extends Employees
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     name,
@@ -10064,6 +10438,12 @@ class $EmployeesTable extends Employees
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -10223,6 +10603,10 @@ class $EmployeesTable extends Employees
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -10293,6 +10677,7 @@ class Employee extends DataClass implements Insertable<Employee> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String name;
@@ -10321,6 +10706,7 @@ class Employee extends DataClass implements Insertable<Employee> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.name,
@@ -10362,6 +10748,9 @@ class Employee extends DataClass implements Insertable<Employee> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -10412,6 +10801,9 @@ class Employee extends DataClass implements Insertable<Employee> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -10456,6 +10848,7 @@ class Employee extends DataClass implements Insertable<Employee> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
@@ -10491,6 +10884,7 @@ class Employee extends DataClass implements Insertable<Employee> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
@@ -10522,6 +10916,7 @@ class Employee extends DataClass implements Insertable<Employee> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? name,
@@ -10550,6 +10945,7 @@ class Employee extends DataClass implements Insertable<Employee> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -10602,6 +10998,9 @@ class Employee extends DataClass implements Insertable<Employee> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -10645,6 +11044,7 @@ class Employee extends DataClass implements Insertable<Employee> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
@@ -10678,6 +11078,7 @@ class Employee extends DataClass implements Insertable<Employee> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     name,
@@ -10710,6 +11111,7 @@ class Employee extends DataClass implements Insertable<Employee> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.name == this.name &&
@@ -10740,6 +11142,7 @@ class EmployeesCompanion extends UpdateCompanion<Employee> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> name;
@@ -10768,6 +11171,7 @@ class EmployeesCompanion extends UpdateCompanion<Employee> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -10797,6 +11201,7 @@ class EmployeesCompanion extends UpdateCompanion<Employee> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String name,
@@ -10832,6 +11237,7 @@ class EmployeesCompanion extends UpdateCompanion<Employee> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? name,
@@ -10861,6 +11267,7 @@ class EmployeesCompanion extends UpdateCompanion<Employee> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (name != null) 'name': name,
@@ -10892,6 +11299,7 @@ class EmployeesCompanion extends UpdateCompanion<Employee> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? name,
@@ -10921,6 +11329,7 @@ class EmployeesCompanion extends UpdateCompanion<Employee> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       name: name ?? this.name,
@@ -10986,6 +11395,9 @@ class EmployeesCompanion extends UpdateCompanion<Employee> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -11041,6 +11453,7 @@ class EmployeesCompanion extends UpdateCompanion<Employee> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
@@ -11244,6 +11657,17 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -11341,6 +11765,17 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _cashTransactionUuidMeta =
+      const VerificationMeta('cashTransactionUuid');
+  @override
+  late final GeneratedColumn<String> cashTransactionUuid =
+      GeneratedColumn<String>(
+        'cash_transaction_uuid',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _hotelDayKeyMeta = const VerificationMeta(
     'hotelDayKey',
   );
@@ -11440,6 +11875,7 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     expenseType,
@@ -11449,6 +11885,7 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
     amount,
     date,
     cashTransactionId,
+    cashTransactionUuid,
     hotelDayKey,
     categoryUuid,
     cashFlowUuid,
@@ -11597,6 +12034,12 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -11668,6 +12111,15 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         cashTransactionId.isAcceptableOrUnknown(
           data['cash_transaction_id']!,
           _cashTransactionIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cash_transaction_uuid')) {
+      context.handle(
+        _cashTransactionUuidMeta,
+        cashTransactionUuid.isAcceptableOrUnknown(
+          data['cash_transaction_uuid']!,
+          _cashTransactionUuidMeta,
         ),
       );
     }
@@ -11807,6 +12259,10 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -11842,6 +12298,10 @@ class $ExpensesTable extends Expenses with TableInfo<$ExpensesTable, Expense> {
       cashTransactionId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}cash_transaction_id'],
+      ),
+      cashTransactionUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cash_transaction_uuid'],
       ),
       hotelDayKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -11897,6 +12357,7 @@ class Expense extends DataClass implements Insertable<Expense> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String expenseType;
@@ -11906,6 +12367,7 @@ class Expense extends DataClass implements Insertable<Expense> {
   final double amount;
   final String date;
   final int? cashTransactionId;
+  final String? cashTransactionUuid;
   final String? hotelDayKey;
   final String? categoryUuid;
   final String? cashFlowUuid;
@@ -11930,6 +12392,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.expenseType,
@@ -11939,6 +12402,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     required this.amount,
     required this.date,
     this.cashTransactionId,
+    this.cashTransactionUuid,
     this.hotelDayKey,
     this.categoryUuid,
     this.cashFlowUuid,
@@ -11976,6 +12440,9 @@ class Expense extends DataClass implements Insertable<Expense> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -11992,6 +12459,9 @@ class Expense extends DataClass implements Insertable<Expense> {
     map['date'] = Variable<String>(date);
     if (!nullToAbsent || cashTransactionId != null) {
       map['cash_transaction_id'] = Variable<int>(cashTransactionId);
+    }
+    if (!nullToAbsent || cashTransactionUuid != null) {
+      map['cash_transaction_uuid'] = Variable<String>(cashTransactionUuid);
     }
     if (!nullToAbsent || hotelDayKey != null) {
       map['hotel_day_key'] = Variable<String>(hotelDayKey);
@@ -12041,6 +12511,9 @@ class Expense extends DataClass implements Insertable<Expense> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -12058,6 +12531,9 @@ class Expense extends DataClass implements Insertable<Expense> {
       cashTransactionId: cashTransactionId == null && nullToAbsent
           ? const Value.absent()
           : Value(cashTransactionId),
+      cashTransactionUuid: cashTransactionUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cashTransactionUuid),
       hotelDayKey: hotelDayKey == null && nullToAbsent
           ? const Value.absent()
           : Value(hotelDayKey),
@@ -12100,6 +12576,7 @@ class Expense extends DataClass implements Insertable<Expense> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       expenseType: serializer.fromJson<String>(json['expenseType']),
@@ -12109,6 +12586,9 @@ class Expense extends DataClass implements Insertable<Expense> {
       amount: serializer.fromJson<double>(json['amount']),
       date: serializer.fromJson<String>(json['date']),
       cashTransactionId: serializer.fromJson<int?>(json['cashTransactionId']),
+      cashTransactionUuid: serializer.fromJson<String?>(
+        json['cashTransactionUuid'],
+      ),
       hotelDayKey: serializer.fromJson<String?>(json['hotelDayKey']),
       categoryUuid: serializer.fromJson<String?>(json['categoryUuid']),
       cashFlowUuid: serializer.fromJson<String?>(json['cashFlowUuid']),
@@ -12140,6 +12620,7 @@ class Expense extends DataClass implements Insertable<Expense> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'expenseType': serializer.toJson<String>(expenseType),
@@ -12149,6 +12630,7 @@ class Expense extends DataClass implements Insertable<Expense> {
       'amount': serializer.toJson<double>(amount),
       'date': serializer.toJson<String>(date),
       'cashTransactionId': serializer.toJson<int?>(cashTransactionId),
+      'cashTransactionUuid': serializer.toJson<String?>(cashTransactionUuid),
       'hotelDayKey': serializer.toJson<String?>(hotelDayKey),
       'categoryUuid': serializer.toJson<String?>(categoryUuid),
       'cashFlowUuid': serializer.toJson<String?>(cashFlowUuid),
@@ -12176,6 +12658,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? expenseType,
@@ -12185,6 +12668,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     double? amount,
     String? date,
     Value<int?> cashTransactionId = const Value.absent(),
+    Value<String?> cashTransactionUuid = const Value.absent(),
     Value<String?> hotelDayKey = const Value.absent(),
     Value<String?> categoryUuid = const Value.absent(),
     Value<String?> cashFlowUuid = const Value.absent(),
@@ -12209,6 +12693,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -12222,6 +12707,9 @@ class Expense extends DataClass implements Insertable<Expense> {
     cashTransactionId: cashTransactionId.present
         ? cashTransactionId.value
         : this.cashTransactionId,
+    cashTransactionUuid: cashTransactionUuid.present
+        ? cashTransactionUuid.value
+        : this.cashTransactionUuid,
     hotelDayKey: hotelDayKey.present ? hotelDayKey.value : this.hotelDayKey,
     categoryUuid: categoryUuid.present ? categoryUuid.value : this.categoryUuid,
     cashFlowUuid: cashFlowUuid.present ? cashFlowUuid.value : this.cashFlowUuid,
@@ -12266,6 +12754,9 @@ class Expense extends DataClass implements Insertable<Expense> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -12285,6 +12776,9 @@ class Expense extends DataClass implements Insertable<Expense> {
       cashTransactionId: data.cashTransactionId.present
           ? data.cashTransactionId.value
           : this.cashTransactionId,
+      cashTransactionUuid: data.cashTransactionUuid.present
+          ? data.cashTransactionUuid.value
+          : this.cashTransactionUuid,
       hotelDayKey: data.hotelDayKey.present
           ? data.hotelDayKey.value
           : this.hotelDayKey,
@@ -12328,6 +12822,7 @@ class Expense extends DataClass implements Insertable<Expense> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('expenseType: $expenseType, ')
@@ -12337,6 +12832,7 @@ class Expense extends DataClass implements Insertable<Expense> {
           ..write('amount: $amount, ')
           ..write('date: $date, ')
           ..write('cashTransactionId: $cashTransactionId, ')
+          ..write('cashTransactionUuid: $cashTransactionUuid, ')
           ..write('hotelDayKey: $hotelDayKey, ')
           ..write('categoryUuid: $categoryUuid, ')
           ..write('cashFlowUuid: $cashFlowUuid, ')
@@ -12366,6 +12862,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     expenseType,
@@ -12375,6 +12872,7 @@ class Expense extends DataClass implements Insertable<Expense> {
     amount,
     date,
     cashTransactionId,
+    cashTransactionUuid,
     hotelDayKey,
     categoryUuid,
     cashFlowUuid,
@@ -12403,6 +12901,7 @@ class Expense extends DataClass implements Insertable<Expense> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.expenseType == this.expenseType &&
@@ -12412,6 +12911,7 @@ class Expense extends DataClass implements Insertable<Expense> {
           other.amount == this.amount &&
           other.date == this.date &&
           other.cashTransactionId == this.cashTransactionId &&
+          other.cashTransactionUuid == this.cashTransactionUuid &&
           other.hotelDayKey == this.hotelDayKey &&
           other.categoryUuid == this.categoryUuid &&
           other.cashFlowUuid == this.cashFlowUuid &&
@@ -12438,6 +12938,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> expenseType;
@@ -12447,6 +12948,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
   final Value<double> amount;
   final Value<String> date;
   final Value<int?> cashTransactionId;
+  final Value<String?> cashTransactionUuid;
   final Value<String?> hotelDayKey;
   final Value<String?> categoryUuid;
   final Value<String?> cashFlowUuid;
@@ -12471,6 +12973,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.expenseType = const Value.absent(),
@@ -12480,6 +12983,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.amount = const Value.absent(),
     this.date = const Value.absent(),
     this.cashTransactionId = const Value.absent(),
+    this.cashTransactionUuid = const Value.absent(),
     this.hotelDayKey = const Value.absent(),
     this.categoryUuid = const Value.absent(),
     this.cashFlowUuid = const Value.absent(),
@@ -12505,6 +13009,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String expenseType,
@@ -12514,6 +13019,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     required double amount,
     required String date,
     this.cashTransactionId = const Value.absent(),
+    this.cashTransactionUuid = const Value.absent(),
     this.hotelDayKey = const Value.absent(),
     this.categoryUuid = const Value.absent(),
     this.cashFlowUuid = const Value.absent(),
@@ -12546,6 +13052,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? expenseType,
@@ -12555,6 +13062,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Expression<double>? amount,
     Expression<String>? date,
     Expression<int>? cashTransactionId,
+    Expression<String>? cashTransactionUuid,
     Expression<String>? hotelDayKey,
     Expression<String>? categoryUuid,
     Expression<String>? cashFlowUuid,
@@ -12580,6 +13088,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (expenseType != null) 'expense_type': expenseType,
@@ -12589,6 +13098,8 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       if (amount != null) 'amount': amount,
       if (date != null) 'date': date,
       if (cashTransactionId != null) 'cash_transaction_id': cashTransactionId,
+      if (cashTransactionUuid != null)
+        'cash_transaction_uuid': cashTransactionUuid,
       if (hotelDayKey != null) 'hotel_day_key': hotelDayKey,
       if (categoryUuid != null) 'category_uuid': categoryUuid,
       if (cashFlowUuid != null) 'cash_flow_uuid': cashFlowUuid,
@@ -12617,6 +13128,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? expenseType,
@@ -12626,6 +13138,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     Value<double>? amount,
     Value<String>? date,
     Value<int?>? cashTransactionId,
+    Value<String?>? cashTransactionUuid,
     Value<String?>? hotelDayKey,
     Value<String?>? categoryUuid,
     Value<String?>? cashFlowUuid,
@@ -12651,6 +13164,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       expenseType: expenseType ?? this.expenseType,
@@ -12660,6 +13174,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
       amount: amount ?? this.amount,
       date: date ?? this.date,
       cashTransactionId: cashTransactionId ?? this.cashTransactionId,
+      cashTransactionUuid: cashTransactionUuid ?? this.cashTransactionUuid,
       hotelDayKey: hotelDayKey ?? this.hotelDayKey,
       categoryUuid: categoryUuid ?? this.categoryUuid,
       cashFlowUuid: cashFlowUuid ?? this.cashFlowUuid,
@@ -12721,6 +13236,9 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -12747,6 +13265,11 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
     }
     if (cashTransactionId.present) {
       map['cash_transaction_id'] = Variable<int>(cashTransactionId.value);
+    }
+    if (cashTransactionUuid.present) {
+      map['cash_transaction_uuid'] = Variable<String>(
+        cashTransactionUuid.value,
+      );
     }
     if (hotelDayKey.present) {
       map['hotel_day_key'] = Variable<String>(hotelDayKey.value);
@@ -12791,6 +13314,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('expenseType: $expenseType, ')
@@ -12800,6 +13324,7 @@ class ExpensesCompanion extends UpdateCompanion<Expense> {
           ..write('amount: $amount, ')
           ..write('date: $date, ')
           ..write('cashTransactionId: $cashTransactionId, ')
+          ..write('cashTransactionUuid: $cashTransactionUuid, ')
           ..write('hotelDayKey: $hotelDayKey, ')
           ..write('categoryUuid: $categoryUuid, ')
           ..write('cashFlowUuid: $cashFlowUuid, ')
@@ -13000,6 +13525,17 @@ class $CashTransactionsTable extends CashTransactions
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -13033,6 +13569,17 @@ class $CashTransactionsTable extends CashTransactions
     aliasedName,
     true,
     type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _registerUuidMeta = const VerificationMeta(
+    'registerUuid',
+  );
+  @override
+  late final GeneratedColumn<String> registerUuid = GeneratedColumn<String>(
+    'register_uuid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
   static const VerificationMeta _transactionTypeMeta = const VerificationMeta(
@@ -13077,6 +13624,17 @@ class $CashTransactionsTable extends CashTransactions
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _referenceUuidMeta = const VerificationMeta(
+    'referenceUuid',
+  );
+  @override
+  late final GeneratedColumn<String> referenceUuid = GeneratedColumn<String>(
+    'reference_uuid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _descriptionMeta = const VerificationMeta(
     'description',
   );
@@ -13110,6 +13668,17 @@ class $CashTransactionsTable extends CashTransactions
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _createdByUuidMeta = const VerificationMeta(
+    'createdByUuid',
+  );
+  @override
+  late final GeneratedColumn<String> createdByUuid = GeneratedColumn<String>(
+    'created_by_uuid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     localUuid,
@@ -13128,16 +13697,20 @@ class $CashTransactionsTable extends CashTransactions
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     registerId,
+    registerUuid,
     transactionType,
     amount,
     referenceType,
     referenceId,
+    referenceUuid,
     description,
     transactionTime,
     createdBy,
+    createdByUuid,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -13279,6 +13852,12 @@ class $CashTransactionsTable extends CashTransactions
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -13295,6 +13874,15 @@ class $CashTransactionsTable extends CashTransactions
       context.handle(
         _registerIdMeta,
         registerId.isAcceptableOrUnknown(data['register_id']!, _registerIdMeta),
+      );
+    }
+    if (data.containsKey('register_uuid')) {
+      context.handle(
+        _registerUuidMeta,
+        registerUuid.isAcceptableOrUnknown(
+          data['register_uuid']!,
+          _registerUuidMeta,
+        ),
       );
     }
     if (data.containsKey('transaction_type')) {
@@ -13334,6 +13922,15 @@ class $CashTransactionsTable extends CashTransactions
         ),
       );
     }
+    if (data.containsKey('reference_uuid')) {
+      context.handle(
+        _referenceUuidMeta,
+        referenceUuid.isAcceptableOrUnknown(
+          data['reference_uuid']!,
+          _referenceUuidMeta,
+        ),
+      );
+    }
     if (data.containsKey('description')) {
       context.handle(
         _descriptionMeta,
@@ -13358,6 +13955,15 @@ class $CashTransactionsTable extends CashTransactions
       context.handle(
         _createdByMeta,
         createdBy.isAcceptableOrUnknown(data['created_by']!, _createdByMeta),
+      );
+    }
+    if (data.containsKey('created_by_uuid')) {
+      context.handle(
+        _createdByUuidMeta,
+        createdByUuid.isAcceptableOrUnknown(
+          data['created_by_uuid']!,
+          _createdByUuidMeta,
+        ),
       );
     }
     return context;
@@ -13433,6 +14039,10 @@ class $CashTransactionsTable extends CashTransactions
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -13444,6 +14054,10 @@ class $CashTransactionsTable extends CashTransactions
       registerId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}register_id'],
+      ),
+      registerUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}register_uuid'],
       ),
       transactionType: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -13461,6 +14075,10 @@ class $CashTransactionsTable extends CashTransactions
         DriftSqlType.int,
         data['${effectivePrefix}reference_id'],
       ),
+      referenceUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}reference_uuid'],
+      ),
       description: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}description'],
@@ -13472,6 +14090,10 @@ class $CashTransactionsTable extends CashTransactions
       createdBy: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}created_by'],
+      ),
+      createdByUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}created_by_uuid'],
       ),
     );
   }
@@ -13499,16 +14121,20 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final int? registerId;
+  final String? registerUuid;
   final String transactionType;
   final double amount;
   final String? referenceType;
   final int? referenceId;
+  final String? referenceUuid;
   final String? description;
   final String transactionTime;
   final int? createdBy;
+  final String? createdByUuid;
   const CashTransaction({
     required this.localUuid,
     this.serverId,
@@ -13526,16 +14152,20 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     this.registerId,
+    this.registerUuid,
     required this.transactionType,
     required this.amount,
     this.referenceType,
     this.referenceId,
+    this.referenceUuid,
     this.description,
     required this.transactionTime,
     this.createdBy,
+    this.createdByUuid,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -13566,12 +14196,18 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
     map['id'] = Variable<int>(id);
     if (!nullToAbsent || registerId != null) {
       map['register_id'] = Variable<int>(registerId);
+    }
+    if (!nullToAbsent || registerUuid != null) {
+      map['register_uuid'] = Variable<String>(registerUuid);
     }
     map['transaction_type'] = Variable<String>(transactionType);
     map['amount'] = Variable<double>(amount);
@@ -13581,12 +14217,18 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
     if (!nullToAbsent || referenceId != null) {
       map['reference_id'] = Variable<int>(referenceId);
     }
+    if (!nullToAbsent || referenceUuid != null) {
+      map['reference_uuid'] = Variable<String>(referenceUuid);
+    }
     if (!nullToAbsent || description != null) {
       map['description'] = Variable<String>(description);
     }
     map['transaction_time'] = Variable<String>(transactionTime);
     if (!nullToAbsent || createdBy != null) {
       map['created_by'] = Variable<int>(createdBy);
+    }
+    if (!nullToAbsent || createdByUuid != null) {
+      map['created_by_uuid'] = Variable<String>(createdByUuid);
     }
     return map;
   }
@@ -13619,6 +14261,9 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -13626,6 +14271,9 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
       registerId: registerId == null && nullToAbsent
           ? const Value.absent()
           : Value(registerId),
+      registerUuid: registerUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(registerUuid),
       transactionType: Value(transactionType),
       amount: Value(amount),
       referenceType: referenceType == null && nullToAbsent
@@ -13634,6 +14282,9 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
       referenceId: referenceId == null && nullToAbsent
           ? const Value.absent()
           : Value(referenceId),
+      referenceUuid: referenceUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(referenceUuid),
       description: description == null && nullToAbsent
           ? const Value.absent()
           : Value(description),
@@ -13641,6 +14292,9 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
       createdBy: createdBy == null && nullToAbsent
           ? const Value.absent()
           : Value(createdBy),
+      createdByUuid: createdByUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(createdByUuid),
     );
   }
 
@@ -13666,16 +14320,20 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       registerId: serializer.fromJson<int?>(json['registerId']),
+      registerUuid: serializer.fromJson<String?>(json['registerUuid']),
       transactionType: serializer.fromJson<String>(json['transactionType']),
       amount: serializer.fromJson<double>(json['amount']),
       referenceType: serializer.fromJson<String?>(json['referenceType']),
       referenceId: serializer.fromJson<int?>(json['referenceId']),
+      referenceUuid: serializer.fromJson<String?>(json['referenceUuid']),
       description: serializer.fromJson<String?>(json['description']),
       transactionTime: serializer.fromJson<String>(json['transactionTime']),
       createdBy: serializer.fromJson<int?>(json['createdBy']),
+      createdByUuid: serializer.fromJson<String?>(json['createdByUuid']),
     );
   }
   @override
@@ -13698,16 +14356,20 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'registerId': serializer.toJson<int?>(registerId),
+      'registerUuid': serializer.toJson<String?>(registerUuid),
       'transactionType': serializer.toJson<String>(transactionType),
       'amount': serializer.toJson<double>(amount),
       'referenceType': serializer.toJson<String?>(referenceType),
       'referenceId': serializer.toJson<int?>(referenceId),
+      'referenceUuid': serializer.toJson<String?>(referenceUuid),
       'description': serializer.toJson<String?>(description),
       'transactionTime': serializer.toJson<String>(transactionTime),
       'createdBy': serializer.toJson<int?>(createdBy),
+      'createdByUuid': serializer.toJson<String?>(createdByUuid),
     };
   }
 
@@ -13728,16 +14390,20 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     Value<int?> registerId = const Value.absent(),
+    Value<String?> registerUuid = const Value.absent(),
     String? transactionType,
     double? amount,
     Value<String?> referenceType = const Value.absent(),
     Value<int?> referenceId = const Value.absent(),
+    Value<String?> referenceUuid = const Value.absent(),
     Value<String?> description = const Value.absent(),
     String? transactionTime,
     Value<int?> createdBy = const Value.absent(),
+    Value<String?> createdByUuid = const Value.absent(),
   }) => CashTransaction(
     localUuid: localUuid ?? this.localUuid,
     serverId: serverId.present ? serverId.value : this.serverId,
@@ -13755,20 +14421,28 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
     id: id ?? this.id,
     registerId: registerId.present ? registerId.value : this.registerId,
+    registerUuid: registerUuid.present ? registerUuid.value : this.registerUuid,
     transactionType: transactionType ?? this.transactionType,
     amount: amount ?? this.amount,
     referenceType: referenceType.present
         ? referenceType.value
         : this.referenceType,
     referenceId: referenceId.present ? referenceId.value : this.referenceId,
+    referenceUuid: referenceUuid.present
+        ? referenceUuid.value
+        : this.referenceUuid,
     description: description.present ? description.value : this.description,
     transactionTime: transactionTime ?? this.transactionTime,
     createdBy: createdBy.present ? createdBy.value : this.createdBy,
+    createdByUuid: createdByUuid.present
+        ? createdByUuid.value
+        : this.createdByUuid,
   );
   CashTransaction copyWithCompanion(CashTransactionsCompanion data) {
     return CashTransaction(
@@ -13804,6 +14478,9 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -13811,6 +14488,9 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
       registerId: data.registerId.present
           ? data.registerId.value
           : this.registerId,
+      registerUuid: data.registerUuid.present
+          ? data.registerUuid.value
+          : this.registerUuid,
       transactionType: data.transactionType.present
           ? data.transactionType.value
           : this.transactionType,
@@ -13821,6 +14501,9 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
       referenceId: data.referenceId.present
           ? data.referenceId.value
           : this.referenceId,
+      referenceUuid: data.referenceUuid.present
+          ? data.referenceUuid.value
+          : this.referenceUuid,
       description: data.description.present
           ? data.description.value
           : this.description,
@@ -13828,6 +14511,9 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
           ? data.transactionTime.value
           : this.transactionTime,
       createdBy: data.createdBy.present ? data.createdBy.value : this.createdBy,
+      createdByUuid: data.createdByUuid.present
+          ? data.createdByUuid.value
+          : this.createdByUuid,
     );
   }
 
@@ -13850,16 +14536,20 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('registerId: $registerId, ')
+          ..write('registerUuid: $registerUuid, ')
           ..write('transactionType: $transactionType, ')
           ..write('amount: $amount, ')
           ..write('referenceType: $referenceType, ')
           ..write('referenceId: $referenceId, ')
+          ..write('referenceUuid: $referenceUuid, ')
           ..write('description: $description, ')
           ..write('transactionTime: $transactionTime, ')
-          ..write('createdBy: $createdBy')
+          ..write('createdBy: $createdBy, ')
+          ..write('createdByUuid: $createdByUuid')
           ..write(')'))
         .toString();
   }
@@ -13882,16 +14572,20 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     registerId,
+    registerUuid,
     transactionType,
     amount,
     referenceType,
     referenceId,
+    referenceUuid,
     description,
     transactionTime,
     createdBy,
+    createdByUuid,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -13913,16 +14607,20 @@ class CashTransaction extends DataClass implements Insertable<CashTransaction> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.registerId == this.registerId &&
+          other.registerUuid == this.registerUuid &&
           other.transactionType == this.transactionType &&
           other.amount == this.amount &&
           other.referenceType == this.referenceType &&
           other.referenceId == this.referenceId &&
+          other.referenceUuid == this.referenceUuid &&
           other.description == this.description &&
           other.transactionTime == this.transactionTime &&
-          other.createdBy == this.createdBy);
+          other.createdBy == this.createdBy &&
+          other.createdByUuid == this.createdByUuid);
 }
 
 class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
@@ -13942,16 +14640,20 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<int?> registerId;
+  final Value<String?> registerUuid;
   final Value<String> transactionType;
   final Value<double> amount;
   final Value<String?> referenceType;
   final Value<int?> referenceId;
+  final Value<String?> referenceUuid;
   final Value<String?> description;
   final Value<String> transactionTime;
   final Value<int?> createdBy;
+  final Value<String?> createdByUuid;
   const CashTransactionsCompanion({
     this.localUuid = const Value.absent(),
     this.serverId = const Value.absent(),
@@ -13969,16 +14671,20 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.registerId = const Value.absent(),
+    this.registerUuid = const Value.absent(),
     this.transactionType = const Value.absent(),
     this.amount = const Value.absent(),
     this.referenceType = const Value.absent(),
     this.referenceId = const Value.absent(),
+    this.referenceUuid = const Value.absent(),
     this.description = const Value.absent(),
     this.transactionTime = const Value.absent(),
     this.createdBy = const Value.absent(),
+    this.createdByUuid = const Value.absent(),
   });
   CashTransactionsCompanion.insert({
     required String localUuid,
@@ -13997,16 +14703,20 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.registerId = const Value.absent(),
+    this.registerUuid = const Value.absent(),
     required String transactionType,
     required double amount,
     this.referenceType = const Value.absent(),
     this.referenceId = const Value.absent(),
+    this.referenceUuid = const Value.absent(),
     this.description = const Value.absent(),
     required String transactionTime,
     this.createdBy = const Value.absent(),
+    this.createdByUuid = const Value.absent(),
   }) : localUuid = Value(localUuid),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
@@ -14031,16 +14741,20 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<int>? registerId,
+    Expression<String>? registerUuid,
     Expression<String>? transactionType,
     Expression<double>? amount,
     Expression<String>? referenceType,
     Expression<int>? referenceId,
+    Expression<String>? referenceUuid,
     Expression<String>? description,
     Expression<String>? transactionTime,
     Expression<int>? createdBy,
+    Expression<String>? createdByUuid,
   }) {
     return RawValuesInsertable({
       if (localUuid != null) 'local_uuid': localUuid,
@@ -14059,16 +14773,20 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (registerId != null) 'register_id': registerId,
+      if (registerUuid != null) 'register_uuid': registerUuid,
       if (transactionType != null) 'transaction_type': transactionType,
       if (amount != null) 'amount': amount,
       if (referenceType != null) 'reference_type': referenceType,
       if (referenceId != null) 'reference_id': referenceId,
+      if (referenceUuid != null) 'reference_uuid': referenceUuid,
       if (description != null) 'description': description,
       if (transactionTime != null) 'transaction_time': transactionTime,
       if (createdBy != null) 'created_by': createdBy,
+      if (createdByUuid != null) 'created_by_uuid': createdByUuid,
     });
   }
 
@@ -14089,16 +14807,20 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<int?>? registerId,
+    Value<String?>? registerUuid,
     Value<String>? transactionType,
     Value<double>? amount,
     Value<String?>? referenceType,
     Value<int?>? referenceId,
+    Value<String?>? referenceUuid,
     Value<String?>? description,
     Value<String>? transactionTime,
     Value<int?>? createdBy,
+    Value<String?>? createdByUuid,
   }) {
     return CashTransactionsCompanion(
       localUuid: localUuid ?? this.localUuid,
@@ -14117,16 +14839,20 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       registerId: registerId ?? this.registerId,
+      registerUuid: registerUuid ?? this.registerUuid,
       transactionType: transactionType ?? this.transactionType,
       amount: amount ?? this.amount,
       referenceType: referenceType ?? this.referenceType,
       referenceId: referenceId ?? this.referenceId,
+      referenceUuid: referenceUuid ?? this.referenceUuid,
       description: description ?? this.description,
       transactionTime: transactionTime ?? this.transactionTime,
       createdBy: createdBy ?? this.createdBy,
+      createdByUuid: createdByUuid ?? this.createdByUuid,
     );
   }
 
@@ -14181,6 +14907,9 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -14189,6 +14918,9 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
     }
     if (registerId.present) {
       map['register_id'] = Variable<int>(registerId.value);
+    }
+    if (registerUuid.present) {
+      map['register_uuid'] = Variable<String>(registerUuid.value);
     }
     if (transactionType.present) {
       map['transaction_type'] = Variable<String>(transactionType.value);
@@ -14202,6 +14934,9 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
     if (referenceId.present) {
       map['reference_id'] = Variable<int>(referenceId.value);
     }
+    if (referenceUuid.present) {
+      map['reference_uuid'] = Variable<String>(referenceUuid.value);
+    }
     if (description.present) {
       map['description'] = Variable<String>(description.value);
     }
@@ -14210,6 +14945,9 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
     }
     if (createdBy.present) {
       map['created_by'] = Variable<int>(createdBy.value);
+    }
+    if (createdByUuid.present) {
+      map['created_by_uuid'] = Variable<String>(createdByUuid.value);
     }
     return map;
   }
@@ -14233,16 +14971,20 @@ class CashTransactionsCompanion extends UpdateCompanion<CashTransaction> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('registerId: $registerId, ')
+          ..write('registerUuid: $registerUuid, ')
           ..write('transactionType: $transactionType, ')
           ..write('amount: $amount, ')
           ..write('referenceType: $referenceType, ')
           ..write('referenceId: $referenceId, ')
+          ..write('referenceUuid: $referenceUuid, ')
           ..write('description: $description, ')
           ..write('transactionTime: $transactionTime, ')
-          ..write('createdBy: $createdBy')
+          ..write('createdBy: $createdBy, ')
+          ..write('createdByUuid: $createdByUuid')
           ..write(')'))
         .toString();
   }
@@ -14435,6 +15177,17 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -14570,6 +15323,17 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
       'REFERENCES cash_transactions (id)',
     ),
   );
+  static const VerificationMeta _cashTransactionUuidMeta =
+      const VerificationMeta('cashTransactionUuid');
+  @override
+  late final GeneratedColumn<String> cashTransactionUuid =
+      GeneratedColumn<String>(
+        'cash_transaction_uuid',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _cashTransactionServerIdMeta =
       const VerificationMeta('cashTransactionServerId');
   @override
@@ -14737,6 +15501,17 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _receivedByUserUuidMeta =
+      const VerificationMeta('receivedByUserUuid');
+  @override
+  late final GeneratedColumn<String> receivedByUserUuid =
+      GeneratedColumn<String>(
+        'received_by_user_uuid',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _receivedByNameMeta = const VerificationMeta(
     'receivedByName',
   );
@@ -14789,6 +15564,7 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     serverPaymentId,
@@ -14801,6 +15577,7 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
     paymentMethod,
     revenueType,
     cashTransactionLocalId,
+    cashTransactionUuid,
     cashTransactionServerId,
     referenceNumber,
     hotelDayKey,
@@ -14815,6 +15592,7 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
     voidReason,
     isImmutable,
     receivedByUserId,
+    receivedByUserUuid,
     receivedByName,
     receivedSessionUuid,
     receivedByCloudId,
@@ -14959,6 +15737,12 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -15057,6 +15841,15 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
         cashTransactionLocalId.isAcceptableOrUnknown(
           data['cash_transaction_local_id']!,
           _cashTransactionLocalIdMeta,
+        ),
+      );
+    }
+    if (data.containsKey('cash_transaction_uuid')) {
+      context.handle(
+        _cashTransactionUuidMeta,
+        cashTransactionUuid.isAcceptableOrUnknown(
+          data['cash_transaction_uuid']!,
+          _cashTransactionUuidMeta,
         ),
       );
     }
@@ -15174,6 +15967,15 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
         ),
       );
     }
+    if (data.containsKey('received_by_user_uuid')) {
+      context.handle(
+        _receivedByUserUuidMeta,
+        receivedByUserUuid.isAcceptableOrUnknown(
+          data['received_by_user_uuid']!,
+          _receivedByUserUuidMeta,
+        ),
+      );
+    }
     if (data.containsKey('received_by_name')) {
       context.handle(
         _receivedByNameMeta,
@@ -15274,6 +16076,10 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -15321,6 +16127,10 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
       cashTransactionLocalId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}cash_transaction_local_id'],
+      ),
+      cashTransactionUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}cash_transaction_uuid'],
       ),
       cashTransactionServerId: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
@@ -15378,6 +16188,10 @@ class $PaymentsTable extends Payments with TableInfo<$PaymentsTable, Payment> {
         DriftSqlType.int,
         data['${effectivePrefix}received_by_user_id'],
       ),
+      receivedByUserUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}received_by_user_uuid'],
+      ),
       receivedByName: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}received_by_name'],
@@ -15416,6 +16230,7 @@ class Payment extends DataClass implements Insertable<Payment> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final int? serverPaymentId;
@@ -15428,6 +16243,7 @@ class Payment extends DataClass implements Insertable<Payment> {
   final String paymentMethod;
   final String revenueType;
   final int? cashTransactionLocalId;
+  final String? cashTransactionUuid;
   final int? cashTransactionServerId;
   final String? referenceNumber;
   final String? hotelDayKey;
@@ -15442,6 +16258,7 @@ class Payment extends DataClass implements Insertable<Payment> {
   final String? voidReason;
   final bool isImmutable;
   final int? receivedByUserId;
+  final String? receivedByUserUuid;
   final String? receivedByName;
   final String? receivedSessionUuid;
   final String? receivedByCloudId;
@@ -15462,6 +16279,7 @@ class Payment extends DataClass implements Insertable<Payment> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     this.serverPaymentId,
@@ -15474,6 +16292,7 @@ class Payment extends DataClass implements Insertable<Payment> {
     required this.paymentMethod,
     required this.revenueType,
     this.cashTransactionLocalId,
+    this.cashTransactionUuid,
     this.cashTransactionServerId,
     this.referenceNumber,
     this.hotelDayKey,
@@ -15488,6 +16307,7 @@ class Payment extends DataClass implements Insertable<Payment> {
     this.voidReason,
     required this.isImmutable,
     this.receivedByUserId,
+    this.receivedByUserUuid,
     this.receivedByName,
     this.receivedSessionUuid,
     this.receivedByCloudId,
@@ -15521,6 +16341,9 @@ class Payment extends DataClass implements Insertable<Payment> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -15546,6 +16369,9 @@ class Payment extends DataClass implements Insertable<Payment> {
     map['revenue_type'] = Variable<String>(revenueType);
     if (!nullToAbsent || cashTransactionLocalId != null) {
       map['cash_transaction_local_id'] = Variable<int>(cashTransactionLocalId);
+    }
+    if (!nullToAbsent || cashTransactionUuid != null) {
+      map['cash_transaction_uuid'] = Variable<String>(cashTransactionUuid);
     }
     if (!nullToAbsent || cashTransactionServerId != null) {
       map['cash_transaction_server_id'] = Variable<int>(
@@ -15584,6 +16410,9 @@ class Payment extends DataClass implements Insertable<Payment> {
     map['is_immutable'] = Variable<bool>(isImmutable);
     if (!nullToAbsent || receivedByUserId != null) {
       map['received_by_user_id'] = Variable<int>(receivedByUserId);
+    }
+    if (!nullToAbsent || receivedByUserUuid != null) {
+      map['received_by_user_uuid'] = Variable<String>(receivedByUserUuid);
     }
     if (!nullToAbsent || receivedByName != null) {
       map['received_by_name'] = Variable<String>(receivedByName);
@@ -15625,6 +16454,9 @@ class Payment extends DataClass implements Insertable<Payment> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -15651,6 +16483,9 @@ class Payment extends DataClass implements Insertable<Payment> {
       cashTransactionLocalId: cashTransactionLocalId == null && nullToAbsent
           ? const Value.absent()
           : Value(cashTransactionLocalId),
+      cashTransactionUuid: cashTransactionUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(cashTransactionUuid),
       cashTransactionServerId: cashTransactionServerId == null && nullToAbsent
           ? const Value.absent()
           : Value(cashTransactionServerId),
@@ -15687,6 +16522,9 @@ class Payment extends DataClass implements Insertable<Payment> {
       receivedByUserId: receivedByUserId == null && nullToAbsent
           ? const Value.absent()
           : Value(receivedByUserId),
+      receivedByUserUuid: receivedByUserUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(receivedByUserUuid),
       receivedByName: receivedByName == null && nullToAbsent
           ? const Value.absent()
           : Value(receivedByName),
@@ -15721,6 +16559,7 @@ class Payment extends DataClass implements Insertable<Payment> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       serverPaymentId: serializer.fromJson<int?>(json['serverPaymentId']),
@@ -15734,6 +16573,9 @@ class Payment extends DataClass implements Insertable<Payment> {
       revenueType: serializer.fromJson<String>(json['revenueType']),
       cashTransactionLocalId: serializer.fromJson<int?>(
         json['cashTransactionLocalId'],
+      ),
+      cashTransactionUuid: serializer.fromJson<String?>(
+        json['cashTransactionUuid'],
       ),
       cashTransactionServerId: serializer.fromJson<int?>(
         json['cashTransactionServerId'],
@@ -15753,6 +16595,9 @@ class Payment extends DataClass implements Insertable<Payment> {
       voidReason: serializer.fromJson<String?>(json['voidReason']),
       isImmutable: serializer.fromJson<bool>(json['isImmutable']),
       receivedByUserId: serializer.fromJson<int?>(json['receivedByUserId']),
+      receivedByUserUuid: serializer.fromJson<String?>(
+        json['receivedByUserUuid'],
+      ),
       receivedByName: serializer.fromJson<String?>(json['receivedByName']),
       receivedSessionUuid: serializer.fromJson<String?>(
         json['receivedSessionUuid'],
@@ -15782,6 +16627,7 @@ class Payment extends DataClass implements Insertable<Payment> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'serverPaymentId': serializer.toJson<int?>(serverPaymentId),
@@ -15794,6 +16640,7 @@ class Payment extends DataClass implements Insertable<Payment> {
       'paymentMethod': serializer.toJson<String>(paymentMethod),
       'revenueType': serializer.toJson<String>(revenueType),
       'cashTransactionLocalId': serializer.toJson<int?>(cashTransactionLocalId),
+      'cashTransactionUuid': serializer.toJson<String?>(cashTransactionUuid),
       'cashTransactionServerId': serializer.toJson<int?>(
         cashTransactionServerId,
       ),
@@ -15810,6 +16657,7 @@ class Payment extends DataClass implements Insertable<Payment> {
       'voidReason': serializer.toJson<String?>(voidReason),
       'isImmutable': serializer.toJson<bool>(isImmutable),
       'receivedByUserId': serializer.toJson<int?>(receivedByUserId),
+      'receivedByUserUuid': serializer.toJson<String?>(receivedByUserUuid),
       'receivedByName': serializer.toJson<String?>(receivedByName),
       'receivedSessionUuid': serializer.toJson<String?>(receivedSessionUuid),
       'receivedByCloudId': serializer.toJson<String?>(receivedByCloudId),
@@ -15833,6 +16681,7 @@ class Payment extends DataClass implements Insertable<Payment> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     Value<int?> serverPaymentId = const Value.absent(),
@@ -15845,6 +16694,7 @@ class Payment extends DataClass implements Insertable<Payment> {
     String? paymentMethod,
     String? revenueType,
     Value<int?> cashTransactionLocalId = const Value.absent(),
+    Value<String?> cashTransactionUuid = const Value.absent(),
     Value<int?> cashTransactionServerId = const Value.absent(),
     Value<String?> referenceNumber = const Value.absent(),
     Value<String?> hotelDayKey = const Value.absent(),
@@ -15859,6 +16709,7 @@ class Payment extends DataClass implements Insertable<Payment> {
     Value<String?> voidReason = const Value.absent(),
     bool? isImmutable,
     Value<int?> receivedByUserId = const Value.absent(),
+    Value<String?> receivedByUserUuid = const Value.absent(),
     Value<String?> receivedByName = const Value.absent(),
     Value<String?> receivedSessionUuid = const Value.absent(),
     Value<String?> receivedByCloudId = const Value.absent(),
@@ -15879,6 +16730,7 @@ class Payment extends DataClass implements Insertable<Payment> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -15901,6 +16753,9 @@ class Payment extends DataClass implements Insertable<Payment> {
     cashTransactionLocalId: cashTransactionLocalId.present
         ? cashTransactionLocalId.value
         : this.cashTransactionLocalId,
+    cashTransactionUuid: cashTransactionUuid.present
+        ? cashTransactionUuid.value
+        : this.cashTransactionUuid,
     cashTransactionServerId: cashTransactionServerId.present
         ? cashTransactionServerId.value
         : this.cashTransactionServerId,
@@ -15929,6 +16784,9 @@ class Payment extends DataClass implements Insertable<Payment> {
     receivedByUserId: receivedByUserId.present
         ? receivedByUserId.value
         : this.receivedByUserId,
+    receivedByUserUuid: receivedByUserUuid.present
+        ? receivedByUserUuid.value
+        : this.receivedByUserUuid,
     receivedByName: receivedByName.present
         ? receivedByName.value
         : this.receivedByName,
@@ -15973,6 +16831,9 @@ class Payment extends DataClass implements Insertable<Payment> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -16003,6 +16864,9 @@ class Payment extends DataClass implements Insertable<Payment> {
       cashTransactionLocalId: data.cashTransactionLocalId.present
           ? data.cashTransactionLocalId.value
           : this.cashTransactionLocalId,
+      cashTransactionUuid: data.cashTransactionUuid.present
+          ? data.cashTransactionUuid.value
+          : this.cashTransactionUuid,
       cashTransactionServerId: data.cashTransactionServerId.present
           ? data.cashTransactionServerId.value
           : this.cashTransactionServerId,
@@ -16039,6 +16903,9 @@ class Payment extends DataClass implements Insertable<Payment> {
       receivedByUserId: data.receivedByUserId.present
           ? data.receivedByUserId.value
           : this.receivedByUserId,
+      receivedByUserUuid: data.receivedByUserUuid.present
+          ? data.receivedByUserUuid.value
+          : this.receivedByUserUuid,
       receivedByName: data.receivedByName.present
           ? data.receivedByName.value
           : this.receivedByName,
@@ -16070,6 +16937,7 @@ class Payment extends DataClass implements Insertable<Payment> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('serverPaymentId: $serverPaymentId, ')
@@ -16082,6 +16950,7 @@ class Payment extends DataClass implements Insertable<Payment> {
           ..write('paymentMethod: $paymentMethod, ')
           ..write('revenueType: $revenueType, ')
           ..write('cashTransactionLocalId: $cashTransactionLocalId, ')
+          ..write('cashTransactionUuid: $cashTransactionUuid, ')
           ..write('cashTransactionServerId: $cashTransactionServerId, ')
           ..write('referenceNumber: $referenceNumber, ')
           ..write('hotelDayKey: $hotelDayKey, ')
@@ -16096,6 +16965,7 @@ class Payment extends DataClass implements Insertable<Payment> {
           ..write('voidReason: $voidReason, ')
           ..write('isImmutable: $isImmutable, ')
           ..write('receivedByUserId: $receivedByUserId, ')
+          ..write('receivedByUserUuid: $receivedByUserUuid, ')
           ..write('receivedByName: $receivedByName, ')
           ..write('receivedSessionUuid: $receivedSessionUuid, ')
           ..write('receivedByCloudId: $receivedByCloudId')
@@ -16121,6 +16991,7 @@ class Payment extends DataClass implements Insertable<Payment> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     serverPaymentId,
@@ -16133,6 +17004,7 @@ class Payment extends DataClass implements Insertable<Payment> {
     paymentMethod,
     revenueType,
     cashTransactionLocalId,
+    cashTransactionUuid,
     cashTransactionServerId,
     referenceNumber,
     hotelDayKey,
@@ -16147,6 +17019,7 @@ class Payment extends DataClass implements Insertable<Payment> {
     voidReason,
     isImmutable,
     receivedByUserId,
+    receivedByUserUuid,
     receivedByName,
     receivedSessionUuid,
     receivedByCloudId,
@@ -16171,6 +17044,7 @@ class Payment extends DataClass implements Insertable<Payment> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.serverPaymentId == this.serverPaymentId &&
@@ -16183,6 +17057,7 @@ class Payment extends DataClass implements Insertable<Payment> {
           other.paymentMethod == this.paymentMethod &&
           other.revenueType == this.revenueType &&
           other.cashTransactionLocalId == this.cashTransactionLocalId &&
+          other.cashTransactionUuid == this.cashTransactionUuid &&
           other.cashTransactionServerId == this.cashTransactionServerId &&
           other.referenceNumber == this.referenceNumber &&
           other.hotelDayKey == this.hotelDayKey &&
@@ -16197,6 +17072,7 @@ class Payment extends DataClass implements Insertable<Payment> {
           other.voidReason == this.voidReason &&
           other.isImmutable == this.isImmutable &&
           other.receivedByUserId == this.receivedByUserId &&
+          other.receivedByUserUuid == this.receivedByUserUuid &&
           other.receivedByName == this.receivedByName &&
           other.receivedSessionUuid == this.receivedSessionUuid &&
           other.receivedByCloudId == this.receivedByCloudId);
@@ -16219,6 +17095,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<int?> serverPaymentId;
@@ -16231,6 +17108,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
   final Value<String> paymentMethod;
   final Value<String> revenueType;
   final Value<int?> cashTransactionLocalId;
+  final Value<String?> cashTransactionUuid;
   final Value<int?> cashTransactionServerId;
   final Value<String?> referenceNumber;
   final Value<String?> hotelDayKey;
@@ -16245,6 +17123,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
   final Value<String?> voidReason;
   final Value<bool> isImmutable;
   final Value<int?> receivedByUserId;
+  final Value<String?> receivedByUserUuid;
   final Value<String?> receivedByName;
   final Value<String?> receivedSessionUuid;
   final Value<String?> receivedByCloudId;
@@ -16265,6 +17144,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.serverPaymentId = const Value.absent(),
@@ -16277,6 +17157,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     this.paymentMethod = const Value.absent(),
     this.revenueType = const Value.absent(),
     this.cashTransactionLocalId = const Value.absent(),
+    this.cashTransactionUuid = const Value.absent(),
     this.cashTransactionServerId = const Value.absent(),
     this.referenceNumber = const Value.absent(),
     this.hotelDayKey = const Value.absent(),
@@ -16291,6 +17172,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     this.voidReason = const Value.absent(),
     this.isImmutable = const Value.absent(),
     this.receivedByUserId = const Value.absent(),
+    this.receivedByUserUuid = const Value.absent(),
     this.receivedByName = const Value.absent(),
     this.receivedSessionUuid = const Value.absent(),
     this.receivedByCloudId = const Value.absent(),
@@ -16312,6 +17194,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.serverPaymentId = const Value.absent(),
@@ -16324,6 +17207,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     required String paymentMethod,
     required String revenueType,
     this.cashTransactionLocalId = const Value.absent(),
+    this.cashTransactionUuid = const Value.absent(),
     this.cashTransactionServerId = const Value.absent(),
     this.referenceNumber = const Value.absent(),
     this.hotelDayKey = const Value.absent(),
@@ -16338,6 +17222,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     this.voidReason = const Value.absent(),
     this.isImmutable = const Value.absent(),
     this.receivedByUserId = const Value.absent(),
+    this.receivedByUserUuid = const Value.absent(),
     this.receivedByName = const Value.absent(),
     this.receivedSessionUuid = const Value.absent(),
     this.receivedByCloudId = const Value.absent(),
@@ -16366,6 +17251,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<int>? serverPaymentId,
@@ -16378,6 +17264,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     Expression<String>? paymentMethod,
     Expression<String>? revenueType,
     Expression<int>? cashTransactionLocalId,
+    Expression<String>? cashTransactionUuid,
     Expression<int>? cashTransactionServerId,
     Expression<String>? referenceNumber,
     Expression<String>? hotelDayKey,
@@ -16392,6 +17279,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     Expression<String>? voidReason,
     Expression<bool>? isImmutable,
     Expression<int>? receivedByUserId,
+    Expression<String>? receivedByUserUuid,
     Expression<String>? receivedByName,
     Expression<String>? receivedSessionUuid,
     Expression<String>? receivedByCloudId,
@@ -16413,6 +17301,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (serverPaymentId != null) 'server_payment_id': serverPaymentId,
@@ -16426,6 +17315,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
       if (revenueType != null) 'revenue_type': revenueType,
       if (cashTransactionLocalId != null)
         'cash_transaction_local_id': cashTransactionLocalId,
+      if (cashTransactionUuid != null)
+        'cash_transaction_uuid': cashTransactionUuid,
       if (cashTransactionServerId != null)
         'cash_transaction_server_id': cashTransactionServerId,
       if (referenceNumber != null) 'reference_number': referenceNumber,
@@ -16441,6 +17332,8 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
       if (voidReason != null) 'void_reason': voidReason,
       if (isImmutable != null) 'is_immutable': isImmutable,
       if (receivedByUserId != null) 'received_by_user_id': receivedByUserId,
+      if (receivedByUserUuid != null)
+        'received_by_user_uuid': receivedByUserUuid,
       if (receivedByName != null) 'received_by_name': receivedByName,
       if (receivedSessionUuid != null)
         'received_session_uuid': receivedSessionUuid,
@@ -16465,6 +17358,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<int?>? serverPaymentId,
@@ -16477,6 +17371,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     Value<String>? paymentMethod,
     Value<String>? revenueType,
     Value<int?>? cashTransactionLocalId,
+    Value<String?>? cashTransactionUuid,
     Value<int?>? cashTransactionServerId,
     Value<String?>? referenceNumber,
     Value<String?>? hotelDayKey,
@@ -16491,6 +17386,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     Value<String?>? voidReason,
     Value<bool>? isImmutable,
     Value<int?>? receivedByUserId,
+    Value<String?>? receivedByUserUuid,
     Value<String?>? receivedByName,
     Value<String?>? receivedSessionUuid,
     Value<String?>? receivedByCloudId,
@@ -16512,6 +17408,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       serverPaymentId: serverPaymentId ?? this.serverPaymentId,
@@ -16525,6 +17422,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
       revenueType: revenueType ?? this.revenueType,
       cashTransactionLocalId:
           cashTransactionLocalId ?? this.cashTransactionLocalId,
+      cashTransactionUuid: cashTransactionUuid ?? this.cashTransactionUuid,
       cashTransactionServerId:
           cashTransactionServerId ?? this.cashTransactionServerId,
       referenceNumber: referenceNumber ?? this.referenceNumber,
@@ -16540,6 +17438,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
       voidReason: voidReason ?? this.voidReason,
       isImmutable: isImmutable ?? this.isImmutable,
       receivedByUserId: receivedByUserId ?? this.receivedByUserId,
+      receivedByUserUuid: receivedByUserUuid ?? this.receivedByUserUuid,
       receivedByName: receivedByName ?? this.receivedByName,
       receivedSessionUuid: receivedSessionUuid ?? this.receivedSessionUuid,
       receivedByCloudId: receivedByCloudId ?? this.receivedByCloudId,
@@ -16597,6 +17496,9 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -16633,6 +17535,11 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     if (cashTransactionLocalId.present) {
       map['cash_transaction_local_id'] = Variable<int>(
         cashTransactionLocalId.value,
+      );
+    }
+    if (cashTransactionUuid.present) {
+      map['cash_transaction_uuid'] = Variable<String>(
+        cashTransactionUuid.value,
       );
     }
     if (cashTransactionServerId.present) {
@@ -16679,6 +17586,9 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
     if (receivedByUserId.present) {
       map['received_by_user_id'] = Variable<int>(receivedByUserId.value);
     }
+    if (receivedByUserUuid.present) {
+      map['received_by_user_uuid'] = Variable<String>(receivedByUserUuid.value);
+    }
     if (receivedByName.present) {
       map['received_by_name'] = Variable<String>(receivedByName.value);
     }
@@ -16712,6 +17622,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('serverPaymentId: $serverPaymentId, ')
@@ -16724,6 +17635,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
           ..write('paymentMethod: $paymentMethod, ')
           ..write('revenueType: $revenueType, ')
           ..write('cashTransactionLocalId: $cashTransactionLocalId, ')
+          ..write('cashTransactionUuid: $cashTransactionUuid, ')
           ..write('cashTransactionServerId: $cashTransactionServerId, ')
           ..write('referenceNumber: $referenceNumber, ')
           ..write('hotelDayKey: $hotelDayKey, ')
@@ -16738,6 +17650,7 @@ class PaymentsCompanion extends UpdateCompanion<Payment> {
           ..write('voidReason: $voidReason, ')
           ..write('isImmutable: $isImmutable, ')
           ..write('receivedByUserId: $receivedByUserId, ')
+          ..write('receivedByUserUuid: $receivedByUserUuid, ')
           ..write('receivedByName: $receivedByName, ')
           ..write('receivedSessionUuid: $receivedSessionUuid, ')
           ..write('receivedByCloudId: $receivedByCloudId')
@@ -16932,6 +17845,17 @@ class $DebtsTable extends Debts with TableInfo<$DebtsTable, Debt> {
     type: DriftSqlType.int,
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
@@ -17275,6 +18199,7 @@ class $DebtsTable extends Debts with TableInfo<$DebtsTable, Debt> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     bookingLocalId,
@@ -17443,6 +18368,12 @@ class $DebtsTable extends Debts with TableInfo<$DebtsTable, Debt> {
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -17745,6 +18676,10 @@ class $DebtsTable extends Debts with TableInfo<$DebtsTable, Debt> {
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -17887,6 +18822,7 @@ class Debt extends DataClass implements Insertable<Debt> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final int? bookingLocalId;
@@ -17939,6 +18875,7 @@ class Debt extends DataClass implements Insertable<Debt> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     this.bookingLocalId,
@@ -17998,6 +18935,9 @@ class Debt extends DataClass implements Insertable<Debt> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -18090,6 +19030,9 @@ class Debt extends DataClass implements Insertable<Debt> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -18172,6 +19115,7 @@ class Debt extends DataClass implements Insertable<Debt> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       bookingLocalId: serializer.fromJson<int?>(json['bookingLocalId']),
@@ -18225,6 +19169,7 @@ class Debt extends DataClass implements Insertable<Debt> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'bookingLocalId': serializer.toJson<int?>(bookingLocalId),
@@ -18274,6 +19219,7 @@ class Debt extends DataClass implements Insertable<Debt> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     Value<int?> bookingLocalId = const Value.absent(),
@@ -18320,6 +19266,7 @@ class Debt extends DataClass implements Insertable<Debt> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -18394,6 +19341,9 @@ class Debt extends DataClass implements Insertable<Debt> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -18483,6 +19433,7 @@ class Debt extends DataClass implements Insertable<Debt> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('bookingLocalId: $bookingLocalId, ')
@@ -18534,6 +19485,7 @@ class Debt extends DataClass implements Insertable<Debt> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     bookingLocalId,
@@ -18584,6 +19536,7 @@ class Debt extends DataClass implements Insertable<Debt> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.bookingLocalId == this.bookingLocalId &&
@@ -18632,6 +19585,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<int?> bookingLocalId;
@@ -18678,6 +19632,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.bookingLocalId = const Value.absent(),
@@ -18725,6 +19680,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.bookingLocalId = const Value.absent(),
@@ -18782,6 +19738,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<int>? bookingLocalId,
@@ -18829,6 +19786,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (bookingLocalId != null) 'booking_local_id': bookingLocalId,
@@ -18879,6 +19837,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<int?>? bookingLocalId,
@@ -18926,6 +19885,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       bookingLocalId: bookingLocalId ?? this.bookingLocalId,
@@ -19008,6 +19968,9 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
     }
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
+    }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
     }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
@@ -19118,6 +20081,7 @@ class DebtsCompanion extends UpdateCompanion<Debt> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('bookingLocalId: $bookingLocalId, ')
@@ -19340,6 +20304,17 @@ class $BookingNightsTable extends BookingNights
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -19547,6 +20522,7 @@ class $BookingNightsTable extends BookingNights
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     bookingLocalId,
@@ -19702,6 +20678,12 @@ class $BookingNightsTable extends BookingNights
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -19909,6 +20891,10 @@ class $BookingNightsTable extends BookingNights
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -19999,6 +20985,7 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final int bookingLocalId;
@@ -20032,6 +21019,7 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.bookingLocalId,
@@ -20078,6 +21066,9 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -20137,6 +21128,9 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -20188,6 +21182,7 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       bookingLocalId: serializer.fromJson<int>(json['bookingLocalId']),
@@ -20232,6 +21227,7 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'bookingLocalId': serializer.toJson<int>(bookingLocalId),
@@ -20272,6 +21268,7 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     int? bookingLocalId,
@@ -20305,6 +21302,7 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -20366,6 +21364,9 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -20426,6 +21427,7 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('bookingLocalId: $bookingLocalId, ')
@@ -20464,6 +21466,7 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     bookingLocalId,
@@ -20501,6 +21504,7 @@ class BookingNight extends DataClass implements Insertable<BookingNight> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.bookingLocalId == this.bookingLocalId &&
@@ -20536,6 +21540,7 @@ class BookingNightsCompanion extends UpdateCompanion<BookingNight> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<int> bookingLocalId;
@@ -20569,6 +21574,7 @@ class BookingNightsCompanion extends UpdateCompanion<BookingNight> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.bookingLocalId = const Value.absent(),
@@ -20603,6 +21609,7 @@ class BookingNightsCompanion extends UpdateCompanion<BookingNight> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required int bookingLocalId,
@@ -20644,6 +21651,7 @@ class BookingNightsCompanion extends UpdateCompanion<BookingNight> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<int>? bookingLocalId,
@@ -20678,6 +21686,7 @@ class BookingNightsCompanion extends UpdateCompanion<BookingNight> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (bookingLocalId != null) 'booking_local_id': bookingLocalId,
@@ -20717,6 +21726,7 @@ class BookingNightsCompanion extends UpdateCompanion<BookingNight> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<int>? bookingLocalId,
@@ -20751,6 +21761,7 @@ class BookingNightsCompanion extends UpdateCompanion<BookingNight> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       bookingLocalId: bookingLocalId ?? this.bookingLocalId,
@@ -20822,6 +21833,9 @@ class BookingNightsCompanion extends UpdateCompanion<BookingNight> {
     }
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
+    }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
     }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
@@ -20899,6 +21913,7 @@ class BookingNightsCompanion extends UpdateCompanion<BookingNight> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('bookingLocalId: $bookingLocalId, ')
@@ -21108,6 +22123,17 @@ class $HotelDayLedgerTable extends HotelDayLedger
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -21267,6 +22293,7 @@ class $HotelDayLedgerTable extends HotelDayLedger
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     hotelDayKey,
@@ -21418,6 +22445,12 @@ class $HotelDayLedgerTable extends HotelDayLedger
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -21598,6 +22631,10 @@ class $HotelDayLedgerTable extends HotelDayLedger
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -21673,6 +22710,7 @@ class HotelDayLedgerEntry extends DataClass
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String hotelDayKey;
@@ -21702,6 +22740,7 @@ class HotelDayLedgerEntry extends DataClass
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.hotelDayKey,
@@ -21744,6 +22783,9 @@ class HotelDayLedgerEntry extends DataClass
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -21789,6 +22831,9 @@ class HotelDayLedgerEntry extends DataClass
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -21828,6 +22873,7 @@ class HotelDayLedgerEntry extends DataClass
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       hotelDayKey: serializer.fromJson<String>(json['hotelDayKey']),
@@ -21862,6 +22908,7 @@ class HotelDayLedgerEntry extends DataClass
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'hotelDayKey': serializer.toJson<String>(hotelDayKey),
@@ -21894,6 +22941,7 @@ class HotelDayLedgerEntry extends DataClass
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? hotelDayKey,
@@ -21923,6 +22971,7 @@ class HotelDayLedgerEntry extends DataClass
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -21972,6 +23021,9 @@ class HotelDayLedgerEntry extends DataClass
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -22026,6 +23078,7 @@ class HotelDayLedgerEntry extends DataClass
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('hotelDayKey: $hotelDayKey, ')
@@ -22060,6 +23113,7 @@ class HotelDayLedgerEntry extends DataClass
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     hotelDayKey,
@@ -22093,6 +23147,7 @@ class HotelDayLedgerEntry extends DataClass
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.hotelDayKey == this.hotelDayKey &&
@@ -22124,6 +23179,7 @@ class HotelDayLedgerCompanion extends UpdateCompanion<HotelDayLedgerEntry> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> hotelDayKey;
@@ -22153,6 +23209,7 @@ class HotelDayLedgerCompanion extends UpdateCompanion<HotelDayLedgerEntry> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.hotelDayKey = const Value.absent(),
@@ -22183,6 +23240,7 @@ class HotelDayLedgerCompanion extends UpdateCompanion<HotelDayLedgerEntry> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String hotelDayKey,
@@ -22217,6 +23275,7 @@ class HotelDayLedgerCompanion extends UpdateCompanion<HotelDayLedgerEntry> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? hotelDayKey,
@@ -22247,6 +23306,7 @@ class HotelDayLedgerCompanion extends UpdateCompanion<HotelDayLedgerEntry> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (hotelDayKey != null) 'hotel_day_key': hotelDayKey,
@@ -22279,6 +23339,7 @@ class HotelDayLedgerCompanion extends UpdateCompanion<HotelDayLedgerEntry> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? hotelDayKey,
@@ -22309,6 +23370,7 @@ class HotelDayLedgerCompanion extends UpdateCompanion<HotelDayLedgerEntry> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       hotelDayKey: hotelDayKey ?? this.hotelDayKey,
@@ -22375,6 +23437,9 @@ class HotelDayLedgerCompanion extends UpdateCompanion<HotelDayLedgerEntry> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -22433,6 +23498,7 @@ class HotelDayLedgerCompanion extends UpdateCompanion<HotelDayLedgerEntry> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('hotelDayKey: $hotelDayKey, ')
@@ -24426,6 +25492,17 @@ class $SalaryCyclesTable extends SalaryCycles
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -24572,6 +25649,7 @@ class $SalaryCyclesTable extends SalaryCycles
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     employeeId,
@@ -24722,6 +25800,12 @@ class $SalaryCyclesTable extends SalaryCycles
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -24886,6 +25970,10 @@ class $SalaryCyclesTable extends SalaryCycles
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -24956,6 +26044,7 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final int employeeId;
@@ -24984,6 +26073,7 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.employeeId,
@@ -25025,6 +26115,9 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -25075,6 +26168,9 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -25119,6 +26215,7 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       employeeId: serializer.fromJson<int>(json['employeeId']),
@@ -25152,6 +26249,7 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'employeeId': serializer.toJson<int>(employeeId),
@@ -25183,6 +26281,7 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     int? employeeId,
@@ -25211,6 +26310,7 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -25261,6 +26361,9 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -25310,6 +26413,7 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('employeeId: $employeeId, ')
@@ -25343,6 +26447,7 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     employeeId,
@@ -25375,6 +26480,7 @@ class SalaryCycle extends DataClass implements Insertable<SalaryCycle> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.employeeId == this.employeeId &&
@@ -25405,6 +26511,7 @@ class SalaryCyclesCompanion extends UpdateCompanion<SalaryCycle> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<int> employeeId;
@@ -25433,6 +26540,7 @@ class SalaryCyclesCompanion extends UpdateCompanion<SalaryCycle> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.employeeId = const Value.absent(),
@@ -25462,6 +26570,7 @@ class SalaryCyclesCompanion extends UpdateCompanion<SalaryCycle> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required int employeeId,
@@ -25496,6 +26605,7 @@ class SalaryCyclesCompanion extends UpdateCompanion<SalaryCycle> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<int>? employeeId,
@@ -25525,6 +26635,7 @@ class SalaryCyclesCompanion extends UpdateCompanion<SalaryCycle> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (employeeId != null) 'employee_id': employeeId,
@@ -25556,6 +26667,7 @@ class SalaryCyclesCompanion extends UpdateCompanion<SalaryCycle> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<int>? employeeId,
@@ -25585,6 +26697,7 @@ class SalaryCyclesCompanion extends UpdateCompanion<SalaryCycle> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       employeeId: employeeId ?? this.employeeId,
@@ -25650,6 +26763,9 @@ class SalaryCyclesCompanion extends UpdateCompanion<SalaryCycle> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -25705,6 +26821,7 @@ class SalaryCyclesCompanion extends UpdateCompanion<SalaryCycle> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('employeeId: $employeeId, ')
@@ -25909,6 +27026,17 @@ class $SalaryPaymentsTable extends SalaryPayments
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -26043,6 +27171,7 @@ class $SalaryPaymentsTable extends SalaryPayments
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     cycleId,
@@ -26194,6 +27323,12 @@ class $SalaryPaymentsTable extends SalaryPayments
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -26343,6 +27478,10 @@ class $SalaryPaymentsTable extends SalaryPayments
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -26409,6 +27548,7 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final int cycleId;
@@ -26436,6 +27576,7 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.cycleId,
@@ -26476,6 +27617,9 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -26527,6 +27671,9 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -26572,6 +27719,7 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       cycleId: serializer.fromJson<int>(json['cycleId']),
@@ -26604,6 +27752,7 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'cycleId': serializer.toJson<int>(cycleId),
@@ -26634,6 +27783,7 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     int? cycleId,
@@ -26661,6 +27811,7 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -26708,6 +27859,9 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -26750,6 +27904,7 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('cycleId: $cycleId, ')
@@ -26782,6 +27937,7 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     cycleId,
@@ -26813,6 +27969,7 @@ class SalaryPayment extends DataClass implements Insertable<SalaryPayment> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.cycleId == this.cycleId &&
@@ -26842,6 +27999,7 @@ class SalaryPaymentsCompanion extends UpdateCompanion<SalaryPayment> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<int> cycleId;
@@ -26869,6 +28027,7 @@ class SalaryPaymentsCompanion extends UpdateCompanion<SalaryPayment> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.cycleId = const Value.absent(),
@@ -26897,6 +28056,7 @@ class SalaryPaymentsCompanion extends UpdateCompanion<SalaryPayment> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required int cycleId,
@@ -26930,6 +28090,7 @@ class SalaryPaymentsCompanion extends UpdateCompanion<SalaryPayment> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<int>? cycleId,
@@ -26958,6 +28119,7 @@ class SalaryPaymentsCompanion extends UpdateCompanion<SalaryPayment> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (cycleId != null) 'cycle_id': cycleId,
@@ -26988,6 +28150,7 @@ class SalaryPaymentsCompanion extends UpdateCompanion<SalaryPayment> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<int>? cycleId,
@@ -27016,6 +28179,7 @@ class SalaryPaymentsCompanion extends UpdateCompanion<SalaryPayment> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       cycleId: cycleId ?? this.cycleId,
@@ -27080,6 +28244,9 @@ class SalaryPaymentsCompanion extends UpdateCompanion<SalaryPayment> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -27132,6 +28299,7 @@ class SalaryPaymentsCompanion extends UpdateCompanion<SalaryPayment> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('cycleId: $cycleId, ')
@@ -31522,6 +32690,17 @@ class $PriceAdjustmentsTable extends PriceAdjustments
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -31732,6 +32911,7 @@ class $PriceAdjustmentsTable extends PriceAdjustments
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     targetType,
@@ -31888,6 +33068,12 @@ class $PriceAdjustmentsTable extends PriceAdjustments
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -32097,6 +33283,10 @@ class $PriceAdjustmentsTable extends PriceAdjustments
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -32191,6 +33381,7 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String targetType;
@@ -32225,6 +33416,7 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.targetType,
@@ -32272,6 +33464,9 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -32334,6 +33529,9 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -32390,6 +33588,7 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       targetType: serializer.fromJson<String>(json['targetType']),
@@ -32429,6 +33628,7 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'targetType': serializer.toJson<String>(targetType),
@@ -32466,6 +33666,7 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? targetType,
@@ -32500,6 +33701,7 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -32554,6 +33756,9 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -32617,6 +33822,7 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('targetType: $targetType, ')
@@ -32656,6 +33862,7 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     targetType,
@@ -32694,6 +33901,7 @@ class PriceAdjustment extends DataClass implements Insertable<PriceAdjustment> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.targetType == this.targetType &&
@@ -32730,6 +33938,7 @@ class PriceAdjustmentsCompanion extends UpdateCompanion<PriceAdjustment> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> targetType;
@@ -32764,6 +33973,7 @@ class PriceAdjustmentsCompanion extends UpdateCompanion<PriceAdjustment> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.targetType = const Value.absent(),
@@ -32799,6 +34009,7 @@ class PriceAdjustmentsCompanion extends UpdateCompanion<PriceAdjustment> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String targetType,
@@ -32844,6 +34055,7 @@ class PriceAdjustmentsCompanion extends UpdateCompanion<PriceAdjustment> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? targetType,
@@ -32879,6 +34091,7 @@ class PriceAdjustmentsCompanion extends UpdateCompanion<PriceAdjustment> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (targetType != null) 'target_type': targetType,
@@ -32916,6 +34129,7 @@ class PriceAdjustmentsCompanion extends UpdateCompanion<PriceAdjustment> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? targetType,
@@ -32951,6 +34165,7 @@ class PriceAdjustmentsCompanion extends UpdateCompanion<PriceAdjustment> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       targetType: targetType ?? this.targetType,
@@ -33021,6 +34236,9 @@ class PriceAdjustmentsCompanion extends UpdateCompanion<PriceAdjustment> {
     }
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
+    }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
     }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
@@ -33095,6 +34313,7 @@ class PriceAdjustmentsCompanion extends UpdateCompanion<PriceAdjustment> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('targetType: $targetType, ')
@@ -33305,6 +34524,17 @@ class $BookingPriceAdjustmentsTable extends BookingPriceAdjustments
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -33506,6 +34736,28 @@ class $BookingPriceAdjustmentsTable extends BookingPriceAdjustments
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _appliedDateMeta = const VerificationMeta(
+    'appliedDate',
+  );
+  @override
+  late final GeneratedColumn<String> appliedDate = GeneratedColumn<String>(
+    'applied_date',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _hotelDayKeyMeta = const VerificationMeta(
+    'hotelDayKey',
+  );
+  @override
+  late final GeneratedColumn<String> hotelDayKey = GeneratedColumn<String>(
+    'hotel_day_key',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     localUuid,
@@ -33524,6 +34776,7 @@ class $BookingPriceAdjustmentsTable extends BookingPriceAdjustments
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     bookingLocalUuid,
@@ -33541,6 +34794,8 @@ class $BookingPriceAdjustmentsTable extends BookingPriceAdjustments
     adjustmentType,
     adjustmentMode,
     appliedAt,
+    appliedDate,
+    hotelDayKey,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -33682,6 +34937,12 @@ class $BookingPriceAdjustmentsTable extends BookingPriceAdjustments
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -33815,6 +35076,24 @@ class $BookingPriceAdjustmentsTable extends BookingPriceAdjustments
         appliedAt.isAcceptableOrUnknown(data['applied_at']!, _appliedAtMeta),
       );
     }
+    if (data.containsKey('applied_date')) {
+      context.handle(
+        _appliedDateMeta,
+        appliedDate.isAcceptableOrUnknown(
+          data['applied_date']!,
+          _appliedDateMeta,
+        ),
+      );
+    }
+    if (data.containsKey('hotel_day_key')) {
+      context.handle(
+        _hotelDayKeyMeta,
+        hotelDayKey.isAcceptableOrUnknown(
+          data['hotel_day_key']!,
+          _hotelDayKeyMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -33888,6 +35167,10 @@ class $BookingPriceAdjustmentsTable extends BookingPriceAdjustments
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -33956,6 +35239,14 @@ class $BookingPriceAdjustmentsTable extends BookingPriceAdjustments
         DriftSqlType.int,
         data['${effectivePrefix}applied_at'],
       ),
+      appliedDate: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}applied_date'],
+      ),
+      hotelDayKey: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}hotel_day_key'],
+      ),
     );
   }
 
@@ -33983,6 +35274,7 @@ class BookingPriceAdjustment extends DataClass
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String bookingLocalUuid;
@@ -34000,6 +35292,8 @@ class BookingPriceAdjustment extends DataClass
   final int? adjustmentType;
   final String? adjustmentMode;
   final int? appliedAt;
+  final String? appliedDate;
+  final String? hotelDayKey;
   const BookingPriceAdjustment({
     required this.localUuid,
     this.serverId,
@@ -34017,6 +35311,7 @@ class BookingPriceAdjustment extends DataClass
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.bookingLocalUuid,
@@ -34034,6 +35329,8 @@ class BookingPriceAdjustment extends DataClass
     this.adjustmentType,
     this.adjustmentMode,
     this.appliedAt,
+    this.appliedDate,
+    this.hotelDayKey,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -34064,6 +35361,9 @@ class BookingPriceAdjustment extends DataClass
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -34105,6 +35405,12 @@ class BookingPriceAdjustment extends DataClass
     if (!nullToAbsent || appliedAt != null) {
       map['applied_at'] = Variable<int>(appliedAt);
     }
+    if (!nullToAbsent || appliedDate != null) {
+      map['applied_date'] = Variable<String>(appliedDate);
+    }
+    if (!nullToAbsent || hotelDayKey != null) {
+      map['hotel_day_key'] = Variable<String>(hotelDayKey);
+    }
     return map;
   }
 
@@ -34136,6 +35442,9 @@ class BookingPriceAdjustment extends DataClass
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -34177,6 +35486,12 @@ class BookingPriceAdjustment extends DataClass
       appliedAt: appliedAt == null && nullToAbsent
           ? const Value.absent()
           : Value(appliedAt),
+      appliedDate: appliedDate == null && nullToAbsent
+          ? const Value.absent()
+          : Value(appliedDate),
+      hotelDayKey: hotelDayKey == null && nullToAbsent
+          ? const Value.absent()
+          : Value(hotelDayKey),
     );
   }
 
@@ -34202,6 +35517,7 @@ class BookingPriceAdjustment extends DataClass
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       bookingLocalUuid: serializer.fromJson<String>(json['bookingLocalUuid']),
@@ -34219,6 +35535,8 @@ class BookingPriceAdjustment extends DataClass
       adjustmentType: serializer.fromJson<int?>(json['adjustmentType']),
       adjustmentMode: serializer.fromJson<String?>(json['adjustmentMode']),
       appliedAt: serializer.fromJson<int?>(json['appliedAt']),
+      appliedDate: serializer.fromJson<String?>(json['appliedDate']),
+      hotelDayKey: serializer.fromJson<String?>(json['hotelDayKey']),
     );
   }
   @override
@@ -34241,6 +35559,7 @@ class BookingPriceAdjustment extends DataClass
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'bookingLocalUuid': serializer.toJson<String>(bookingLocalUuid),
@@ -34258,6 +35577,8 @@ class BookingPriceAdjustment extends DataClass
       'adjustmentType': serializer.toJson<int?>(adjustmentType),
       'adjustmentMode': serializer.toJson<String?>(adjustmentMode),
       'appliedAt': serializer.toJson<int?>(appliedAt),
+      'appliedDate': serializer.toJson<String?>(appliedDate),
+      'hotelDayKey': serializer.toJson<String?>(hotelDayKey),
     };
   }
 
@@ -34278,6 +35599,7 @@ class BookingPriceAdjustment extends DataClass
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? bookingLocalUuid,
@@ -34295,6 +35617,8 @@ class BookingPriceAdjustment extends DataClass
     Value<int?> adjustmentType = const Value.absent(),
     Value<String?> adjustmentMode = const Value.absent(),
     Value<int?> appliedAt = const Value.absent(),
+    Value<String?> appliedDate = const Value.absent(),
+    Value<String?> hotelDayKey = const Value.absent(),
   }) => BookingPriceAdjustment(
     localUuid: localUuid ?? this.localUuid,
     serverId: serverId.present ? serverId.value : this.serverId,
@@ -34312,6 +35636,7 @@ class BookingPriceAdjustment extends DataClass
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -34337,6 +35662,8 @@ class BookingPriceAdjustment extends DataClass
         ? adjustmentMode.value
         : this.adjustmentMode,
     appliedAt: appliedAt.present ? appliedAt.value : this.appliedAt,
+    appliedDate: appliedDate.present ? appliedDate.value : this.appliedDate,
+    hotelDayKey: hotelDayKey.present ? hotelDayKey.value : this.hotelDayKey,
   );
   BookingPriceAdjustment copyWithCompanion(
     BookingPriceAdjustmentsCompanion data,
@@ -34374,6 +35701,9 @@ class BookingPriceAdjustment extends DataClass
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -34413,6 +35743,12 @@ class BookingPriceAdjustment extends DataClass
           ? data.adjustmentMode.value
           : this.adjustmentMode,
       appliedAt: data.appliedAt.present ? data.appliedAt.value : this.appliedAt,
+      appliedDate: data.appliedDate.present
+          ? data.appliedDate.value
+          : this.appliedDate,
+      hotelDayKey: data.hotelDayKey.present
+          ? data.hotelDayKey.value
+          : this.hotelDayKey,
     );
   }
 
@@ -34435,6 +35771,7 @@ class BookingPriceAdjustment extends DataClass
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('bookingLocalUuid: $bookingLocalUuid, ')
@@ -34451,7 +35788,9 @@ class BookingPriceAdjustment extends DataClass
           ..write('bookingUuid: $bookingUuid, ')
           ..write('adjustmentType: $adjustmentType, ')
           ..write('adjustmentMode: $adjustmentMode, ')
-          ..write('appliedAt: $appliedAt')
+          ..write('appliedAt: $appliedAt, ')
+          ..write('appliedDate: $appliedDate, ')
+          ..write('hotelDayKey: $hotelDayKey')
           ..write(')'))
         .toString();
   }
@@ -34474,6 +35813,7 @@ class BookingPriceAdjustment extends DataClass
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     bookingLocalUuid,
@@ -34491,6 +35831,8 @@ class BookingPriceAdjustment extends DataClass
     adjustmentType,
     adjustmentMode,
     appliedAt,
+    appliedDate,
+    hotelDayKey,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -34512,6 +35854,7 @@ class BookingPriceAdjustment extends DataClass
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.bookingLocalUuid == this.bookingLocalUuid &&
@@ -34528,7 +35871,9 @@ class BookingPriceAdjustment extends DataClass
           other.bookingUuid == this.bookingUuid &&
           other.adjustmentType == this.adjustmentType &&
           other.adjustmentMode == this.adjustmentMode &&
-          other.appliedAt == this.appliedAt);
+          other.appliedAt == this.appliedAt &&
+          other.appliedDate == this.appliedDate &&
+          other.hotelDayKey == this.hotelDayKey);
 }
 
 class BookingPriceAdjustmentsCompanion
@@ -34549,6 +35894,7 @@ class BookingPriceAdjustmentsCompanion
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> bookingLocalUuid;
@@ -34566,6 +35912,8 @@ class BookingPriceAdjustmentsCompanion
   final Value<int?> adjustmentType;
   final Value<String?> adjustmentMode;
   final Value<int?> appliedAt;
+  final Value<String?> appliedDate;
+  final Value<String?> hotelDayKey;
   const BookingPriceAdjustmentsCompanion({
     this.localUuid = const Value.absent(),
     this.serverId = const Value.absent(),
@@ -34583,6 +35931,7 @@ class BookingPriceAdjustmentsCompanion
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.bookingLocalUuid = const Value.absent(),
@@ -34600,6 +35949,8 @@ class BookingPriceAdjustmentsCompanion
     this.adjustmentType = const Value.absent(),
     this.adjustmentMode = const Value.absent(),
     this.appliedAt = const Value.absent(),
+    this.appliedDate = const Value.absent(),
+    this.hotelDayKey = const Value.absent(),
   });
   BookingPriceAdjustmentsCompanion.insert({
     required String localUuid,
@@ -34618,6 +35969,7 @@ class BookingPriceAdjustmentsCompanion
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String bookingLocalUuid,
@@ -34635,6 +35987,8 @@ class BookingPriceAdjustmentsCompanion
     this.adjustmentType = const Value.absent(),
     this.adjustmentMode = const Value.absent(),
     this.appliedAt = const Value.absent(),
+    this.appliedDate = const Value.absent(),
+    this.hotelDayKey = const Value.absent(),
   }) : localUuid = Value(localUuid),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
@@ -34658,6 +36012,7 @@ class BookingPriceAdjustmentsCompanion
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? bookingLocalUuid,
@@ -34675,6 +36030,8 @@ class BookingPriceAdjustmentsCompanion
     Expression<int>? adjustmentType,
     Expression<String>? adjustmentMode,
     Expression<int>? appliedAt,
+    Expression<String>? appliedDate,
+    Expression<String>? hotelDayKey,
   }) {
     return RawValuesInsertable({
       if (localUuid != null) 'local_uuid': localUuid,
@@ -34693,6 +36050,7 @@ class BookingPriceAdjustmentsCompanion
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (bookingLocalUuid != null) 'booking_local_uuid': bookingLocalUuid,
@@ -34710,6 +36068,8 @@ class BookingPriceAdjustmentsCompanion
       if (adjustmentType != null) 'adjustment_type': adjustmentType,
       if (adjustmentMode != null) 'adjustment_mode': adjustmentMode,
       if (appliedAt != null) 'applied_at': appliedAt,
+      if (appliedDate != null) 'applied_date': appliedDate,
+      if (hotelDayKey != null) 'hotel_day_key': hotelDayKey,
     });
   }
 
@@ -34730,6 +36090,7 @@ class BookingPriceAdjustmentsCompanion
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? bookingLocalUuid,
@@ -34747,6 +36108,8 @@ class BookingPriceAdjustmentsCompanion
     Value<int?>? adjustmentType,
     Value<String?>? adjustmentMode,
     Value<int?>? appliedAt,
+    Value<String?>? appliedDate,
+    Value<String?>? hotelDayKey,
   }) {
     return BookingPriceAdjustmentsCompanion(
       localUuid: localUuid ?? this.localUuid,
@@ -34765,6 +36128,7 @@ class BookingPriceAdjustmentsCompanion
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       bookingLocalUuid: bookingLocalUuid ?? this.bookingLocalUuid,
@@ -34782,6 +36146,8 @@ class BookingPriceAdjustmentsCompanion
       adjustmentType: adjustmentType ?? this.adjustmentType,
       adjustmentMode: adjustmentMode ?? this.adjustmentMode,
       appliedAt: appliedAt ?? this.appliedAt,
+      appliedDate: appliedDate ?? this.appliedDate,
+      hotelDayKey: hotelDayKey ?? this.hotelDayKey,
     );
   }
 
@@ -34836,6 +36202,9 @@ class BookingPriceAdjustmentsCompanion
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -34887,6 +36256,12 @@ class BookingPriceAdjustmentsCompanion
     if (appliedAt.present) {
       map['applied_at'] = Variable<int>(appliedAt.value);
     }
+    if (appliedDate.present) {
+      map['applied_date'] = Variable<String>(appliedDate.value);
+    }
+    if (hotelDayKey.present) {
+      map['hotel_day_key'] = Variable<String>(hotelDayKey.value);
+    }
     return map;
   }
 
@@ -34909,6 +36284,7 @@ class BookingPriceAdjustmentsCompanion
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('bookingLocalUuid: $bookingLocalUuid, ')
@@ -34925,7 +36301,9 @@ class BookingPriceAdjustmentsCompanion
           ..write('bookingUuid: $bookingUuid, ')
           ..write('adjustmentType: $adjustmentType, ')
           ..write('adjustmentMode: $adjustmentMode, ')
-          ..write('appliedAt: $appliedAt')
+          ..write('appliedAt: $appliedAt, ')
+          ..write('appliedDate: $appliedDate, ')
+          ..write('hotelDayKey: $hotelDayKey')
           ..write(')'))
         .toString();
   }
@@ -35119,6 +36497,17 @@ class $AuditLogsTable extends AuditLogs
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -35153,6 +36542,15 @@ class $AuditLogsTable extends AuditLogs
     false,
     type: DriftSqlType.string,
     requiredDuringInsert: true,
+  );
+  static const VerificationMeta _actionMeta = const VerificationMeta('action');
+  @override
+  late final GeneratedColumn<String> action = GeneratedColumn<String>(
+    'action',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _entityTypeMeta = const VerificationMeta(
     'entityType',
@@ -35319,9 +36717,11 @@ class $AuditLogsTable extends AuditLogs
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     operationType,
+    action,
     entityType,
     entityUuid,
     entityId,
@@ -35476,6 +36876,12 @@ class $AuditLogsTable extends AuditLogs
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -35498,6 +36904,12 @@ class $AuditLogsTable extends AuditLogs
       );
     } else if (isInserting) {
       context.missing(_operationTypeMeta);
+    }
+    if (data.containsKey('action')) {
+      context.handle(
+        _actionMeta,
+        action.isAcceptableOrUnknown(data['action']!, _actionMeta),
+      );
     }
     if (data.containsKey('entity_type')) {
       context.handle(
@@ -35683,6 +37095,10 @@ class $AuditLogsTable extends AuditLogs
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -35695,6 +37111,10 @@ class $AuditLogsTable extends AuditLogs
         DriftSqlType.string,
         data['${effectivePrefix}operation_type'],
       )!,
+      action: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}action'],
+      ),
       entityType: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}entity_type'],
@@ -35773,9 +37193,11 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String operationType;
+  final String? action;
   final String entityType;
   final String entityUuid;
   final int? entityId;
@@ -35806,9 +37228,11 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.operationType,
+    this.action,
     required this.entityType,
     required this.entityUuid,
     this.entityId,
@@ -35852,11 +37276,17 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
     map['id'] = Variable<int>(id);
     map['operation_type'] = Variable<String>(operationType);
+    if (!nullToAbsent || action != null) {
+      map['action'] = Variable<String>(action);
+    }
     map['entity_type'] = Variable<String>(entityType);
     map['entity_uuid'] = Variable<String>(entityUuid);
     if (!nullToAbsent || entityId != null) {
@@ -35913,11 +37343,17 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
       id: Value(id),
       operationType: Value(operationType),
+      action: action == null && nullToAbsent
+          ? const Value.absent()
+          : Value(action),
       entityType: Value(entityType),
       entityUuid: Value(entityUuid),
       entityId: entityId == null && nullToAbsent
@@ -35968,9 +37404,11 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       operationType: serializer.fromJson<String>(json['operationType']),
+      action: serializer.fromJson<String?>(json['action']),
       entityType: serializer.fromJson<String>(json['entityType']),
       entityUuid: serializer.fromJson<String>(json['entityUuid']),
       entityId: serializer.fromJson<int?>(json['entityId']),
@@ -36006,9 +37444,11 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'operationType': serializer.toJson<String>(operationType),
+      'action': serializer.toJson<String?>(action),
       'entityType': serializer.toJson<String>(entityType),
       'entityUuid': serializer.toJson<String>(entityUuid),
       'entityId': serializer.toJson<int?>(entityId),
@@ -36042,9 +37482,11 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? operationType,
+    Value<String?> action = const Value.absent(),
     String? entityType,
     String? entityUuid,
     Value<int?> entityId = const Value.absent(),
@@ -36075,11 +37517,13 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
     id: id ?? this.id,
     operationType: operationType ?? this.operationType,
+    action: action.present ? action.value : this.action,
     entityType: entityType ?? this.entityType,
     entityUuid: entityUuid ?? this.entityUuid,
     entityId: entityId.present ? entityId.value : this.entityId,
@@ -36132,6 +37576,9 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -36139,6 +37586,7 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
       operationType: data.operationType.present
           ? data.operationType.value
           : this.operationType,
+      action: data.action.present ? data.action.value : this.action,
       entityType: data.entityType.present
           ? data.entityType.value
           : this.entityType,
@@ -36192,9 +37640,11 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('operationType: $operationType, ')
+          ..write('action: $action, ')
           ..write('entityType: $entityType, ')
           ..write('entityUuid: $entityUuid, ')
           ..write('entityId: $entityId, ')
@@ -36230,9 +37680,11 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     operationType,
+    action,
     entityType,
     entityUuid,
     entityId,
@@ -36267,9 +37719,11 @@ class AuditLog extends DataClass implements Insertable<AuditLog> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.operationType == this.operationType &&
+          other.action == this.action &&
           other.entityType == this.entityType &&
           other.entityUuid == this.entityUuid &&
           other.entityId == this.entityId &&
@@ -36302,9 +37756,11 @@ class AuditLogsCompanion extends UpdateCompanion<AuditLog> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> operationType;
+  final Value<String?> action;
   final Value<String> entityType;
   final Value<String> entityUuid;
   final Value<int?> entityId;
@@ -36335,9 +37791,11 @@ class AuditLogsCompanion extends UpdateCompanion<AuditLog> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.operationType = const Value.absent(),
+    this.action = const Value.absent(),
     this.entityType = const Value.absent(),
     this.entityUuid = const Value.absent(),
     this.entityId = const Value.absent(),
@@ -36369,9 +37827,11 @@ class AuditLogsCompanion extends UpdateCompanion<AuditLog> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String operationType,
+    this.action = const Value.absent(),
     required String entityType,
     required String entityUuid,
     this.entityId = const Value.absent(),
@@ -36413,9 +37873,11 @@ class AuditLogsCompanion extends UpdateCompanion<AuditLog> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? operationType,
+    Expression<String>? action,
     Expression<String>? entityType,
     Expression<String>? entityUuid,
     Expression<int>? entityId,
@@ -36447,9 +37909,11 @@ class AuditLogsCompanion extends UpdateCompanion<AuditLog> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (operationType != null) 'operation_type': operationType,
+      if (action != null) 'action': action,
       if (entityType != null) 'entity_type': entityType,
       if (entityUuid != null) 'entity_uuid': entityUuid,
       if (entityId != null) 'entity_id': entityId,
@@ -36483,9 +37947,11 @@ class AuditLogsCompanion extends UpdateCompanion<AuditLog> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? operationType,
+    Value<String?>? action,
     Value<String>? entityType,
     Value<String>? entityUuid,
     Value<int?>? entityId,
@@ -36517,9 +37983,11 @@ class AuditLogsCompanion extends UpdateCompanion<AuditLog> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       operationType: operationType ?? this.operationType,
+      action: action ?? this.action,
       entityType: entityType ?? this.entityType,
       entityUuid: entityUuid ?? this.entityUuid,
       entityId: entityId ?? this.entityId,
@@ -36587,6 +38055,9 @@ class AuditLogsCompanion extends UpdateCompanion<AuditLog> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -36595,6 +38066,9 @@ class AuditLogsCompanion extends UpdateCompanion<AuditLog> {
     }
     if (operationType.present) {
       map['operation_type'] = Variable<String>(operationType.value);
+    }
+    if (action.present) {
+      map['action'] = Variable<String>(action.value);
     }
     if (entityType.present) {
       map['entity_type'] = Variable<String>(entityType.value);
@@ -36657,9 +38131,11 @@ class AuditLogsCompanion extends UpdateCompanion<AuditLog> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('operationType: $operationType, ')
+          ..write('action: $action, ')
           ..write('entityType: $entityType, ')
           ..write('entityUuid: $entityUuid, ')
           ..write('entityId: $entityId, ')
@@ -36866,6 +38342,17 @@ class $PaymentVoidsTable extends PaymentVoids
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -37061,6 +38548,7 @@ class $PaymentVoidsTable extends PaymentVoids
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     originalPaymentUuid,
@@ -37216,6 +38704,12 @@ class $PaymentVoidsTable extends PaymentVoids
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -37432,6 +38926,10 @@ class $PaymentVoidsTable extends PaymentVoids
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -37522,6 +39020,7 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String originalPaymentUuid;
@@ -37555,6 +39054,7 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.originalPaymentUuid,
@@ -37601,6 +39101,9 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -37660,6 +39163,9 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -37711,6 +39217,7 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       originalPaymentUuid: serializer.fromJson<String>(
@@ -37753,6 +39260,7 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'originalPaymentUuid': serializer.toJson<String>(originalPaymentUuid),
@@ -37789,6 +39297,7 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? originalPaymentUuid,
@@ -37822,6 +39331,7 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -37879,6 +39389,9 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -37941,6 +39454,7 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('originalPaymentUuid: $originalPaymentUuid, ')
@@ -37979,6 +39493,7 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     originalPaymentUuid,
@@ -38016,6 +39531,7 @@ class PaymentVoid extends DataClass implements Insertable<PaymentVoid> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.originalPaymentUuid == this.originalPaymentUuid &&
@@ -38051,6 +39567,7 @@ class PaymentVoidsCompanion extends UpdateCompanion<PaymentVoid> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> originalPaymentUuid;
@@ -38084,6 +39601,7 @@ class PaymentVoidsCompanion extends UpdateCompanion<PaymentVoid> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.originalPaymentUuid = const Value.absent(),
@@ -38118,6 +39636,7 @@ class PaymentVoidsCompanion extends UpdateCompanion<PaymentVoid> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String originalPaymentUuid,
@@ -38164,6 +39683,7 @@ class PaymentVoidsCompanion extends UpdateCompanion<PaymentVoid> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? originalPaymentUuid,
@@ -38198,6 +39718,7 @@ class PaymentVoidsCompanion extends UpdateCompanion<PaymentVoid> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (originalPaymentUuid != null)
@@ -38236,6 +39757,7 @@ class PaymentVoidsCompanion extends UpdateCompanion<PaymentVoid> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? originalPaymentUuid,
@@ -38270,6 +39792,7 @@ class PaymentVoidsCompanion extends UpdateCompanion<PaymentVoid> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       originalPaymentUuid: originalPaymentUuid ?? this.originalPaymentUuid,
@@ -38339,6 +39862,9 @@ class PaymentVoidsCompanion extends UpdateCompanion<PaymentVoid> {
     }
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
+    }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
     }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
@@ -38414,6 +39940,7 @@ class PaymentVoidsCompanion extends UpdateCompanion<PaymentVoid> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('originalPaymentUuid: $originalPaymentUuid, ')
@@ -38623,6 +40150,17 @@ class $GuestInfosTable extends GuestInfos
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -38783,6 +40321,7 @@ class $GuestInfosTable extends GuestInfos
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     roomNumber,
@@ -38935,6 +40474,12 @@ class $GuestInfosTable extends GuestInfos
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -39102,6 +40647,10 @@ class $GuestInfosTable extends GuestInfos
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -39180,6 +40729,7 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String roomNumber;
@@ -39212,6 +40762,7 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.roomNumber,
@@ -39255,6 +40806,9 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -39313,6 +40867,9 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -39365,6 +40922,7 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       roomNumber: serializer.fromJson<String>(json['roomNumber']),
@@ -39400,6 +40958,7 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'roomNumber': serializer.toJson<String>(roomNumber),
@@ -39433,6 +40992,7 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? roomNumber,
@@ -39463,6 +41023,7 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -39513,6 +41074,9 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -39560,6 +41124,7 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('roomNumber: $roomNumber, ')
@@ -39595,6 +41160,7 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     roomNumber,
@@ -39629,6 +41195,7 @@ class GuestInfo extends DataClass implements Insertable<GuestInfo> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.roomNumber == this.roomNumber &&
@@ -39661,6 +41228,7 @@ class GuestInfosCompanion extends UpdateCompanion<GuestInfo> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> roomNumber;
@@ -39691,6 +41259,7 @@ class GuestInfosCompanion extends UpdateCompanion<GuestInfo> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.roomNumber = const Value.absent(),
@@ -39722,6 +41291,7 @@ class GuestInfosCompanion extends UpdateCompanion<GuestInfo> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String roomNumber,
@@ -39760,6 +41330,7 @@ class GuestInfosCompanion extends UpdateCompanion<GuestInfo> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? roomNumber,
@@ -39791,6 +41362,7 @@ class GuestInfosCompanion extends UpdateCompanion<GuestInfo> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (roomNumber != null) 'room_number': roomNumber,
@@ -39824,6 +41396,7 @@ class GuestInfosCompanion extends UpdateCompanion<GuestInfo> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? roomNumber,
@@ -39855,6 +41428,7 @@ class GuestInfosCompanion extends UpdateCompanion<GuestInfo> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       roomNumber: roomNumber ?? this.roomNumber,
@@ -39922,6 +41496,9 @@ class GuestInfosCompanion extends UpdateCompanion<GuestInfo> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -39983,6 +41560,7 @@ class GuestInfosCompanion extends UpdateCompanion<GuestInfo> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('roomNumber: $roomNumber, ')
@@ -40189,6 +41767,17 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -40333,6 +41922,17 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _employeeNameMeta = const VerificationMeta(
+    'employeeName',
+  );
+  @override
+  late final GeneratedColumn<String> employeeName = GeneratedColumn<String>(
+    'employee_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     localUuid,
@@ -40351,6 +41951,7 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     employeeId,
@@ -40364,6 +41965,7 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
     expenseId,
     expenseUuid,
     recorderName,
+    employeeName,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -40505,6 +42107,12 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -40610,6 +42218,15 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
         ),
       );
     }
+    if (data.containsKey('employee_name')) {
+      context.handle(
+        _employeeNameMeta,
+        employeeName.isAcceptableOrUnknown(
+          data['employee_name']!,
+          _employeeNameMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -40683,6 +42300,10 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -40735,6 +42356,10 @@ class $SalaryWithdrawalsTable extends SalaryWithdrawals
         DriftSqlType.string,
         data['${effectivePrefix}recorder_name'],
       ),
+      employeeName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}employee_name'],
+      ),
     );
   }
 
@@ -40762,6 +42387,7 @@ class SalaryWithdrawal extends DataClass
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final int employeeId;
@@ -40775,6 +42401,7 @@ class SalaryWithdrawal extends DataClass
   final int? expenseId;
   final String? expenseUuid;
   final String? recorderName;
+  final String? employeeName;
   const SalaryWithdrawal({
     required this.localUuid,
     this.serverId,
@@ -40792,6 +42419,7 @@ class SalaryWithdrawal extends DataClass
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.employeeId,
@@ -40805,6 +42433,7 @@ class SalaryWithdrawal extends DataClass
     this.expenseId,
     this.expenseUuid,
     this.recorderName,
+    this.employeeName,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -40835,6 +42464,9 @@ class SalaryWithdrawal extends DataClass
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -40865,6 +42497,9 @@ class SalaryWithdrawal extends DataClass
     }
     if (!nullToAbsent || recorderName != null) {
       map['recorder_name'] = Variable<String>(recorderName);
+    }
+    if (!nullToAbsent || employeeName != null) {
+      map['employee_name'] = Variable<String>(employeeName);
     }
     return map;
   }
@@ -40897,6 +42532,9 @@ class SalaryWithdrawal extends DataClass
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -40928,6 +42566,9 @@ class SalaryWithdrawal extends DataClass
       recorderName: recorderName == null && nullToAbsent
           ? const Value.absent()
           : Value(recorderName),
+      employeeName: employeeName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(employeeName),
     );
   }
 
@@ -40953,6 +42594,7 @@ class SalaryWithdrawal extends DataClass
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       employeeId: serializer.fromJson<int>(json['employeeId']),
@@ -40966,6 +42608,7 @@ class SalaryWithdrawal extends DataClass
       expenseId: serializer.fromJson<int?>(json['expenseId']),
       expenseUuid: serializer.fromJson<String?>(json['expenseUuid']),
       recorderName: serializer.fromJson<String?>(json['recorderName']),
+      employeeName: serializer.fromJson<String?>(json['employeeName']),
     );
   }
   @override
@@ -40988,6 +42631,7 @@ class SalaryWithdrawal extends DataClass
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'employeeId': serializer.toJson<int>(employeeId),
@@ -41001,6 +42645,7 @@ class SalaryWithdrawal extends DataClass
       'expenseId': serializer.toJson<int?>(expenseId),
       'expenseUuid': serializer.toJson<String?>(expenseUuid),
       'recorderName': serializer.toJson<String?>(recorderName),
+      'employeeName': serializer.toJson<String?>(employeeName),
     };
   }
 
@@ -41021,6 +42666,7 @@ class SalaryWithdrawal extends DataClass
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     int? employeeId,
@@ -41034,6 +42680,7 @@ class SalaryWithdrawal extends DataClass
     Value<int?> expenseId = const Value.absent(),
     Value<String?> expenseUuid = const Value.absent(),
     Value<String?> recorderName = const Value.absent(),
+    Value<String?> employeeName = const Value.absent(),
   }) => SalaryWithdrawal(
     localUuid: localUuid ?? this.localUuid,
     serverId: serverId.present ? serverId.value : this.serverId,
@@ -41051,6 +42698,7 @@ class SalaryWithdrawal extends DataClass
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -41068,6 +42716,7 @@ class SalaryWithdrawal extends DataClass
     expenseId: expenseId.present ? expenseId.value : this.expenseId,
     expenseUuid: expenseUuid.present ? expenseUuid.value : this.expenseUuid,
     recorderName: recorderName.present ? recorderName.value : this.recorderName,
+    employeeName: employeeName.present ? employeeName.value : this.employeeName,
   );
   SalaryWithdrawal copyWithCompanion(SalaryWithdrawalsCompanion data) {
     return SalaryWithdrawal(
@@ -41103,6 +42752,9 @@ class SalaryWithdrawal extends DataClass
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -41134,6 +42786,9 @@ class SalaryWithdrawal extends DataClass
       recorderName: data.recorderName.present
           ? data.recorderName.value
           : this.recorderName,
+      employeeName: data.employeeName.present
+          ? data.employeeName.value
+          : this.employeeName,
     );
   }
 
@@ -41156,6 +42811,7 @@ class SalaryWithdrawal extends DataClass
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('employeeId: $employeeId, ')
@@ -41168,7 +42824,8 @@ class SalaryWithdrawal extends DataClass
           ..write('description: $description, ')
           ..write('expenseId: $expenseId, ')
           ..write('expenseUuid: $expenseUuid, ')
-          ..write('recorderName: $recorderName')
+          ..write('recorderName: $recorderName, ')
+          ..write('employeeName: $employeeName')
           ..write(')'))
         .toString();
   }
@@ -41191,6 +42848,7 @@ class SalaryWithdrawal extends DataClass
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     employeeId,
@@ -41204,6 +42862,7 @@ class SalaryWithdrawal extends DataClass
     expenseId,
     expenseUuid,
     recorderName,
+    employeeName,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -41225,6 +42884,7 @@ class SalaryWithdrawal extends DataClass
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.employeeId == this.employeeId &&
@@ -41237,7 +42897,8 @@ class SalaryWithdrawal extends DataClass
           other.description == this.description &&
           other.expenseId == this.expenseId &&
           other.expenseUuid == this.expenseUuid &&
-          other.recorderName == this.recorderName);
+          other.recorderName == this.recorderName &&
+          other.employeeName == this.employeeName);
 }
 
 class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
@@ -41257,6 +42918,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<int> employeeId;
@@ -41270,6 +42932,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
   final Value<int?> expenseId;
   final Value<String?> expenseUuid;
   final Value<String?> recorderName;
+  final Value<String?> employeeName;
   const SalaryWithdrawalsCompanion({
     this.localUuid = const Value.absent(),
     this.serverId = const Value.absent(),
@@ -41287,6 +42950,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.employeeId = const Value.absent(),
@@ -41300,6 +42964,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     this.expenseId = const Value.absent(),
     this.expenseUuid = const Value.absent(),
     this.recorderName = const Value.absent(),
+    this.employeeName = const Value.absent(),
   });
   SalaryWithdrawalsCompanion.insert({
     required String localUuid,
@@ -41318,6 +42983,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required int employeeId,
@@ -41331,6 +42997,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     this.expenseId = const Value.absent(),
     this.expenseUuid = const Value.absent(),
     this.recorderName = const Value.absent(),
+    this.employeeName = const Value.absent(),
   }) : localUuid = Value(localUuid),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
@@ -41355,6 +43022,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<int>? employeeId,
@@ -41368,6 +43036,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     Expression<int>? expenseId,
     Expression<String>? expenseUuid,
     Expression<String>? recorderName,
+    Expression<String>? employeeName,
   }) {
     return RawValuesInsertable({
       if (localUuid != null) 'local_uuid': localUuid,
@@ -41386,6 +43055,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (employeeId != null) 'employee_id': employeeId,
@@ -41399,6 +43069,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
       if (expenseId != null) 'expense_id': expenseId,
       if (expenseUuid != null) 'expense_uuid': expenseUuid,
       if (recorderName != null) 'recorder_name': recorderName,
+      if (employeeName != null) 'employee_name': employeeName,
     });
   }
 
@@ -41419,6 +43090,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<int>? employeeId,
@@ -41432,6 +43104,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     Value<int?>? expenseId,
     Value<String?>? expenseUuid,
     Value<String?>? recorderName,
+    Value<String?>? employeeName,
   }) {
     return SalaryWithdrawalsCompanion(
       localUuid: localUuid ?? this.localUuid,
@@ -41450,6 +43123,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       employeeId: employeeId ?? this.employeeId,
@@ -41463,6 +43137,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
       expenseId: expenseId ?? this.expenseId,
       expenseUuid: expenseUuid ?? this.expenseUuid,
       recorderName: recorderName ?? this.recorderName,
+      employeeName: employeeName ?? this.employeeName,
     );
   }
 
@@ -41517,6 +43192,9 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -41556,6 +43234,9 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
     if (recorderName.present) {
       map['recorder_name'] = Variable<String>(recorderName.value);
     }
+    if (employeeName.present) {
+      map['employee_name'] = Variable<String>(employeeName.value);
+    }
     return map;
   }
 
@@ -41578,6 +43259,7 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('employeeId: $employeeId, ')
@@ -41590,7 +43272,8 @@ class SalaryWithdrawalsCompanion extends UpdateCompanion<SalaryWithdrawal> {
           ..write('description: $description, ')
           ..write('expenseId: $expenseId, ')
           ..write('expenseUuid: $expenseUuid, ')
-          ..write('recorderName: $recorderName')
+          ..write('recorderName: $recorderName, ')
+          ..write('employeeName: $employeeName')
           ..write(')'))
         .toString();
   }
@@ -41783,6 +43466,17 @@ class $SalaryCarryOverLogsTable extends SalaryCarryOverLogs
     type: DriftSqlType.int,
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
@@ -41979,6 +43673,7 @@ class $SalaryCarryOverLogsTable extends SalaryCarryOverLogs
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     employeeId,
@@ -42134,6 +43829,12 @@ class $SalaryCarryOverLogsTable extends SalaryCarryOverLogs
           data['sync_timestamp']!,
           _syncTimestampMeta,
         ),
+      );
+    }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
       );
     }
     if (data.containsKey('idempotency_key')) {
@@ -42345,6 +44046,10 @@ class $SalaryCarryOverLogsTable extends SalaryCarryOverLogs
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -42436,6 +44141,7 @@ class SalaryCarryOverLog extends DataClass
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final int employeeId;
@@ -42469,6 +44175,7 @@ class SalaryCarryOverLog extends DataClass
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.employeeId,
@@ -42515,6 +44222,9 @@ class SalaryCarryOverLog extends DataClass
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -42576,6 +44286,9 @@ class SalaryCarryOverLog extends DataClass
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -42631,6 +44344,7 @@ class SalaryCarryOverLog extends DataClass
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       employeeId: serializer.fromJson<int>(json['employeeId']),
@@ -42671,6 +44385,7 @@ class SalaryCarryOverLog extends DataClass
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'employeeId': serializer.toJson<int>(employeeId),
@@ -42707,6 +44422,7 @@ class SalaryCarryOverLog extends DataClass
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     int? employeeId,
@@ -42740,6 +44456,7 @@ class SalaryCarryOverLog extends DataClass
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -42793,6 +44510,9 @@ class SalaryCarryOverLog extends DataClass
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -42851,6 +44571,7 @@ class SalaryCarryOverLog extends DataClass
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('employeeId: $employeeId, ')
@@ -42889,6 +44610,7 @@ class SalaryCarryOverLog extends DataClass
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     employeeId,
@@ -42926,6 +44648,7 @@ class SalaryCarryOverLog extends DataClass
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.employeeId == this.employeeId &&
@@ -42961,6 +44684,7 @@ class SalaryCarryOverLogsCompanion extends UpdateCompanion<SalaryCarryOverLog> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<int> employeeId;
@@ -42994,6 +44718,7 @@ class SalaryCarryOverLogsCompanion extends UpdateCompanion<SalaryCarryOverLog> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.employeeId = const Value.absent(),
@@ -43028,6 +44753,7 @@ class SalaryCarryOverLogsCompanion extends UpdateCompanion<SalaryCarryOverLog> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required int employeeId,
@@ -43073,6 +44799,7 @@ class SalaryCarryOverLogsCompanion extends UpdateCompanion<SalaryCarryOverLog> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<int>? employeeId,
@@ -43107,6 +44834,7 @@ class SalaryCarryOverLogsCompanion extends UpdateCompanion<SalaryCarryOverLog> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (employeeId != null) 'employee_id': employeeId,
@@ -43144,6 +44872,7 @@ class SalaryCarryOverLogsCompanion extends UpdateCompanion<SalaryCarryOverLog> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<int>? employeeId,
@@ -43178,6 +44907,7 @@ class SalaryCarryOverLogsCompanion extends UpdateCompanion<SalaryCarryOverLog> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       employeeId: employeeId ?? this.employeeId,
@@ -43247,6 +44977,9 @@ class SalaryCarryOverLogsCompanion extends UpdateCompanion<SalaryCarryOverLog> {
     }
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
+    }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
     }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
@@ -43318,6 +45051,7 @@ class SalaryCarryOverLogsCompanion extends UpdateCompanion<SalaryCarryOverLog> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('employeeId: $employeeId, ')
@@ -43527,6 +45261,17 @@ class $InventoryItemsTable extends InventoryItems
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -43639,6 +45384,7 @@ class $InventoryItemsTable extends InventoryItems
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     name,
@@ -43788,6 +45534,12 @@ class $InventoryItemsTable extends InventoryItems
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -43914,6 +45666,10 @@ class $InventoryItemsTable extends InventoryItems
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -43972,6 +45728,7 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String name;
@@ -43997,6 +45754,7 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.name,
@@ -44035,6 +45793,9 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -44078,6 +45839,9 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -44115,6 +45879,7 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       name: serializer.fromJson<String>(json['name']),
@@ -44145,6 +45910,7 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'name': serializer.toJson<String>(name),
@@ -44173,6 +45939,7 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? name,
@@ -44198,6 +45965,7 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -44243,6 +46011,9 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -44277,6 +46048,7 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
@@ -44307,6 +46079,7 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     name,
@@ -44336,6 +46109,7 @@ class InventoryItem extends DataClass implements Insertable<InventoryItem> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.name == this.name &&
@@ -44363,6 +46137,7 @@ class InventoryItemsCompanion extends UpdateCompanion<InventoryItem> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> name;
@@ -44388,6 +46163,7 @@ class InventoryItemsCompanion extends UpdateCompanion<InventoryItem> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.name = const Value.absent(),
@@ -44414,6 +46190,7 @@ class InventoryItemsCompanion extends UpdateCompanion<InventoryItem> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String name,
@@ -44444,6 +46221,7 @@ class InventoryItemsCompanion extends UpdateCompanion<InventoryItem> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? name,
@@ -44470,6 +46248,7 @@ class InventoryItemsCompanion extends UpdateCompanion<InventoryItem> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (name != null) 'name': name,
@@ -44498,6 +46277,7 @@ class InventoryItemsCompanion extends UpdateCompanion<InventoryItem> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? name,
@@ -44524,6 +46304,7 @@ class InventoryItemsCompanion extends UpdateCompanion<InventoryItem> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       name: name ?? this.name,
@@ -44586,6 +46367,9 @@ class InventoryItemsCompanion extends UpdateCompanion<InventoryItem> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -44632,6 +46416,7 @@ class InventoryItemsCompanion extends UpdateCompanion<InventoryItem> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('name: $name, ')
@@ -44833,6 +46618,17 @@ class $InventoryTransactionsTable extends InventoryTransactions
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -44931,6 +46727,17 @@ class $InventoryTransactionsTable extends InventoryTransactions
     type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _userUuidMeta = const VerificationMeta(
+    'userUuid',
+  );
+  @override
+  late final GeneratedColumn<String> userUuid = GeneratedColumn<String>(
+    'user_uuid',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _userNameMeta = const VerificationMeta(
     'userName',
   );
@@ -44940,6 +46747,17 @@ class $InventoryTransactionsTable extends InventoryTransactions
     aliasedName,
     true,
     type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _transactionTimeMeta = const VerificationMeta(
+    'transactionTime',
+  );
+  @override
+  late final GeneratedColumn<int> transactionTime = GeneratedColumn<int>(
+    'transaction_time',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
     requiredDuringInsert: false,
   );
   @override
@@ -44960,6 +46778,7 @@ class $InventoryTransactionsTable extends InventoryTransactions
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     itemLocalUuid,
@@ -44969,7 +46788,9 @@ class $InventoryTransactionsTable extends InventoryTransactions
     balanceAfter,
     note,
     userId,
+    userUuid,
     userName,
+    transactionTime,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -45111,6 +46932,12 @@ class $InventoryTransactionsTable extends InventoryTransactions
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -45182,10 +47009,25 @@ class $InventoryTransactionsTable extends InventoryTransactions
         userId.isAcceptableOrUnknown(data['user_id']!, _userIdMeta),
       );
     }
+    if (data.containsKey('user_uuid')) {
+      context.handle(
+        _userUuidMeta,
+        userUuid.isAcceptableOrUnknown(data['user_uuid']!, _userUuidMeta),
+      );
+    }
     if (data.containsKey('user_name')) {
       context.handle(
         _userNameMeta,
         userName.isAcceptableOrUnknown(data['user_name']!, _userNameMeta),
+      );
+    }
+    if (data.containsKey('transaction_time')) {
+      context.handle(
+        _transactionTimeMeta,
+        transactionTime.isAcceptableOrUnknown(
+          data['transaction_time']!,
+          _transactionTimeMeta,
+        ),
       );
     }
     return context;
@@ -45261,6 +47103,10 @@ class $InventoryTransactionsTable extends InventoryTransactions
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -45297,9 +47143,17 @@ class $InventoryTransactionsTable extends InventoryTransactions
         DriftSqlType.int,
         data['${effectivePrefix}user_id'],
       ),
+      userUuid: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}user_uuid'],
+      ),
       userName: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}user_name'],
+      ),
+      transactionTime: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}transaction_time'],
       ),
     );
   }
@@ -45328,6 +47182,7 @@ class InventoryTransaction extends DataClass
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String? itemLocalUuid;
@@ -45337,7 +47192,9 @@ class InventoryTransaction extends DataClass
   final int balanceAfter;
   final String? note;
   final int? userId;
+  final String? userUuid;
   final String? userName;
+  final int? transactionTime;
   const InventoryTransaction({
     required this.localUuid,
     this.serverId,
@@ -45355,6 +47212,7 @@ class InventoryTransaction extends DataClass
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     this.itemLocalUuid,
@@ -45364,7 +47222,9 @@ class InventoryTransaction extends DataClass
     required this.balanceAfter,
     this.note,
     this.userId,
+    this.userUuid,
     this.userName,
+    this.transactionTime,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -45395,6 +47255,9 @@ class InventoryTransaction extends DataClass
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -45412,8 +47275,14 @@ class InventoryTransaction extends DataClass
     if (!nullToAbsent || userId != null) {
       map['user_id'] = Variable<int>(userId);
     }
+    if (!nullToAbsent || userUuid != null) {
+      map['user_uuid'] = Variable<String>(userUuid);
+    }
     if (!nullToAbsent || userName != null) {
       map['user_name'] = Variable<String>(userName);
+    }
+    if (!nullToAbsent || transactionTime != null) {
+      map['transaction_time'] = Variable<int>(transactionTime);
     }
     return map;
   }
@@ -45446,6 +47315,9 @@ class InventoryTransaction extends DataClass
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -45461,9 +47333,15 @@ class InventoryTransaction extends DataClass
       userId: userId == null && nullToAbsent
           ? const Value.absent()
           : Value(userId),
+      userUuid: userUuid == null && nullToAbsent
+          ? const Value.absent()
+          : Value(userUuid),
       userName: userName == null && nullToAbsent
           ? const Value.absent()
           : Value(userName),
+      transactionTime: transactionTime == null && nullToAbsent
+          ? const Value.absent()
+          : Value(transactionTime),
     );
   }
 
@@ -45489,6 +47367,7 @@ class InventoryTransaction extends DataClass
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       itemLocalUuid: serializer.fromJson<String?>(json['itemLocalUuid']),
@@ -45498,7 +47377,9 @@ class InventoryTransaction extends DataClass
       balanceAfter: serializer.fromJson<int>(json['balanceAfter']),
       note: serializer.fromJson<String?>(json['note']),
       userId: serializer.fromJson<int?>(json['userId']),
+      userUuid: serializer.fromJson<String?>(json['userUuid']),
       userName: serializer.fromJson<String?>(json['userName']),
+      transactionTime: serializer.fromJson<int?>(json['transactionTime']),
     );
   }
   @override
@@ -45521,6 +47402,7 @@ class InventoryTransaction extends DataClass
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'itemLocalUuid': serializer.toJson<String?>(itemLocalUuid),
@@ -45530,7 +47412,9 @@ class InventoryTransaction extends DataClass
       'balanceAfter': serializer.toJson<int>(balanceAfter),
       'note': serializer.toJson<String?>(note),
       'userId': serializer.toJson<int?>(userId),
+      'userUuid': serializer.toJson<String?>(userUuid),
       'userName': serializer.toJson<String?>(userName),
+      'transactionTime': serializer.toJson<int?>(transactionTime),
     };
   }
 
@@ -45551,6 +47435,7 @@ class InventoryTransaction extends DataClass
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     Value<String?> itemLocalUuid = const Value.absent(),
@@ -45560,7 +47445,9 @@ class InventoryTransaction extends DataClass
     int? balanceAfter,
     Value<String?> note = const Value.absent(),
     Value<int?> userId = const Value.absent(),
+    Value<String?> userUuid = const Value.absent(),
     Value<String?> userName = const Value.absent(),
+    Value<int?> transactionTime = const Value.absent(),
   }) => InventoryTransaction(
     localUuid: localUuid ?? this.localUuid,
     serverId: serverId.present ? serverId.value : this.serverId,
@@ -45578,6 +47465,7 @@ class InventoryTransaction extends DataClass
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -45591,7 +47479,11 @@ class InventoryTransaction extends DataClass
     balanceAfter: balanceAfter ?? this.balanceAfter,
     note: note.present ? note.value : this.note,
     userId: userId.present ? userId.value : this.userId,
+    userUuid: userUuid.present ? userUuid.value : this.userUuid,
     userName: userName.present ? userName.value : this.userName,
+    transactionTime: transactionTime.present
+        ? transactionTime.value
+        : this.transactionTime,
   );
   InventoryTransaction copyWithCompanion(InventoryTransactionsCompanion data) {
     return InventoryTransaction(
@@ -45627,6 +47519,9 @@ class InventoryTransaction extends DataClass
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -45644,7 +47539,11 @@ class InventoryTransaction extends DataClass
           : this.balanceAfter,
       note: data.note.present ? data.note.value : this.note,
       userId: data.userId.present ? data.userId.value : this.userId,
+      userUuid: data.userUuid.present ? data.userUuid.value : this.userUuid,
       userName: data.userName.present ? data.userName.value : this.userName,
+      transactionTime: data.transactionTime.present
+          ? data.transactionTime.value
+          : this.transactionTime,
     );
   }
 
@@ -45667,6 +47566,7 @@ class InventoryTransaction extends DataClass
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('itemLocalUuid: $itemLocalUuid, ')
@@ -45676,7 +47576,9 @@ class InventoryTransaction extends DataClass
           ..write('balanceAfter: $balanceAfter, ')
           ..write('note: $note, ')
           ..write('userId: $userId, ')
-          ..write('userName: $userName')
+          ..write('userUuid: $userUuid, ')
+          ..write('userName: $userName, ')
+          ..write('transactionTime: $transactionTime')
           ..write(')'))
         .toString();
   }
@@ -45699,6 +47601,7 @@ class InventoryTransaction extends DataClass
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     itemLocalUuid,
@@ -45708,7 +47611,9 @@ class InventoryTransaction extends DataClass
     balanceAfter,
     note,
     userId,
+    userUuid,
     userName,
+    transactionTime,
   ]);
   @override
   bool operator ==(Object other) =>
@@ -45730,6 +47635,7 @@ class InventoryTransaction extends DataClass
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.itemLocalUuid == this.itemLocalUuid &&
@@ -45739,7 +47645,9 @@ class InventoryTransaction extends DataClass
           other.balanceAfter == this.balanceAfter &&
           other.note == this.note &&
           other.userId == this.userId &&
-          other.userName == this.userName);
+          other.userUuid == this.userUuid &&
+          other.userName == this.userName &&
+          other.transactionTime == this.transactionTime);
 }
 
 class InventoryTransactionsCompanion
@@ -45760,6 +47668,7 @@ class InventoryTransactionsCompanion
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String?> itemLocalUuid;
@@ -45769,7 +47678,9 @@ class InventoryTransactionsCompanion
   final Value<int> balanceAfter;
   final Value<String?> note;
   final Value<int?> userId;
+  final Value<String?> userUuid;
   final Value<String?> userName;
+  final Value<int?> transactionTime;
   const InventoryTransactionsCompanion({
     this.localUuid = const Value.absent(),
     this.serverId = const Value.absent(),
@@ -45787,6 +47698,7 @@ class InventoryTransactionsCompanion
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.itemLocalUuid = const Value.absent(),
@@ -45796,7 +47708,9 @@ class InventoryTransactionsCompanion
     this.balanceAfter = const Value.absent(),
     this.note = const Value.absent(),
     this.userId = const Value.absent(),
+    this.userUuid = const Value.absent(),
     this.userName = const Value.absent(),
+    this.transactionTime = const Value.absent(),
   });
   InventoryTransactionsCompanion.insert({
     required String localUuid,
@@ -45815,6 +47729,7 @@ class InventoryTransactionsCompanion
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.itemLocalUuid = const Value.absent(),
@@ -45824,7 +47739,9 @@ class InventoryTransactionsCompanion
     required int balanceAfter,
     this.note = const Value.absent(),
     this.userId = const Value.absent(),
+    this.userUuid = const Value.absent(),
     this.userName = const Value.absent(),
+    this.transactionTime = const Value.absent(),
   }) : localUuid = Value(localUuid),
        createdAt = Value(createdAt),
        updatedAt = Value(updatedAt),
@@ -45850,6 +47767,7 @@ class InventoryTransactionsCompanion
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? itemLocalUuid,
@@ -45859,7 +47777,9 @@ class InventoryTransactionsCompanion
     Expression<int>? balanceAfter,
     Expression<String>? note,
     Expression<int>? userId,
+    Expression<String>? userUuid,
     Expression<String>? userName,
+    Expression<int>? transactionTime,
   }) {
     return RawValuesInsertable({
       if (localUuid != null) 'local_uuid': localUuid,
@@ -45878,6 +47798,7 @@ class InventoryTransactionsCompanion
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (itemLocalUuid != null) 'item_local_uuid': itemLocalUuid,
@@ -45887,7 +47808,9 @@ class InventoryTransactionsCompanion
       if (balanceAfter != null) 'balance_after': balanceAfter,
       if (note != null) 'note': note,
       if (userId != null) 'user_id': userId,
+      if (userUuid != null) 'user_uuid': userUuid,
       if (userName != null) 'user_name': userName,
+      if (transactionTime != null) 'transaction_time': transactionTime,
     });
   }
 
@@ -45908,6 +47831,7 @@ class InventoryTransactionsCompanion
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String?>? itemLocalUuid,
@@ -45917,7 +47841,9 @@ class InventoryTransactionsCompanion
     Value<int>? balanceAfter,
     Value<String?>? note,
     Value<int?>? userId,
+    Value<String?>? userUuid,
     Value<String?>? userName,
+    Value<int?>? transactionTime,
   }) {
     return InventoryTransactionsCompanion(
       localUuid: localUuid ?? this.localUuid,
@@ -45936,6 +47862,7 @@ class InventoryTransactionsCompanion
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       itemLocalUuid: itemLocalUuid ?? this.itemLocalUuid,
@@ -45945,7 +47872,9 @@ class InventoryTransactionsCompanion
       balanceAfter: balanceAfter ?? this.balanceAfter,
       note: note ?? this.note,
       userId: userId ?? this.userId,
+      userUuid: userUuid ?? this.userUuid,
       userName: userName ?? this.userName,
+      transactionTime: transactionTime ?? this.transactionTime,
     );
   }
 
@@ -46000,6 +47929,9 @@ class InventoryTransactionsCompanion
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -46027,8 +47959,14 @@ class InventoryTransactionsCompanion
     if (userId.present) {
       map['user_id'] = Variable<int>(userId.value);
     }
+    if (userUuid.present) {
+      map['user_uuid'] = Variable<String>(userUuid.value);
+    }
     if (userName.present) {
       map['user_name'] = Variable<String>(userName.value);
+    }
+    if (transactionTime.present) {
+      map['transaction_time'] = Variable<int>(transactionTime.value);
     }
     return map;
   }
@@ -46052,6 +47990,7 @@ class InventoryTransactionsCompanion
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('itemLocalUuid: $itemLocalUuid, ')
@@ -46061,7 +48000,9 @@ class InventoryTransactionsCompanion
           ..write('balanceAfter: $balanceAfter, ')
           ..write('note: $note, ')
           ..write('userId: $userId, ')
-          ..write('userName: $userName')
+          ..write('userUuid: $userUuid, ')
+          ..write('userName: $userName, ')
+          ..write('transactionTime: $transactionTime')
           ..write(')'))
         .toString();
   }
@@ -46254,6 +48195,17 @@ class $AppUsersTable extends AppUsers with TableInfo<$AppUsersTable, AppUser> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -46397,6 +48349,7 @@ class $AppUsersTable extends AppUsers with TableInfo<$AppUsersTable, AppUser> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     username,
@@ -46549,6 +48502,12 @@ class $AppUsersTable extends AppUsers with TableInfo<$AppUsersTable, AppUser> {
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -46696,6 +48655,10 @@ class $AppUsersTable extends AppUsers with TableInfo<$AppUsersTable, AppUser> {
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -46766,6 +48729,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
   final String vectorClock;
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String username;
@@ -46794,6 +48758,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.username,
@@ -46835,6 +48800,9 @@ class AppUser extends DataClass implements Insertable<AppUser> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -46887,6 +48855,9 @@ class AppUser extends DataClass implements Insertable<AppUser> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -46931,6 +48902,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       username: serializer.fromJson<String>(json['username']),
@@ -46964,6 +48936,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'username': serializer.toJson<String>(username),
@@ -46995,6 +48968,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? username,
@@ -47023,6 +48997,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -47071,6 +49046,9 @@ class AppUser extends DataClass implements Insertable<AppUser> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -47110,6 +49088,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('username: $username, ')
@@ -47143,6 +49122,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     username,
@@ -47175,6 +49155,7 @@ class AppUser extends DataClass implements Insertable<AppUser> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.username == this.username &&
@@ -47205,6 +49186,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> username;
@@ -47233,6 +49215,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.username = const Value.absent(),
@@ -47262,6 +49245,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     required String username,
@@ -47295,6 +49279,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? username,
@@ -47324,6 +49309,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (username != null) 'username': username,
@@ -47355,6 +49341,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? username,
@@ -47384,6 +49371,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       username: username ?? this.username,
@@ -47449,6 +49437,9 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -47504,6 +49495,7 @@ class AppUsersCompanion extends UpdateCompanion<AppUser> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('username: $username, ')
@@ -47707,6 +49699,17 @@ class $DevicesTable extends Devices with TableInfo<$DevicesTable, DeviceRow> {
     requiredDuringInsert: false,
     defaultValue: const Constant(0),
   );
+  static const VerificationMeta _syncOriginMeta = const VerificationMeta(
+    'syncOrigin',
+  );
+  @override
+  late final GeneratedColumn<String> syncOrigin = GeneratedColumn<String>(
+    'sync_origin',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _idempotencyKeyMeta = const VerificationMeta(
     'idempotencyKey',
   );
@@ -47874,6 +49877,7 @@ class $DevicesTable extends Devices with TableInfo<$DevicesTable, DeviceRow> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     deviceName,
@@ -48030,6 +50034,12 @@ class $DevicesTable extends Devices with TableInfo<$DevicesTable, DeviceRow> {
         ),
       );
     }
+    if (data.containsKey('sync_origin')) {
+      context.handle(
+        _syncOriginMeta,
+        syncOrigin.isAcceptableOrUnknown(data['sync_origin']!, _syncOriginMeta),
+      );
+    }
     if (data.containsKey('idempotency_key')) {
       context.handle(
         _idempotencyKeyMeta,
@@ -48184,6 +50194,10 @@ class $DevicesTable extends Devices with TableInfo<$DevicesTable, DeviceRow> {
         DriftSqlType.int,
         data['${effectivePrefix}sync_timestamp'],
       )!,
+      syncOrigin: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sync_origin'],
+      ),
       idempotencyKey: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}idempotency_key'],
@@ -48266,6 +50280,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
   /// عمليات outbox، فتتقارب مسارات REST والمزامنة على صف واحد.
   final String deviceId;
   final int syncTimestamp;
+  final String? syncOrigin;
   final String? idempotencyKey;
   final int id;
   final String deviceName;
@@ -48296,6 +50311,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
     required this.vectorClock,
     required this.deviceId,
     required this.syncTimestamp,
+    this.syncOrigin,
     this.idempotencyKey,
     required this.id,
     required this.deviceName,
@@ -48339,6 +50355,9 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
     map['vector_clock'] = Variable<String>(vectorClock);
     map['device_id'] = Variable<String>(deviceId);
     map['sync_timestamp'] = Variable<int>(syncTimestamp);
+    if (!nullToAbsent || syncOrigin != null) {
+      map['sync_origin'] = Variable<String>(syncOrigin);
+    }
     if (!nullToAbsent || idempotencyKey != null) {
       map['idempotency_key'] = Variable<String>(idempotencyKey);
     }
@@ -48401,6 +50420,9 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
       vectorClock: Value(vectorClock),
       deviceId: Value(deviceId),
       syncTimestamp: Value(syncTimestamp),
+      syncOrigin: syncOrigin == null && nullToAbsent
+          ? const Value.absent()
+          : Value(syncOrigin),
       idempotencyKey: idempotencyKey == null && nullToAbsent
           ? const Value.absent()
           : Value(idempotencyKey),
@@ -48457,6 +50479,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
       vectorClock: serializer.fromJson<String>(json['vectorClock']),
       deviceId: serializer.fromJson<String>(json['deviceId']),
       syncTimestamp: serializer.fromJson<int>(json['syncTimestamp']),
+      syncOrigin: serializer.fromJson<String?>(json['syncOrigin']),
       idempotencyKey: serializer.fromJson<String?>(json['idempotencyKey']),
       id: serializer.fromJson<int>(json['id']),
       deviceName: serializer.fromJson<String>(json['deviceName']),
@@ -48492,6 +50515,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
       'vectorClock': serializer.toJson<String>(vectorClock),
       'deviceId': serializer.toJson<String>(deviceId),
       'syncTimestamp': serializer.toJson<int>(syncTimestamp),
+      'syncOrigin': serializer.toJson<String?>(syncOrigin),
       'idempotencyKey': serializer.toJson<String?>(idempotencyKey),
       'id': serializer.toJson<int>(id),
       'deviceName': serializer.toJson<String>(deviceName),
@@ -48525,6 +50549,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
     String? vectorClock,
     String? deviceId,
     int? syncTimestamp,
+    Value<String?> syncOrigin = const Value.absent(),
     Value<String?> idempotencyKey = const Value.absent(),
     int? id,
     String? deviceName,
@@ -48555,6 +50580,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
     vectorClock: vectorClock ?? this.vectorClock,
     deviceId: deviceId ?? this.deviceId,
     syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+    syncOrigin: syncOrigin.present ? syncOrigin.value : this.syncOrigin,
     idempotencyKey: idempotencyKey.present
         ? idempotencyKey.value
         : this.idempotencyKey,
@@ -48605,6 +50631,9 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
       syncTimestamp: data.syncTimestamp.present
           ? data.syncTimestamp.value
           : this.syncTimestamp,
+      syncOrigin: data.syncOrigin.present
+          ? data.syncOrigin.value
+          : this.syncOrigin,
       idempotencyKey: data.idempotencyKey.present
           ? data.idempotencyKey.value
           : this.idempotencyKey,
@@ -48652,6 +50681,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('deviceName: $deviceName, ')
@@ -48687,6 +50717,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
     vectorClock,
     deviceId,
     syncTimestamp,
+    syncOrigin,
     idempotencyKey,
     id,
     deviceName,
@@ -48721,6 +50752,7 @@ class DeviceRow extends DataClass implements Insertable<DeviceRow> {
           other.vectorClock == this.vectorClock &&
           other.deviceId == this.deviceId &&
           other.syncTimestamp == this.syncTimestamp &&
+          other.syncOrigin == this.syncOrigin &&
           other.idempotencyKey == this.idempotencyKey &&
           other.id == this.id &&
           other.deviceName == this.deviceName &&
@@ -48753,6 +50785,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
   final Value<String> vectorClock;
   final Value<String> deviceId;
   final Value<int> syncTimestamp;
+  final Value<String?> syncOrigin;
   final Value<String?> idempotencyKey;
   final Value<int> id;
   final Value<String> deviceName;
@@ -48783,6 +50816,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
     this.vectorClock = const Value.absent(),
     this.deviceId = const Value.absent(),
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.deviceName = const Value.absent(),
@@ -48814,6 +50848,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
     this.vectorClock = const Value.absent(),
     required String deviceId,
     this.syncTimestamp = const Value.absent(),
+    this.syncOrigin = const Value.absent(),
     this.idempotencyKey = const Value.absent(),
     this.id = const Value.absent(),
     this.deviceName = const Value.absent(),
@@ -48849,6 +50884,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
     Expression<String>? vectorClock,
     Expression<String>? deviceId,
     Expression<int>? syncTimestamp,
+    Expression<String>? syncOrigin,
     Expression<String>? idempotencyKey,
     Expression<int>? id,
     Expression<String>? deviceName,
@@ -48880,6 +50916,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
       if (vectorClock != null) 'vector_clock': vectorClock,
       if (deviceId != null) 'device_id': deviceId,
       if (syncTimestamp != null) 'sync_timestamp': syncTimestamp,
+      if (syncOrigin != null) 'sync_origin': syncOrigin,
       if (idempotencyKey != null) 'idempotency_key': idempotencyKey,
       if (id != null) 'id': id,
       if (deviceName != null) 'device_name': deviceName,
@@ -48913,6 +50950,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
     Value<String>? vectorClock,
     Value<String>? deviceId,
     Value<int>? syncTimestamp,
+    Value<String?>? syncOrigin,
     Value<String?>? idempotencyKey,
     Value<int>? id,
     Value<String>? deviceName,
@@ -48944,6 +50982,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
       vectorClock: vectorClock ?? this.vectorClock,
       deviceId: deviceId ?? this.deviceId,
       syncTimestamp: syncTimestamp ?? this.syncTimestamp,
+      syncOrigin: syncOrigin ?? this.syncOrigin,
       idempotencyKey: idempotencyKey ?? this.idempotencyKey,
       id: id ?? this.id,
       deviceName: deviceName ?? this.deviceName,
@@ -49011,6 +51050,9 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
     if (syncTimestamp.present) {
       map['sync_timestamp'] = Variable<int>(syncTimestamp.value);
     }
+    if (syncOrigin.present) {
+      map['sync_origin'] = Variable<String>(syncOrigin.value);
+    }
     if (idempotencyKey.present) {
       map['idempotency_key'] = Variable<String>(idempotencyKey.value);
     }
@@ -49072,6 +51114,7 @@ class DevicesCompanion extends UpdateCompanion<DeviceRow> {
           ..write('vectorClock: $vectorClock, ')
           ..write('deviceId: $deviceId, ')
           ..write('syncTimestamp: $syncTimestamp, ')
+          ..write('syncOrigin: $syncOrigin, ')
           ..write('idempotencyKey: $idempotencyKey, ')
           ..write('id: $id, ')
           ..write('deviceName: $deviceName, ')
@@ -51060,6 +53103,7 @@ typedef $$RoomsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String roomNumber,
@@ -51090,6 +53134,7 @@ typedef $$RoomsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> roomNumber,
@@ -51216,6 +53261,11 @@ class $$RoomsTableFilterComposer extends Composer<_$AppDatabase, $RoomsTable> {
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -51389,6 +53439,11 @@ class $$RoomsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -51518,6 +53573,11 @@ class $$RoomsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -51633,6 +53693,7 @@ class $$RoomsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> roomNumber = const Value.absent(),
@@ -51661,6 +53722,7 @@ class $$RoomsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 roomNumber: roomNumber,
@@ -51691,6 +53753,7 @@ class $$RoomsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String roomNumber,
@@ -51719,6 +53782,7 @@ class $$RoomsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 roomNumber: roomNumber,
@@ -51797,6 +53861,7 @@ typedef $$BookingsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int?> serverBookingId,
@@ -51852,6 +53917,7 @@ typedef $$BookingsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int?> serverBookingId,
@@ -52137,6 +54203,11 @@ class $$BookingsTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -52580,6 +54651,11 @@ class $$BookingsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -52849,6 +54925,11 @@ class $$BookingsTableAnnotationComposer
 
   GeneratedColumn<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => column,
   );
 
@@ -53245,6 +55326,7 @@ class $$BookingsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int?> serverBookingId = const Value.absent(),
@@ -53298,6 +55380,7 @@ class $$BookingsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 serverBookingId: serverBookingId,
@@ -53353,6 +55436,7 @@ class $$BookingsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int?> serverBookingId = const Value.absent(),
@@ -53406,6 +55490,7 @@ class $$BookingsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 serverBookingId: serverBookingId,
@@ -53680,6 +55765,7 @@ typedef $$BookingNotesTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required int bookingId,
@@ -53687,6 +55773,7 @@ typedef $$BookingNotesTableCreateCompanionBuilder =
       required String alertType,
       Value<String?> alertUntil,
       Value<int> isActive,
+      Value<String?> bookingUuidCache,
     });
 typedef $$BookingNotesTableUpdateCompanionBuilder =
     BookingNotesCompanion Function({
@@ -53706,6 +55793,7 @@ typedef $$BookingNotesTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int> bookingId,
@@ -53713,6 +55801,7 @@ typedef $$BookingNotesTableUpdateCompanionBuilder =
       Value<String> alertType,
       Value<String?> alertUntil,
       Value<int> isActive,
+      Value<String?> bookingUuidCache,
     });
 
 final class $$BookingNotesTableReferences
@@ -53828,6 +55917,11 @@ class $$BookingNotesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnFilters(column),
@@ -53855,6 +55949,11 @@ class $$BookingNotesTableFilterComposer
 
   ColumnFilters<int> get isActive => $composableBuilder(
     column: $table.isActive,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get bookingUuidCache => $composableBuilder(
+    column: $table.bookingUuidCache,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -53971,6 +56070,11 @@ class $$BookingNotesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -53998,6 +56102,11 @@ class $$BookingNotesTableOrderingComposer
 
   ColumnOrderings<int> get isActive => $composableBuilder(
     column: $table.isActive,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get bookingUuidCache => $composableBuilder(
+    column: $table.bookingUuidCache,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -54098,6 +56207,11 @@ class $$BookingNotesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -54119,6 +56233,11 @@ class $$BookingNotesTableAnnotationComposer
 
   GeneratedColumn<int> get isActive =>
       $composableBuilder(column: $table.isActive, builder: (column) => column);
+
+  GeneratedColumn<String> get bookingUuidCache => $composableBuilder(
+    column: $table.bookingUuidCache,
+    builder: (column) => column,
+  );
 
   $$BookingsTableAnnotationComposer get bookingId {
     final $$BookingsTableAnnotationComposer composer = $composerBuilder(
@@ -54188,6 +56307,7 @@ class $$BookingNotesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int> bookingId = const Value.absent(),
@@ -54195,6 +56315,7 @@ class $$BookingNotesTableTableManager
                 Value<String> alertType = const Value.absent(),
                 Value<String?> alertUntil = const Value.absent(),
                 Value<int> isActive = const Value.absent(),
+                Value<String?> bookingUuidCache = const Value.absent(),
               }) => BookingNotesCompanion(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -54212,6 +56333,7 @@ class $$BookingNotesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 bookingId: bookingId,
@@ -54219,6 +56341,7 @@ class $$BookingNotesTableTableManager
                 alertType: alertType,
                 alertUntil: alertUntil,
                 isActive: isActive,
+                bookingUuidCache: bookingUuidCache,
               ),
           createCompanionCallback:
               ({
@@ -54238,6 +56361,7 @@ class $$BookingNotesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required int bookingId,
@@ -54245,6 +56369,7 @@ class $$BookingNotesTableTableManager
                 required String alertType,
                 Value<String?> alertUntil = const Value.absent(),
                 Value<int> isActive = const Value.absent(),
+                Value<String?> bookingUuidCache = const Value.absent(),
               }) => BookingNotesCompanion.insert(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -54262,6 +56387,7 @@ class $$BookingNotesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 bookingId: bookingId,
@@ -54269,6 +56395,7 @@ class $$BookingNotesTableTableManager
                 alertType: alertType,
                 alertUntil: alertUntil,
                 isActive: isActive,
+                bookingUuidCache: bookingUuidCache,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -54355,6 +56482,7 @@ typedef $$ShiftNotesTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String title,
@@ -54383,6 +56511,7 @@ typedef $$ShiftNotesTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> title,
@@ -54480,6 +56609,11 @@ class $$ShiftNotesTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -54618,6 +56752,11 @@ class $$ShiftNotesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -54737,6 +56876,11 @@ class $$ShiftNotesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -54814,6 +56958,7 @@ class $$ShiftNotesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> title = const Value.absent(),
@@ -54840,6 +56985,7 @@ class $$ShiftNotesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 title: title,
@@ -54868,6 +57014,7 @@ class $$ShiftNotesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String title,
@@ -54894,6 +57041,7 @@ class $$ShiftNotesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 title: title,
@@ -54944,6 +57092,7 @@ typedef $$BlacklistEntriesTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String name,
@@ -54973,6 +57122,7 @@ typedef $$BlacklistEntriesTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> name,
@@ -55071,6 +57221,11 @@ class $$BlacklistEntriesTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -55214,6 +57369,11 @@ class $$BlacklistEntriesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -55338,6 +57498,11 @@ class $$BlacklistEntriesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -55430,6 +57595,7 @@ class $$BlacklistEntriesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
@@ -55457,6 +57623,7 @@ class $$BlacklistEntriesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 name: name,
@@ -55486,6 +57653,7 @@ class $$BlacklistEntriesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String name,
@@ -55513,6 +57681,7 @@ class $$BlacklistEntriesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 name: name,
@@ -55571,6 +57740,7 @@ typedef $$CustomListItemsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String listKey,
@@ -55597,6 +57767,7 @@ typedef $$CustomListItemsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> listKey,
@@ -55692,6 +57863,11 @@ class $$CustomListItemsTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -55820,6 +57996,11 @@ class $$CustomListItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -55929,6 +58110,11 @@ class $$CustomListItemsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -56006,6 +58192,7 @@ class $$CustomListItemsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> listKey = const Value.absent(),
@@ -56030,6 +58217,7 @@ class $$CustomListItemsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 listKey: listKey,
@@ -56056,6 +58244,7 @@ class $$CustomListItemsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String listKey,
@@ -56080,6 +58269,7 @@ class $$CustomListItemsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 listKey: listKey,
@@ -56131,6 +58321,7 @@ typedef $$EmployeesTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String name,
@@ -56161,6 +58352,7 @@ typedef $$EmployeesTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> name,
@@ -56337,6 +58529,11 @@ class $$EmployeesTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -56560,6 +58757,11 @@ class $$EmployeesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -56686,6 +58888,11 @@ class $$EmployeesTableAnnotationComposer
 
   GeneratedColumn<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => column,
   );
 
@@ -56858,6 +59065,7 @@ class $$EmployeesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
@@ -56886,6 +59094,7 @@ class $$EmployeesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 name: name,
@@ -56916,6 +59125,7 @@ class $$EmployeesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String name,
@@ -56944,6 +59154,7 @@ class $$EmployeesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 name: name,
@@ -57087,6 +59298,7 @@ typedef $$ExpensesTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String expenseType,
@@ -57096,6 +59308,7 @@ typedef $$ExpensesTableCreateCompanionBuilder =
       required double amount,
       required String date,
       Value<int?> cashTransactionId,
+      Value<String?> cashTransactionUuid,
       Value<String?> hotelDayKey,
       Value<String?> categoryUuid,
       Value<String?> cashFlowUuid,
@@ -57122,6 +59335,7 @@ typedef $$ExpensesTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> expenseType,
@@ -57131,6 +59345,7 @@ typedef $$ExpensesTableUpdateCompanionBuilder =
       Value<double> amount,
       Value<String> date,
       Value<int?> cashTransactionId,
+      Value<String?> cashTransactionUuid,
       Value<String?> hotelDayKey,
       Value<String?> categoryUuid,
       Value<String?> cashFlowUuid,
@@ -57229,6 +59444,11 @@ class $$ExpensesTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnFilters(column),
@@ -57271,6 +59491,11 @@ class $$ExpensesTableFilterComposer
 
   ColumnFilters<int> get cashTransactionId => $composableBuilder(
     column: $table.cashTransactionId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cashTransactionUuid => $composableBuilder(
+    column: $table.cashTransactionUuid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -57399,6 +59624,11 @@ class $$ExpensesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -57441,6 +59671,11 @@ class $$ExpensesTableOrderingComposer
 
   ColumnOrderings<int> get cashTransactionId => $composableBuilder(
     column: $table.cashTransactionId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cashTransactionUuid => $composableBuilder(
+    column: $table.cashTransactionUuid,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -57553,6 +59788,11 @@ class $$ExpensesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -57587,6 +59827,11 @@ class $$ExpensesTableAnnotationComposer
 
   GeneratedColumn<int> get cashTransactionId => $composableBuilder(
     column: $table.cashTransactionId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get cashTransactionUuid => $composableBuilder(
+    column: $table.cashTransactionUuid,
     builder: (column) => column,
   );
 
@@ -57670,6 +59915,7 @@ class $$ExpensesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> expenseType = const Value.absent(),
@@ -57679,6 +59925,7 @@ class $$ExpensesTableTableManager
                 Value<double> amount = const Value.absent(),
                 Value<String> date = const Value.absent(),
                 Value<int?> cashTransactionId = const Value.absent(),
+                Value<String?> cashTransactionUuid = const Value.absent(),
                 Value<String?> hotelDayKey = const Value.absent(),
                 Value<String?> categoryUuid = const Value.absent(),
                 Value<String?> cashFlowUuid = const Value.absent(),
@@ -57703,6 +59950,7 @@ class $$ExpensesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 expenseType: expenseType,
@@ -57712,6 +59960,7 @@ class $$ExpensesTableTableManager
                 amount: amount,
                 date: date,
                 cashTransactionId: cashTransactionId,
+                cashTransactionUuid: cashTransactionUuid,
                 hotelDayKey: hotelDayKey,
                 categoryUuid: categoryUuid,
                 cashFlowUuid: cashFlowUuid,
@@ -57738,6 +59987,7 @@ class $$ExpensesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String expenseType,
@@ -57747,6 +59997,7 @@ class $$ExpensesTableTableManager
                 required double amount,
                 required String date,
                 Value<int?> cashTransactionId = const Value.absent(),
+                Value<String?> cashTransactionUuid = const Value.absent(),
                 Value<String?> hotelDayKey = const Value.absent(),
                 Value<String?> categoryUuid = const Value.absent(),
                 Value<String?> cashFlowUuid = const Value.absent(),
@@ -57771,6 +60022,7 @@ class $$ExpensesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 expenseType: expenseType,
@@ -57780,6 +60032,7 @@ class $$ExpensesTableTableManager
                 amount: amount,
                 date: date,
                 cashTransactionId: cashTransactionId,
+                cashTransactionUuid: cashTransactionUuid,
                 hotelDayKey: hotelDayKey,
                 categoryUuid: categoryUuid,
                 cashFlowUuid: cashFlowUuid,
@@ -57828,16 +60081,20 @@ typedef $$CashTransactionsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int?> registerId,
+      Value<String?> registerUuid,
       required String transactionType,
       required double amount,
       Value<String?> referenceType,
       Value<int?> referenceId,
+      Value<String?> referenceUuid,
       Value<String?> description,
       required String transactionTime,
       Value<int?> createdBy,
+      Value<String?> createdByUuid,
     });
 typedef $$CashTransactionsTableUpdateCompanionBuilder =
     CashTransactionsCompanion Function({
@@ -57857,16 +60114,20 @@ typedef $$CashTransactionsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int?> registerId,
+      Value<String?> registerUuid,
       Value<String> transactionType,
       Value<double> amount,
       Value<String?> referenceType,
       Value<int?> referenceId,
+      Value<String?> referenceUuid,
       Value<String?> description,
       Value<String> transactionTime,
       Value<int?> createdBy,
+      Value<String?> createdByUuid,
     });
 
 final class $$CashTransactionsTableReferences
@@ -57989,6 +60250,11 @@ class $$CashTransactionsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnFilters(column),
@@ -58001,6 +60267,11 @@ class $$CashTransactionsTableFilterComposer
 
   ColumnFilters<int> get registerId => $composableBuilder(
     column: $table.registerId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get registerUuid => $composableBuilder(
+    column: $table.registerUuid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -58024,6 +60295,11 @@ class $$CashTransactionsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get referenceUuid => $composableBuilder(
+    column: $table.referenceUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get description => $composableBuilder(
     column: $table.description,
     builder: (column) => ColumnFilters(column),
@@ -58036,6 +60312,11 @@ class $$CashTransactionsTableFilterComposer
 
   ColumnFilters<int> get createdBy => $composableBuilder(
     column: $table.createdBy,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get createdByUuid => $composableBuilder(
+    column: $table.createdByUuid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -58154,6 +60435,11 @@ class $$CashTransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -58166,6 +60452,11 @@ class $$CashTransactionsTableOrderingComposer
 
   ColumnOrderings<int> get registerId => $composableBuilder(
     column: $table.registerId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get registerUuid => $composableBuilder(
+    column: $table.registerUuid,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -58189,6 +60480,11 @@ class $$CashTransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get referenceUuid => $composableBuilder(
+    column: $table.referenceUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get description => $composableBuilder(
     column: $table.description,
     builder: (column) => ColumnOrderings(column),
@@ -58201,6 +60497,11 @@ class $$CashTransactionsTableOrderingComposer
 
   ColumnOrderings<int> get createdBy => $composableBuilder(
     column: $table.createdBy,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get createdByUuid => $composableBuilder(
+    column: $table.createdByUuid,
     builder: (column) => ColumnOrderings(column),
   );
 }
@@ -58278,6 +60579,11 @@ class $$CashTransactionsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -58288,6 +60594,11 @@ class $$CashTransactionsTableAnnotationComposer
 
   GeneratedColumn<int> get registerId => $composableBuilder(
     column: $table.registerId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get registerUuid => $composableBuilder(
+    column: $table.registerUuid,
     builder: (column) => column,
   );
 
@@ -58309,6 +60620,11 @@ class $$CashTransactionsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get referenceUuid => $composableBuilder(
+    column: $table.referenceUuid,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get description => $composableBuilder(
     column: $table.description,
     builder: (column) => column,
@@ -58321,6 +60637,11 @@ class $$CashTransactionsTableAnnotationComposer
 
   GeneratedColumn<int> get createdBy =>
       $composableBuilder(column: $table.createdBy, builder: (column) => column);
+
+  GeneratedColumn<String> get createdByUuid => $composableBuilder(
+    column: $table.createdByUuid,
+    builder: (column) => column,
+  );
 
   Expression<T> paymentsRefs<T extends Object>(
     Expression<T> Function($$PaymentsTableAnnotationComposer a) f,
@@ -58394,16 +60715,20 @@ class $$CashTransactionsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int?> registerId = const Value.absent(),
+                Value<String?> registerUuid = const Value.absent(),
                 Value<String> transactionType = const Value.absent(),
                 Value<double> amount = const Value.absent(),
                 Value<String?> referenceType = const Value.absent(),
                 Value<int?> referenceId = const Value.absent(),
+                Value<String?> referenceUuid = const Value.absent(),
                 Value<String?> description = const Value.absent(),
                 Value<String> transactionTime = const Value.absent(),
                 Value<int?> createdBy = const Value.absent(),
+                Value<String?> createdByUuid = const Value.absent(),
               }) => CashTransactionsCompanion(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -58421,16 +60746,20 @@ class $$CashTransactionsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 registerId: registerId,
+                registerUuid: registerUuid,
                 transactionType: transactionType,
                 amount: amount,
                 referenceType: referenceType,
                 referenceId: referenceId,
+                referenceUuid: referenceUuid,
                 description: description,
                 transactionTime: transactionTime,
                 createdBy: createdBy,
+                createdByUuid: createdByUuid,
               ),
           createCompanionCallback:
               ({
@@ -58450,16 +60779,20 @@ class $$CashTransactionsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int?> registerId = const Value.absent(),
+                Value<String?> registerUuid = const Value.absent(),
                 required String transactionType,
                 required double amount,
                 Value<String?> referenceType = const Value.absent(),
                 Value<int?> referenceId = const Value.absent(),
+                Value<String?> referenceUuid = const Value.absent(),
                 Value<String?> description = const Value.absent(),
                 required String transactionTime,
                 Value<int?> createdBy = const Value.absent(),
+                Value<String?> createdByUuid = const Value.absent(),
               }) => CashTransactionsCompanion.insert(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -58477,16 +60810,20 @@ class $$CashTransactionsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 registerId: registerId,
+                registerUuid: registerUuid,
                 transactionType: transactionType,
                 amount: amount,
                 referenceType: referenceType,
                 referenceId: referenceId,
+                referenceUuid: referenceUuid,
                 description: description,
                 transactionTime: transactionTime,
                 createdBy: createdBy,
+                createdByUuid: createdByUuid,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -58564,6 +60901,7 @@ typedef $$PaymentsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int?> serverPaymentId,
@@ -58576,6 +60914,7 @@ typedef $$PaymentsTableCreateCompanionBuilder =
       required String paymentMethod,
       required String revenueType,
       Value<int?> cashTransactionLocalId,
+      Value<String?> cashTransactionUuid,
       Value<int?> cashTransactionServerId,
       Value<String?> referenceNumber,
       Value<String?> hotelDayKey,
@@ -58590,6 +60929,7 @@ typedef $$PaymentsTableCreateCompanionBuilder =
       Value<String?> voidReason,
       Value<bool> isImmutable,
       Value<int?> receivedByUserId,
+      Value<String?> receivedByUserUuid,
       Value<String?> receivedByName,
       Value<String?> receivedSessionUuid,
       Value<String?> receivedByCloudId,
@@ -58612,6 +60952,7 @@ typedef $$PaymentsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int?> serverPaymentId,
@@ -58624,6 +60965,7 @@ typedef $$PaymentsTableUpdateCompanionBuilder =
       Value<String> paymentMethod,
       Value<String> revenueType,
       Value<int?> cashTransactionLocalId,
+      Value<String?> cashTransactionUuid,
       Value<int?> cashTransactionServerId,
       Value<String?> referenceNumber,
       Value<String?> hotelDayKey,
@@ -58638,6 +60980,7 @@ typedef $$PaymentsTableUpdateCompanionBuilder =
       Value<String?> voidReason,
       Value<bool> isImmutable,
       Value<int?> receivedByUserId,
+      Value<String?> receivedByUserUuid,
       Value<String?> receivedByName,
       Value<String?> receivedSessionUuid,
       Value<String?> receivedByCloudId,
@@ -58781,6 +61124,11 @@ class $$PaymentsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnFilters(column),
@@ -58828,6 +61176,11 @@ class $$PaymentsTableFilterComposer
 
   ColumnFilters<String> get revenueType => $composableBuilder(
     column: $table.revenueType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get cashTransactionUuid => $composableBuilder(
+    column: $table.cashTransactionUuid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -58898,6 +61251,11 @@ class $$PaymentsTableFilterComposer
 
   ColumnFilters<int> get receivedByUserId => $composableBuilder(
     column: $table.receivedByUserId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get receivedByUserUuid => $composableBuilder(
+    column: $table.receivedByUserUuid,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -59052,6 +61410,11 @@ class $$PaymentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -59099,6 +61462,11 @@ class $$PaymentsTableOrderingComposer
 
   ColumnOrderings<String> get revenueType => $composableBuilder(
     column: $table.revenueType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get cashTransactionUuid => $composableBuilder(
+    column: $table.cashTransactionUuid,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -59169,6 +61537,11 @@ class $$PaymentsTableOrderingComposer
 
   ColumnOrderings<int> get receivedByUserId => $composableBuilder(
     column: $table.receivedByUserId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get receivedByUserUuid => $composableBuilder(
+    column: $table.receivedByUserUuid,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -59307,6 +61680,11 @@ class $$PaymentsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -59348,6 +61726,11 @@ class $$PaymentsTableAnnotationComposer
 
   GeneratedColumn<String> get revenueType => $composableBuilder(
     column: $table.revenueType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get cashTransactionUuid => $composableBuilder(
+    column: $table.cashTransactionUuid,
     builder: (column) => column,
   );
 
@@ -59412,6 +61795,11 @@ class $$PaymentsTableAnnotationComposer
 
   GeneratedColumn<int> get receivedByUserId => $composableBuilder(
     column: $table.receivedByUserId,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get receivedByUserUuid => $composableBuilder(
+    column: $table.receivedByUserUuid,
     builder: (column) => column,
   );
 
@@ -59524,6 +61912,7 @@ class $$PaymentsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int?> serverPaymentId = const Value.absent(),
@@ -59536,6 +61925,7 @@ class $$PaymentsTableTableManager
                 Value<String> paymentMethod = const Value.absent(),
                 Value<String> revenueType = const Value.absent(),
                 Value<int?> cashTransactionLocalId = const Value.absent(),
+                Value<String?> cashTransactionUuid = const Value.absent(),
                 Value<int?> cashTransactionServerId = const Value.absent(),
                 Value<String?> referenceNumber = const Value.absent(),
                 Value<String?> hotelDayKey = const Value.absent(),
@@ -59550,6 +61940,7 @@ class $$PaymentsTableTableManager
                 Value<String?> voidReason = const Value.absent(),
                 Value<bool> isImmutable = const Value.absent(),
                 Value<int?> receivedByUserId = const Value.absent(),
+                Value<String?> receivedByUserUuid = const Value.absent(),
                 Value<String?> receivedByName = const Value.absent(),
                 Value<String?> receivedSessionUuid = const Value.absent(),
                 Value<String?> receivedByCloudId = const Value.absent(),
@@ -59570,6 +61961,7 @@ class $$PaymentsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 serverPaymentId: serverPaymentId,
@@ -59582,6 +61974,7 @@ class $$PaymentsTableTableManager
                 paymentMethod: paymentMethod,
                 revenueType: revenueType,
                 cashTransactionLocalId: cashTransactionLocalId,
+                cashTransactionUuid: cashTransactionUuid,
                 cashTransactionServerId: cashTransactionServerId,
                 referenceNumber: referenceNumber,
                 hotelDayKey: hotelDayKey,
@@ -59596,6 +61989,7 @@ class $$PaymentsTableTableManager
                 voidReason: voidReason,
                 isImmutable: isImmutable,
                 receivedByUserId: receivedByUserId,
+                receivedByUserUuid: receivedByUserUuid,
                 receivedByName: receivedByName,
                 receivedSessionUuid: receivedSessionUuid,
                 receivedByCloudId: receivedByCloudId,
@@ -59618,6 +62012,7 @@ class $$PaymentsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int?> serverPaymentId = const Value.absent(),
@@ -59630,6 +62025,7 @@ class $$PaymentsTableTableManager
                 required String paymentMethod,
                 required String revenueType,
                 Value<int?> cashTransactionLocalId = const Value.absent(),
+                Value<String?> cashTransactionUuid = const Value.absent(),
                 Value<int?> cashTransactionServerId = const Value.absent(),
                 Value<String?> referenceNumber = const Value.absent(),
                 Value<String?> hotelDayKey = const Value.absent(),
@@ -59644,6 +62040,7 @@ class $$PaymentsTableTableManager
                 Value<String?> voidReason = const Value.absent(),
                 Value<bool> isImmutable = const Value.absent(),
                 Value<int?> receivedByUserId = const Value.absent(),
+                Value<String?> receivedByUserUuid = const Value.absent(),
                 Value<String?> receivedByName = const Value.absent(),
                 Value<String?> receivedSessionUuid = const Value.absent(),
                 Value<String?> receivedByCloudId = const Value.absent(),
@@ -59664,6 +62061,7 @@ class $$PaymentsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 serverPaymentId: serverPaymentId,
@@ -59676,6 +62074,7 @@ class $$PaymentsTableTableManager
                 paymentMethod: paymentMethod,
                 revenueType: revenueType,
                 cashTransactionLocalId: cashTransactionLocalId,
+                cashTransactionUuid: cashTransactionUuid,
                 cashTransactionServerId: cashTransactionServerId,
                 referenceNumber: referenceNumber,
                 hotelDayKey: hotelDayKey,
@@ -59690,6 +62089,7 @@ class $$PaymentsTableTableManager
                 voidReason: voidReason,
                 isImmutable: isImmutable,
                 receivedByUserId: receivedByUserId,
+                receivedByUserUuid: receivedByUserUuid,
                 receivedByName: receivedByName,
                 receivedSessionUuid: receivedSessionUuid,
                 receivedByCloudId: receivedByCloudId,
@@ -59793,6 +62193,7 @@ typedef $$DebtsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int?> bookingLocalId,
@@ -59841,6 +62242,7 @@ typedef $$DebtsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int?> bookingLocalId,
@@ -59981,6 +62383,11 @@ class $$DebtsTableFilterComposer extends Composer<_$AppDatabase, $DebtsTable> {
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -60237,6 +62644,11 @@ class $$DebtsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -60474,6 +62886,11 @@ class $$DebtsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -60662,6 +63079,7 @@ class $$DebtsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int?> bookingLocalId = const Value.absent(),
@@ -60708,6 +63126,7 @@ class $$DebtsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 bookingLocalId: bookingLocalId,
@@ -60756,6 +63175,7 @@ class $$DebtsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int?> bookingLocalId = const Value.absent(),
@@ -60802,6 +63222,7 @@ class $$DebtsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 bookingLocalId: bookingLocalId,
@@ -60915,6 +63336,7 @@ typedef $$BookingNightsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required int bookingLocalId,
@@ -60950,6 +63372,7 @@ typedef $$BookingNightsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int> bookingLocalId,
@@ -61082,6 +63505,11 @@ class $$BookingNightsTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -61273,6 +63701,11 @@ class $$BookingNightsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -61445,6 +63878,11 @@ class $$BookingNightsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -61578,6 +64016,7 @@ class $$BookingNightsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int> bookingLocalId = const Value.absent(),
@@ -61611,6 +64050,7 @@ class $$BookingNightsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 bookingLocalId: bookingLocalId,
@@ -61646,6 +64086,7 @@ class $$BookingNightsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required int bookingLocalId,
@@ -61679,6 +64120,7 @@ class $$BookingNightsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 bookingLocalId: bookingLocalId,
@@ -61781,6 +64223,7 @@ typedef $$HotelDayLedgerTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String hotelDayKey,
@@ -61812,6 +64255,7 @@ typedef $$HotelDayLedgerTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> hotelDayKey,
@@ -61912,6 +64356,11 @@ class $$HotelDayLedgerTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -62065,6 +64514,11 @@ class $$HotelDayLedgerTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -62199,6 +64653,11 @@ class $$HotelDayLedgerTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -62309,6 +64768,7 @@ class $$HotelDayLedgerTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> hotelDayKey = const Value.absent(),
@@ -62338,6 +64798,7 @@ class $$HotelDayLedgerTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 hotelDayKey: hotelDayKey,
@@ -62369,6 +64830,7 @@ class $$HotelDayLedgerTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String hotelDayKey,
@@ -62398,6 +64860,7 @@ class $$HotelDayLedgerTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 hotelDayKey: hotelDayKey,
@@ -63572,6 +66035,7 @@ typedef $$SalaryCyclesTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required int employeeId,
@@ -63602,6 +66066,7 @@ typedef $$SalaryCyclesTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int> employeeId,
@@ -63746,6 +66211,11 @@ class $$SalaryCyclesTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -63937,6 +66407,11 @@ class $$SalaryCyclesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -64084,6 +66559,11 @@ class $$SalaryCyclesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -64221,6 +66701,7 @@ class $$SalaryCyclesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int> employeeId = const Value.absent(),
@@ -64249,6 +66730,7 @@ class $$SalaryCyclesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 employeeId: employeeId,
@@ -64279,6 +66761,7 @@ class $$SalaryCyclesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required int employeeId,
@@ -64307,6 +66790,7 @@ class $$SalaryCyclesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 employeeId: employeeId,
@@ -64431,6 +66915,7 @@ typedef $$SalaryPaymentsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required int cycleId,
@@ -64460,6 +66945,7 @@ typedef $$SalaryPaymentsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int> cycleId,
@@ -64586,6 +67072,11 @@ class $$SalaryPaymentsTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -64747,6 +67238,11 @@ class $$SalaryPaymentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -64889,6 +67385,11 @@ class $$SalaryPaymentsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -64996,6 +67497,7 @@ class $$SalaryPaymentsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int> cycleId = const Value.absent(),
@@ -65023,6 +67525,7 @@ class $$SalaryPaymentsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 cycleId: cycleId,
@@ -65052,6 +67555,7 @@ class $$SalaryPaymentsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required int cycleId,
@@ -65079,6 +67583,7 @@ class $$SalaryPaymentsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 cycleId: cycleId,
@@ -67343,6 +69848,7 @@ typedef $$PriceAdjustmentsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String targetType,
@@ -67379,6 +69885,7 @@ typedef $$PriceAdjustmentsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> targetType,
@@ -67484,6 +69991,11 @@ class $$PriceAdjustmentsTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -67662,6 +70174,11 @@ class $$PriceAdjustmentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -67821,6 +70338,11 @@ class $$PriceAdjustmentsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -67950,6 +70472,7 @@ class $$PriceAdjustmentsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> targetType = const Value.absent(),
@@ -67984,6 +70507,7 @@ class $$PriceAdjustmentsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 targetType: targetType,
@@ -68020,6 +70544,7 @@ class $$PriceAdjustmentsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String targetType,
@@ -68054,6 +70579,7 @@ class $$PriceAdjustmentsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 targetType: targetType,
@@ -68115,6 +70641,7 @@ typedef $$BookingPriceAdjustmentsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String bookingLocalUuid,
@@ -68132,6 +70659,8 @@ typedef $$BookingPriceAdjustmentsTableCreateCompanionBuilder =
       Value<int?> adjustmentType,
       Value<String?> adjustmentMode,
       Value<int?> appliedAt,
+      Value<String?> appliedDate,
+      Value<String?> hotelDayKey,
     });
 typedef $$BookingPriceAdjustmentsTableUpdateCompanionBuilder =
     BookingPriceAdjustmentsCompanion Function({
@@ -68151,6 +70680,7 @@ typedef $$BookingPriceAdjustmentsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> bookingLocalUuid,
@@ -68168,6 +70698,8 @@ typedef $$BookingPriceAdjustmentsTableUpdateCompanionBuilder =
       Value<int?> adjustmentType,
       Value<String?> adjustmentMode,
       Value<int?> appliedAt,
+      Value<String?> appliedDate,
+      Value<String?> hotelDayKey,
     });
 
 final class $$BookingPriceAdjustmentsTableReferences
@@ -68317,6 +70849,11 @@ class $$BookingPriceAdjustmentsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnFilters(column),
@@ -68389,6 +70926,16 @@ class $$BookingPriceAdjustmentsTableFilterComposer
 
   ColumnFilters<int> get appliedAt => $composableBuilder(
     column: $table.appliedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get appliedDate => $composableBuilder(
+    column: $table.appliedDate,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get hotelDayKey => $composableBuilder(
+    column: $table.hotelDayKey,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -68528,6 +71075,11 @@ class $$BookingPriceAdjustmentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -68600,6 +71152,16 @@ class $$BookingPriceAdjustmentsTableOrderingComposer
 
   ColumnOrderings<int> get appliedAt => $composableBuilder(
     column: $table.appliedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get appliedDate => $composableBuilder(
+    column: $table.appliedDate,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get hotelDayKey => $composableBuilder(
+    column: $table.hotelDayKey,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -68723,6 +71285,11 @@ class $$BookingPriceAdjustmentsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -68785,6 +71352,16 @@ class $$BookingPriceAdjustmentsTableAnnotationComposer
 
   GeneratedColumn<int> get appliedAt =>
       $composableBuilder(column: $table.appliedAt, builder: (column) => column);
+
+  GeneratedColumn<String> get appliedDate => $composableBuilder(
+    column: $table.appliedDate,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get hotelDayKey => $composableBuilder(
+    column: $table.hotelDayKey,
+    builder: (column) => column,
+  );
 
   $$BookingsTableAnnotationComposer get bookingLocalUuid {
     final $$BookingsTableAnnotationComposer composer = $composerBuilder(
@@ -68888,6 +71465,7 @@ class $$BookingPriceAdjustmentsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> bookingLocalUuid = const Value.absent(),
@@ -68905,6 +71483,8 @@ class $$BookingPriceAdjustmentsTableTableManager
                 Value<int?> adjustmentType = const Value.absent(),
                 Value<String?> adjustmentMode = const Value.absent(),
                 Value<int?> appliedAt = const Value.absent(),
+                Value<String?> appliedDate = const Value.absent(),
+                Value<String?> hotelDayKey = const Value.absent(),
               }) => BookingPriceAdjustmentsCompanion(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -68922,6 +71502,7 @@ class $$BookingPriceAdjustmentsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 bookingLocalUuid: bookingLocalUuid,
@@ -68939,6 +71520,8 @@ class $$BookingPriceAdjustmentsTableTableManager
                 adjustmentType: adjustmentType,
                 adjustmentMode: adjustmentMode,
                 appliedAt: appliedAt,
+                appliedDate: appliedDate,
+                hotelDayKey: hotelDayKey,
               ),
           createCompanionCallback:
               ({
@@ -68958,6 +71541,7 @@ class $$BookingPriceAdjustmentsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String bookingLocalUuid,
@@ -68975,6 +71559,8 @@ class $$BookingPriceAdjustmentsTableTableManager
                 Value<int?> adjustmentType = const Value.absent(),
                 Value<String?> adjustmentMode = const Value.absent(),
                 Value<int?> appliedAt = const Value.absent(),
+                Value<String?> appliedDate = const Value.absent(),
+                Value<String?> hotelDayKey = const Value.absent(),
               }) => BookingPriceAdjustmentsCompanion.insert(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -68992,6 +71578,7 @@ class $$BookingPriceAdjustmentsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 bookingLocalUuid: bookingLocalUuid,
@@ -69009,6 +71596,8 @@ class $$BookingPriceAdjustmentsTableTableManager
                 adjustmentType: adjustmentType,
                 adjustmentMode: adjustmentMode,
                 appliedAt: appliedAt,
+                appliedDate: appliedDate,
+                hotelDayKey: hotelDayKey,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -69113,9 +71702,11 @@ typedef $$AuditLogsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String operationType,
+      Value<String?> action,
       required String entityType,
       required String entityUuid,
       Value<int?> entityId,
@@ -69148,9 +71739,11 @@ typedef $$AuditLogsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> operationType,
+      Value<String?> action,
       Value<String> entityType,
       Value<String> entityUuid,
       Value<int?> entityId,
@@ -69255,6 +71848,11 @@ class $$AuditLogsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnFilters(column),
@@ -69267,6 +71865,11 @@ class $$AuditLogsTableFilterComposer
 
   ColumnFilters<String> get operationType => $composableBuilder(
     column: $table.operationType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get action => $composableBuilder(
+    column: $table.action,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -69425,6 +72028,11 @@ class $$AuditLogsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -69437,6 +72045,11 @@ class $$AuditLogsTableOrderingComposer
 
   ColumnOrderings<String> get operationType => $composableBuilder(
     column: $table.operationType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get action => $composableBuilder(
+    column: $table.action,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -69579,6 +72192,11 @@ class $$AuditLogsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -69591,6 +72209,9 @@ class $$AuditLogsTableAnnotationComposer
     column: $table.operationType,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get action =>
+      $composableBuilder(column: $table.action, builder: (column) => column);
 
   GeneratedColumn<String> get entityType => $composableBuilder(
     column: $table.entityType,
@@ -69694,9 +72315,11 @@ class $$AuditLogsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> operationType = const Value.absent(),
+                Value<String?> action = const Value.absent(),
                 Value<String> entityType = const Value.absent(),
                 Value<String> entityUuid = const Value.absent(),
                 Value<int?> entityId = const Value.absent(),
@@ -69727,9 +72350,11 @@ class $$AuditLogsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 operationType: operationType,
+                action: action,
                 entityType: entityType,
                 entityUuid: entityUuid,
                 entityId: entityId,
@@ -69762,9 +72387,11 @@ class $$AuditLogsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String operationType,
+                Value<String?> action = const Value.absent(),
                 required String entityType,
                 required String entityUuid,
                 Value<int?> entityId = const Value.absent(),
@@ -69795,9 +72422,11 @@ class $$AuditLogsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 operationType: operationType,
+                action: action,
                 entityType: entityType,
                 entityUuid: entityUuid,
                 entityId: entityId,
@@ -69852,6 +72481,7 @@ typedef $$PaymentVoidsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String originalPaymentUuid,
@@ -69887,6 +72517,7 @@ typedef $$PaymentVoidsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> originalPaymentUuid,
@@ -69991,6 +72622,11 @@ class $$PaymentVoidsTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -70164,6 +72800,11 @@ class $$PaymentVoidsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -70318,6 +72959,11 @@ class $$PaymentVoidsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -70438,6 +73084,7 @@ class $$PaymentVoidsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> originalPaymentUuid = const Value.absent(),
@@ -70471,6 +73118,7 @@ class $$PaymentVoidsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 originalPaymentUuid: originalPaymentUuid,
@@ -70506,6 +73154,7 @@ class $$PaymentVoidsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String originalPaymentUuid,
@@ -70539,6 +73188,7 @@ class $$PaymentVoidsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 originalPaymentUuid: originalPaymentUuid,
@@ -70599,6 +73249,7 @@ typedef $$GuestInfosTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String roomNumber,
@@ -70631,6 +73282,7 @@ typedef $$GuestInfosTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> roomNumber,
@@ -70732,6 +73384,11 @@ class $$GuestInfosTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -70890,6 +73547,11 @@ class $$GuestInfosTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -71029,6 +73691,11 @@ class $$GuestInfosTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -71128,6 +73795,7 @@ class $$GuestInfosTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> roomNumber = const Value.absent(),
@@ -71158,6 +73826,7 @@ class $$GuestInfosTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 roomNumber: roomNumber,
@@ -71190,6 +73859,7 @@ class $$GuestInfosTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String roomNumber,
@@ -71220,6 +73890,7 @@ class $$GuestInfosTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 roomNumber: roomNumber,
@@ -71274,6 +73945,7 @@ typedef $$SalaryWithdrawalsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required int employeeId,
@@ -71287,6 +73959,7 @@ typedef $$SalaryWithdrawalsTableCreateCompanionBuilder =
       Value<int?> expenseId,
       Value<String?> expenseUuid,
       Value<String?> recorderName,
+      Value<String?> employeeName,
     });
 typedef $$SalaryWithdrawalsTableUpdateCompanionBuilder =
     SalaryWithdrawalsCompanion Function({
@@ -71306,6 +73979,7 @@ typedef $$SalaryWithdrawalsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int> employeeId,
@@ -71319,6 +73993,7 @@ typedef $$SalaryWithdrawalsTableUpdateCompanionBuilder =
       Value<int?> expenseId,
       Value<String?> expenseUuid,
       Value<String?> recorderName,
+      Value<String?> employeeName,
     });
 
 final class $$SalaryWithdrawalsTableReferences
@@ -71443,6 +74118,11 @@ class $$SalaryWithdrawalsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnFilters(column),
@@ -71500,6 +74180,11 @@ class $$SalaryWithdrawalsTableFilterComposer
 
   ColumnFilters<String> get recorderName => $composableBuilder(
     column: $table.recorderName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get employeeName => $composableBuilder(
+    column: $table.employeeName,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -71616,6 +74301,11 @@ class $$SalaryWithdrawalsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -71673,6 +74363,11 @@ class $$SalaryWithdrawalsTableOrderingComposer
 
   ColumnOrderings<String> get recorderName => $composableBuilder(
     column: $table.recorderName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get employeeName => $composableBuilder(
+    column: $table.employeeName,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -71773,6 +74468,11 @@ class $$SalaryWithdrawalsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -71822,6 +74522,11 @@ class $$SalaryWithdrawalsTableAnnotationComposer
 
   GeneratedColumn<String> get recorderName => $composableBuilder(
     column: $table.recorderName,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get employeeName => $composableBuilder(
+    column: $table.employeeName,
     builder: (column) => column,
   );
 
@@ -71898,6 +74603,7 @@ class $$SalaryWithdrawalsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int> employeeId = const Value.absent(),
@@ -71911,6 +74617,7 @@ class $$SalaryWithdrawalsTableTableManager
                 Value<int?> expenseId = const Value.absent(),
                 Value<String?> expenseUuid = const Value.absent(),
                 Value<String?> recorderName = const Value.absent(),
+                Value<String?> employeeName = const Value.absent(),
               }) => SalaryWithdrawalsCompanion(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -71928,6 +74635,7 @@ class $$SalaryWithdrawalsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 employeeId: employeeId,
@@ -71941,6 +74649,7 @@ class $$SalaryWithdrawalsTableTableManager
                 expenseId: expenseId,
                 expenseUuid: expenseUuid,
                 recorderName: recorderName,
+                employeeName: employeeName,
               ),
           createCompanionCallback:
               ({
@@ -71960,6 +74669,7 @@ class $$SalaryWithdrawalsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required int employeeId,
@@ -71973,6 +74683,7 @@ class $$SalaryWithdrawalsTableTableManager
                 Value<int?> expenseId = const Value.absent(),
                 Value<String?> expenseUuid = const Value.absent(),
                 Value<String?> recorderName = const Value.absent(),
+                Value<String?> employeeName = const Value.absent(),
               }) => SalaryWithdrawalsCompanion.insert(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -71990,6 +74701,7 @@ class $$SalaryWithdrawalsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 employeeId: employeeId,
@@ -72003,6 +74715,7 @@ class $$SalaryWithdrawalsTableTableManager
                 expenseId: expenseId,
                 expenseUuid: expenseUuid,
                 recorderName: recorderName,
+                employeeName: employeeName,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -72091,6 +74804,7 @@ typedef $$SalaryCarryOverLogsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required int employeeId,
@@ -72126,6 +74840,7 @@ typedef $$SalaryCarryOverLogsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<int> employeeId,
@@ -72266,6 +74981,11 @@ class $$SalaryCarryOverLogsTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -72457,6 +75177,11 @@ class $$SalaryCarryOverLogsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -72629,6 +75354,11 @@ class $$SalaryCarryOverLogsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -72768,6 +75498,7 @@ class $$SalaryCarryOverLogsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<int> employeeId = const Value.absent(),
@@ -72801,6 +75532,7 @@ class $$SalaryCarryOverLogsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 employeeId: employeeId,
@@ -72836,6 +75568,7 @@ class $$SalaryCarryOverLogsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required int employeeId,
@@ -72869,6 +75602,7 @@ class $$SalaryCarryOverLogsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 employeeId: employeeId,
@@ -72973,6 +75707,7 @@ typedef $$InventoryItemsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String name,
@@ -73000,6 +75735,7 @@ typedef $$InventoryItemsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> name,
@@ -73133,6 +75869,11 @@ class $$InventoryItemsTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -73292,6 +76033,11 @@ class $$InventoryItemsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -73406,6 +76152,11 @@ class $$InventoryItemsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -73507,6 +76258,7 @@ class $$InventoryItemsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> name = const Value.absent(),
@@ -73532,6 +76284,7 @@ class $$InventoryItemsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 name: name,
@@ -73559,6 +76312,7 @@ class $$InventoryItemsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String name,
@@ -73584,6 +76338,7 @@ class $$InventoryItemsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 name: name,
@@ -73669,6 +76424,7 @@ typedef $$InventoryTransactionsTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String?> itemLocalUuid,
@@ -73678,7 +76434,9 @@ typedef $$InventoryTransactionsTableCreateCompanionBuilder =
       required int balanceAfter,
       Value<String?> note,
       Value<int?> userId,
+      Value<String?> userUuid,
       Value<String?> userName,
+      Value<int?> transactionTime,
     });
 typedef $$InventoryTransactionsTableUpdateCompanionBuilder =
     InventoryTransactionsCompanion Function({
@@ -73698,6 +76456,7 @@ typedef $$InventoryTransactionsTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String?> itemLocalUuid,
@@ -73707,7 +76466,9 @@ typedef $$InventoryTransactionsTableUpdateCompanionBuilder =
       Value<int> balanceAfter,
       Value<String?> note,
       Value<int?> userId,
+      Value<String?> userUuid,
       Value<String?> userName,
+      Value<int?> transactionTime,
     });
 
 final class $$InventoryTransactionsTableReferences
@@ -73835,6 +76596,11 @@ class $$InventoryTransactionsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnFilters(column),
@@ -73875,8 +76641,18 @@ class $$InventoryTransactionsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get userUuid => $composableBuilder(
+    column: $table.userUuid,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get userName => $composableBuilder(
     column: $table.userName,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get transactionTime => $composableBuilder(
+    column: $table.transactionTime,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -73993,6 +76769,11 @@ class $$InventoryTransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -74033,8 +76814,18 @@ class $$InventoryTransactionsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get userUuid => $composableBuilder(
+    column: $table.userUuid,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get userName => $composableBuilder(
     column: $table.userName,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get transactionTime => $composableBuilder(
+    column: $table.transactionTime,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -74135,6 +76926,11 @@ class $$InventoryTransactionsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -74167,8 +76963,16 @@ class $$InventoryTransactionsTableAnnotationComposer
   GeneratedColumn<int> get userId =>
       $composableBuilder(column: $table.userId, builder: (column) => column);
 
+  GeneratedColumn<String> get userUuid =>
+      $composableBuilder(column: $table.userUuid, builder: (column) => column);
+
   GeneratedColumn<String> get userName =>
       $composableBuilder(column: $table.userName, builder: (column) => column);
+
+  GeneratedColumn<int> get transactionTime => $composableBuilder(
+    column: $table.transactionTime,
+    builder: (column) => column,
+  );
 
   $$InventoryItemsTableAnnotationComposer get itemId {
     final $$InventoryItemsTableAnnotationComposer composer = $composerBuilder(
@@ -74249,6 +77053,7 @@ class $$InventoryTransactionsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String?> itemLocalUuid = const Value.absent(),
@@ -74258,7 +77063,9 @@ class $$InventoryTransactionsTableTableManager
                 Value<int> balanceAfter = const Value.absent(),
                 Value<String?> note = const Value.absent(),
                 Value<int?> userId = const Value.absent(),
+                Value<String?> userUuid = const Value.absent(),
                 Value<String?> userName = const Value.absent(),
+                Value<int?> transactionTime = const Value.absent(),
               }) => InventoryTransactionsCompanion(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -74276,6 +77083,7 @@ class $$InventoryTransactionsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 itemLocalUuid: itemLocalUuid,
@@ -74285,7 +77093,9 @@ class $$InventoryTransactionsTableTableManager
                 balanceAfter: balanceAfter,
                 note: note,
                 userId: userId,
+                userUuid: userUuid,
                 userName: userName,
+                transactionTime: transactionTime,
               ),
           createCompanionCallback:
               ({
@@ -74305,6 +77115,7 @@ class $$InventoryTransactionsTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String?> itemLocalUuid = const Value.absent(),
@@ -74314,7 +77125,9 @@ class $$InventoryTransactionsTableTableManager
                 required int balanceAfter,
                 Value<String?> note = const Value.absent(),
                 Value<int?> userId = const Value.absent(),
+                Value<String?> userUuid = const Value.absent(),
                 Value<String?> userName = const Value.absent(),
+                Value<int?> transactionTime = const Value.absent(),
               }) => InventoryTransactionsCompanion.insert(
                 localUuid: localUuid,
                 serverId: serverId,
@@ -74332,6 +77145,7 @@ class $$InventoryTransactionsTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 itemLocalUuid: itemLocalUuid,
@@ -74341,7 +77155,9 @@ class $$InventoryTransactionsTableTableManager
                 balanceAfter: balanceAfter,
                 note: note,
                 userId: userId,
+                userUuid: userUuid,
                 userName: userName,
+                transactionTime: transactionTime,
               ),
           withReferenceMapper: (p0) => p0
               .map(
@@ -74430,6 +77246,7 @@ typedef $$AppUsersTableCreateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       required String username,
@@ -74460,6 +77277,7 @@ typedef $$AppUsersTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> username,
@@ -74559,6 +77377,11 @@ class $$AppUsersTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -74707,6 +77530,11 @@ class $$AppUsersTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -74836,6 +77664,11 @@ class $$AppUsersTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -74920,6 +77753,7 @@ class $$AppUsersTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> username = const Value.absent(),
@@ -74948,6 +77782,7 @@ class $$AppUsersTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 username: username,
@@ -74978,6 +77813,7 @@ class $$AppUsersTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 required String username,
@@ -75006,6 +77842,7 @@ class $$AppUsersTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 username: username,
@@ -75058,6 +77895,7 @@ typedef $$DevicesTableCreateCompanionBuilder =
       Value<String> vectorClock,
       required String deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> deviceName,
@@ -75090,6 +77928,7 @@ typedef $$DevicesTableUpdateCompanionBuilder =
       Value<String> vectorClock,
       Value<String> deviceId,
       Value<int> syncTimestamp,
+      Value<String?> syncOrigin,
       Value<String?> idempotencyKey,
       Value<int> id,
       Value<String> deviceName,
@@ -75191,6 +78030,11 @@ class $$DevicesTableFilterComposer
 
   ColumnFilters<int> get syncTimestamp => $composableBuilder(
     column: $table.syncTimestamp,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -75349,6 +78193,11 @@ class $$DevicesTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => ColumnOrderings(column),
@@ -75488,6 +78337,11 @@ class $$DevicesTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get syncOrigin => $composableBuilder(
+    column: $table.syncOrigin,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get idempotencyKey => $composableBuilder(
     column: $table.idempotencyKey,
     builder: (column) => column,
@@ -75584,6 +78438,7 @@ class $$DevicesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 Value<String> deviceId = const Value.absent(),
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> deviceName = const Value.absent(),
@@ -75614,6 +78469,7 @@ class $$DevicesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 deviceName: deviceName,
@@ -75646,6 +78502,7 @@ class $$DevicesTableTableManager
                 Value<String> vectorClock = const Value.absent(),
                 required String deviceId,
                 Value<int> syncTimestamp = const Value.absent(),
+                Value<String?> syncOrigin = const Value.absent(),
                 Value<String?> idempotencyKey = const Value.absent(),
                 Value<int> id = const Value.absent(),
                 Value<String> deviceName = const Value.absent(),
@@ -75676,6 +78533,7 @@ class $$DevicesTableTableManager
                 vectorClock: vectorClock,
                 deviceId: deviceId,
                 syncTimestamp: syncTimestamp,
+                syncOrigin: syncOrigin,
                 idempotencyKey: idempotencyKey,
                 id: id,
                 deviceName: deviceName,

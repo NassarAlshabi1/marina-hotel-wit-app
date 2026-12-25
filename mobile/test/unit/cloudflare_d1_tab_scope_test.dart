@@ -21,8 +21,9 @@ import 'package:marina_hotel_mobile/services/cloudflare_config.dart';
 /// - devices أُضيف لاحقاً بنفس التعليمات («و devices») — جدول Drift
 ///   محلي (Devices، schemaVersion 67) + جدول D1 (migrations/0004) +
 ///   ENTITY_TABLES؛ يستبدل مجموعة devices في Appwrite.
-/// - hotel_day_ledger مستبعد عمداً بتأكيد المستخدم (2026-09-05:
-///   «جدول محلي لا أريد أن يتم مزامنته») — محلي-فقط بالتصميم (D8).
+/// - hotel_day_ledger وcustom_list_items دخلا النطاق بمطابقة Kotlin
+///   (توجيه المالك 2026-12-13 ألغى استبعاد D8 بتأكيد 2026-09-05)
+///   فصار النطاق 26 كياناً = SYNC_ENTITIES عند Kotlin.
 /// - blacklist يظهر باسمه في النطاق لكن لا جدول محلي اسمه blacklist
 ///   (مصدره الجدول المحلي المستقل blacklist_entries — مواءمة Android؛
 ///   جدول D1 يبقى blacklist) فيُتخطى في الفلترة الفيزيائية.
@@ -32,13 +33,11 @@ void main() {
   final allLocalTables = [
     ...CloudflareConfig.migrationOrder.where((t) => t != 'blacklist'),
     // جداول بلا مقابل في النطاق الافتراضي للمزامنة:
-    'hotel_day_ledger', // محلي-فقط — استبعاد صريح بتأكيد المستخدم
     'outbox',
     'sync_remote_meta',
     'sync_state', // مؤشر المحرك المحلي (V-1) — ليس مرآة كيان متزامن
     'sync_log',
     'sync_conflicts',
-    'custom_list_items',
     'blacklist_entries', // جدول القائمة السوداء المحلي (لا اسم blacklist)
     'ancestor_cache',
     'auto_fix_runs',
@@ -53,9 +52,9 @@ void main() {
   ];
 
   group('النطاق الافتراضي للمزامنة (تعليمات المستخدم 2026-09-05)', () {
-    test('d1BackupTables = migrationOrder حرفياً — 24 كياناً', () {
+    test('d1BackupTables = migrationOrder حرفياً — 26 كياناً', () {
       expect(CloudflareConfig.d1BackupTables, CloudflareConfig.migrationOrder);
-      expect(CloudflareConfig.d1BackupTables.length, 24);
+      expect(CloudflareConfig.d1BackupTables.length, 26);
       // لا تكرار
       expect(
         CloudflareConfig.d1BackupTables.toSet().length,
@@ -110,14 +109,19 @@ void main() {
         CloudflareConfig.migrationOrder[idx - 1],
         'inventory_transactions',
       );
-      expect(CloudflareConfig.migrationOrder.last, 'blacklist');
+      expect(CloudflareConfig.migrationOrder.last, 'custom_list_items');
     });
 
-    test('hotel_day_ledger يبقى مستبعداً نهائياً', () {
+    test('hotel_day_ledger وcustom_list_items داخل النطاق (مطابقة Kotlin)', () {
+      expect(CloudflareConfig.d1BackupTables, contains('hotel_day_ledger'));
+      expect(CloudflareConfig.d1BackupTables, contains('custom_list_items'));
       expect(
-        CloudflareConfig.d1BackupTables,
-        isNot(contains('hotel_day_ledger')),
-        reason: 'جدول محلي-فقط — المستخدم لا يريد مزامنته (2026-09-05)',
+        CloudflareConfig.entityToTable['hotel_day_ledger'],
+        'hotel_day_ledger',
+      );
+      expect(
+        CloudflareConfig.entityToTable['custom_list_items'],
+        'custom_list_items',
       );
     });
   });
@@ -125,14 +129,15 @@ void main() {
   group('CloudflareD1Tab.scopeSyncTables', () {
     test('يحصر النطاق على الكيانات الفيزيائية — بنفس الترتيب', () {
       final scoped = CloudflareD1Tab.scopeSyncTables(allLocalTables);
-      // 24 كيان − blacklist (بلا جدول فيزيائي) = 23 جدولاً فيزيائياً
-      expect(scoped.length, 23);
+      // 26 كياناً − blacklist (بلا جدول فيزيائي) = 25 جدولاً فيزيائياً
+      expect(scoped.length, 25);
       expect(
         scoped,
         CloudflareConfig.migrationOrder.where((t) => t != 'blacklist').toList(),
       );
       expect(scoped, contains('app_users'));
-      expect(scoped, isNot(contains('hotel_day_ledger')));
+      expect(scoped, contains('hotel_day_ledger'));
+      expect(scoped, contains('custom_list_items'));
       expect(scoped, isNot(contains('blacklist')));
     });
 
@@ -146,8 +151,6 @@ void main() {
           'sync_state',
           'sync_log',
           'sync_conflicts',
-          'hotel_day_ledger', // استبعاد صريح — تأكيد المستخدم
-          'custom_list_items',
           'blacklist_entries', // جدول محلي لا اسمه كيان النطاق
           'ancestor_cache',
           'room_master_table',

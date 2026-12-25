@@ -248,7 +248,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(TextField), findsWidgets);
-      expect(find.text('ابحث بالوصف أو النوع...'), findsOneWidget);
+      expect(find.text('ابحث بالوصف أو النوع أو المبلغ...'), findsOneWidget);
     });
 
     testWidgets('يعرض رسالة عندما لا توجد مصروفات', (tester) async {

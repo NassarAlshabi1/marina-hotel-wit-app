@@ -70,9 +70,9 @@ class PullQuarantine {
   /// إن عاد الصف ببث خادمي لاحق).
   static const int _quarantineCap = 300;
 
-  /// سقف محاولات الشفاء الدورية للمعزولين في كل دورة (تكلفة محلية صفرية
-  /// تقريباً لكن بلا سقف قد تنمو مع تاريخ الحجب الطويل).
-  static const int _quarantineHealRetryLimit = 100;
+  /// سقف محاولات الشفاء الدورية للمعزولين في كل دورة — تكافؤ Kotlin
+  /// `PULL_QUARANTINE_HEAL_LIMIT` (500)، ويجري قبل صفحات السحب.
+  static const int _quarantineHealRetryLimit = 500;
 
   /// عتبة الدورات قبل النقل من الانتظار إلى الحجر (لرسائل التشخيص).
   int get blockThreshold => _quarantineBlockThreshold;
@@ -86,6 +86,28 @@ class PullQuarantine {
   /// هوية السجل عبر السجلين ('entity/uuid').
   static String identity(String entity, String? localUuid) =>
       '$entity/$localUuid';
+
+  /// هوية عنصر كامل: بلا UUID (كيان مجهول/ظرف مشوه) تُشتق من بصمة
+  /// الحمولة حتى لا تتصادم الصفوف المجهولة على هوية واحدة وتطمس
+  /// بعضها — نظير مفتاح sha256 في حجر Kotlin.
+  static String identityFor(PullRecord item) {
+    final uuid = item.record['local_uuid']?.toString();
+    if (uuid != null && uuid.isNotEmpty) return identity(item.entity, uuid);
+    return '${item.entity}/hash:${_payloadHash(item.record)}';
+  }
+
+  static String _payloadHash(Map<String, dynamic> record) {
+    final sorted = Map.fromEntries(
+      record.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
+    );
+    final text = jsonEncode(sorted);
+    var hash = 0x811c9dc5;
+    for (final unit in text.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0xffffffff;
+    }
+    return hash.toRadixString(16).padLeft(8, '0');
+  }
 
   /// ✅ (M2) طابع first_seen للمقارنة أثناء الإخلاء — غياب/تشوه = 0
   /// (الأقدم) فيُخلى أولاً بأمان.
@@ -272,10 +294,7 @@ class PullQuarantine {
     final fresh = <PullRecord>[];
     var ledgerTouched = false;
     for (final item in items) {
-      final id = identity(
-        item.entity,
-        item.record['local_uuid']?.toString(),
-      );
+      final id = identityFor(item);
       // ✅ (2026-09-09) إشعار الحجر فقط للهويات المعزولة حديثاً —
       // السجل المعزول سابقاً يعاد عزله صامتاً بلا إزعاج.
       if (!_quarantinedRecords.containsKey(id)) {
@@ -302,10 +321,7 @@ class PullQuarantine {
   Set<String> stageWaiting(List<PullRecord> items) {
     final newEntries = <String>{};
     for (final item in items) {
-      final id = identity(
-        item.entity,
-        item.record['local_uuid']?.toString(),
-      );
+      final id = identityFor(item);
       if (!_blockedPending.containsKey(id)) {
         newEntries.add(id);
       }

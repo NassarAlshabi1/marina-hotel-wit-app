@@ -64,4 +64,38 @@ void main() {
       );
     },
   );
+
+  test('search normalizes Arabic, multi-word, amount and literal %', () async {
+    final now = Time.nowEpoch();
+    Future<void> add(String desc, String type, double amount) => db
+        .into(db.expenses)
+        .insert(
+          ExpensesCompanion(
+            localUuid: Value(IdGen.uuid()),
+            expenseType: Value(type),
+            description: Value(desc),
+            amount: Value(amount),
+            date: const Value('2026-09-25 15:00:00'),
+            hotelDayKey: const Value('2026-09-25'),
+            createdAt: Value(now),
+            updatedAt: Value(now),
+            lastModified: Value(now),
+          ),
+        );
+    await add('أحمد صيانة كهرباء', 'صيانة', 15000);
+    await add('خصم 50% للمورد', 'مشتريات', 9000);
+    await add('وقود', 'نقل', 15000);
+
+    Future<int> count(String q) async =>
+        (await expensesDao.listFilteredByHotelDay(
+          fromHotelDay: '2026-09-25',
+          toHotelDay: '2026-09-25',
+          search: q,
+        )).length;
+
+    expect(await count('احمد كهرباء'), 1);
+    expect(await count('١٥٠٠٠'), 2);
+    expect(await count('50%'), 1);
+    expect(await count('احمد وقود'), 0);
+  });
 }

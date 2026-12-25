@@ -35,4 +35,9 @@ const Map<String, int> pullApplyPriority = {
 /// ليلة، والدورة تكمل بدل أن تتجمد.
 const Map<String, List<String>> naturalUniqueKeys = {
   'booking_nights': ['booking_local_id', 'hotel_day_key'],
+  // ✅ (مطابقة Kotlin) مفاتيح طبيعية فريدة محلياً: يوم فندقي واحد
+  // لكل مفتاح، وعنصر قائمة واحد لكل (list_key, name) — وارد بـ
+  // local_uuid جديد على مفتاح موجود يُدمج LWW بدل كسر UNIQUE.
+  'hotel_day_ledger': ['hotel_day_key'],
+  'custom_list_items': ['list_key', 'name'],
 };

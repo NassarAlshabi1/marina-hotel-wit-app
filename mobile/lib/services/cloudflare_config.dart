@@ -230,6 +230,12 @@ class CloudflareConfig {
     // الجدول المحلي المستقل (local_db.dart BlacklistEntries — migration 73)؛
     // جدول D1 يبقى blacklist بعقد worker ENTITY_TABLES.
     'blacklist': 'blacklist_entries',
+    // ✅ (مطابقة Kotlin — توجيه المالك 2026-12-13 ألغى «محلي-فقط»
+    // D8) سجل اليوم الفندقي والقوائم الديناميكية كيانا مزامنة كاملان
+    // عند Kotlin (SYNC_ENTITIES = 26) وكانا يُسقطان هنا لغياب
+    // الإدخال — الجدولان المحليان موجودان أصلاً في Drift.
+    'hotel_day_ledger': 'hotel_day_ledger',
+    'custom_list_items': 'custom_list_items',
   };
 
   /// Tables to migrate (ordered by FK dependency — topological sort)
@@ -255,6 +261,8 @@ class CloudflareConfig {
   ///  16. devices (no FK deps — local Drift table Devices,
   ///      schemaVersion 67; يستبدل مجموعة devices في Appwrite)
   ///  17. blacklist (جدول محلي blacklist_entries — بلا تبعيات FK)
+  ///  18. hotel_day_ledger, custom_list_items (مطابقة Kotlin —
+  ///      بلا تبعيات FK؛ devices وحده لا يُسحب أبداً بقرار المالك)
   static const List<String> migrationOrder = [
     'rooms',
     'employees',
@@ -280,12 +288,16 @@ class CloudflareConfig {
     'app_users',
     'devices',
     'blacklist',
+    'hotel_day_ledger',
+    'custom_list_items',
   ];
 
   static String? tableNameFor(String entity) => entityToTable[entity];
 
   /// نطاق النسخ الاحتياطي إلى Cloudflare D1 (تبويب رفع D1) = كيانات
-  /// النطاق الافتراضي للمزامنة ([migrationOrder] — 24 كياناً).
+  /// النطاق الافتراضي للمزامنة ([migrationOrder] — 26 كياناً،
+  /// مطابقة SYNC_ENTITIES عند Kotlin؛ devices ضمن الرفع الاستشاري
+  /// ولا يُسحب أبداً).
   ///
   /// - النطاق الافتراضي المزامنة بتأكيد المستخدم (2026-09-05): rooms،
   ///   bookings، booking_nights، booking_notes، payments، payment_voids،
@@ -302,9 +314,9 @@ class CloudflareConfig {
   ///   `blacklist` (worker ENTITY_TABLES).
   /// - `app_users` له جدول Drift محلي الآن (AppUsers، schemaVersion 66)
   ///   فيمرّ عبر الفلترة الفيزيائية كأي جدول.
-  /// - `hotel_day_ledger` مستبعد عمداً (تأكيد المستخدم 2026-09-05:
-  ///   «جدول محلي لا أريد أن يتم مزامنته») — محلي-فقط بالتصميم (D8)
-  ///   ولا مقابل له في Appwrite Cloud، ويبقى محلياً كلياً.
+  /// - `hotel_day_ledger` و`custom_list_items` دخلا النطاق بمطابقة
+  ///   Kotlin (توجيه المالك 2026-12-13 ألغى استبعاد D8 بتأكيد
+  ///   2026-09-05) — جدولاهما المحليان في Drift منذ زمن.
   static const List<String> d1BackupTables = migrationOrder;
 
   /// وسم تخزين القائمة السوداء القديم داخل جدول shift_notes المحلي

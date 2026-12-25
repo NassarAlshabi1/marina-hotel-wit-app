@@ -160,7 +160,7 @@ void main() {
     );
 
     test(
-      'credentialsVersion غير رقمية: لا TypeError، عزل FormatException',
+      'credentialsVersion غير رقمية: لا TypeError، ختم غائب كما في Kotlin',
       () async {
         const corruptActor = {
           'appUserUuid': 'creator-uuid',
@@ -175,18 +175,14 @@ void main() {
           }),
           isNull,
         );
-        // حارس الرفع يعزل الصف بدل إسقاط الختم أو إفشال الدفعة.
-        expect(
-          () => PushActor.validatePayloadActor(corruptActor),
-          throwsFormatException,
+        // ختم تالف = غائب (تكافؤ Kotlin parseStoredActor): العملية
+        // تسافر بلا actor ولا تُعزل ولا تُنسب لجلسة الإرسال.
+        final op = await buildPushOperation(
+          item(jsonEncode({'price': 100, actorPayloadKey: corruptActor})),
+          resolveRowVectorClock: (_, __) async => null,
         );
-        await expectLater(
-          buildPushOperation(
-            item(jsonEncode({'price': 100, actorPayloadKey: corruptActor})),
-            resolveRowVectorClock: (_, __) async => null,
-          ),
-          throwsFormatException,
-        );
+        expect(op.containsKey('actor'), isFalse);
+        expect((op['data'] as Map)['price'], 100);
       },
     );
 

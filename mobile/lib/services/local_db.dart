@@ -20,6 +20,11 @@ const List<String> kUuidLinkIndexStatements = [
   'CREATE INDEX IF NOT EXISTS idx_salary_cycles_employee_uuid ON salary_cycles (employee_uuid)',
   'CREATE INDEX IF NOT EXISTS idx_salary_payments_employee_uuid ON salary_payments (employee_uuid)',
   'CREATE INDEX IF NOT EXISTS idx_salary_carryover_employee_uuid ON salary_carry_over_logs (employee_uuid)',
+  // ✅ (migration 77) فهارس رفقاء UUID الجدد.
+  'CREATE INDEX IF NOT EXISTS idx_booking_notes_booking_uuid ON booking_notes (booking_uuid_cache)',
+  'CREATE INDEX IF NOT EXISTS idx_expenses_cash_tx_uuid ON expenses (cash_transaction_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_payments_cash_tx_uuid ON payments (cash_transaction_uuid)',
+  'CREATE INDEX IF NOT EXISTS idx_cash_tx_reference_uuid ON cash_transactions (reference_uuid)',
 ];
 
 // ✅ (تصحيح نقل 2026-11-29) أُزيلت قائمة kExpenseKindCleanupStatements
@@ -32,6 +37,52 @@ const List<String> kPendingLinksIndexStatements = [
   'CREATE INDEX IF NOT EXISTS idx_pending_links_parent ON pending_links (parent_entity, parent_uuid) WHERE resolved_at IS NULL',
   'CREATE INDEX IF NOT EXISTS idx_pending_links_unresolved ON pending_links (entity, local_uuid) WHERE resolved_at IS NULL',
   'CREATE INDEX IF NOT EXISTS idx_orphan_quarantine_time ON orphan_quarantine (quarantined_at)',
+];
+
+/// ✅ (migration 77) عبارات إضافة أعمدة مطابقة Kotlin — مصدر واحد
+/// يستهلكه onUpgrade والاختبارات. كلها ADD COLUMN nullable آمنة
+/// للترقية: لا حذف ولا إعادة كتابة ولا ردم قيم مخمّنة.
+const List<String> kMigration77Statements = [
+  'ALTER TABLE booking_notes ADD COLUMN booking_uuid_cache TEXT',
+  'ALTER TABLE expenses ADD COLUMN cash_transaction_uuid TEXT',
+  'ALTER TABLE cash_transactions ADD COLUMN register_uuid TEXT',
+  'ALTER TABLE cash_transactions ADD COLUMN reference_uuid TEXT',
+  'ALTER TABLE cash_transactions ADD COLUMN created_by_uuid TEXT',
+  'ALTER TABLE payments ADD COLUMN cash_transaction_uuid TEXT',
+  'ALTER TABLE payments ADD COLUMN received_by_user_uuid TEXT',
+  'ALTER TABLE booking_price_adjustments ADD COLUMN applied_date TEXT',
+  'ALTER TABLE booking_price_adjustments ADD COLUMN hotel_day_key TEXT',
+  'ALTER TABLE audit_logs ADD COLUMN action TEXT',
+  'ALTER TABLE salary_withdrawals ADD COLUMN employee_name TEXT',
+  'ALTER TABLE inventory_transactions ADD COLUMN user_uuid TEXT',
+  'ALTER TABLE inventory_transactions ADD COLUMN transaction_time INTEGER',
+  // sync_origin على كل جداول SyncFields (مطابقة Kotlin).
+  'ALTER TABLE rooms ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE bookings ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE booking_notes ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE shift_notes ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE blacklist_entries ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE custom_list_items ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE employees ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE expenses ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE cash_transactions ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE payments ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE debts ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE booking_nights ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE hotel_day_ledger ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE price_adjustments ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE booking_price_adjustments ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE audit_logs ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE payment_voids ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE guest_infos ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE salary_cycles ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE salary_payments ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE salary_withdrawals ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE salary_carry_over_logs ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE inventory_items ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE inventory_transactions ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE app_users ADD COLUMN sync_origin TEXT',
+  'ALTER TABLE devices ADD COLUMN sync_origin TEXT',
 ];
 
 const String _dbFileName = 'marina_hotel.db';
@@ -53,6 +104,11 @@ mixin SyncFields on Table {
   TextColumn get vectorClock => text().withDefault(const Constant('{}'))();
   TextColumn get deviceId => text().withDefault(const Constant(''))();
   IntColumn get syncTimestamp => integer().withDefault(const Constant(0))();
+  // ✅ (migration 77 — مطابقة Kotlin) أصل المزامنة كما يكتبه الطرف
+  // الآخر (sync_origin في 20 كياناً عند Kotlin) — عمود حفظ فقط:
+  // كان يُسقَط عند السحب لعدم وجود عمود محلي، بينما الرفع يرسله
+  // من origin (payload_mapper). Nullable: الصفوف القديمة بلا قيمة.
+  TextColumn get syncOrigin => text().nullable()();
   // ✅ v2: مفتاح إزالة التكرار (idempotency) — يمنع تكرار العمليات عبر الأجهزة
   TextColumn get idempotencyKey => text().nullable()();
 }
@@ -160,6 +216,9 @@ class BookingNotes extends Table with SyncFields {
   TextColumn get alertUntil => text().nullable()();
   // ⚠️ TODO: IntColumn بدلاً من BoolColumn — يتطلب ترحيل و إعادة توليد الكود
   IntColumn get isActive => integer().withDefault(const Constant(1))();
+  // ✅ (migration 77 — مطابقة Kotlin/worker 0016) رفيق UUID للحجز:
+  // booking_id رقم محلي لكل جهاز، وهذا هو الرابط القابل للنقل.
+  TextColumn get bookingUuidCache => text().nullable()();
 
   List<Index> get indexes => [
     Index(
@@ -209,6 +268,8 @@ class Expenses extends Table with SyncFields {
   RealColumn get amount => real()();
   TextColumn get date => text()();
   IntColumn get cashTransactionId => integer().nullable()();
+  // ✅ (migration 77 — مطابقة Kotlin) رفيق UUID للمعاملة النقدية.
+  TextColumn get cashTransactionUuid => text().nullable()();
   TextColumn get hotelDayKey => text().nullable()();
   TextColumn get categoryUuid => text().nullable()();
   TextColumn get cashFlowUuid => text().nullable()();
@@ -285,13 +346,18 @@ class CustomListItems extends Table with SyncFields {
 class CashTransactions extends Table with SyncFields {
   IntColumn get id => integer().autoIncrement()();
   IntColumn get registerId => integer().nullable()();
+  // ✅ (migration 77 — مطابقة Kotlin) رفقاء UUID الثلاثة: الأرقام
+  // المحلية (register/reference/created_by) لا تسافر بين الأجهزة.
+  TextColumn get registerUuid => text().nullable()();
   TextColumn get transactionType => text()();
   RealColumn get amount => real()();
   TextColumn get referenceType => text().nullable()();
   IntColumn get referenceId => integer().nullable()();
+  TextColumn get referenceUuid => text().nullable()();
   TextColumn get description => text().nullable()();
   TextColumn get transactionTime => text()();
   IntColumn get createdBy => integer().nullable()();
+  TextColumn get createdByUuid => text().nullable()();
 
   // فهارس لتسريع البحث بوقت المعاملة والنوع
   List<Index> get indexes => [
@@ -320,6 +386,8 @@ class Payments extends Table with SyncFields {
   TextColumn get revenueType => text()();
   IntColumn get cashTransactionLocalId =>
       integer().nullable().references(CashTransactions, #id)();
+  // ✅ (migration 77 — مطابقة Kotlin) رفيق UUID للمعاملة النقدية.
+  TextColumn get cashTransactionUuid => text().nullable()();
   IntColumn get cashTransactionServerId => integer().nullable()();
   TextColumn get referenceNumber => text().nullable()();
   TextColumn get hotelDayKey => text().nullable()();
@@ -337,6 +405,8 @@ class Payments extends Table with SyncFields {
   // هوية الموظف وجلسة تسجيل الدخول التي استلمت الدفعة.
   // Nullable للتوافق مع السجلات القديمة قبل تفعيل الخيار A.
   IntColumn get receivedByUserId => integer().nullable()();
+  // ✅ (migration 77 — مطابقة Kotlin) رفيق UUID لمستلم الدفعة.
+  TextColumn get receivedByUserUuid => text().nullable()();
   TextColumn get receivedByName => text().nullable()();
   TextColumn get receivedSessionUuid => text().nullable()();
   // معرّف مستخدم Appwrite Cloud الثابت بين الأجهزة.
@@ -635,6 +705,10 @@ class BookingPriceAdjustments extends Table with SyncFields {
   IntColumn get adjustmentType => integer().nullable()();
   TextColumn get adjustmentMode => text().nullable()();
   IntColumn get appliedAt => integer().nullable()();
+  // ✅ (migration 77 — مطابقة Kotlin) تاريخ التطبيق ويومه الفندقي
+  // كما يكتبهما الطرف الآخر — كانا يُسقطان عند السحب.
+  TextColumn get appliedDate => text().nullable()();
+  TextColumn get hotelDayKey => text().nullable()();
 
   List<Index> get indexes => [
     Index(
@@ -653,6 +727,9 @@ class AuditLogs extends Table with SyncFields {
   IntColumn get id => integer().autoIncrement()();
   // localUuid, deviceId, createdAt — موروثة من SyncFields
   TextColumn get operationType => text()();
+  // ✅ (migration 77 — مطابقة Kotlin) فعل التدقيق كما يكتبه الطرف
+  // الآخر بجانب operation_type — كان يُسقَط عند السحب.
+  TextColumn get action => text().nullable()();
   TextColumn get entityType => text()();
   TextColumn get entityUuid => text()();
   IntColumn get entityId => integer().nullable()();
@@ -874,6 +951,10 @@ class SalaryWithdrawals extends Table with SyncFields {
   // ✅ (migration 76 — من فرع الأداء) اسم المستخدم الذي سجّل السحبة —
   // للإسناد في التقارير. Nullable لأن السجلات القديمة بلا إسناد.
   TextColumn get recorderName => text().nullable()();
+
+  // ✅ (migration 77 — مطابقة Kotlin) لقطة اسم الموظف وقت السحب —
+  // تبقى مقروءة حتى لو حُذف الموظف أو تغيّر اسمه لاحقاً.
+  TextColumn get employeeName => text().nullable()();
 
   List<Index> get indexes => [
     Index(
@@ -1201,7 +1282,11 @@ class InventoryTransactions extends Table with SyncFields {
   IntColumn get balanceAfter => integer()();
   TextColumn get note => text().nullable()();
   IntColumn get userId => integer().nullable()();
+  // ✅ (migration 77 — مطابقة Kotlin) رفيق UUID للمستخدم ووقت
+  // الحركة بالميلي كما عند الطرف الآخر (transaction_time).
+  TextColumn get userUuid => text().nullable()();
   TextColumn get userName => text().nullable()();
+  IntColumn get transactionTime => integer().nullable()();
   List<Index> get indexes => [
     Index(
       'idx_inventory_transactions_item_date',
@@ -1499,7 +1584,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor executor) : this._internal(executor);
 
   @override
-  int get schemaVersion => 76;
+  int get schemaVersion => 77;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1605,6 +1690,23 @@ class AppDatabase extends _$AppDatabase {
       }
     },
     onUpgrade: (m, from, to) async {
+      // ✅ Migration 77 (مطابقة جداول/حقول Kotlin): أعمدة حفظ
+      // nullable فقط — رفقاء UUID الغائبة وحقول الطرف الآخر
+      // (sync_origin/action/employee_name/applied_date/…) كانت
+      // تُسقَط عند السحب لعدم وجود عمود محلي. إضافات آمنة للتكرار
+      // (try/catch لكل عبارة) وبلا ردم تخميني: القديم يبقى NULL.
+      if (from < 77) {
+        for (final stmt in kMigration77Statements) {
+          try {
+            await m.database.customStatement(stmt);
+          } catch (e) {
+            developer.log(
+              'Migration 77: statement skipped ($stmt): $e',
+              name: 'db.migration',
+            );
+          }
+        }
+      }
       // ✅ Migration 76 (من فرع الأداء): عمود إسناد المسجّل في سحوبات
       // الرواتب + جدول الروابط المعلقة (pending_links). إضافات آمنة
       // للتكرار — try/catch لكل عبارة.

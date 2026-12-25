@@ -288,7 +288,9 @@ void main() {
             'last_modified': 1760000000000,
             'created_at': '1760000000000',
             'updated_at': 1760000000,
-            // ليسا عمودي طابع ⇒ يمرّان كما هما (withdraw_date ميلي بعمد)
+            // withdraw_date ميلي إرثي ⇒ yyyy-MM-dd بتوقيت عدن
+            // (تكافؤ Kotlin normalizeWithdrawDate)؛ amount ليس
+            // عمود طابع فيمر كما هو
             'withdraw_date': 1760000000000,
             'amount': 1760000000000,
             'localUuid': 'p-1',
@@ -303,7 +305,7 @@ void main() {
       expect(data['last_modified'], 1760000000);
       expect(data['created_at'], 1760000000);
       expect(data['updated_at'], 1760000000);
-      expect(data['withdraw_date'], 1760000000000);
+      expect(data['withdraw_date'], '2025-10-09');
       expect(data['amount'], 1760000000000);
     });
 
@@ -419,6 +421,193 @@ void main() {
       expect(data['final_rate'], 14000);
       expect(data['booking_uuid_cache'], 'b-1');
       expect(data.containsKey('__upload_booking_totals'), isFalse);
+    });
+
+    test('id/server_id يُشطبان من data وbase (UUID فقط)', () async {
+      final op = await buildPushOperation(
+        _outboxItem(
+          payload: {
+            'id': 42,
+            'serverId': 7,
+            'roomNumber': '101',
+            '__base': {'id': 42, 'server_id': 7, 'roomNumber': '100'},
+          },
+          localUuid: 'rm-42',
+          op: 'update',
+        ),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      final data = op['data'] as Map<String, dynamic>;
+      expect(data.containsKey('id'), isFalse);
+      expect(data.containsKey('server_id'), isFalse);
+      expect(data['local_uuid'], 'rm-42');
+      expect(op['base'], {'room_number': '100'});
+    });
+
+    test('مسح null صريح: update قابل للمسح يبقى، وغيره يُشطب', () async {
+      final op = await buildPushOperation(
+        _outboxItem(
+          payload: {
+            'guestName': 'ضيف',
+            'guestEmail': null,
+            'notes': null,
+            'deletedAt': null,
+            'createdAt': null,
+            'localUuid': 'b-null',
+          },
+          localUuid: 'b-null',
+          entity: 'bookings',
+          op: 'update',
+        ),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      final data = op['data'] as Map<String, dynamic>;
+      expect(data.containsKey('guest_email'), isTrue);
+      expect(data['guest_email'], isNull);
+      expect(data.containsKey('notes'), isTrue);
+      // never-clear: لا إحياء ضمني ولا مسح هوية/طابع إنشاء
+      expect(data.containsKey('deleted_at'), isFalse);
+      expect(data.containsKey('created_at'), isFalse);
+      expect(data['local_uuid'], 'b-null');
+    });
+
+    test(
+      'null عند create/delete يُشطب كله (افتراضي خادمي/tombstone)',
+      () async {
+        for (final opName in ['create', 'delete']) {
+          final op = await buildPushOperation(
+            _outboxItem(
+              payload: {'guestEmail': null, 'notes': null, 'guestName': 'ضيف'},
+              localUuid: 'b-$opName',
+              entity: 'bookings',
+              op: opName,
+            ),
+            resolveRowVectorClock: (_, __) async => null,
+          );
+          final data = op['data'] as Map<String, dynamic>;
+          expect(data.containsKey('guest_email'), isFalse, reason: opName);
+          expect(data.containsKey('notes'), isFalse, reason: opName);
+          expect(data['guest_name'], 'ضيف', reason: opName);
+        }
+      },
+    );
+
+    test('never-clear للكيان: expenses.employee_uuid لا يمسحه null', () async {
+      final op = await buildPushOperation(
+        _outboxItem(
+          payload: {'amount': 10, 'employeeUuid': null, 'description': null},
+          localUuid: 'e-null',
+          entity: 'expenses',
+          op: 'update',
+        ),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      final data = op['data'] as Map<String, dynamic>;
+      expect(data.containsKey('employee_uuid'), isFalse);
+      expect(data.containsKey('clear_employee_link'), isFalse);
+      expect(data.containsKey('description'), isTrue);
+      expect(data['description'], isNull);
+    });
+
+    test('حقول ليست أعمدة تُشطب، وamount العمود يبقى حيث هو عمود', () async {
+      final booking = await buildPushOperation(
+        _outboxItem(
+          payload: {'amount': 90000, 'bookingId': 5, 'guestName': 'ضيف'},
+          localUuid: 'b-amt',
+          entity: 'bookings',
+          op: 'update',
+        ),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      final bookingData = booking['data'] as Map<String, dynamic>;
+      expect(bookingData.containsKey('amount'), isFalse);
+      expect(bookingData.containsKey('booking_id'), isFalse);
+
+      final payment = await buildPushOperation(
+        _outboxItem(
+          payload: {'amount': 90000},
+          localUuid: 'p-amt',
+          entity: 'payments',
+          op: 'update',
+        ),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      expect((payment['data'] as Map)['amount'], 90000);
+
+      final withdrawal = await buildPushOperation(
+        _outboxItem(
+          payload: {
+            'amount': 100,
+            'withdrawDate': '2026-12-20',
+            'withdrawalDate': '2026-12-20',
+            'date': '2026-12-20',
+            'action': 'withdrawal',
+            'note': '',
+            'name': '',
+            'employeeLocalUuid': 'emp-1',
+            'employeeUuid': 'emp-1',
+          },
+          localUuid: 'w-1',
+          entity: 'salary_withdrawals',
+          op: 'update',
+        ),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      final wData = withdrawal['data'] as Map<String, dynamic>;
+      expect(wData['withdraw_date'], '2026-12-20');
+      for (final k in [
+        'withdrawal_date',
+        'date',
+        'action',
+        'note',
+        'name',
+        'employee_local_uuid',
+      ]) {
+        expect(wData.containsKey(k), isFalse, reason: k);
+      }
+      expect(wData['employee_uuid'], 'emp-1');
+    });
+
+    test('مرايا/أسماء إرثية: inventory وblacklist', () async {
+      final item = await buildPushOperation(
+        _outboxItem(
+          payload: {'currentQuantity': 3, 'name': 'منشفة'},
+          localUuid: 'inv-1',
+          entity: 'inventory_items',
+          op: 'update',
+        ),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      final itemData = item['data'] as Map<String, dynamic>;
+      expect(itemData['quantity'], 3);
+      expect(itemData.containsKey('current_quantity'), isFalse);
+
+      final tx = await buildPushOperation(
+        _outboxItem(
+          payload: {'transactionType': null, 'quantity': 1},
+          localUuid: 'inv-tx-1',
+          entity: 'inventory_transactions',
+          op: 'update',
+        ),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      final txData = tx['data'] as Map<String, dynamic>;
+      expect(txData.containsKey('movement_type'), isTrue);
+      expect(txData['movement_type'], isNull);
+      expect(txData.containsKey('transaction_type'), isFalse);
+
+      final blacklist = await buildPushOperation(
+        _outboxItem(
+          payload: {'name': 'س', 'active': false},
+          localUuid: 'bl-1',
+          entity: 'blacklist',
+          op: 'update',
+        ),
+        resolveRowVectorClock: (_, __) async => null,
+      );
+      final blData = blacklist['data'] as Map<String, dynamic>;
+      expect(blData['active'], 0);
+      expect(blData['is_active'], 0);
     });
 
     test(

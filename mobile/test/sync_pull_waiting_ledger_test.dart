@@ -241,10 +241,17 @@ void main() {
           'has_more': false,
           'errors': <dynamic>[],
         },
-        // الدورة 5: الموظف وصل أخيراً — الشفاء من حمولة المعزول.
+        // الدورة 5: الموظف وصل أخيراً — الشفاء قبل الصفحات (تكافؤ
+        // Kotlin) يسبق وصوله في هذه الدورة، فيُشفى في الدورة 6.
         {
           'changes': [_employeeRow('emp-late', serverId: 77)],
           'cursor': '1700000831',
+          'has_more': false,
+          'errors': <dynamic>[],
+        },
+        {
+          'changes': <dynamic>[],
+          'cursor': '1700000841',
           'has_more': false,
           'errors': <dynamic>[],
         },
@@ -274,10 +281,14 @@ void main() {
         contains('salary_withdrawals/sw-late'),
       );
 
-      // الدورة 5: الأب وصل — الشفاء من الحمولة يُدرج السحوبة بمفتاح
-      // الأب المترجم ويُخرجها من الحجر (تحقيق وعد رسالة الحجر).
+      // الدورة 5: الأب وصل؛ الشفاء قبل الصفحات سبقه فلا إدراج بعد.
       final fifth = await manager.sync();
       expect(fifth.status, SyncStatus.success);
+      expect(await count('salary_withdrawals'), 0);
+      // الدورة 6: الشفاء قبل الصفحات من الحمولة يُدرج السحوبة بمفتاح
+      // الأب المترجم ويُخرجها من الحجر (تحقيق وعد رسالة الحجر).
+      final sixth = await manager.sync();
+      expect(sixth.status, SyncStatus.success);
       expect(await count('salary_withdrawals'), 1);
       expect(await cell('salary_withdrawals', 'employee_id', 'sw-late'), 1);
       expect(

@@ -103,10 +103,10 @@ Map<String, dynamic> _nightRow(
   'hotel_day_key': '2026-09-09',
   'night_start': '2026-09-09 15:00',
   'night_end': '2026-09-10 12:00',
-  'nightly_rate': 100.0,
+  'nightly_rate': finalRate,
   'sequence': 1,
   'is_processed_by_auto_fix': 0,
-  'base_rate': 100.0,
+  'base_rate': finalRate,
   'adjustment': 0.0,
   'final_rate': finalRate,
   if (bookingUuidCache != null) 'booking_uuid_cache': bookingUuidCache,
@@ -149,7 +149,14 @@ class _CyclicQueueClient extends http.BaseClient {
     if (request.method != 'GET' || pages.isEmpty) {
       throw StateError('unexpected ${request.method} ${request.url}');
     }
-    final page = pages[_served % pages.length];
+    final base = pages[_served % pages.length];
+    // عقد المؤشر الصارم: كل إعادة نافذة تحمل مؤشراً متقدماً كما
+    // يفعل الخادم الحقيقي (لا تراجع ولا صفوف بلا تقدم).
+    final cycle = _served ~/ pages.length;
+    final page = <String, dynamic>{
+      ...base,
+      'cursor': '${int.parse(base['cursor'].toString()) + cycle * 100}',
+    };
     _served++;
     return http.StreamedResponse(
       Stream.value(utf8.encode(jsonEncode(page))),
@@ -224,9 +231,8 @@ void main() {
   }
 
   Future<void> seedBookingWithLocalNight() async {
-    // حالة غير نشطة ('completed') — إعادة بناء المشتقات بعد السحب
-    // (refreshAllActiveBookings) تعالج الحجوزات النشطة فقط، فلا تعيد
-    // كتابة الليلة المدمجة وتُبطل قيود الاختبار.
+    // حجز منتهٍ بخروج فعلي ماضٍ — مسار المجمّد في إعادة حساب
+    // المشتقات يحفظ الليالي المخزنة ولا يعيد توليدها.
     await db.customStatement(
       'INSERT INTO rooms (local_uuid, room_number, type, price, status,'
       ' created_at, updated_at, last_modified)'
@@ -234,10 +240,10 @@ void main() {
     );
     await db.customStatement(
       'INSERT INTO bookings (local_uuid, room_number, guest_name,'
-      ' guest_phone, guest_nationality, checkin_date, status, server_id,'
-      ' created_at, updated_at, last_modified)'
+      ' guest_phone, guest_nationality, checkin_date, actual_checkout,'
+      ' status, server_id, created_at, updated_at, last_modified)'
       " VALUES ('bk-1', 'RN-7', 'ضيف', '077', 'يمني', '2026-09-09',"
-      " 'completed', 501, 1, 1, 1)",
+      " '2026-09-10 12:00', 'completed', 501, 1, 1, 1)",
     );
     await db.customStatement(
       'INSERT INTO booking_nights (booking_local_id, hotel_day_key,'
@@ -366,7 +372,7 @@ void main() {
             'has_more': false,
             'errors': <dynamic>[],
           },
-          duplicatePage,
+          {...duplicatePage, 'cursor': '1700000310'},
         ]),
         fullSyncCompleted: true,
         lastPullCursor: 1700000300,
@@ -493,9 +499,9 @@ void main() {
     },
   );
 
-  group('الإصلاح 3: تعارض UNIQUE يمر بسجل الانتظار ثم الحجر — المؤشر يتقدم', () {
+  group('الإصلاح 3: تعارض UNIQUE يعزل حجراً فوراً — المؤشر يتقدم', () {
     test(
-      'دورتان في سجل الانتظار (نجاحان) ثم عزل في الثالثة — الصف المحلي سليم',
+      'عزل فوري من الدورة الأولى — الصف المحلي سليم والدورات تنجح',
       () async {
         // محلياً: موظف بلا ظلّ + دورة لشهر 2026-09.
         await db.customStatement(
@@ -530,29 +536,22 @@ void main() {
         ]);
         final manager = await makeManager(cyclic);
 
-        // الدورة 1: الاصطدام يُسجَّل في سجل الانتظار بالحمولة — الدورة
-        // ✅ تنجح والمؤشر يتقدم (عقد 2026-09-15: لا تجميد ولا إعادة سحب).
+        // الدورة 1: الاصطدام يعزل حجراً فوراً بالحمولة (تكافؤ Kotlin
+        // persistQuarantine) — الدورة تنجح والمؤشر يتقدم.
         final first = await manager.sync();
         expect(first.status, SyncStatus.success);
         expect(await pref('cf_last_pull_cursor'), 1700000610);
-        final pending1 =
+        final quarantined1 =
             jsonDecode(
-                  (await pref('cf_pull_blocked_pending')).toString(),
+                  (await pref('cf_pull_quarantined_records')).toString(),
                 )
                 as Map<String, dynamic>;
-        expect(pending1.keys, contains('salary_cycles/sc-dup'));
+        expect(quarantined1.keys, contains('salary_cycles/sc-dup'));
 
-        // الدورة 2: إعادة المحاولة من الحمولة تصطدم مجدداً — عدّاد 2،
-        // لا تزال في سجل الانتظار، والدورة تنجح.
+        // الدورتان 2 و3: الشفاء قبل الصفحات يصطدم مجدداً ويبقى
+        // معزولاً — الدورات تنجح ولا تجميد.
         final second = await manager.sync();
         expect(second.status, SyncStatus.success);
-        expect(
-          (await pref('cf_pull_orphan_block_counts')).toString(),
-          contains('salary_cycles/sc-dup'),
-        );
-
-        // الدورة 3: تجاوزت العتبة (3) — عُزل (حمولته في الحجر للشفاء
-        // الدوري) وخرج من سجل الانتظار.
         final third = await manager.sync();
         expect(third.status, SyncStatus.success);
         expect(
@@ -562,10 +561,7 @@ void main() {
         );
         expect(await cell('salary_cycles', 'local_uuid', byId: 1), 'sc-local');
         expect(
-          jsonDecode(
-                (await pref('cf_pull_blocked_pending')).toString(),
-              )
-              as Map<String, dynamic>,
+          (await pref('cf_pull_blocked_pending')).toString(),
           isNot(contains('salary_cycles/sc-dup')),
         );
         final quarantined =

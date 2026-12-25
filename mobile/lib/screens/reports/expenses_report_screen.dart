@@ -13,8 +13,9 @@ import '../../services/daos/outbox_dao.dart';
 import '../../services/local_db.dart';
 import '../../services/salary_mirror_matcher.dart';
 import '../../src/pdf/report_templates/expenses_report_pdf.dart';
-import '../../utils/debug_log.dart';
 import '../../utils/currency_formatter.dart';
+import '../../utils/debug_log.dart';
+import '../../utils/expense_search.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/time.dart';
 import '../../widgets/report_date_filter.dart';
@@ -103,23 +104,49 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
 
   final DateFormat _dateLabelFormat = DateFormat('yyyy/MM/dd');
   final DateFormat _timeFormat = DateFormat('HH:mm');
+  final DateFormat _isoDateFormat = DateFormat('yyyy-MM-dd HH:mm');
 
   DateTime? _fromDate;
   DateTime? _toDate;
   bool _loading = false;
 
+  /// كل الصفوف بعد فلترَي التاريخ والنوع (قبل البحث النصي).
   final List<_ExpenseReportRow> _rows = [];
   final List<String> _availableTypes = [];
 
   String? _selectedType;
-  double _totalAmount = 0;
 
-  /// النتائج مجمعة حسب النوع
+  /// بحث نصي فوق الصفوف المعروضة — بنفس عقد بحث المصروفات
+  /// (تطبيع عربي، كلمات AND، مبلغ). العرض والملخص والتصدير كلها
+  /// تستهلك [_visibleRows] فقط، فالمصدَّر يطابق المعروض دائماً.
+  String _searchQuery = '';
+  Timer? _searchDebounce;
+  final _searchController = TextEditingController();
+
+  /// النتائج المرئية مجمعة حسب النوع
   Map<String, List<_ExpenseReportRow>> _grouped = {};
   Map<String, double> _typeSubtotals = {};
 
-  /// هل توجد بيانات رواتب (لعرض عمود الموظف في PDF تلقائياً)
-  bool _hasSalaryData = false;
+  /// الصفوف المعروضة فعلاً: بعد التاريخ والنوع والبحث.
+  List<_ExpenseReportRow> get _visibleRows =>
+      ExpenseSearchQuery.parse(_searchQuery).filter(
+        _rows,
+        textOf: (row) =>
+            '${row.description} ${row.type} ${row.employee?.name ?? ''}',
+        dateTextOf: (row) => _isoDateFormat.format(row.date),
+        amountOf: (row) => row.amount,
+      );
+
+  /// إجمالي المعروض (ريالات كاملة كما في حساب التقرير الأصلي).
+  double get _visibleTotal => _visibleRows.fold<double>(
+    0,
+    (sum, row) => sum + row.amount.truncateToDouble(),
+  );
+
+  /// هل في المعروض بيانات رواتب (عمود الموظف وملخص السحوبات).
+  bool get _visibleHasSalaryData => _visibleRows.any(
+    (row) => row.isSalaryWithdrawal || _isSalaryType(row.type),
+  );
 
   bool _initialized = false;
 
@@ -189,8 +216,6 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
         _rows
           ..clear()
           ..addAll(result.rows);
-        _totalAmount = result.totalAmount;
-        _hasSalaryData = result.hasSalaryData;
         _buildGroups();
       });
     } finally {
@@ -205,7 +230,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
   void _buildGroups() {
     _grouped = {};
     _typeSubtotals = {};
-    for (final row in _rows) {
+    for (final row in _visibleRows) {
       _grouped.putIfAbsent(row.type, () => []).add(row);
       _typeSubtotals[row.type] = (_typeSubtotals[row.type] ?? 0) + row.amount;
     }
@@ -405,8 +430,6 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     }
 
     final rows = <_ExpenseReportRow>[];
-    double totalAmount = 0;
-    bool hasSalaryData = false;
 
     // ═══════════════════════════════════════════════════════════════════════
     // ✅ إصلاح تكرار البيانات — الطبعة الخامسة (حتمي + شبكة أمان)
@@ -454,10 +477,6 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
             date: expense.date,
           ) ??
           _parseExpenseDate(expense.date);
-      totalAmount += expense.amount.truncateToDouble();
-      if (_isSalaryType(expense.expenseType)) {
-        hasSalaryData = true;
-      }
       rows.add(
         _ExpenseReportRow(
           date: date,
@@ -472,8 +491,6 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
 
     // ─── ثانياً: معالجة سحوبات الرواتب – إضافة اليتيمة فقط ───
     if (shouldFetchSalaryWithdrawals && salaryWithdrawals.isNotEmpty) {
-      hasSalaryData = true;
-
       for (final sw in salaryWithdrawals) {
         // تجنب إضافة نفس السحب مرتين (أمان)
         if (!addedWithdrawalUuids.add(sw.localUuid)) {
@@ -593,7 +610,6 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
           }
           final description = descParts.join(' — ');
 
-          totalAmount += sw.amount.truncateToDouble();
           rows.add(
             _ExpenseReportRow(
               date: date,
@@ -612,27 +628,25 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     // ترتيب حسب التاريخ الأحدث
     rows.sort((a, b) => b.date.compareTo(a.date));
 
-    return _ExpensesReportResult(
-      rows: rows,
-      totalAmount: totalAmount,
-      hasSalaryData: hasSalaryData,
-    );
+    return _ExpensesReportResult(rows: rows);
   }
 
   // ─── PDF ───
   Future<void> _exportPdf() async {
-    if (_rows.isEmpty) {
+    if (_visibleRows.isEmpty) {
       return;
     }
     await runProtectedPdfExport(_buildAndShareExpensesPdf);
   }
 
   Future<void> _buildAndShareExpensesPdf() async {
-    // ✅ الشاشة تُمرّر بيانات فقط — التصميم بالكامل في القالب المستقل
+    // ✅ التصدير من الصفوف المرئية فقط (بعد البحث والفلاتر) وبإجماليها
+    // — المصدَّر يطابق المعروض صفًّا بصف. الشاشة تُمرّر بيانات فقط،
+    // والتصميم بالكامل في القالب المستقل
     // lib/src/pdf/report_templates/expenses_report_pdf.dart.
     await ExpensesReportPdf.share(
       ExpensesReportData(
-        rows: _rows
+        rows: _visibleRows
             .map(
               (row) => ExpensesReportRow(
                 date: row.date,
@@ -644,8 +658,8 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
               ),
             )
             .toList(),
-        totalAmount: _totalAmount,
-        hasSalaryData: widget.includeEmployeeDetails || _hasSalaryData,
+        totalAmount: _visibleTotal,
+        hasSalaryData: widget.includeEmployeeDetails || _visibleHasSalaryData,
         labels: ExpensesReportLabels(
           title: widget.title,
           typeLabel: widget.typeLabel,
@@ -657,8 +671,89 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
         selectedTypeLabel: _selectedType?.isNotEmpty ?? false
             ? _selectedType!
             : 'الكل',
+        searchQuery: _searchQuery.trim().isEmpty ? null : _searchQuery.trim(),
       ),
     );
+  }
+
+  /// حقل البحث النصي — ترشيح فوري (debounce) فوق الصفوف المعروضة
+  /// دون إعادة جلب، لأن البحث يضيّق نتيجة التاريخ/النوع الحالية فقط.
+  Widget _buildSearchField() {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: 220,
+      child: TextField(
+        controller: _searchController,
+        style: TextStyle(
+          fontWeight: FontWeight.bold,
+          fontSize: 13,
+          color: scheme.onSurface,
+        ),
+        decoration: InputDecoration(
+          hintText: 'ابحث بالوصف أو النوع أو الموظف أو المبلغ...',
+          hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+          prefixIcon: Icon(
+            Icons.search,
+            color: scheme.onSurfaceVariant,
+            size: 18,
+          ),
+          prefixIconConstraints: const BoxConstraints(
+            minWidth: 28,
+            minHeight: 28,
+          ),
+          suffixIcon: _searchQuery.isNotEmpty
+              ? IconButton(
+                  icon: Icon(
+                    Icons.clear,
+                    color: scheme.onSurfaceVariant,
+                    size: 16,
+                  ),
+                  tooltip: 'مسح البحث',
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(
+                    minWidth: 40,
+                    minHeight: 40,
+                  ),
+                  onPressed: () {
+                    _searchController.clear();
+                    _searchDebounce?.cancel();
+                    setState(() {
+                      _searchQuery = '';
+                      _buildGroups();
+                    });
+                  },
+                )
+              : null,
+          suffixIconConstraints: const BoxConstraints(
+            minWidth: 40,
+            minHeight: 40,
+          ),
+          border: const OutlineInputBorder(),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: 6,
+          ),
+          isDense: true,
+        ),
+        onChanged: (value) {
+          _searchDebounce?.cancel();
+          _searchDebounce = Timer(const Duration(milliseconds: 300), () {
+            if (!mounted) return;
+            setState(() {
+              _searchQuery = value;
+              _buildGroups();
+            });
+          });
+        },
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchController.dispose();
+    super.dispose();
   }
 
   @override
@@ -675,14 +770,17 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
       },
       onExportPdf: _exportPdf,
       onSearch: _fetchReport,
-      isPdfEnabled: _rows.isNotEmpty && !isPdfExporting,
+      isPdfEnabled: _visibleRows.isNotEmpty && !isPdfExporting,
       isLoading: _loading,
       filterWidgets: [
+        _buildSearchField(),
         if (widget.showTypeFilter)
           SizedBox(
             width: 160,
             child: DropdownButtonFormField<String?>(
               initialValue: _selectedType,
+              // أسماء الأنواع الطويلة تُقتطع داخل العرض الثابت بدل الفيض.
+              isExpanded: true,
               decoration: InputDecoration(
                 labelText: widget.typeLabel,
                 isDense: true,
@@ -732,10 +830,12 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
       summaryWidget: _buildDetailedSummary(),
       contentWidget: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _rows.isEmpty
-          ? const EmptyState(
+          : _visibleRows.isEmpty
+          ? EmptyState(
               title: 'لا توجد بيانات',
-              message: 'لم يتم العثور على مصروفات ضمن النطاق المحدد.',
+              message: _searchQuery.trim().isEmpty
+                  ? 'لم يتم العثور على مصروفات ضمن النطاق المحدد.'
+                  : 'لا توجد مصروفات تطابق البحث ضمن النطاق المحدد.',
               icon: Icons.receipt_long,
             )
           : ListView(
@@ -1094,16 +1194,19 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
 
   /// ملخص تفصيلي (مصغّر - بدون توزيع الأنواع)
   Widget _buildDetailedSummary() {
-    if (_rows.isEmpty) {
+    // الملخص عن المعروض بعد البحث فقط — يطابق القائمة والتصدير.
+    final visibleRows = _visibleRows;
+    if (visibleRows.isEmpty) {
       return const SizedBox.shrink();
     }
+    final visibleTotal = _visibleTotal;
 
     // حساب إجمالي الرواتب والمصروفات التشغيلية
-    final salaryTotal = _rows
+    final salaryTotal = visibleRows
         .where((r) => _isSalaryType(r.type))
         .fold<double>(0, (sum, r) => sum + r.amount.truncateToDouble());
-    final nonSalaryTotal = _totalAmount - salaryTotal;
-    final salaryCount = _rows.where((r) => _isSalaryType(r.type)).length;
+    final nonSalaryTotal = visibleTotal - salaryTotal;
+    final salaryCount = visibleRows.where((r) => _isSalaryType(r.type)).length;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -1126,7 +1229,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
               ),
               const Spacer(),
               Text(
-                CurrencyFormatter.formatAmount(_totalAmount),
+                CurrencyFormatter.formatAmount(visibleTotal),
                 style: const TextStyle(
                   fontWeight: FontWeight.bold,
                   fontSize: 12,
@@ -1141,7 +1244,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
                   borderRadius: BorderRadius.circular(5),
                 ),
                 child: Text(
-                  '${_rows.length} عملية',
+                  '${visibleRows.length} عملية',
                   style: TextStyle(
                     fontSize: 9,
                     fontWeight: FontWeight.bold,
@@ -1153,7 +1256,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
           ),
 
           // سحوبات الرواتب ومصروفات التشغيلية - بجانب بعض مصغّرة
-          if (_hasSalaryData) ...[
+          if (_visibleHasSalaryData) ...[
             const SizedBox(height: 4),
             const Divider(height: 1, thickness: 0.5),
             const SizedBox(height: 4),
@@ -1264,7 +1367,7 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
                           ),
                         ),
                         Text(
-                          '${_rows.length - salaryCount}',
+                          '${visibleRows.length - salaryCount}',
                           style: TextStyle(
                             fontSize: 8,
                             color: Colors.teal.shade400,
@@ -1343,15 +1446,9 @@ class _ExpenseReportRow {
 }
 
 class _ExpensesReportResult {
-  _ExpensesReportResult({
-    required this.rows,
-    required this.totalAmount,
-    required this.hasSalaryData,
-  });
+  _ExpensesReportResult({required this.rows});
 
   final List<_ExpenseReportRow> rows;
-  final double totalAmount;
-  final bool hasSalaryData;
 }
 
 class _ExpenseTypeConfig {

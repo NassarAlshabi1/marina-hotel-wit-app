@@ -405,7 +405,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           color: scheme.onSurface,
         ),
         decoration: InputDecoration(
-          hintText: 'ابحث بالوصف أو النوع...',
+          hintText: 'ابحث بالوصف أو النوع أو المبلغ...',
           hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
           prefixIcon: Padding(
             padding: const EdgeInsets.only(left: 4, right: 4),

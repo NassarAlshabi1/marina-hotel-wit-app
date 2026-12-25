@@ -54,10 +54,11 @@ class PushActor {
 
   /// من JSON جلسة `app_users` المحفوظة (`current_user`):
   /// `cloud_user_id` + `credentials_version`. يعيد null عند غياب
-  /// أيٍّ منهما أو فسادهما — admin الثابت بلا `cloud_user_id`
-  /// بلا actor، ونسخة 0 لقطة قبل عقد النسخة/حساب محلي صرف
-  /// (حارس الجلسة يختم النسخة الحالية عند الإبقاء، فلا تُقدَّم
-  /// نسخة مجهولة كأنها معلومة).
+  /// الهوية أو غياب النسخة/فسادها/سلبيتها — admin الثابت بلا
+  /// `cloud_user_id` بلا actor. نسخة 0 الصريحة تُقبل كما هي
+  /// (تكافؤ Kotlin `actorOf`: حساب إرثي نسخته الحية في D1 صفر
+  /// والخادم يقارنها بالحية عنده؛ عقد Worker يقبل 0 شكلاً).
+  /// غياب مفتاح النسخة وحده لا يُخترع صفراً.
   /// نسخة اعتمادات كما قد تُخزَّن: رقم، أو نص رقمي (affinity).
   /// غير ذلك (نص غير رقمي/bool/خريطة) فاسد ⇒ null — بلا رمي
   /// TypeError كان يُفشل دفعة الرفع كلها لصف سام واحد.
@@ -70,47 +71,22 @@ class PushActor {
   static PushActor? fromSessionJson(Map<String, dynamic>? session) {
     if (session == null) return null;
     final uuid = session['cloud_user_id']?.toString().trim() ?? '';
-    final version =
-        parseCredentialsVersion(session['credentials_version']) ?? 0;
-    if (uuid.isEmpty || version <= 0) return null;
+    final version = parseCredentialsVersion(session['credentials_version']);
+    if (uuid.isEmpty || version == null || version < 0) return null;
     return PushActor(appUserUuid: uuid, credentialsVersion: version);
   }
 
-  /// من قيمة [actorPayloadKey] المخزنة في حمولة outbox — تحقق
-  /// صارم: حمولة تالفة/ناقصة تعني بلا actor لا هوية مخترعة.
-  /// متسامحة (لا ترمي) لأنها تُستدعى أيضاً عند دمج تعديل محلي
-  /// فوق عملية معلّقة، فلا يجوز أن يُفشل ختم تالف الحفظ المحلي؛
-  /// العزل عند الرفع في [validatePayloadActor].
+  /// من قيمة [actorPayloadKey] المخزنة في حمولة outbox — نظير
+  /// Kotlin `parseStoredActor`: شكل ناقص/تالف (ليس خريطة، هوية
+  /// فارغة، نسخة غائبة/غير رقمية/سالبة) = غائب: لا هوية مخترعة،
+  /// لا عزل dead-letter، ولا نسبة لجلسة الإرسال. نسخة 0 الصريحة
+  /// تُقبل. لا ترمي أبداً (دمج محلي وبناء رفع معاً).
   static PushActor? fromPayloadValue(Object? value) {
     if (value is! Map) return null;
     final uuid = value['appUserUuid']?.toString().trim() ?? '';
-    final version = parseCredentialsVersion(value['credentialsVersion']) ?? 0;
-    if (uuid.isEmpty || version <= 0) return null;
+    final version = parseCredentialsVersion(value['credentialsVersion']);
+    if (uuid.isEmpty || version == null || version < 0) return null;
     return PushActor(appUserUuid: uuid, credentialsVersion: version);
-  }
-
-  /// حارس الرفع لختم actor مخزّن: ختم حاضر يدّعي هوية
-  /// (`appUserUuid` غير فارغ) لكن نسخته غير رقمية/غير موجبة، أو
-  /// ختم ليس خريطة أصلاً، فهو صف فاسد يُعزل dead-letter مرئياً
-  /// بدل إسقاط الختم صامتاً (فيسافر بلا فحص permission_revoked
-  /// أو بنسبة المُرسِل المخترعة) أو إفشال الدفعة كلها. غياب
-  /// الختم، أو خريطة بلا هوية، يبقى مسار الإرث بلا actor.
-  /// الإحياء اليدوي يعيد الختم بجلسة المُحيي فيُصلح الصف.
-  static void validatePayloadActor(Object? value) {
-    if (value == null) return;
-    if (value is! Map) {
-      throw const FormatException(
-        'ختم actor في حمولة الرفع تالف (ليس كائناً) — يُعزل الصف للمراجعة اليدوية',
-      );
-    }
-    final uuid = value['appUserUuid']?.toString().trim() ?? '';
-    if (uuid.isEmpty) return;
-    if (fromPayloadValue(value) == null) {
-      throw const FormatException(
-        'ختم actor في حمولة الرفع تالف (credentialsVersion غير رقمية) '
-        '— يُعزل الصف للمراجعة اليدوية',
-      );
-    }
   }
 
   @override
@@ -200,6 +176,98 @@ const Set<String> bookingComputedPayloadFields = <String>{
   'hotelDayCheckin',
   'hotelDayCheckout',
 };
+
+/// حقول أساس/هوية لا تُمسح بـnull صريح أبداً عند التحديث —
+/// نظير `SyncWireFields.neverClearGlobal` في Kotlin حرفياً:
+/// مسحها يكسر عقد المزامنة، و`deleted_at` غيابه لا يعني إحياء
+/// (الحذف/الإحياء عبر op الحذف/tombstone حصراً).
+const Set<String> neverClearGlobalWireFields = <String>{
+  'id',
+  'local_uuid',
+  'server_id',
+  'created_at',
+  'updated_at',
+  'last_modified',
+  'created_at_epoch',
+  'last_modified_epoch',
+  'version',
+  'origin',
+  'vector_clock',
+  'device_id',
+  'sync_timestamp',
+  'sync_origin',
+  'idempotency_key',
+  'deleted_at',
+  'deleted_at_iso',
+  'created_at_iso',
+  'updated_at_iso',
+};
+
+/// حقول كيان لا تُمسح بـnull صريح عند التحديث — نظير
+/// `SyncWireFields.neverClearOnUpdate` في Kotlin حرفياً: أعمدة
+/// NOT NULL خادمياً (null صريح = فشل قيد)، وروابط فكّها له
+/// آليته الصريحة (`clear_employee_link`) فلا يمسحها null عادي.
+const Map<String, Set<String>> neverClearOnUpdateWireFields =
+    <String, Set<String>>{
+      'price_adjustments': {'hotel_day_key'},
+      'booking_price_adjustments': {
+        'adjustment_type',
+        'adjustment_mode',
+        'booking_local_uuid',
+      },
+      'blacklist': {'nationality', 'name', 'active', 'is_active'},
+      'expenses': {'employee_uuid', 'related_id', 'expense_kind'},
+      'salary_withdrawals': {'withdraw_date'},
+    };
+
+/// هل يجوز إرسال [field] nullاً صريحاً لمسحه عند تحديث
+/// [entity]؟ نظير `SyncWireFields.isClearableOnUpdate`.
+bool isClearableOnUpdate(String entity, String field) =>
+    !neverClearGlobalWireFields.contains(field) &&
+    !(neverClearOnUpdateWireFields[entity]?.contains(field) ?? false);
+
+/// حقول سلك تضيفها منتجات Dart الإرثية (PayloadMapper/محوّلات
+/// Appwrite) وليست أعمدة D1 — تُشطب عند حد الرفع كما يشطب
+/// Kotlin ما لا يعرفه، بدل أن يفلترها الخادم صامتاً وتبقى
+/// الحمولة مختلفة بين العميلين. كل اسم هنا مثبت غيابه عن
+/// `worker/schema.sql` لجدوله (amount عمود في payments/
+/// expenses/debts فلا يُشطب هناك؛ booking_id عمود في
+/// booking_notes فلا يُشطب هناك).
+const Map<String, Set<String>> nonColumnWireFields = <String, Set<String>>{
+  'bookings': {'amount', 'booking_id'},
+  'employees': {'salary'},
+  'salary_withdrawals': {
+    'withdrawal_date',
+    'date',
+    'action',
+    'note',
+    'name',
+    'employee_local_uuid',
+  },
+  'salary_cycles': {'employee_local_uuid'},
+  'salary_payments': {'cycle_local_uuid'},
+  'salary_carry_over_logs': {'employee_local_uuid'},
+  'shift_notes': {'note', 'shift_date'},
+};
+
+/// أسماء محلية إرثية تُعاد تسميتها لاسم السلك عند الرفع —
+/// نظير `PushWireContract.normalizeEntityFieldAliases` في
+/// Kotlin: إن غاب اسم السلك أخذ قيمة المحلي (شاملاً null قصد
+/// المسح)، ويُشطب الاسم المحلي دائماً.
+const Map<String, Map<String, String>> wireFieldAliases =
+    <String, Map<String, String>>{
+      'inventory_items': {'current_quantity': 'quantity'},
+      'inventory_transactions': {'transaction_type': 'movement_type'},
+    };
+
+/// مرايا أسماء السلك: قيمة المحلي تُنسخ لاسم السلك إن غاب —
+/// نظير `SyncWireFields.wireMirrors` في Kotlin (عنده تُضاف عند
+/// الإدراج؛ هنا عند حد الرفع فتشمل الصفوف الإرثية أيضاً).
+/// الاسم المحلي يبقى (عمود D1 قائم في blacklist) ولا يُشطب.
+const Map<String, Map<String, String>> wireFieldMirrors =
+    <String, Map<String, String>>{
+      'blacklist': {'active': 'is_active'},
+    };
 
 /// قيمة علامة محجوزة كما قد تُخزَّن في JSON: 1 / true / "1" —
 /// نظير `PushWireContract.isTruthyMarker` في Kotlin حرفياً.

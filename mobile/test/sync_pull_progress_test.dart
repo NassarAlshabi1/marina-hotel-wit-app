@@ -111,6 +111,7 @@ void main() {
   CloudflareSyncManager makeManager(
     http.Client client, {
     bool fullSyncCompleted = false,
+    int lastPullCursor = 0,
   }) {
     final manager = CloudflareSyncManager();
     manager.reset();
@@ -120,6 +121,7 @@ void main() {
       token: 'test-token',
       deviceId: 'progress-device',
       fullSyncCompleted: fullSyncCompleted,
+      lastPullCursor: lastPullCursor,
     );
     return manager;
   }
@@ -248,7 +250,11 @@ void main() {
             'errors': <dynamic>[],
           },
         ]);
-        final manager = makeManager(client, fullSyncCompleted: true);
+        final manager = makeManager(
+          client,
+          fullSyncCompleted: true,
+          lastPullCursor: 1700000100,
+        );
 
         final events = <SyncPullProgress>[];
         final sub = manager.syncPullProgressStream.listen(events.add);

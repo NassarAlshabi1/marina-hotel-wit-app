@@ -60,6 +60,7 @@ class ExpensesReportData {
     this.fromDate,
     this.toDate,
     this.selectedTypeLabel = 'الكل',
+    this.searchQuery,
   });
 
   /// الصفوف مرتبة نهائياً — القالب لا يعيد الترتيب.
@@ -74,6 +75,10 @@ class ExpensesReportData {
 
   /// تسمية نوع المصروف المحدد بالفلتر أو 'الكل'.
   final String selectedTypeLabel;
+
+  /// نص البحث الذي رشّح الصفوف المصدَّرة، أو null بلا بحث — يُطبع
+  /// في بطاقة المعلومات حتى يصف المستند نطاقه بنفسه.
+  final String? searchQuery;
 
   /// إجمالي سحوبات الرواتب (النقد الخارج فعلاً — العقد النقدي 2026-09-14).
   double get salaryTotal => rows
@@ -153,6 +158,12 @@ class ExpensesReportPdf {
                 label: labels.typeLabel,
                 value: data.selectedTypeLabel,
               ),
+              if (data.searchQuery != null && data.searchQuery!.isNotEmpty)
+                EnhancedPdfUtils.buildKeyValueRow(
+                  fonts: fonts,
+                  label: 'بحث',
+                  value: data.searchQuery!,
+                ),
               EnhancedPdfUtils.buildKeyValueRow(
                 fonts: fonts,
                 label: 'عدد السجلات',

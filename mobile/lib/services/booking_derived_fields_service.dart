@@ -365,6 +365,64 @@ class BookingDerivedFieldsService {
     return refreshed;
   }
 
+  /// إعادة حساب المتأثرين فقط بعد السحب (تكافؤ Kotlin
+  /// refreshAffectedBookings): حجوزات لمستها صفوف الدورة بـUUIDاتها.
+  /// الأهلية: محذوف/غير موجود يُتخطى؛ خروج فعلي ماضٍ على المسار
+  /// المجمّد؛ وما عداه (ملغى بلا خروج، خروج مستقبلي) على المسار
+  /// النشط — دفعة/ليلة/تعديل لحجز غير نشط يعيد بناء رصيده.
+  Future<int> refreshAffectedBookings(
+    Set<String> bookingUuids, {
+    DateTime? now,
+    bool enqueueOutbox = false,
+  }) async {
+    if (bookingUuids.isEmpty) return 0;
+    final moment = now ?? HotelTimeEngine.calculationMoment();
+    final active = <Booking>[];
+    final frozen = <Booking>[];
+    final seenIds = <int>{};
+    for (final uuid in bookingUuids) {
+      final booking =
+          await (db.select(db.bookings)
+                ..where((b) => b.localUuid.equals(uuid))
+                ..where((b) => b.deletedAt.isNull()))
+              .getSingleOrNull();
+      if (booking == null || !seenIds.add(booking.id)) continue;
+      if (isFrozenCompletedStay(booking, now: moment)) {
+        frozen.add(booking);
+      } else {
+        active.add(booking);
+      }
+    }
+    var refreshed = 0;
+    await db.transaction(() async {
+      for (final booking in active) {
+        try {
+          await _refreshForBookingInTransaction(
+            booking,
+            now: moment,
+            enqueueOutbox: enqueueOutbox,
+          );
+          refreshed++;
+        } catch (e) {
+          dlog(() => '⚠️ خطأ في تحديث حجز متأثر ${booking.id}: $e');
+        }
+      }
+      for (final booking in frozen) {
+        try {
+          await _refreshForBookingInTransaction(
+            booking,
+            now: moment,
+            enqueueOutbox: enqueueOutbox,
+          );
+          refreshed++;
+        } catch (e) {
+          dlog(() => '⚠️ خطأ في تحديث حجز متأثر منتهٍ ${booking.id}: $e');
+        }
+      }
+    });
+    return refreshed;
+  }
+
   Future<void> _promoteProvisionalBooking(int bookingId) async {
     final booking = await (db.select(
       db.bookings,

@@ -14,7 +14,7 @@
 //   T2 جهاز آخر عدّل صفّنا بعد دفعنا: هل تُنشئ الدلتا سجلاً زائفاً؟
 //   T3 تعديلان متزامنان حقيقيان: الدمج يحدّث الصف المعلق (لا تراكم).
 //   T4 حذفية واردة بلا عمليات معلقة: صفر outbox.
-//   T5 حذفية واردة فوق عملية معلقة: استبدال بـ delete (لا صف جديد).
+//   T5 حذفية واردة فوق عملية معلقة: بوابة السحب تؤجل ولا تمس outbox.
 // ═══════════════════════════════════════════════════════════════
 
 import 'dart:convert';
@@ -547,7 +547,7 @@ void main() {
     });
 
     test(
-      'T5: حذفية واردة فوق عملية معلقة → استبدال بـ delete لا تراكم',
+      'T5: حذفية واردة فوق عملية معلقة → بوابة السحب تؤجل ولا تمس outbox',
       () async {
         final manager = await makeManager();
         final uuid = await produceRoom();
@@ -576,28 +576,16 @@ void main() {
           // ignore: avoid_print
           print('── T5 outbox: $line');
         }
-        final count = await outboxCount(db);
-        expect(
-          count,
-          lessThanOrEqualTo(1),
-          reason:
-              'الحذفية فوق عملية معلقة تستبدلها (merge) — لا ينشأ '
-              'صف ثانٍ مهما تكرر السحب',
-        );
+        // تكافؤ Kotlin: outbox غير مؤكد يحجب السحب أصلاً، والحذفية
+        // لا تمس outbox — العملية المعلقة تبقى كما هي حتى تُرفع
+        // وتُؤكد، ثم تصل الحذفية في سحب لاحق.
+        expect(await outboxCount(db), 1);
         final opRow = await db
             .customSelect(
               'SELECT op FROM outbox LIMIT 1',
             )
             .getSingleOrNull();
-        if (opRow != null) {
-          expect(
-            opRow.data['op'],
-            'delete',
-            reason:
-                'العملية المعلقة تحولت لحذفية تأكيدية (عقد '
-                '_supersedePendingOpsWithTombstone)',
-          );
-        }
+        expect(opRow?.data['op'], 'update');
       },
     );
   });

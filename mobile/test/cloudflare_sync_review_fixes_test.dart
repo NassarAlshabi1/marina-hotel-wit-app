@@ -29,7 +29,6 @@ import 'package:marina_hotel_mobile/services/cloudflare_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sync_enums.dart';
-import 'package:marina_hotel_mobile/utils/weak_device_optimizer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Map<String, dynamic> _syncFields(
@@ -296,10 +295,12 @@ void main() {
   test(
     '#2b/#16 اليتيم يمر بسجل الانتظار (دورات ناجحة) ثم يُعزل — المؤشر يتقدم من الأول',
     () async {
+      var orphanCycle = 0;
       final client = _ReviewFakeClient(
         pullHandler: (request) => {
           'changes': [_nightRow('night-orphan-1')],
-          'cursor': '1700000300',
+          // عقد المؤشر الصارم: كل دورة بمؤشر متقدم كما الخادم الحقيقي.
+          'cursor': '${1700000300 + orphanCycle++ * 100}',
           'has_more': false,
           'errors': <dynamic>[],
         },
@@ -321,7 +322,7 @@ void main() {
       // الدورة 3: العتبة (3) اكتملت — العزل والدورة تكتملان كالعادة.
       final r3 = await manager.sync();
       expect(r3.status, SyncStatus.success);
-      expect(await pref('cf_last_pull_cursor'), 1700000300);
+      expect(await pref('cf_last_pull_cursor'), 1700000600);
       expect(await pref('cf_full_sync_completed'), isTrue);
 
       // السجل في ledger الحجر مع حمولته ولم يُطبَّق محلياً.
@@ -584,9 +585,7 @@ void main() {
       expect(capturedLimits, isNotEmpty);
       expect(capturedLimits, contains('500'));
 
-      // 2) جهاز أتم full sync → دلتا بحجم الصفحة التكيفي للمُحسّن
-      //    (✅ 2026-09-30: 100/200/300 حسب الجهاز — كانت 250 ثابتة قبل
-      //    التكيف). العقد الثابت الوحيد: لا صفحة تتجاوز سقف الخادم 500.
+      // 2) جهاز أتم full sync → دلتا 250 ثابتة (تكافؤ Kotlin).
       capturedLimits.clear();
       manager.configureForTesting(
         database: db,
@@ -598,10 +597,7 @@ void main() {
       );
       await manager.sync();
       expect(capturedLimits, isNotEmpty);
-      // حجم الدلتا تكيّفي حسب مستوى الجهاز — العقد هو إرسال نفس القيمة
-      // المضبوطة للمُحسّن (وليس رقماً ثابتاً) ضمن سقف الخادم 500.
-      final expectedDelta = WeakDeviceOptimizer.instance.syncDeltaPullPageSize;
-      expect(capturedLimits, contains('$expectedDelta'));
+      expect(capturedLimits, contains('250'));
       expect(
         capturedLimits
             .where((l) => int.tryParse(l) != null)

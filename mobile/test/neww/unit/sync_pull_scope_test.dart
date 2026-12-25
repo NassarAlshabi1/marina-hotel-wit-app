@@ -37,6 +37,11 @@ void main() {
     'audit_logs',
     'payment_voids',
     'salary_carry_over_logs',
+    // مطابقة Kotlin: سجل اليوم الفندقي والقوائم الديناميكية
+    // وحسابات المستخدمين — الكتالوج 25 (26 كياناً عدا devices).
+    'hotel_day_ledger',
+    'custom_list_items',
+    'app_users',
     if (SyncConstants.appSettingsSyncEnabled) 'app_settings',
   };
 
