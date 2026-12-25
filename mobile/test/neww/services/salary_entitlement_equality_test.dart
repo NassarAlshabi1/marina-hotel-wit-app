@@ -141,7 +141,7 @@ void main() {
   /// now: في كل استدعاء calculateEmployeeEntitlement.
   DateTime anniversaryNow() {
     final now = DateTime.now();
-    return DateTime(now.year, now.month);
+    return DateTime(now.year, now.month, 1, 15); // بعد حد اليوم الفندقي 14:01
   }
 
   String anniversaryDate() {
