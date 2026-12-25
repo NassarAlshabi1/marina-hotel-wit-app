@@ -19,6 +19,7 @@ import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.RoomPaymentStatusCalculator
 import com.marina.marina.domain.util.StatusUtils
+import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -39,7 +40,6 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import com.marina.marina.presentation.common.UiEventQueue
 /**
  * Reactive Dashboard engine — the Kotlin counterpart of the Flutter app's
  * dashboard providers (`core_providers`, `repository_providers`,
