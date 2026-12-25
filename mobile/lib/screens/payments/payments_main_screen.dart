@@ -244,7 +244,15 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
     // القائمة قادمة مفلترة لليوم الفندقي الحالي ومرتبة بالأحدث
     // ومحدودة بـ10 من SQL — ترتيب Dart حارس أخير بنفس الدلالات.
     final todayPayments =
-        payments.where((p) => !p.isVoided && !p.isPendingBalance).toList()
+        payments
+            .where(
+              (p) =>
+                  !p.isVoided &&
+                  (p.voidedAt ?? 0) == 0 &&
+                  !(p.voidReason?.trim().isNotEmpty ?? false) &&
+                  !p.isPendingBalance,
+            )
+            .toList()
           ..sort((a, b) {
             try {
               return DateTime.parse(

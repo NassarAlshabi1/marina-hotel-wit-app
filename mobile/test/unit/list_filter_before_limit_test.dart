@@ -197,4 +197,92 @@ void main() {
       reason: 'القائمة والإجمالي بنفس المسند',
     );
   });
+
+  test('مدفوعات اليوم تستبعد الملغاة ورد مغادرة ملغاة وتبقي الصحيح', () async {
+    Future<int> bookingRow(String uuid, String? actualCheckout) => db
+        .into(db.bookings)
+        .insert(
+          BookingsCompanion.insert(
+            localUuid: uuid,
+            createdAt: now,
+            updatedAt: now,
+            lastModified: now,
+            roomNumber: '401',
+            guestName: uuid,
+            guestPhone: '777000000',
+            guestNationality: 'يمني',
+            checkinDate: '2026-08-20',
+            status: actualCheckout == null ? 'محجوزة' : 'مكتمل',
+            actualCheckout: Value(actualCheckout),
+          ),
+        );
+    await room('401', 'محجوزة');
+    final activeId = await bookingRow('booking-401', null);
+    final departedId = await bookingRow(
+      'booking-402',
+      '2026-12-25T22:45:04',
+    );
+
+    Future<void> payment(
+      String uuid,
+      double amount, {
+      bool isVoided = false,
+      int? voidedAt,
+      String? voidReason,
+      String? referenceNumber,
+      String? bookingUuidCache,
+      int? bookingLocalId,
+    }) => db
+        .into(db.payments)
+        .insert(
+          PaymentsCompanion.insert(
+            localUuid: uuid,
+            createdAt: now,
+            updatedAt: now,
+            lastModified: now,
+            amount: amount,
+            paymentDate: '2026-12-25T22:45:04',
+            paymentMethod: 'نقدي',
+            revenueType: 'room',
+            hotelDayKey: const Value('2026-12-25'),
+            isVoided: Value(isVoided),
+            voidedAt: Value(voidedAt),
+            voidReason: Value(voidReason),
+            referenceNumber: Value(referenceNumber),
+            bookingUuidCache: Value(bookingUuidCache),
+            bookingLocalId: Value(bookingLocalId),
+          ),
+        );
+
+    await payment('today-ok', 15000);
+    await payment('today-voided', -9000, isVoided: true);
+    await payment(
+      'cancelled-refund',
+      -134000,
+      referenceNumber: 'CHECKOUT_REFUND',
+      bookingUuidCache: 'booking-401',
+      bookingLocalId: activeId,
+    );
+    await payment(
+      'void-marked',
+      -5000,
+      voidedAt: 1798228247,
+      voidReason: 'مغادرة سُجلت بالخطأ',
+    );
+    await payment(
+      'valid-refund',
+      -2000,
+      referenceNumber: 'CHECKOUT_REFUND',
+      bookingUuidCache: 'booking-402',
+      bookingLocalId: departedId,
+    );
+
+    final repo = PaymentsRepository(db);
+    expect(await repo.watchTotalByHotelDayKey('2026-12-25').first, 13000);
+    final recent = await repo.watchRecentByHotelDayKey('2026-12-25').first;
+    expect(recent.map((p) => p.localUuid).toSet(), {
+      'today-ok',
+      'valid-refund',
+    });
+  });
 }

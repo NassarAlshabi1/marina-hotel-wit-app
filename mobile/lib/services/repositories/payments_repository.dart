@@ -106,6 +106,29 @@ class PaymentsRepository {
   late final PaymentsDao dao;
   late final BookingDerivedFieldsService derivedFields;
 
+  /// مدفوعات اليوم/العجز المحسوبة فقط: الملغاة وعلامات إلغائها خارجة،
+  /// ورد مغادرة حجزه عاد نشطًا بلا مغادرة فعلية خارج حتى لو لم يصل
+  /// تحديث `is_voided` بعد. رد المغادرة الصحيحة يبقى محسوبًا.
+  String _countedTodayPaymentPredicate() =>
+      'deleted_at IS NULL AND is_voided = 0 '
+      'AND COALESCE(voided_at, 0) = 0 '
+      "AND TRIM(COALESCE(void_reason, '')) = '' "
+      'AND is_pending_balance = 0 '
+      'AND NOT ( '
+      "TRIM(COALESCE(reference_number, '')) LIKE 'CHECKOUT_REFUND%' "
+      'AND EXISTS ( '
+      'SELECT 1 FROM bookings b '
+      'WHERE b.deleted_at IS NULL '
+      "AND TRIM(COALESCE(b.actual_checkout, '')) = '' "
+      'AND ( '
+      "(TRIM(COALESCE(payments.booking_uuid_cache, '')) <> '' "
+      'AND b.local_uuid = payments.booking_uuid_cache) '
+      "OR (TRIM(COALESCE(payments.booking_uuid_cache, '')) = '' "
+      'AND b.id = payments.booking_local_id) '
+      ')'
+      ')'
+      ') ';
+
   /// ✅ (من فرع الأداء) أحدث دفعة فعلية لكل مستخدم ضمن اليوم الفندقي
   /// المحدد — التجميع في SQLite حتى لا تُحمّل جميع صفوف المدفوعات
   /// إلى Dart. لا نشترط وجود جلسة: الدفعات القديمة/المستعادة من نسخ
@@ -129,8 +152,7 @@ class PaymentsRepository {
           'COALESCE(SUM(amount), 0.0) AS total_amount, '
           'COUNT(*) AS payment_count '
           'FROM payments '
-          'WHERE deleted_at IS NULL AND is_voided = 0 '
-          'AND is_pending_balance = 0 '
+          'WHERE ${_countedTodayPaymentPredicate()}'
           'AND (received_by_cloud_id IS NOT NULL OR received_by_name IS NOT NULL) '
           '${excludedUserId == null ? '' : 'AND received_by_user_id != ? '} '
           '$excludedNameFilter'
@@ -146,7 +168,7 @@ class PaymentsRepository {
               d.Variable.withString(excludedUserCloudId),
             ..._hotelDayPaymentVariables(hotelDayKey),
           ],
-          readsFrom: {db.payments},
+          readsFrom: {db.payments, db.bookings},
         )
         .watch()
         .map(
@@ -201,7 +223,7 @@ class PaymentsRepository {
           ' ${_paymentHotelDateTimeExpr()} DESC, id DESC'
           ' ) AS room_rank'
           ' FROM payments'
-          ' WHERE deleted_at IS NULL AND is_voided = 0 AND is_pending_balance = 0'
+          ' WHERE ${_countedTodayPaymentPredicate()}'
           " AND room_number IS NOT NULL AND TRIM(room_number) <> ''"
           " AND revenue_type = 'room'"
           ' AND ${_hotelDayPaymentPredicate()}'
@@ -210,7 +232,7 @@ class PaymentsRepository {
           'FROM ranked_room_receipts WHERE room_rank = 1 '
           'ORDER BY hotel_dt DESC, room_number ASC',
           variables: _hotelDayPaymentVariables(hotelDayKey),
-          readsFrom: {db.payments},
+          readsFrom: {db.payments, db.bookings},
         )
         .watch()
         .map(
@@ -311,10 +333,10 @@ class PaymentsRepository {
     return db
         .customSelect(
           'SELECT COALESCE(SUM(amount), 0.0) AS total FROM payments '
-          'WHERE deleted_at IS NULL AND is_voided = 0 '
-          'AND is_pending_balance = 0 AND ${_hotelDayPaymentPredicate()}',
+          'WHERE ${_countedTodayPaymentPredicate()}'
+          'AND ${_hotelDayPaymentPredicate()}',
           variables: _hotelDayPaymentVariables(hotelDayKey),
-          readsFrom: {db.payments},
+          readsFrom: {db.payments, db.bookings},
         )
         .watchSingle()
         .map((result) => (result.data['total'] as num).toDouble());
@@ -332,15 +354,15 @@ class PaymentsRepository {
     return db
         .customSelect(
           'SELECT * FROM payments '
-          'WHERE deleted_at IS NULL AND is_voided = 0 '
-          'AND is_pending_balance = 0 AND ${_hotelDayPaymentPredicate()} '
+          'WHERE ${_countedTodayPaymentPredicate()}'
+          'AND ${_hotelDayPaymentPredicate()} '
           'ORDER BY ${_paymentHotelDateTimeExpr()} IS NULL ASC, '
           '${_paymentHotelDateTimeExpr()} DESC, id DESC LIMIT ?',
           variables: [
             ..._hotelDayPaymentVariables(hotelDayKey),
             d.Variable.withInt(limit),
           ],
-          readsFrom: {db.payments},
+          readsFrom: {db.payments, db.bookings},
         )
         .watch()
         .map(
@@ -370,8 +392,7 @@ class PaymentsRepository {
     return db
         .customSelect(
           'SELECT COALESCE(SUM(amount), 0.0) AS total FROM payments '
-          'WHERE deleted_at IS NULL AND is_voided = 0 '
-          'AND is_pending_balance = 0 '
+          'WHERE ${_countedTodayPaymentPredicate()}'
           'AND received_by_user_id = ? AND received_session_uuid = ? '
           'AND ${_hotelDayPaymentPredicate()}',
           variables: [
@@ -379,7 +400,7 @@ class PaymentsRepository {
             d.Variable.withString(sessionUuid),
             ..._hotelDayPaymentVariables(hotelDayKey),
           ],
-          readsFrom: {db.payments},
+          readsFrom: {db.payments, db.bookings},
         )
         .watchSingle()
         .map((result) => (result.data['total'] as num).toDouble());
@@ -428,8 +449,7 @@ class PaymentsRepository {
           'COALESCE(SUM(amount), 0.0) AS total_amount, '
           'COUNT(*) AS payment_count '
           'FROM payments '
-          'WHERE deleted_at IS NULL AND is_voided = 0 '
-          'AND is_pending_balance = 0 '
+          'WHERE ${_countedTodayPaymentPredicate()}'
           'AND (received_by_cloud_id IS NOT NULL OR received_by_user_id IS NOT NULL '
           'OR received_by_name IS NOT NULL) '
           '$excludedUserIdFilter'
@@ -448,7 +468,7 @@ class PaymentsRepository {
               d.Variable.withString(excludedUserCloudId),
             ..._hotelDayPaymentVariables(hotelDayKey),
           ],
-          readsFrom: {db.payments},
+          readsFrom: {db.payments, db.bookings},
         )
         .watch()
         .map(
@@ -878,8 +898,8 @@ class PaymentsRepository {
     final result = await db
         .customSelect(
           'SELECT COALESCE(SUM(amount), 0.0) AS total FROM payments '
-          'WHERE deleted_at IS NULL AND is_voided = 0 '
-          'AND is_pending_balance = 0 AND ${_hotelDayPaymentPredicate()}'
+          'WHERE ${_countedTodayPaymentPredicate()}'
+          'AND ${_hotelDayPaymentPredicate()}'
           '$revenueFilter',
           variables: variables,
           readsFrom: {db.payments},

@@ -4,14 +4,48 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart' show debugPrint, kIsWeb;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
 import '../utils/safe_prefs.dart';
 import 'appwrite_sync_manager.dart';
+
+/// Whether this platform has a Firebase Messaging implementation in Marina.
+///
+/// Windows/Linux desktop builds intentionally run without FCM; Cloudflare
+/// Realtime and periodic/manual sync remain their update paths.
+bool firebaseMessagingSupported({
+  bool isWeb = kIsWeb,
+  bool isAndroid = false,
+  bool isIOS = false,
+  bool isMacOS = false,
+}) => !isWeb && (isAndroid || isIOS || isMacOS);
+
+bool get _isFirebaseMessagingPlatform => firebaseMessagingSupported(
+  isAndroid: Platform.isAndroid,
+  isIOS: Platform.isIOS,
+  isMacOS: Platform.isMacOS,
+);
+
+/// Background/terminated data-message entry point.
+///
+/// It must be top-level and initialize Firebase in its own isolate. It does
+/// not open the hotel database or run sync from a background isolate; the
+/// next foreground/realtime cycle consumes the change safely. Notification
+/// payloads are displayed by the platform.
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  try {
+    await Firebase.initializeApp();
+  } catch (_) {
+    // A duplicate/default-app race is harmless for a wake-up signal.
+  }
+  debugPrint('FCM background message: ${message.messageId ?? 'no-id'}');
+}
 
 /// خدمة Firebase Cloud Messaging
 /// تُستخدم لإرسال إشعارات push بين الأجهزة عند حدوث تغييرات في Appwrite
@@ -20,7 +54,7 @@ class FcmService {
   FcmService._internal();
   static final FcmService _instance = FcmService._internal();
 
-  final FirebaseMessaging _messaging = FirebaseMessaging.instance;
+  FirebaseMessaging get _messaging => FirebaseMessaging.instance;
   final FlutterLocalNotificationsPlugin _localNotifications =
       FlutterLocalNotificationsPlugin();
   String? _currentToken;
@@ -40,6 +74,10 @@ class FcmService {
   /// تهيئة FCM — تُستدعى من main.dart بعد تثبيت Appwrite
   Future<void> initialize() async {
     if (_isInitialized) {
+      return;
+    }
+    if (!_isFirebaseMessagingPlatform) {
+      debugPrint('FCM skipped: unsupported desktop/web platform');
       return;
     }
 

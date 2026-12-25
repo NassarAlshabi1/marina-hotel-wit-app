@@ -6,6 +6,7 @@ import 'dart:io' show Platform;
 import 'dart:ui' show DartPluginRegistrant;
 
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, kDebugMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -161,6 +162,11 @@ Future<void> main() async {
   // ─── Firebase Core: تهيئة قبل كل خدمات Firebase ───
   try {
     await Firebase.initializeApp();
+    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
+      FirebaseMessaging.onBackgroundMessage(
+        firebaseMessagingBackgroundHandler,
+      );
+    }
     debugPrint('✅ Firebase Core initialized');
   } catch (e) {
     debugPrint('Firebase Core initialization failed: $e');

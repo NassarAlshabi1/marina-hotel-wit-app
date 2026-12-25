@@ -174,7 +174,7 @@ class _FinanceScreenState extends ConsumerState<FinanceScreen>
                   child: RepaintBoundary(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 8),
-                      child: _buildTodayPayments(payments),
+                      child: _buildTodayPayments(payments, bookings),
                     ),
                   ),
                 ),
@@ -505,10 +505,41 @@ class _FinanceScreenState extends ConsumerState<FinanceScreen>
   }
 
   // ─── مدفوعات اليوم (مجمّعة حسب الغرفة ومفصلة) ───
-  Widget _buildTodayPayments(List<db.Payment> payments) {
+  Widget _buildTodayPayments(
+    List<db.Payment> payments,
+    List<db.Booking> bookings,
+  ) {
     final hotelDay = HotelTimeEngine.getHotelDayKey();
+    final activeBookingUuids = bookings
+        .where(
+          (b) =>
+              b.deletedAt == null &&
+              (b.actualCheckout == null || b.actualCheckout!.trim().isEmpty),
+        )
+        .map((b) => b.localUuid.trim())
+        .where((uuid) => uuid.isNotEmpty)
+        .toSet();
+    final activeBookingIds = bookings
+        .where(
+          (b) =>
+              b.deletedAt == null &&
+              (b.actualCheckout == null || b.actualCheckout!.trim().isEmpty),
+        )
+        .map((b) => b.id)
+        .toSet();
     final todayPayments = payments.where((p) {
-      if (p.isVoided || p.isPendingBalance) {
+      if (p.isVoided ||
+          (p.voidedAt ?? 0) > 0 ||
+          (p.voidReason?.trim().isNotEmpty ?? false) ||
+          p.isPendingBalance) {
+        return false;
+      }
+      final isCheckoutRefund =
+          p.referenceNumber?.trim().startsWith('CHECKOUT_REFUND') ?? false;
+      if (isCheckoutRefund &&
+          (activeBookingUuids.contains(p.bookingUuidCache?.trim()) ||
+              ((p.bookingUuidCache?.trim().isEmpty ?? true) &&
+                  activeBookingIds.contains(p.bookingLocalId)))) {
         return false;
       }
       return HotelTimeEngine.paymentBelongsToHotelDay(
