@@ -275,4 +275,22 @@ class HotelTimeEngineTest {
         )
         assertNull(HotelTimeEngine.resolveWithdrawalHotelDayKey(null, 0L))
     }
+
+    @Test
+    fun `hotel hour follows Asia Aden not device zone for late windows`() {
+        // نوافذ التأخر 22:00/23:00 بساعة الفندق: جهاز بمنطقة أخرى
+        // (UTC هنا، فارق 3 ساعات) لا يبدّل الساعة ولا ألوان الحالة.
+        val original = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
+            assertEquals(22, HotelTimeEngine.hotelHour(millis(2026, 12, 25, 22, 30)))
+            assertEquals(23, HotelTimeEngine.hotelHour(millis(2026, 12, 25, 23, 0)))
+            assertEquals(4, HotelTimeEngine.hotelHour(millis(2026, 12, 26, 4, 59)))
+            assertEquals(9, HotelTimeEngine.hotelHour(millis(2026, 12, 25, 9, 0)))
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            assertEquals(22, HotelTimeEngine.hotelHour(millis(2026, 12, 25, 22, 30)))
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
 }

@@ -105,6 +105,17 @@ object HotelTimeEngine {
     /** Hotel day key for the current instant. */
     fun currentHotelDayKey(): String = hotelDayKey(System.currentTimeMillis())
 
+    /**
+     * ساعة الحائط الفندقية (Asia/Aden) للحظة [time] — نوافذ التأخر
+     * 22:00/23:00 والحالة الافتراضية تُحسب بها لا بتوقيت الجهاز،
+     * فجهاز بمنطقة أخرى لا يبدّل ألوان الحالة ولا توقيتها.
+     */
+    fun hotelHour(time: Long = System.currentTimeMillis()): Int {
+        val cal = newCalendar()
+        cal.timeInMillis = time
+        return cal.get(Calendar.HOUR_OF_DAY)
+    }
+
     /** Hotel day key for a [Date]. */
     fun hotelDayKey(date: Date): String = hotelDayKey(date.time)
 

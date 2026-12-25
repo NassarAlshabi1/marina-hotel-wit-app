@@ -12,7 +12,9 @@ import com.marina.marina.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
@@ -54,6 +56,7 @@ class InformationViewModel @Inject constructor(
     private fun observe() {
         observeJob?.cancel()
         observeJob = guestInfosRepository.getAll()
+            .flowOn(Dispatchers.Default)
             .onEach { entries ->
                 _state.value = _state.value.copy(isLoading = false, entries = entries, loadError = null)
             }

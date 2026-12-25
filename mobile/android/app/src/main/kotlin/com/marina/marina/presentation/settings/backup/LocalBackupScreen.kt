@@ -9,7 +9,6 @@ import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -19,6 +18,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.presentation.common.AppSnackbar
+import com.marina.marina.presentation.common.CollectUiEvents
 import com.marina.marina.presentation.common.showAppSnackbar
 
 /** Local-only entry point: does not instantiate the Cloudflare view model. */
@@ -33,12 +33,14 @@ fun LocalBackupScreen(
     val snackbar = remember { SnackbarHostState() }
     // These operations belong to this navigation entry, not a background worker.
     BackHandler(enabled = busy) { }
-    LaunchedEffect(viewModel) {
-        viewModel.snackbars.collect { event ->
-            snackbar.showAppSnackbar(
-                AppSnackbar(event.text, event.containerColorArgb?.let { Color(it) })
-            )
-        }
+    CollectUiEvents(
+        state = viewModel.snackbars,
+        queue = { it },
+        consume = viewModel::consumeSnackbar
+    ) { event ->
+        snackbar.showAppSnackbar(
+            AppSnackbar(event.text, event.containerColorArgb?.let { Color(it) })
+        )
     }
     Scaffold(
         topBar = {

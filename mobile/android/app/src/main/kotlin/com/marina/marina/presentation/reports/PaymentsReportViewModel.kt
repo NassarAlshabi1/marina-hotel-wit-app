@@ -11,6 +11,7 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -86,7 +87,8 @@ class PaymentsReportViewModel @Inject constructor(
 
     fun fetch() {
         val current = _state.value
-        viewModelScope.launch {
+        // قراءة الجداول الكاملة وتجميع التقرير على Default لا Main.
+        viewModelScope.launch(Dispatchers.Default) {
             try {
                 _state.value = current.copy(
                     isLoading = true,

@@ -12,14 +12,12 @@ import com.marina.marina.data.backup.LocalBackupService
 import com.marina.marina.data.backup.RestoreFixService
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
 import javax.inject.Inject
 
 /** حدث سناك-بار بلون حاوية صريح — نظير SnackBars في Dart. */
@@ -39,8 +37,32 @@ class BackupViewModel @Inject constructor(
     private val _state = MutableStateFlow(BackupState())
     val state: StateFlow<BackupState> = _state.asStateFlow()
 
-    private val _snackbars = MutableSharedFlow<BackupSnackbar>(extraBufferCapacity = 8)
-    val snackbars: SharedFlow<BackupSnackbar> = _snackbars.asSharedFlow()
+    /**
+     * أحداث عابرة بطابور بهوية (UiEventQueue كالبقية): حدث يصل أثناء
+     * غياب المجمّع (تدوير/مغادرة مؤقتة) يبقى منتظرًا ولا يضيع كما في
+     * SharedFlow بلا replay، والاستهلاك بالهوية لا يمسح حدثًا أحدث.
+     */
+    private val _snackbars = MutableStateFlow(UiEventQueue<BackupSnackbar>())
+    val snackbars: StateFlow<UiEventQueue<BackupSnackbar>> = _snackbars
+
+    private fun enqueueSnackbar(event: BackupSnackbar) {
+        _snackbars.update { it.enqueue(event) }
+    }
+
+    /** استهلاك بالهوية عند بدء المعالجة؛ لا يمسح حدثًا أحدث. */
+    fun consumeSnackbar(id: Long): Boolean {
+        var consumed = false
+        _snackbars.update { current ->
+            if (current.pending.any { it.id == id }) {
+                consumed = true
+                current.consume(id)
+            } else {
+                consumed = false
+                current
+            }
+        }
+        return consumed
+    }
 
     init {
         // نظير _initialize: أذونات + قائمة النسخ + آخر نسخة + حجم القاعدة
@@ -113,7 +135,7 @@ class BackupViewModel @Inject constructor(
                         message = "لا توجد أذونات للوصول للتخزين المحلي"
                     )
                 }
-                _snackbars.emit(
+                enqueueSnackbar(
                     BackupSnackbar("لا توجد أذونات للوصول للتخزين المحلي", GREEN)
                 )
                 return@launch
@@ -137,7 +159,7 @@ class BackupViewModel @Inject constructor(
                         progress = 1.0
                     )
                 }
-                _snackbars.emit(BackupSnackbar("تم إنشاء النسخة", GREEN))
+                enqueueSnackbar(BackupSnackbar("تم إنشاء النسخة", GREEN))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -147,7 +169,7 @@ class BackupViewModel @Inject constructor(
                         message = "خطأ في إنشاء النسخة الاحتياطية المحلية: $e"
                     )
                 }
-                _snackbars.emit(BackupSnackbar("حدث خطأ", RED))
+                enqueueSnackbar(BackupSnackbar("حدث خطأ", RED))
             }
         }
     }
@@ -196,7 +218,7 @@ class BackupViewModel @Inject constructor(
                         progress = 1.0
                     )
                 }
-                _snackbars.emit(
+                enqueueSnackbar(
                     BackupSnackbar(
                         if (declaration.isEmpty()) {
                             "تمت الاستعادة بنجاح - سيتم تحديث البيانات"
@@ -215,7 +237,7 @@ class BackupViewModel @Inject constructor(
                         message = "خطأ في استعادة البيانات: $e"
                     )
                 }
-                _snackbars.emit(BackupSnackbar("فشلت الاستعادة", RED))
+                enqueueSnackbar(BackupSnackbar("فشلت الاستعادة", RED))
             }
         }
     }
@@ -240,7 +262,7 @@ class BackupViewModel @Inject constructor(
                         message = "خطأ في مشاركة النسخة الاحتياطية: $e"
                     )
                 }
-                _snackbars.emit(BackupSnackbar("حدث خطأ", RED))
+                enqueueSnackbar(BackupSnackbar("حدث خطأ", RED))
             }
         }
     }
@@ -266,7 +288,7 @@ class BackupViewModel @Inject constructor(
                         progress = 1.0
                     )
                 }
-                _snackbars.emit(BackupSnackbar("تم الاستيراد", GREEN))
+                enqueueSnackbar(BackupSnackbar("تم الاستيراد", GREEN))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -276,7 +298,7 @@ class BackupViewModel @Inject constructor(
                         message = "خطأ في استيراد النسخة: $e"
                     )
                 }
-                _snackbars.emit(BackupSnackbar("حدث خطأ", RED))
+                enqueueSnackbar(BackupSnackbar("حدث خطأ", RED))
             }
         }
     }
@@ -292,7 +314,7 @@ class BackupViewModel @Inject constructor(
                         message = "تم حفظ النسخة في الوجهة المختارة"
                     )
                 }
-                _snackbars.emit(BackupSnackbar("تم الحفظ خارج الجهاز", GREEN))
+                enqueueSnackbar(BackupSnackbar("تم الحفظ خارج الجهاز", GREEN))
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
@@ -302,7 +324,7 @@ class BackupViewModel @Inject constructor(
                         message = "خطأ في حفظ النسخة خارج الجهاز: $e"
                     )
                 }
-                _snackbars.emit(BackupSnackbar("حدث خطأ", RED))
+                enqueueSnackbar(BackupSnackbar("حدث خطأ", RED))
             }
         }
     }
@@ -312,7 +334,7 @@ class BackupViewModel @Inject constructor(
         viewModelScope.launch {
             localBackupService.deleteLocalBackup(filePath)
             refreshList()
-            _snackbars.emit(BackupSnackbar("تم حذف النسخة الاحتياطية", ORANGE))
+            enqueueSnackbar(BackupSnackbar("تم حذف النسخة الاحتياطية", ORANGE))
         }
     }
 
@@ -325,7 +347,7 @@ class BackupViewModel @Inject constructor(
             _state.update { it.copy(isExportingExcel = true) }
             try {
                 val file = exportService.exportFullDatabase()
-                _snackbars.emit(
+                enqueueSnackbar(
                     BackupSnackbar(
                         "تم إنشاء الملف: ${file.name} — اختر مكان المشاركة",
                         GREEN
@@ -335,7 +357,7 @@ class BackupViewModel @Inject constructor(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: Exception) {
-                _snackbars.emit(BackupSnackbar("فشل التصدير: $e", RED))
+                enqueueSnackbar(BackupSnackbar("فشل التصدير: $e", RED))
             } finally {
                 _state.update { it.copy(isExportingExcel = false) }
             }

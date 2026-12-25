@@ -19,10 +19,13 @@ worker/
     finance.ts / finance-data.ts / finance-routes.ts ← تقارير مالية بنافذة تاريخية
     expense-kind.ts        ← تصنيف المصروفات
     maintenance.ts         ← cron يومي: تنظيف idempotency_log (احتفاظ 30 يوماً)
-  schema.sql               ← مخطط D1 الأساسي (36 CREATE TABLE)
-  migrations/              ← 0002…0019 (آخرها 0019 ربط الجداول بالـUUID)
+    actor-access.ts        ← بوابات صلاحيات actor مقابل صف D1 الحالي
+    telegram-config.ts     ← إعداد Telegram المركزي المشفَّر (AES-GCM في D1)
+    daily-report.ts        ← ملخص اليوم الفندقي (daily_summary)
+  schema.sql               ← مخطط D1 الأساسي
+  migrations/              ← 0002…0020 (آخرها 0020 إعداد Telegram المشفَّر)
   relay/                   ← جسر pages.dev (هوية العميل الحقيقية، RELAY_SECRET)
-  test/                    ← vitest + @cloudflare/vitest-pool-workers (31 ملفاً، 360+ اختباراً)
+  test/                    ← vitest + @cloudflare/vitest-pool-workers (36 ملفاً)
   wrangler.toml            ← إعدادات النشر (D1 + DO×2 + AI + cron، بلا KV)
   vitest.config.ts
   tsconfig.json / tsconfig.test.json
@@ -57,6 +60,12 @@ wrangler secret put AI_TOKEN      # Workers AI REST fallback في src/ai.ts
 wrangler secret put RELAY_SECRET  # جسر pages.dev — ⚠️ حيّ في الإنتاج وغير موجود
                                   # في wrangler.toml: أي نشر يعيد بناء الربطات
                                   # من الملف وحده سيفقده (انظر قائمة النشر أدناه)
+wrangler secret put TELEGRAM_CONFIG_ENCRYPTION_SECRET
+                                  # تشفير إعداد Telegram المركزي في D1
+                                  # (src/telegram-config.ts) — قيمة عشوائية
+                                  # ≥32 حرفاً؛ بدونه يفشل PUT /api/telegram-config
+                                  # مغلقاً 503 ولا يُخزَّن شيء. السر الرابع:
+                                  # به يصبح مجموع الربطات 15 (أدناه).
 ```
 
 ### 3. النشر والتحقق
@@ -74,10 +83,26 @@ curl https://<worker>.workers.dev/health       # الاحتياطي — نفس �
 
 النشر عبر API/الموصّل قد يستبدل الإعدادات القائمة بصمت؛ لذلك:
 
-- [ ] **keep_bindings**: أي نشر يجب أن يحفظ الربطات الـ14 القائمة كلها
+- [ ] **keep_bindings**: أي نشر يجب أن يحفظ الربطات الـ15 كلها
       (D1 `DB` + DO `SYNC_LOCK`/`REALTIME_HUB` + AI + 7 vars + الأسرار
-      الثلاثة `AI_TOKEN`/`JWT_SECRET`/`RELAY_SECRET`). لا تعيد بناء
-      الربطات من `wrangler.toml` وحده — `RELAY_SECRET` غير موجود فيه.
+      الأربعة `AI_TOKEN`/`JWT_SECRET`/`RELAY_SECRET`/
+      `TELEGRAM_CONFIG_ENCRYPTION_SECRET`). ملف `wrangler.toml` يعلن
+      11 فقط (4 موارد + 7 vars — تحقق بـ`wrangler deploy --dry-run`)؛
+      الأسرار الأربعة خارجه. لا تعيد بناء الربطات من الملف وحده —
+      `RELAY_SECRET` وسر Telegram غير موجودين فيه وسيُفقدان.
+- [ ] **ترتيب نشر Telegram/0020 إلزامي** (بأمر المالك فقط، و0020
+      ملف غير مطبق حتى يُنفَّذ هذا): 1) ضبط السر الرابع
+      `TELEGRAM_CONFIG_ENCRYPTION_SECRET` بقيمة عشوائية ≥32 حرفاً
+      (`wrangler secret put …`) ← 2) تطبيق ترحيل `0020` على D1
+      (`npm run db:migrate:telegram-config:remote`) ← 3) نشر
+      الـWorker بـkeep_bindings شاملاً الربطات الـ15 ← 4) تحقق
+      `/health` على النطاقين (200 + `d1:"ok"`). لا تعكس الترتيب:
+      كود يقرأ جدولاً غير موجود أو سراً غير مضبوط يفشل مغلقاً.
+- [ ] **`db:migrate:remote:full`** يغطي الآن 0002…0020 بالترتيب،
+      وهو لقاعدة جديدة/مرجع تسلسل — **لا تشغّله على إنتاج قائم**
+      دفعة واحدة: ترحيلات `ADD COLUMN` (0005/0006/0007/0011/0012/
+      0015/0016/0017/0019) ترتدّ إن العمود موجود أصلاً. على القائم
+      طبّق الناقص فقط بعد فحص `PRAGMA table_info` على الحي.
 - [ ] **cron** `17 3 * * *` (تنظيف idempotency_log) يبقى كما هو.
 - [ ] **ترحيلات DO** `v1` (SyncLockDO) و`v2` (RealtimeHubDO) تُحفظ؛
       لا حذف ولا إعادة تسمية كلاسات.
@@ -104,15 +129,30 @@ curl https://<worker>.workers.dev/health       # الاحتياطي — نفس �
 - **`/api/health/d1`** (بمصادقة): نفس الفحص + `latency_ms` وقدرة
   `expense_kind` — يستدعيه التطبيق عند الفتح.
 - **السجلات**: طلبات JSON منظمة (`method/path/status/duration_ms`)،
-  وأحداث cron منظمة بحقل `event` (`maintenance_cleanup_ok` /
-  `maintenance_cleanup_failed`) قابلة للعدّ والبحث في Workers Logs.
-  فشل cron لا يعطل الخدمة؛ التشغيل التالي (24 ساعة) يكمل الحذف.
-- **لا تنبيهات خارجية بعد**: لا يوجد رصد آلي يوقظ أحداً عند 503 أو فشل
-  cron — الاكتشاف حالياً يدوي عبر `/health` والسجلات. إعداد تنبيه
-  (Cloudflare Notifications أو مراقب خارجي على `/health`) قرار مالك.
+  وأحداث منظمة بحقل `event` قابلة للعدّ والبحث في Workers Logs:
+  `maintenance_cleanup_ok`/`maintenance_cleanup_failed` (cron)،
+  `health_d1_unreachable` (تدهور D1، مسقوف بمرة/10 ثوانٍ/عزل)،
+  `migrate_sync_clock_advance_failed` (فشل تقدّم ساعة المزامنة بعد
+  ترحيل خام — الرد 500 صريح)، `unhandled_error`. فشل cron لا يعطل
+  الخدمة؛ التشغيل التالي (24 ساعة) يكمل الحذف.
+- **`[observability]` مفعَّل في `wrangler.toml`** (2026-12-25):
+  يحفظ سجلات Workers لتبقى الأحداث أعلاه قابلة للبحث بعد انتهاء
+  الطلب. إعداد نشر فقط — لا يغيّر bindings/cron/secrets ولا يسري
+  إلا مع النشر القادم بأمر المالك.
+- **لا تنبيهات خارجية بعد — قرار/تفعيل مالك**: لا يوجد رصد آلي
+  يوقظ أحداً عند 503 أو فشل cron؛ الاكتشاف يدوي عبر `/health`
+  والسجلات. الخيارات عند قرار المالك: أ) مراقب خارجي يطرق
+  `https://api.adenmarina.dpdns.org/health` كل بضع دقائق وينبّه
+  عند 503/انقطاع متكرر (الأبسط، يغطي D1 والنطاق معاً)؛
+  ب) Cloudflare Notifications على أخطاء/استخدام Workers إن توفرت
+  في الخطة؛ ج) تنبيه على أحداث `event` أعلاه في Workers Logs
+  (أي `maintenance_cleanup_failed` أو
+  `migrate_sync_clock_advance_failed` مرة واحدة يكفي للتنبيه،
+  و`health_d1_unreachable` المتكرر). لم يُفعَّل أيٌّ منها من الكود.
 - **عند تدهور `/health`**: جرّب النطاقين؛ إن تدهور الاثنان فالعطل في
-  D1/الـWorker لا في النطاق. راجع Workers Logs عن `[HEALTH]` و
-  `[UNHANDLED]`، ثم تراجع عن آخر نشر إن تزامن معه (أعلاه).
+  D1/الـWorker لا في النطاق. راجع Workers Logs عن
+  `health_d1_unreachable` و`unhandled_error`، ثم تراجع عن آخر نشر
+  إن تزامن معه (أعلاه).
 
 ### 4. أول مستخدم (bootstrap)
 
@@ -128,7 +168,7 @@ curl -X POST https://<worker>.workers.dev/api/auth/register \
 
 ```bash
 npm install
-npm test          # 360+ اختباراً عبر vitest-pool-workers + miniflare D1/DO محلي
+npm test          # 473 اختباراً (36 ملفاً) عبر vitest-pool-workers + miniflare D1/DO محلي
 npm run typecheck # tsc للـ src وللـ tests
 ```
 
@@ -153,6 +193,7 @@ npm run typecheck # tsc للـ src وللـ tests
 | GET | `/api/realtime` (Upgrade: websocket) | ✅ | WebSocket realtime hub |
 | POST | `/api/devices/register`, GET `/api/devices/tokens` | ✅ | أجهزة FCM |
 | GET | `/api/stats` | ✅ | عدّادات كل الجداول |
+| GET/PUT/DELETE | `/api/telegram-config` | ✅ (PUT/DELETE مدير/مشرف) | إعداد Telegram المركزي المشفَّر — خارج المزامنة/outbox |
 
 ## عقد المزامنة
 
@@ -191,7 +232,10 @@ npm run typecheck # tsc للـ src وللـ tests
 - `/api/sync/migrate`: كل عبارة تُفحص قبل التنفيذ — INSERT فقط إلى جداول
   كيانات مسماة، لا SELECT/DELETE/WITH/PRAGMA بعد strip النصوص؛ التنفيذ
   بدفعات `db.batch()` ذرّية (50 عبارة/دفعة) مع fail-fast وإعادة محاولة
-  آمنة (كل العبارات INSERT OR IGNORE/REPLACE).
+  آمنة (INSERT OR IGNORE فقط — OR REPLACE مرفوض). بعد التنفيذ تتقدم
+  `sync_clock` فوق طوابع الصفوف المُرحَّلة؛ فشل التقدّم رد صريح
+  500 + `success:false` + `syncClockAdvanced:false` (لا نجاح صامت
+  قد يقفز بمؤشر سحب فوق كتابات لاحقة) وإعادة الدفعة نفسها تسترده.
 - سقف مزدوج للحجم: مضغوط 10MB + مفكوك 10MB (دفاع zip-bomb).
 
 ## جيل بيانات المزامنة (epoch) — إعادة مزامنة كل الأجهزة من الصفر

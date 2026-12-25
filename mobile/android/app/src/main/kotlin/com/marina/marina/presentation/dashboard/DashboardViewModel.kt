@@ -20,7 +20,6 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.RoomPaymentStatusCalculator
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.util.Calendar
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -28,12 +27,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -41,7 +37,9 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
 /**
  * Reactive Dashboard engine — the Kotlin counterpart of the Flutter app's
  * dashboard providers (`core_providers`, `repository_providers`,
@@ -104,7 +102,7 @@ class DashboardViewModel @Inject constructor(
     private val alertWindowTick = flow {
         emit(Unit)
         while (true) {
-            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val hour = HotelTimeEngine.hotelHour()
             if (hour >= ALERT_WINDOW_START_HOUR || hour < ALERT_WINDOW_END_HOUR) {
                 emit(Unit)
             }
@@ -147,6 +145,7 @@ class DashboardViewModel @Inject constructor(
         roomsRepository.getAll(),
         bookingsFlow
     ) { _, _ -> null }
+        .flowOn(Dispatchers.Default)
         // معامل النوع الصريح يثبّت R=String? لسلسلة combine — بلا صب زائف.
         .catch<String?> { emit(it.message) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
@@ -230,9 +229,32 @@ class DashboardViewModel @Inject constructor(
     /** مفتاح مزامنة Cloudflare — يُقرأ عند كل إعادة تركيب للرأس. */
     fun isCloudflareSyncEnabled(): Boolean = syncManager.isCloudflareSyncEnabled()
 
-    /** One-shot UI events (snackbars). */
-    private val _events = MutableSharedFlow<DashboardEvent>(extraBufferCapacity = 8)
-    val events: SharedFlow<DashboardEvent> = _events.asSharedFlow()
+    /**
+     * أحداث عابرة بطابور بهوية (UiEventQueue كالبقية): حدث يصل أثناء
+     * غياب المجمّع (تدوير/مغادرة مؤقتة) يبقى منتظرًا ولا يضيع كما في
+     * SharedFlow بلا replay، والاستهلاك بالهوية لا يمسح حدثًا أحدث.
+     */
+    private val _events = MutableStateFlow(UiEventQueue<DashboardEvent>())
+    val events: StateFlow<UiEventQueue<DashboardEvent>> = _events
+
+    private fun enqueueEvent(event: DashboardEvent) {
+        _events.update { it.enqueue(event) }
+    }
+
+    /** استهلاك بالهوية عند بدء المعالجة؛ لا يمسح حدثًا أحدث. */
+    fun consumeEvent(id: Long): Boolean {
+        var consumed = false
+        _events.update { current ->
+            if (current.pending.any { it.id == id }) {
+                consumed = true
+                current.consume(id)
+            } else {
+                consumed = false
+                current
+            }
+        }
+        return consumed
+    }
 
     /** Booked room lookup for navigation: room number -> active booking. */
     val activeBookingByRoom: StateFlow<Map<String, Booking>> = bookingsFlow
@@ -259,7 +281,7 @@ class DashboardViewModel @Inject constructor(
                 "رفع التغييرات يدوياً متاح للمدير أو المشرف — تغييراتك تُرفع تلقائياً"
             )
             _syncResult.value = denied
-            manualSyncJob = viewModelScope.launch { _events.emit(denied) }
+            enqueueEvent(denied)
             return
         }
         manualSyncJob = viewModelScope.launch {
@@ -268,13 +290,13 @@ class DashboardViewModel @Inject constructor(
                     _manualPushing.value = push
                 }
                 _syncResult.value = event
-                _events.emit(event)
+                enqueueEvent(event)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
                 val failed = DashboardEvent.SyncFailed(error.message ?: "تعذرت المزامنة")
                 _syncResult.value = failed
-                _events.emit(failed)
+                enqueueEvent(failed)
             } finally {
                 _manualPushing.value = null
             }
@@ -293,10 +315,10 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 roomsRepository.updateStatus(room.id, status)
-                _events.emit(DashboardEvent.RoomStatusUpdated(room.roomNumber, status))
+                enqueueEvent(DashboardEvent.RoomStatusUpdated(room.roomNumber, status))
                 onDone(true)
             } catch (e: Exception) {
-                _events.emit(DashboardEvent.Error("خطأ في تحديث الحالة: ${e.message}"))
+                enqueueEvent(DashboardEvent.Error("خطأ في تحديث الحالة: ${e.message}"))
                 onDone(false)
             }
         }
@@ -308,13 +330,13 @@ class DashboardViewModel @Inject constructor(
 
     /**
      * Delegates to [RoomPaymentStatusCalculator] (pure, unit-testable) with
-     * the current wall-clock hour.
+     * the current hotel wall-clock hour (Asia/Aden, not the device zone).
      */
     internal fun deriveRoomsWithStatus(rooms: List<Room>, bookings: List<Booking>): List<RoomWithPaymentStatus> =
         RoomPaymentStatusCalculator.calculate(
             rooms = rooms,
             bookings = bookings,
-            hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            hour = HotelTimeEngine.hotelHour()
         )
 
     companion object {

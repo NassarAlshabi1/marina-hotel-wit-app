@@ -48,7 +48,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import com.marina.marina.presentation.common.CollectUiEvents
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -133,34 +133,37 @@ fun DashboardScreen(
     // rendered through the typed Marina snackbar system (color-coded + icon).
     val canOpenConflicts by viewModel.canOpenConflicts.collectAsStateWithLifecycle()
     val latestCanOpenConflicts by rememberUpdatedState(canOpenConflicts)
-    LaunchedEffect(Unit) {
-        // collect لا collectLatest: تحذير طويل لا يلغيه حدث لاحق (#5).
-        viewModel.events.collect { event ->
-            val message = dashboardSyncMessage(event, latestCanOpenConflicts)
-            snackbarHostState.showSnackbar(
-                MarinaSnackbarVisuals(
-                    message = message.text,
-                    type = when {
-                        event is DashboardEvent.SyncFailed || event is DashboardEvent.Error ->
-                            MarinaSnackbarType.ERROR
-                        message.isWarning -> MarinaSnackbarType.WARNING
-                        event is DashboardEvent.RoomStatusUpdated -> MarinaSnackbarType.INFO
-                        else -> MarinaSnackbarType.SUCCESS
-                    },
-                    icon = if (event is DashboardEvent.AutoPullSucceeded) {
-                        Icons.Filled.CloudDownload
-                    } else {
-                        null
-                    },
-                    // رسائل التحذير الطويلة تحتاج وقت قراءة (#11).
-                    requestedDuration = if (message.isWarning) {
-                        SnackbarDuration.Long
-                    } else {
-                        SnackbarDuration.Short
-                    }
-                )
+    // طابور بهوية: حدث أثناء غياب المجمّع لا يضيع، ويُعالج تسلسليًا
+    // فلا يلغي حدث لاحق تحذيرًا طويلًا جاريًا (#5).
+    CollectUiEvents(
+        state = viewModel.events,
+        queue = { it },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        val message = dashboardSyncMessage(event, latestCanOpenConflicts)
+        snackbarHostState.showSnackbar(
+            MarinaSnackbarVisuals(
+                message = message.text,
+                type = when {
+                    event is DashboardEvent.SyncFailed || event is DashboardEvent.Error ->
+                        MarinaSnackbarType.ERROR
+                    message.isWarning -> MarinaSnackbarType.WARNING
+                    event is DashboardEvent.RoomStatusUpdated -> MarinaSnackbarType.INFO
+                    else -> MarinaSnackbarType.SUCCESS
+                },
+                icon = if (event is DashboardEvent.AutoPullSucceeded) {
+                    Icons.Filled.CloudDownload
+                } else {
+                    null
+                },
+                // رسائل التحذير الطويلة تحتاج وقت قراءة (#11).
+                requestedDuration = if (message.isWarning) {
+                    SnackbarDuration.Long
+                } else {
+                    SnackbarDuration.Short
+                }
             )
-        }
+        )
     }
 
     // ─── Dialog state ────────────────────────────────────────────────────────

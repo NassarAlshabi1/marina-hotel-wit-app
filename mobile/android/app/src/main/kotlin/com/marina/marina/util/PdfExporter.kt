@@ -1621,8 +1621,8 @@ object PdfExporter {
                         listOf(
                             "إقامة — غرفة ${data.roomNumber}",
                             "${data.nights} ليلة",
-                            "${data.roomRateText} ريال",
-                            "${data.totalText} ريال"
+                            amountWithRiyal(data.roomRateText),
+                            amountWithRiyal(data.totalText)
                         )
                     ),
                     columnWeights = listOf(3f, 1.5f, 1.5f, 1.5f),
@@ -1763,7 +1763,7 @@ object PdfExporter {
             "الوصول" to data.checkinText,
             "المغادرة" to data.checkoutText,
             "الليالي" to "${data.nights} ليلة",
-            "سعر الليلة" to "${data.roomRateText} ريال"
+            "سعر الليلة" to amountWithRiyal(data.roomRateText)
         )
         fun cardHeight(rows: List<Pair<String, String>>): Float {
             val titleH = layout("عنوان", cur.fonts.paint(11f, true), cardWidth - 24).height + 10f
@@ -1814,9 +1814,9 @@ object PdfExporter {
         val table = PdfTable(
             headers = listOf("#", "التاريخ", "طريقة الدفع", "المرجع", "المبلغ", "الحالة"),
             rows = data.payments.mapIndexed { i, p ->
-                listOf("${i + 1}", p.dateText, p.method, p.reference, "${p.amountText} ريال", p.statusText)
+                listOf("${i + 1}", p.dateText, p.method, p.reference, amountWithRiyal(p.amountText), p.statusText)
             },
-            totalRow = listOf("", "", "", "الإجمالي المدفوع", "${data.paidText} ريال", ""),
+            totalRow = listOf("", "", "", "الإجمالي المدفوع", amountWithRiyal(data.paidText), ""),
             columnWeights = listOf(0.6f, 2.4f, 2.2f, 2.0f, 1.8f, 1.4f),
             alignments = listOf(
                 PdfAlign.CENTER, PdfAlign.CENTER, PdfAlign.RIGHT,
@@ -1842,8 +1842,8 @@ object PdfExporter {
     private fun drawInvoiceSummary(cur: PageCursor, data: InvoiceData) {
         val fonts = cur.fonts
         val rows = listOf(
-            Triple("إجمالي الفاتورة", "${data.totalText} ريال", INVOICE_TEXT_DARK),
-            Triple("المدفوع", "${data.paidText} ريال", INVOICE_GREEN)
+            Triple("إجمالي الفاتورة", amountWithRiyal(data.totalText), INVOICE_TEXT_DARK),
+            Triple("المدفوع", amountWithRiyal(data.paidText), INVOICE_GREEN)
         )
         val rowLayouts = rows.map { (label, value, color) ->
             layout(label, fonts.paint(11f, color = INVOICE_TEXT_LIGHT), cur.contentWidth / 2) to
@@ -1853,7 +1853,7 @@ object PdfExporter {
         val remainingBg = if (data.remainingAmount > 0) 0xFFFFEDED.toInt() else 0xFFEBFAED.toInt()
         val remLabel = layout("المتبقي", fonts.paint(12f, true, remainingColor), cur.contentWidth / 2)
         val remValue = layout(
-            "${data.remainingText} ريال", fonts.paint(14f, true, remainingColor),
+            amountWithRiyal(data.remainingText), fonts.paint(14f, true, remainingColor),
             cur.contentWidth / 2, Layout.Alignment.ALIGN_OPPOSITE
         )
         val height = 28f + rowLayouts.sumOf { max(it.first.height, it.second.height) + 14 } +

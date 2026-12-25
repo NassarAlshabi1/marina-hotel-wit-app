@@ -642,7 +642,10 @@ internal fun buildInvoiceFile(
     val nights = if (checkin != null) {
         HotelTimeEngine.nightsWithCutoff(checkin, checkout)
     } else summary.nightsCount
-    val generated = java.util.Calendar.getInstance()
+    // تاريخ الإصدار بتوقيت الفندق Asia/Aden لا منطقة الجهاز.
+    val generated = java.util.Calendar.getInstance(
+        java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)
+    )
     val generatedText = "${generated.get(java.util.Calendar.DAY_OF_MONTH)}/" +
         "${generated.get(java.util.Calendar.MONTH) + 1}/" +
         "${generated.get(java.util.Calendar.YEAR)}"

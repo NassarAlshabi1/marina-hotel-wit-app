@@ -12,7 +12,9 @@ import com.marina.marina.data.repository.OutboxRepository
 import com.marina.marina.data.sync.ConflictReport
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
@@ -47,7 +49,7 @@ class ConflictResolutionViewModel @Inject constructor(
 
     init {
         refreshErrors()
-        syncConflictsDao.getAll().onEach { conflicts ->
+        syncConflictsDao.getAll().flowOn(Dispatchers.Default).onEach { conflicts ->
             _state.value = _state.value.copy(conflicts = conflicts)
         }.launchIn(viewModelScope)
     }

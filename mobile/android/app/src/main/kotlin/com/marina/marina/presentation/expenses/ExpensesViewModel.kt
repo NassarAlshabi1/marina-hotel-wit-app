@@ -16,7 +16,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
@@ -141,7 +143,7 @@ class ExpensesViewModel @Inject constructor(
         }.launchIn(viewModelScope)
 
         // Employees feed the card names and the dialog dropdown.
-        employeesRepository.getAll().onEach { employees ->
+        employeesRepository.getAll().flowOn(Dispatchers.Default).onEach { employees ->
             _state.value = _state.value.copy(employees = employees)
         }.launchIn(viewModelScope)
 

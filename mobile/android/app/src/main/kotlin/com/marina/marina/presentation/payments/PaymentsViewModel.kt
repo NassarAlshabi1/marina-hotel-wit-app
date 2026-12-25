@@ -13,11 +13,15 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -35,31 +39,29 @@ data class PaymentsUiState(
     /** Active bookings — Dart tab 3 (الحجوزات النشطة). */
     val activeBookings: List<Booking> = emptyList(),
     val isSaving: Boolean = false,
-    val events: UiEventQueue<PaymentsMessage> = UiEventQueue()
-) {
+    val events: UiEventQueue<PaymentsMessage> = UiEventQueue(),
     /**
      * مدفوعات اليوم الفندقي الحالي بالمفتاح المحلول (المخزّن يغلب،
      * والغائب/الفارغ يُشتق من وقت التسجيل بحدّ 14:01) — لا بادئة
-     * التاريخ التقويمي. «اليوم» يُحسب عند كل قراءة فلا يعلق عند
-     * انقلاب 14:01. الملغاة والمعلّقة خارج الاحتساب.
+     * التاريخ التقويمي. تُحسب مسبقًا على Dispatchers.Default في
+     * ViewModel (مع نبضة انقلاب 14:01 فلا تعلق) بدل فلترة الجدول
+     * كاملًا على الخيط الرئيسي عند كل قراءة في التركيب. الملغاة
+     * والمعلّقة خارج الاحتساب.
      */
-    val todayPayments: List<Payment>
-        get() {
-            val todayKey = HotelTimeEngine.currentHotelDayKey()
-            return payments.filter {
-                !it.isVoided && !it.isPendingBalance &&
-                    HotelTimeEngine.resolvePaymentHotelDayKey(
-                        it.hotelDayKey, it.paymentDate
-                    ) == todayKey
-            }
-        }
-
-    val todayTotal: Double get() = todayPayments.sumOf { it.amount }
-
+    val todayPayments: List<Payment> = emptyList(),
+    val todayTotal: Double = 0.0,
     /** Dart l.328-338: today's payments sorted desc by paymentDate, take(10). */
-    val recentTodayPayments: List<Payment>
-        get() = todayPayments.sortedByDescending { it.paymentDate }.take(10)
-}
+    val recentTodayPayments: List<Payment> = emptyList()
+)
+
+/** فلترة مدفوعات اليوم الفندقي — نقية وقابلة للاختبار، تُستدعى على Default. */
+internal fun todayHotelDayPayments(payments: List<Payment>, todayKey: String): List<Payment> =
+    payments.filter {
+        !it.isVoided && !it.isPendingBalance &&
+            HotelTimeEngine.resolvePaymentHotelDayKey(
+                it.hotelDayKey, it.paymentDate
+            ) == todayKey
+    }
 
 @HiltViewModel
 class PaymentsViewModel @Inject constructor(
@@ -71,19 +73,43 @@ class PaymentsViewModel @Inject constructor(
     private val _state = MutableStateFlow(PaymentsUiState(isLoading = true))
     val state: StateFlow<PaymentsUiState> = _state.asStateFlow()
 
+    /** مفتاح اليوم الفندقي الآن ثم عند كل انقلاب 14:01 — يعيد حساب بطاقة اليوم. */
+    private val hotelDayKeyFlow = flow {
+        var last = HotelTimeEngine.currentHotelDayKey()
+        emit(last)
+        while (true) {
+            delay(30_000L)
+            val current = HotelTimeEngine.currentHotelDayKey()
+            if (current != last) {
+                last = current
+                emit(current)
+            }
+        }
+    }
+
     init {
         // Dart payments_main: watchAll() (voided included) + watchList() filtered to active.
+        // التجميع كله (نشطة + مدفوعات اليوم ومجاميعها) على Default.
         combine(
             paymentsRepository.getAllIncludingVoided(),
-            bookingsRepository.getAll()
-        ) { payments, bookings ->
-            payments to bookings
-        }.onEach { (payments, bookings) ->
-            _state.value = _state.value.copy(
+            bookingsRepository.getAll(),
+            hotelDayKeyFlow
+        ) { payments, bookings, todayKey ->
+            val today = todayHotelDayPayments(payments, todayKey)
+            PaymentsUiState(
                 isLoading = false,
                 payments = payments,
                 allBookings = bookings,
                 activeBookings = bookings.filter { StatusUtils.isBookingActive(it.status) },
+                todayPayments = today,
+                todayTotal = today.sumOf { it.amount },
+                recentTodayPayments = today.sortedByDescending { it.paymentDate }.take(10)
+            )
+        }.flowOn(Dispatchers.Default).onEach { computed ->
+            // الحفاظ على حالة الحفظ/الأحداث الحية فوق لقطة البيانات.
+            _state.value = computed.copy(
+                isSaving = _state.value.isSaving,
+                events = _state.value.events
             )
         }.catch { e ->
             _state.update {

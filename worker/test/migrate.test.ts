@@ -308,3 +308,75 @@ describe('migrate: post-migrate version sanitization', () => {
     expect(row?.version).toBe(1_000_000);
   });
 });
+
+// ═══════════════════════════════════════════════════════════════
+//  sync_clock advance failure is explicit (2026-12-25)
+//  كان الفشل console.warn والرد نجاحاً: جهاز سحب الصفوف المُرحَّلة
+//  ورفع مؤشره فوق طوابعها قد يتجاوز كتابات لاحقة تُخصَّص أدنى من
+//  مؤشره. الآن 500 + success:false + syncClockAdvanced:false،
+//  وإعادة الدفعة نفسها (INSERT OR IGNORE) تسترد التقدّم.
+// ═══════════════════════════════════════════════════════════════
+describe('migrate: sync_clock advance failure is explicit, never success', () => {
+  it('returns 500 + success:false when the clock cannot advance, retry recovers', async () => {
+    const auth = await adminAuthHeader();
+    const ts = 1_790_000_100;
+    const sql =
+      `INSERT OR IGNORE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified) ` +
+      `VALUES ('${uniqueUuid('clockfail')}', 'CF-1', 'double', 5, 'available', 1, ${ts}, 1);`;
+
+    // كسر الساعة فعلياً: الجدول نفسه مفقود (استعادة غير متسقة).
+    await env.DB.prepare('DROP TABLE sync_clock').run();
+    const res = await postMigrate(auth, sql);
+    expect(res.status).toBe(500);
+    const body = (await res.json()) as {
+      success: boolean;
+      rowsInserted: number;
+      syncClockAdvanced: boolean;
+      errors: string[];
+    };
+    expect(body.success).toBe(false);
+    expect(body.syncClockAdvanced).toBe(false);
+    expect(body.rowsInserted).toBe(1); // ما نُفّذ يُبلَّغ بصدق، لا يُخفى
+    expect(body.errors.join(' ')).toContain('sync_clock advance failed');
+
+    // استعادة الجدول ثم إعادة الدفعة نفسها: لا صفوف جديدة
+    // (idempotent) والساعة تتقدم فوق طابع الصف المُرحَّل.
+    await env.DB.prepare(
+      'CREATE TABLE sync_clock (id INTEGER PRIMARY KEY CHECK (id = 1), last_ts INTEGER NOT NULL)'
+    ).run();
+    await env.DB.prepare('INSERT INTO sync_clock (id, last_ts) VALUES (1, 0)').run();
+    const retry = await postMigrate(auth, sql);
+    expect(retry.status).toBe(200);
+    const retryBody = (await retry.json()) as {
+      success: boolean;
+      rowsInserted: number;
+      syncClockAdvanced: boolean;
+    };
+    expect(retryBody.success).toBe(true);
+    expect(retryBody.rowsInserted).toBe(0);
+    expect(retryBody.syncClockAdvanced).toBe(true);
+    const clock = await env.DB.prepare(
+      'SELECT last_ts FROM sync_clock WHERE id = 1'
+    ).first<{ last_ts: number }>();
+    expect(clock!.last_ts).toBeGreaterThanOrEqual(ts);
+  });
+
+  it('re-seeds a missing sync_clock row instead of silently advancing zero rows', async () => {
+    const auth = await adminAuthHeader();
+    const ts = 1_790_000_200;
+    await env.DB.prepare('DELETE FROM sync_clock').run();
+    const sql =
+      `INSERT OR IGNORE INTO rooms (local_uuid, room_number, type, price, status, created_at, updated_at, last_modified) ` +
+      `VALUES ('${uniqueUuid('clockseed')}', 'CF-2', 'double', 5, 'available', 1, ${ts}, 1);`;
+    const res = await postMigrate(auth, sql);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { success: boolean; syncClockAdvanced: boolean };
+    expect(body.success).toBe(true);
+    expect(body.syncClockAdvanced).toBe(true);
+    const clock = await env.DB.prepare(
+      'SELECT last_ts FROM sync_clock WHERE id = 1'
+    ).first<{ last_ts: number }>();
+    expect(clock).not.toBeNull();
+    expect(clock!.last_ts).toBeGreaterThanOrEqual(ts);
+  });
+});

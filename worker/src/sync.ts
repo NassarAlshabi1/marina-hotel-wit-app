@@ -1254,10 +1254,30 @@ export async function handleMigrate(
     // ✅ Advance the sync clock past migrated timestamps so subsequent
     // server-side allocations remain strictly greater than migrated rows
     // (keeps the integer pull cursor lossless after bulk import).
+    // ✅ (2026-12-25) فشل التقدّم فشل صريح لا تحذير: لو رددنا نجاحاً
+    // والساعة لم تتجاوز طوابع الصفوف المُرحَّلة، فجهاز سحبها ورفع
+    // مؤشره فوقها قد يتجاوز كتابات لاحقة تُخصَّص بطوابع أدنى من
+    // مؤشره فلا يراها بالسحب الدلتا أبداً (فقد صامت). الرد 500 +
+    // success:false مع عدّادات ما نُفّذ فعلاً؛ إعادة إرسال الدفعة
+    // نفسها آمنة (INSERT OR IGNORE) وتعيد محاولة التقدّم.
+    let syncClockAdvanced = true;
     try {
       await db.advanceSyncClock(await db.maxUpdatedAtAcrossEntities());
     } catch (clockErr) {
-      console.warn('[MIGRATE] sync_clock advance failed:', clockErr);
+      syncClockAdvanced = false;
+      errors.push(
+        'sync_clock advance failed after migration; rows already inserted stay, ' +
+          'retry the same batch (idempotent) before pulling'
+      );
+      console.error(
+        JSON.stringify({
+          event: 'migrate_sync_clock_advance_failed',
+          rows_inserted: rowsInserted,
+          statements_executed: statementsExecuted,
+          statements_total: statements.length,
+          error: clockErr instanceof Error ? clockErr.message : String(clockErr),
+        })
+      );
     }
 
     // ✅ (ملحق المراجعة 2026-09-17): تمريرة تطهير بعد الترحيل —
@@ -1283,17 +1303,24 @@ export async function handleMigrate(
       }
     }
 
-    return jsonResponse({
-      success: errors.length === 0,
-      rowsInserted,
-      statementsExecuted,
-      statementsTotal: statements.length,
-      abortedEarly: statementsExecuted < statements.length,
-      versionsSanitized,
-      errors: errors.slice(0, 20), // Limit errors to first 20 to avoid huge response
-      totalErrors: errors.length,
-      server_time: Math.floor(Date.now() / 1000),
-    });
+    return jsonResponse(
+      {
+        success: errors.length === 0,
+        rowsInserted,
+        statementsExecuted,
+        statementsTotal: statements.length,
+        abortedEarly: statementsExecuted < statements.length,
+        versionsSanitized,
+        syncClockAdvanced,
+        errors: errors.slice(0, 20), // Limit errors to first 20 to avoid huge response
+        totalErrors: errors.length,
+        server_time: Math.floor(Date.now() / 1000),
+      },
+      // فشل تقدّم الساعة وحده يرفع الحالة إلى 500 (عطل خادمي قابل
+      // لإعادة المحاولة)؛ أخطاء الدفعات تبقى 200 + success:false
+      // كما كان العقد، لأن العميل يقرأ عدّاداتها ويعيد المحاولة.
+      syncClockAdvanced ? 200 : 500
+    );
   } catch (err) {
     console.error('[MIGRATE] Error:', err);
     return jsonResponse(

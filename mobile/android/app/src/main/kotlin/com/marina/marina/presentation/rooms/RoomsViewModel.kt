@@ -10,7 +10,9 @@ import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
@@ -74,7 +76,7 @@ class RoomsViewModel @Inject constructor(
                 .groupBy { it.roomNumber }
                 .mapValues { (_, list) -> list.last() }
             rooms to activeByRoom
-        }.onEach { (rooms, activeByRoom) ->
+        }.flowOn(Dispatchers.Default).onEach { (rooms, activeByRoom) ->
             _state.value = _state.value.copy(
                 isLoading = false,
                 rooms = rooms,

@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,6 +64,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaStatCard
@@ -302,21 +304,30 @@ private fun ActiveBookingsTab(state: PaymentsUiState, onPay: (Booking) -> Unit) 
         }
         return
     }
+    // ساعة الفندق (Asia/Aden) لا الجهاز، وتتحدث كل دقيقة فتعبر
+    // نافذتا 22:00/23:00 أثناء بقاء الشاشة مفتوحة (كانت remember
+    // بلا مفتاح تجمّد ساعة الجهاز عند أول تركيب لكل بطاقة).
+    var hotelHour by remember { mutableIntStateOf(HotelTimeEngine.hotelHour()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(60_000L)
+            hotelHour = HotelTimeEngine.hotelHour()
+        }
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         items(state.activeBookings, key = { it.id }) { booking ->
-            ActiveBookingCard(booking, onPay)
+            ActiveBookingCard(booking, hotelHour, onPay)
         }
     }
 }
 
 @Composable
-private fun ActiveBookingCard(booking: Booking, onPay: (Booking) -> Unit) {
-    // ✅ نوافذ التأخر: 22:00-23:00 تنبيه برتقالي، 23:00-05:00 متأخر أحمر.
-    val hour = remember { java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) }
+private fun ActiveBookingCard(booking: Booking, hour: Int, onPay: (Booking) -> Unit) {
+    // ✅ نوافذ التأخر بتوقيت الفندق: 22:00-23:00 تنبيه برتقالي، 23:00-05:00 متأخر أحمر.
     val isLateWindow = hour >= 22 && hour < 23
     val isOverdueWindow = hour >= 23 || hour < 5
     val hasRemainingBalance = booking.remainingBalanceCached.roundToInt() > 0

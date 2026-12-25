@@ -24,7 +24,9 @@ import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
@@ -198,7 +200,7 @@ class BookingCheckoutViewModel @Inject constructor(
             paymentsRepository.getByBooking(bookingId)
         ) { bookings, payments ->
             bookings.find { it.id == bookingId } to payments
-        }.onEach { (booking, payments) ->
+        }.flowOn(Dispatchers.Default).onEach { (booking, payments) ->
             if (booking == null) {
                 _state.value = _state.value.copy(isLoading = false, booking = null)
                 return@onEach

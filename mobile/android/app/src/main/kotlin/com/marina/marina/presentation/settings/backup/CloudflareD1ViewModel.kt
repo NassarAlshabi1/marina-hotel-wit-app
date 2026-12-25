@@ -8,14 +8,12 @@ import com.marina.marina.data.backup.D1SourceTable
 import com.marina.marina.data.backup.D1UploadResult
 import com.marina.marina.data.backup.CloudflareD1BackupService
 import dagger.hilt.android.lifecycle.HiltViewModel
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
 import javax.inject.Inject
 
 /** حالة تبويب Cloudflare D1 — مرآة _CloudflareD1TabState في Dart. */
@@ -62,8 +60,32 @@ class CloudflareD1ViewModel @Inject constructor(
     private val _state = MutableStateFlow(CloudflareD1UiState())
     val state: StateFlow<CloudflareD1UiState> = _state.asStateFlow()
 
-    private val _snackbars = MutableSharedFlow<String>(extraBufferCapacity = 8)
-    val snackbars: SharedFlow<String> = _snackbars.asSharedFlow()
+    /**
+     * أحداث عابرة بطابور بهوية (UiEventQueue كالبقية): حدث يصل أثناء
+     * غياب المجمّع (تدوير/مغادرة مؤقتة) يبقى منتظرًا ولا يضيع كما في
+     * SharedFlow بلا replay، والاستهلاك بالهوية لا يمسح حدثًا أحدث.
+     */
+    private val _snackbars = MutableStateFlow(UiEventQueue<String>())
+    val snackbars: StateFlow<UiEventQueue<String>> = _snackbars
+
+    private fun enqueueSnackbar(event: String) {
+        _snackbars.update { it.enqueue(event) }
+    }
+
+    /** استهلاك بالهوية عند بدء المعالجة؛ لا يمسح حدثًا أحدث. */
+    fun consumeSnackbar(id: Long): Boolean {
+        var consumed = false
+        _snackbars.update { current ->
+            if (current.pending.any { it.id == id }) {
+                consumed = true
+                current.consume(id)
+            } else {
+                consumed = false
+                current
+            }
+        }
+        return consumed
+    }
 
     init {
         // نظير initState: _restoreSettings + _loadLocalTables + _loadOutboxInfo
@@ -114,7 +136,7 @@ class CloudflareD1ViewModel @Inject constructor(
                     deviceLabel = s.deviceLabel.trim()
                 )
             )
-            _snackbars.emit("تم حفظ إعدادات Cloudflare D1")
+            enqueueSnackbar("تم حفظ إعدادات Cloudflare D1")
         }
     }
 
@@ -126,7 +148,7 @@ class CloudflareD1ViewModel @Inject constructor(
             s.apiToken.trim().isNotEmpty()
         if (!complete) {
             viewModelScope.launch {
-                _snackbars.emit("أكمل الحقول: معرف الحساب ومعرف القاعدة والتوكن")
+                enqueueSnackbar("أكمل الحقول: معرف الحساب ومعرف القاعدة والتوكن")
             }
             return
         }
@@ -144,7 +166,7 @@ class CloudflareD1ViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(probeResult = null, probing = false) }
-                _snackbars.emit("فشل الفحص: ${e.message}")
+                enqueueSnackbar("فشل الفحص: ${e.message}")
             }
         }
     }
@@ -164,7 +186,7 @@ class CloudflareD1ViewModel @Inject constructor(
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(loadingTables = false) }
-                _snackbars.emit("تعذر قراءة الجداول المحلية: $e")
+                enqueueSnackbar("تعذر قراءة الجداول المحلية: $e")
             }
         }
     }
@@ -205,7 +227,7 @@ class CloudflareD1ViewModel @Inject constructor(
     fun startUpload() {
         val s = _state.value
         if (s.selected.isEmpty()) {
-            viewModelScope.launch { _snackbars.emit("اختر جدولاً واحداً على الأقل") }
+            enqueueSnackbar("اختر جدولاً واحداً على الأقل")
             return
         }
         viewModelScope.launch {

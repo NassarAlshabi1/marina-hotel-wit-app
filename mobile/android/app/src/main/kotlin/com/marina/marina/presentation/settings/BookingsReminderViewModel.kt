@@ -8,7 +8,9 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
@@ -35,7 +37,7 @@ class BookingsReminderViewModel @Inject constructor(
     val state: StateFlow<BookingsReminderUiState> = _state.asStateFlow()
 
     init {
-        bookingsRepository.getAll().onEach { bookings ->
+        bookingsRepository.getAll().flowOn(Dispatchers.Default).onEach { bookings ->
             _state.value = _state.value.copy(isLoading = false, bookings = bookings)
         }.launchIn(viewModelScope)
     }

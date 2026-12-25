@@ -17,12 +17,14 @@ import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Dart _DebtData (create_debt_from_booking.dart l.554-567). */
 data class DebtComputation(
@@ -96,14 +98,17 @@ class CreateDebtFromBookingViewModel @Inject constructor(
             try {
                 // Dart l.101-169 — كل حجز ليس checked_out أو cancelled.
                 val all = bookingsRepository.getAll().firstOrNull() ?: emptyList()
-                // نشطة فعلاً فقط: مكتمل/ملغى بأي لغة حالة لا يُنشأ منه
-                // دين يدوي جديد (كان «مكتمل» العربية يمرّ).
-                val selectable = all.filter { b ->
-                    b.deletedAt == null &&
-                        (StatusUtils.isBookingActive(b.status) ||
-                            b.status.trim().lowercase() in
-                            setOf("مؤكد", "مسجل دخول", "checked_in", "checked-in")) &&
-                        HotelTimeEngine.parseDate(b.actualCheckout) == null
+                // فلترة الجدول الكامل على Default؛ نشر الحالة يبقى على Main.
+                val selectable = withContext(Dispatchers.Default) {
+                    // نشطة فعلاً فقط: مكتمل/ملغى بأي لغة حالة لا يُنشأ منه
+                    // دين يدوي جديد (كان «مكتمل» العربية يمرّ).
+                    all.filter { b ->
+                        b.deletedAt == null &&
+                            (StatusUtils.isBookingActive(b.status) ||
+                                b.status.trim().lowercase() in
+                                setOf("مؤكد", "مسجل دخول", "checked_in", "checked-in")) &&
+                            HotelTimeEngine.parseDate(b.actualCheckout) == null
+                    }
                 }
                 // التطابق الافتراضي مع Dart: لا اختيار مبدئي. يُختار الحجز فقط
                 // إذا وصل عبر المسار create_debt/{bookingId} بقيمة صريحة.
@@ -121,6 +126,8 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                     events = _state.value.events
                 )
                 loadedBookingId = preselectedBookingId
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = CreateDebtUiState(
                     isLoading = false,

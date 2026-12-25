@@ -7,7 +7,9 @@ import com.marina.marina.domain.repository.ShiftNotesRepository
 import com.marina.marina.domain.session.UserSessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
@@ -47,7 +49,7 @@ class NotesViewModel @Inject constructor(
     val state: StateFlow<NotesUiState> = _state.asStateFlow()
 
     init {
-        shiftNotesRepository.getAll().onEach { notes ->
+        shiftNotesRepository.getAll().flowOn(Dispatchers.Default).onEach { notes ->
             _state.value = _state.value.copy(isLoading = false, notes = notes, error = null)
         }.catch { e ->
             _state.value = _state.value.copy(

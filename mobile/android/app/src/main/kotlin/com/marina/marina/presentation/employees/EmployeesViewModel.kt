@@ -15,7 +15,9 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
@@ -106,7 +108,7 @@ class EmployeesViewModel @Inject constructor(
                     totalWithdrawn = own.sumOf { it.amount }
                 )
             }
-        }.onEach { combined ->
+        }.flowOn(Dispatchers.Default).onEach { combined ->
             _state.value = _state.value.copy(isLoading = false, employees = combined, error = null)
         }.catch { e ->
             _state.value = _state.value.copy(

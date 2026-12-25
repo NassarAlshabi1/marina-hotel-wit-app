@@ -13,13 +13,16 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * تقرير مدفوعات النزلاء التفصيلي — port of `guest_payments_detail_report_screen.dart`:
@@ -76,7 +79,7 @@ class GuestDetailReportViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             try {
-                bookingsRepository.getAll().collect { bookings ->
+                bookingsRepository.getAll().flowOn(Dispatchers.Default).collect { bookings ->
                     rebuild(bookings)
                 }
             } catch (e: CancellationException) {
@@ -107,7 +110,10 @@ class GuestDetailReportViewModel @Inject constructor(
         try {
             val payments = paymentsRepository.getAllIncludingVoidedOnce()
             val current = _state.value
-            val rows = bookings.filter { !current.showOnlyActive || StatusUtils.isBookingActive(it.status) }
+            // تجميع صفوف كل الحجوزات × مدفوعاتها على Default لا Main؛
+            // نشر الحالة بعدها يبقى في سياق المستدعي.
+            val rows = withContext(Dispatchers.Default) {
+                bookings.filter { !current.showOnlyActive || StatusUtils.isBookingActive(it.status) }
                 .map { booking ->
                     val bookingPayments = payments.filter {
                         (it.bookingLocalId == booking.id) ||
@@ -163,6 +169,7 @@ class GuestDetailReportViewModel @Inject constructor(
                         overdueCost = BookingFinancials.wholeAmount(autoOverdueDays * effectiveNightly)
                     )
                 }
+            }
             _state.value = current.copy(
                 isLoading = false,
                 error = null,

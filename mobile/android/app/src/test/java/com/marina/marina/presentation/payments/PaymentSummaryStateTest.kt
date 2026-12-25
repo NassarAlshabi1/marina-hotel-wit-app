@@ -41,17 +41,19 @@ class PaymentSummaryStateTest {
         val now = HotelTimeEngine.formatIso(System.currentTimeMillis())
         val todayKey = HotelTimeEngine.currentHotelDayKey()
         val previousKey = HotelTimeEngine.shiftCalendarDateKey(todayKey, -1)!!
-        val state = PaymentsUiState(
-            payments = listOf(
+        // التجميع يُحسب مسبقًا على Default في ViewModel عبر هذه الدالة.
+        val today = todayHotelDayPayments(
+            listOf(
                 Payment(id = 1, amount = 750.0, paymentDate = now, hotelDayKey = todayKey),
                 Payment(id = 2, amount = 5000.0, paymentDate = now, hotelDayKey = todayKey, isVoided = true),
                 // دفعة يوم فندقي سابق لا تدخل بطاقة اليوم الحالي مهما كبرت.
                 Payment(id = 3, amount = 9000.0, paymentDate = now, hotelDayKey = previousKey)
-            )
+            ),
+            todayKey
         )
 
-        assertEquals(1, state.todayPayments.size)
-        assertEquals(750.0, state.todayTotal, 0.001)
+        assertEquals(1, today.size)
+        assertEquals(750.0, today.sumOf { it.amount }, 0.001)
     }
 
     @Test
@@ -69,9 +71,9 @@ class PaymentSummaryStateTest {
         assertEquals(1, history.paymentCount)
         assertEquals(750.0, history.totalAmount, 0.001)
 
-        val overview = PaymentsUiState(payments = rows)
-        assertEquals(1, overview.todayPayments.size)
-        assertEquals(750.0, overview.todayTotal, 0.001)
+        val overviewToday = todayHotelDayPayments(rows, todayKey)
+        assertEquals(1, overviewToday.size)
+        assertEquals(750.0, overviewToday.sumOf { it.amount }, 0.001)
     }
 
     @Test
@@ -87,8 +89,8 @@ class PaymentSummaryStateTest {
         val beforeStart = HotelTimeEngine.formatIso(
             HotelTimeEngine.hotelDayStart(now) - 5L * 3600 * 1000
         )
-        val state = PaymentsUiState(
-            payments = listOf(
+        val today = todayHotelDayPayments(
+            listOf(
                 Payment(id = 1, amount = 1000.0, paymentDate = nextMorning, hotelDayKey = ""),
                 Payment(id = 2, amount = 2000.0, paymentDate = beforeStart),
                 // المفتاح المخزّن يغلب وقت التسجيل.
@@ -97,10 +99,11 @@ class PaymentSummaryStateTest {
                     paymentDate = HotelTimeEngine.formatIso(now),
                     hotelDayKey = previousKey
                 )
-            )
+            ),
+            todayKey
         )
-        assertEquals(listOf(1L), state.todayPayments.map { it.id })
-        assertEquals(1000.0, state.todayTotal, 0.001)
+        assertEquals(listOf(1L), today.map { it.id })
+        assertEquals(1000.0, today.sumOf { it.amount }, 0.001)
     }
 
     @Test

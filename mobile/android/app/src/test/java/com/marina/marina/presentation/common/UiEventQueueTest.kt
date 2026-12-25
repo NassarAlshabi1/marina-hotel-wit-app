@@ -89,6 +89,21 @@ class UiEventQueueTest {
     }
 
     @Test
+    fun `events enqueued with no collector stay pending in order`() {
+        // نظير Dashboard/ReportsHub/Backup/D1 بعد التحويل من SharedFlow
+        // بلا replay: حدث أثناء غياب المجمّع لا يضيع، ويُستهلك بالترتيب.
+        val flow = MutableStateFlow(UiEventQueue<String>())
+        flow.value = flow.value.enqueue("أثناء غياب المجمّع").enqueue("الثاني")
+
+        assertEquals(
+            listOf("أثناء غياب المجمّع", "الثاني"),
+            flow.value.pending.map { it.payload }
+        )
+        flow.value = flow.value.consume(flow.value.head!!.id)
+        assertEquals(listOf("الثاني"), flow.value.pending.map { it.payload })
+    }
+
+    @Test
     fun `unknown identity leaves queue untouched`() {
         val queue = UiEventQueue<String>().enqueue("معلّقة")
 

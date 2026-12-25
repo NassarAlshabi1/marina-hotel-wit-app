@@ -24,9 +24,10 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
-import java.util.Calendar
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -141,7 +142,7 @@ class BookingEditViewModel @Inject constructor(
                 .filter { StatusUtils.isRoomAvailable(it.status) }
                 .sortedBy { it.roomNumber }
             editing to available
-        }.onEach { (editing, available) ->
+        }.flowOn(Dispatchers.Default).onEach { (editing, available) ->
             _state.value = _state.value.copy(
                 isLoading = false,
                 booking = editing,
@@ -159,9 +160,9 @@ class BookingEditViewModel @Inject constructor(
         }.launchIn(viewModelScope)
     }
 
-    /** Dart l.145-151: 9:00–13:59 → «مؤقت»، وإلا «محجوزة». */
+    /** Dart l.145-151: 9:00–13:59 بتوقيت الفندق → «مؤقت»، وإلا «محجوزة». */
     private fun defaultStatusByHour(): String {
-        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val hour = HotelTimeEngine.hotelHour()
         return if (hour in 9..13) "مؤقت" else "محجوزة"
     }
 

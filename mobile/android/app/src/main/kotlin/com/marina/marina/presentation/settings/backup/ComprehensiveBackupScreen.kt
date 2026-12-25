@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.marina.marina.presentation.common.AppSnackbar
+import com.marina.marina.presentation.common.CollectUiEvents
 import com.marina.marina.presentation.common.showAppSnackbar
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
@@ -70,20 +70,24 @@ fun ComprehensiveBackupScreen(
     val snackbarHostState = remember { SnackbarHostState() }
 
     // سناك-بارات النسخ المحلي (ألوان Dart الصريحة)
-    LaunchedEffect(Unit) {
-        backupViewModel.snackbars.collect { event ->
-            snackbarHostState.showAppSnackbar(
-                AppSnackbar(
-                    event.text,
-                    event.containerColorArgb?.let { Color(it) }
-                )
+    CollectUiEvents(
+        state = backupViewModel.snackbars,
+        queue = { it },
+        consume = backupViewModel::consumeSnackbar
+    ) { event ->
+        snackbarHostState.showAppSnackbar(
+            AppSnackbar(
+                event.text,
+                event.containerColorArgb?.let { Color(it) }
             )
-        }
+        )
     }
-    LaunchedEffect(Unit) {
-        d1ViewModel.snackbars.collect { msg ->
-            snackbarHostState.showAppSnackbar(AppSnackbar(msg))
-        }
+    CollectUiEvents(
+        state = d1ViewModel.snackbars,
+        queue = { it },
+        consume = d1ViewModel::consumeSnackbar
+    ) { msg ->
+        snackbarHostState.showAppSnackbar(AppSnackbar(msg))
     }
 
     Scaffold(

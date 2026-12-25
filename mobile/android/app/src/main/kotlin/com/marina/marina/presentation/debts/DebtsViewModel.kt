@@ -16,7 +16,9 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
@@ -101,7 +103,7 @@ class DebtsViewModel @Inject constructor(
     }
 
     init {
-        debtsRepository.getAll().onEach { debts ->
+        debtsRepository.getAll().flowOn(Dispatchers.Default).onEach { debts ->
             _state.value = _state.value.copy(isLoading = false, debts = debts, error = null)
         }.catch { e ->
             // خطأ تحميل دائم في جسم الشاشة، لا حدث Snackbar عابر.

@@ -14,6 +14,7 @@ import com.marina.marina.domain.util.SalaryExpenseClassifier
 import com.marina.marina.domain.util.SalaryMirrorMatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -125,7 +126,9 @@ class ExpensesReportViewModel @Inject constructor(
     }
 
     fun fetch() {
-        viewModelScope.launch {
+        // قراءة الجداول الكاملة وتجميع التقرير على Default لا Main
+        // (نظير IncomeExpenseReportViewModel)؛ StateFlow آمن عبر الخيوط.
+        viewModelScope.launch(Dispatchers.Default) {
             try {
                 _state.value = _state.value.copy(
                     isLoading = true,

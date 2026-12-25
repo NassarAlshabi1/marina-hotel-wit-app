@@ -29,6 +29,7 @@ import com.marina.marina.ui.theme.ThemePrefs
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.Dispatchers
@@ -97,7 +98,7 @@ class SettingsViewModel @Inject constructor(
                 activeBookings = bookings.count { StatusUtils.isBookingActive(it.status) },
                 employeesCount = employees.size
             )
-        }.onEach { base ->
+        }.flowOn(Dispatchers.Default).onEach { base ->
             // الحفاظ على حالة المزامنة/الرسائل الحية فوق العدّادات.
             _state.value = base.copy(
                 isSyncing = _state.value.isSyncing,

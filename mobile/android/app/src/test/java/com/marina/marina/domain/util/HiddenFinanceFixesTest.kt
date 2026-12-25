@@ -236,5 +236,12 @@ class HiddenFinanceFixesTest {
         assertEquals("5,000 ريال", PdfExporter.amountWithRiyal("5,000 ريال"))
         assertEquals("5,000 ريال يمني", PdfExporter.amountWithYemeniRiyal("5,000 ريال"))
         assertFalse(PdfExporter.amountWithYemeniRiyal("5,000 ريال").contains("ريال ريال"))
+        // مسار فاتورة PDF: المنشئ يمرّر «… ريال» والمصدّر يمرّرها عبر
+        // amountWithRiyal — لا «ريال ريال» مهما كانت صيغة الإدخال.
+        assertEquals("12,000 ريال", PdfExporter.amountWithRiyal("12,000"))
+        assertEquals("12,000 ريال", PdfExporter.amountWithRiyal("12,000 ريال"))
+        assertEquals("12,000 ريال", PdfExporter.amountWithRiyal("12,000 ريال يمني"))
+        assertEquals("12,000 ريال", PdfExporter.amountWithRiyal(" 12,000 ريال "))
+        assertFalse(PdfExporter.amountWithRiyal("12,000 ريال").contains("ريال ريال"))
     }
 }

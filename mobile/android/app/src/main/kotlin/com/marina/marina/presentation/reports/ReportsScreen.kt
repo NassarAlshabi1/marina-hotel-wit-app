@@ -41,7 +41,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import com.marina.marina.presentation.common.CollectUiEvents
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -90,20 +90,22 @@ fun ReportsScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    LaunchedEffect(Unit) {
-        viewModel.events.collect { event ->
-            snackbarHostState.showSnackbar(
-                MarinaSnackbarVisuals(
-                    message = event.message,
-                    type = null,
-                    containerColor = when (event.kind) {
-                        ReportsHubEvent.EventKind.SUCCESS -> AppColors.SuccessActionColor
-                        ReportsHubEvent.EventKind.WARNING -> AppColors.WarningActionColor
-                        ReportsHubEvent.EventKind.ERROR -> AppColors.DangerActionColor
-                    }
-                )
+    CollectUiEvents(
+        state = viewModel.events,
+        queue = { it },
+        consume = viewModel::consumeEvent
+    ) { event ->
+        snackbarHostState.showSnackbar(
+            MarinaSnackbarVisuals(
+                message = event.message,
+                type = null,
+                containerColor = when (event.kind) {
+                    ReportsHubEvent.EventKind.SUCCESS -> AppColors.SuccessActionColor
+                    ReportsHubEvent.EventKind.WARNING -> AppColors.WarningActionColor
+                    ReportsHubEvent.EventKind.ERROR -> AppColors.DangerActionColor
+                }
             )
-        }
+        )
     }
 
     MarinaTheme {

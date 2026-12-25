@@ -95,3 +95,15 @@ IDEMPOTENCY_CLEANUP_BATCH = "500"
 # Workers AI — used only inside the authenticated natural-language endpoint.
 [ai]
 binding = "AI"
+
+# ─── Observability (Workers Logs) ────────────────────────────
+# ✅ (2026-12-25) تفعيل حفظ سجلات Workers حتى تبقى الأحداث
+# المنظمة بحقل event قابلة للبحث والعدّ والتنبيه بعد انتهاء
+# الطلب (health_d1_unreachable / maintenance_cleanup_failed /
+# migrate_sync_clock_advance_failed / unhandled_error) بدل
+# الاعتماد على tail حيّ فقط. هذا إعداد نشر فقط: لا يغيّر
+# bindings ولا cron ولا secrets، ولا يسري إلا مع النشر القادم
+# بأمر المالك. التنبيه الخارجي نفسه (Cloudflare Notifications
+# أو مراقب على /health) قرار مالك منفصل — انظر README.
+[observability]
+enabled = true

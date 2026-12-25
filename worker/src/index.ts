@@ -247,7 +247,15 @@ async function checkD1Health(env: Env): Promise<{ ok: boolean; latencyMs: number
         return { ok: true, latencyMs: Date.now() - started };
       } catch (err) {
         // الخام للسجل فقط — الرد يحمل d1:'unreachable' بلا تفاصيل.
-        console.error('[HEALTH] D1 check failed:', err);
+        // ✅ (2026-12-25) سجل منظم بحقل event (كأحداث cron) حتى
+        // يُعدّ تدهور health ويُبحث عنه ويُبنى عليه تنبيه لاحقاً في
+        // Workers Logs؛ الكاش أعلاه يسقّفه بمرة كل 10 ثوانٍ لكل عزل.
+        console.error(
+          JSON.stringify({
+            event: 'health_d1_unreachable',
+            error: err instanceof Error ? err.message : String(err),
+          })
+        );
         return { ok: false, latencyMs: Date.now() - started };
       }
     })()
@@ -858,7 +866,15 @@ export default {
     try {
       return await handleRequest(request, env);
     } catch (err) {
-      console.error('[UNHANDLED]', err);
+      // ✅ (2026-12-25) منظم بحقل event كي يُعدّ ويُنبَّه عليه في
+      // Workers Logs بدل نص حر لا يُبحث عنه بدقة.
+      console.error(
+        JSON.stringify({
+          event: 'unhandled_error',
+          path: new URL(request.url).pathname,
+          error: err instanceof Error ? err.message : String(err),
+        })
+      );
       const headers = new Headers({ 'Content-Type': 'application/json' });
       const cors = corsHeaders(env.CORS_ORIGIN);
       cors.forEach((val, key) => headers.set(key, val));

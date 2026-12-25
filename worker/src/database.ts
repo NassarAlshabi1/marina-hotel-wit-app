@@ -613,8 +613,17 @@ export class Database {
     // نتجاهل القيمة: الإصلاح الذاتي في pullChanges + normalizeTimestamps
     // (المُعمّم بمعامل عتبة) مسؤولان عن إعادة ختم هذه الصفوف للثواني.
     if (minTs > Database.FUTURE_TIMESTAMP_THRESHOLD) return;
+    // ✅ (2026-12-25) UPSERT لا UPDATE وحده: UPDATE على صف مفقود
+    // (استعادة غير متسقة/جدول أُعيد إنشاؤه بلا بذرة) ينجح بصفر
+    // صفوف متأثرة فيبدو التقدّم ناجحاً والساعة غير موجودة أصلاً —
+    // فشل صامت يترك مؤشرات السحب تقفز فوق كتابات لاحقة. الـUPSERT
+    // يزرع الصف عند غيابه ويرفع last_ts رتيباً عند وجوده، وأي فشل
+    // حقيقي (جدول مفقود/قاعدة مقطوعة) يرمي للمستدعي بدل ابتلاعه.
     await this.db
-      .prepare('UPDATE sync_clock SET last_ts = MAX(last_ts, ?) WHERE id = 1')
+      .prepare(
+        'INSERT INTO sync_clock (id, last_ts) VALUES (1, ?) ' +
+          'ON CONFLICT(id) DO UPDATE SET last_ts = MAX(last_ts, excluded.last_ts)'
+      )
       .bind(Math.floor(minTs))
       .run();
   }

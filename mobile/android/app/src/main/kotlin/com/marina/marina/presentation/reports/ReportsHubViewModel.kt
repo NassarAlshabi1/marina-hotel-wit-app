@@ -16,17 +16,18 @@ import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.Calendar
 import javax.inject.Inject
-import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.UiEventQueue
 
 /**
  * التقارير (hub) — port 1:1 من `reports_screen.dart` (فرع
@@ -86,8 +87,32 @@ class ReportsHubViewModel @Inject constructor(
     private val _state = MutableStateFlow(ReportsHubUiState())
     val state: StateFlow<ReportsHubUiState> = _state.asStateFlow()
 
-    private val _events = MutableSharedFlow<ReportsHubEvent>(extraBufferCapacity = 8)
-    val events: SharedFlow<ReportsHubEvent> = _events.asSharedFlow()
+    /**
+     * أحداث عابرة بطابور بهوية (UiEventQueue كالبقية): حدث يصل أثناء
+     * غياب المجمّع (تدوير/مغادرة مؤقتة) يبقى منتظرًا ولا يضيع كما في
+     * SharedFlow بلا replay، والاستهلاك بالهوية لا يمسح حدثًا أحدث.
+     */
+    private val _events = MutableStateFlow(UiEventQueue<ReportsHubEvent>())
+    val events: StateFlow<UiEventQueue<ReportsHubEvent>> = _events
+
+    private fun enqueueEvent(event: ReportsHubEvent) {
+        _events.update { it.enqueue(event) }
+    }
+
+    /** استهلاك بالهوية عند بدء المعالجة؛ لا يمسح حدثًا أحدث. */
+    fun consumeEvent(id: Long): Boolean {
+        var consumed = false
+        _events.update { current ->
+            if (current.pending.any { it.id == id }) {
+                consumed = true
+                current.consume(id)
+            } else {
+                consumed = false
+                current
+            }
+        }
+        return consumed
+    }
 
     init {
         // المؤشرات السريعة — تيارات حية (نظير _loadData المالي + الغرف).
@@ -115,7 +140,7 @@ class ReportsHubViewModel @Inject constructor(
             // Dart l.127-136: occupancy = busy rooms / total rooms.
             val busy = rooms.count { StatusUtils.isRoomOccupied(it.status) }
             val totalRooms = if (rooms.isNotEmpty()) rooms.size else 1
-            _state.value.copy(
+            ReportsHubUiState(
                 isLoading = false,
                 hotelDayKey = hotelDay,
                 income = dayIncome,
@@ -123,11 +148,20 @@ class ReportsHubViewModel @Inject constructor(
                 net = dayIncome - dayExpenses,
                 totalRooms = totalRooms,
                 occupiedRooms = busy,
-                activeBookings = _state.value.activeBookings,
                 unsettledDebts = unsettled.size,
                 unsettledDebtsTotal = unsettled.sumOf { it.remainingAmount }
             )
-        }.onEach { _state.value = it }.launchIn(viewModelScope)
+        }.flowOn(Dispatchers.Default).onEach { computed ->
+            // التجميع على Default؛ الدمج فوق حالة الرسوم/الخطأ الحية على Main.
+            _state.value = computed.copy(
+                loadError = _state.value.loadError,
+                activeBookings = _state.value.activeBookings,
+                dailyOccupancy = _state.value.dailyOccupancy,
+                monthIncome = _state.value.monthIncome,
+                monthExpense = _state.value.monthExpense,
+                topRooms = _state.value.topRooms
+            )
+        }.launchIn(viewModelScope)
 
         loadCharts()
     }
@@ -139,20 +173,21 @@ class ReportsHubViewModel @Inject constructor(
             try {
                 val result = syncRepository.syncNow()
                 if (result.isError) {
-                    _events.emit(ReportsHubEvent("⚠️ فشلت المزامنة: ${result.lastMessage}", ReportsHubEvent.EventKind.ERROR))
+                    enqueueEvent(ReportsHubEvent("⚠️ فشلت المزامنة: ${result.lastMessage}", ReportsHubEvent.EventKind.ERROR))
                 } else {
-                    _events.emit(ReportsHubEvent("✅ تمت المزامنة بنجاح", ReportsHubEvent.EventKind.SUCCESS))
+                    enqueueEvent(ReportsHubEvent("✅ تمت المزامنة بنجاح", ReportsHubEvent.EventKind.SUCCESS))
                     loadCharts()
                 }
             } catch (e: Exception) {
-                _events.emit(ReportsHubEvent("❌ خطأ أثناء المزامنة: ${e.message}", ReportsHubEvent.EventKind.ERROR))
+                enqueueEvent(ReportsHubEvent("❌ خطأ أثناء المزامنة: ${e.message}", ReportsHubEvent.EventKind.ERROR))
             }
         }
     }
 
     /** الرسوم الثلاثة — نظير `_loadData` الحسابي في Dart. */
     fun loadCharts() {
-        viewModelScope.launch {
+        // مسح الحجوزات الكامل وحساب الرسوم على Default لا Main.
+        viewModelScope.launch(Dispatchers.Default) {
             try {
                 val rooms = roomsRepository.getAllOnce()
                 val total = if (rooms.isEmpty()) 1 else rooms.size
