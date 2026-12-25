@@ -58,22 +58,59 @@ class PushActor {
   /// بلا actor، ونسخة 0 لقطة قبل عقد النسخة/حساب محلي صرف
   /// (حارس الجلسة يختم النسخة الحالية عند الإبقاء، فلا تُقدَّم
   /// نسخة مجهولة كأنها معلومة).
+  /// نسخة اعتمادات كما قد تُخزَّن: رقم، أو نص رقمي (affinity).
+  /// غير ذلك (نص غير رقمي/bool/خريطة) فاسد ⇒ null — بلا رمي
+  /// TypeError كان يُفشل دفعة الرفع كلها لصف سام واحد.
+  static int? parseCredentialsVersion(Object? value) => switch (value) {
+    final num v when v.isFinite => v.toInt(),
+    final String v => int.tryParse(v.trim()),
+    _ => null,
+  };
+
   static PushActor? fromSessionJson(Map<String, dynamic>? session) {
     if (session == null) return null;
     final uuid = session['cloud_user_id']?.toString().trim() ?? '';
-    final version = (session['credentials_version'] as num?)?.toInt() ?? 0;
+    final version =
+        parseCredentialsVersion(session['credentials_version']) ?? 0;
     if (uuid.isEmpty || version <= 0) return null;
     return PushActor(appUserUuid: uuid, credentialsVersion: version);
   }
 
   /// من قيمة [actorPayloadKey] المخزنة في حمولة outbox — تحقق
   /// صارم: حمولة تالفة/ناقصة تعني بلا actor لا هوية مخترعة.
+  /// متسامحة (لا ترمي) لأنها تُستدعى أيضاً عند دمج تعديل محلي
+  /// فوق عملية معلّقة، فلا يجوز أن يُفشل ختم تالف الحفظ المحلي؛
+  /// العزل عند الرفع في [validatePayloadActor].
   static PushActor? fromPayloadValue(Object? value) {
     if (value is! Map) return null;
     final uuid = value['appUserUuid']?.toString().trim() ?? '';
-    final version = (value['credentialsVersion'] as num?)?.toInt() ?? 0;
+    final version = parseCredentialsVersion(value['credentialsVersion']) ?? 0;
     if (uuid.isEmpty || version <= 0) return null;
     return PushActor(appUserUuid: uuid, credentialsVersion: version);
+  }
+
+  /// حارس الرفع لختم actor مخزّن: ختم حاضر يدّعي هوية
+  /// (`appUserUuid` غير فارغ) لكن نسخته غير رقمية/غير موجبة، أو
+  /// ختم ليس خريطة أصلاً، فهو صف فاسد يُعزل dead-letter مرئياً
+  /// بدل إسقاط الختم صامتاً (فيسافر بلا فحص permission_revoked
+  /// أو بنسبة المُرسِل المخترعة) أو إفشال الدفعة كلها. غياب
+  /// الختم، أو خريطة بلا هوية، يبقى مسار الإرث بلا actor.
+  /// الإحياء اليدوي يعيد الختم بجلسة المُحيي فيُصلح الصف.
+  static void validatePayloadActor(Object? value) {
+    if (value == null) return;
+    if (value is! Map) {
+      throw const FormatException(
+        'ختم actor في حمولة الرفع تالف (ليس كائناً) — يُعزل الصف للمراجعة اليدوية',
+      );
+    }
+    final uuid = value['appUserUuid']?.toString().trim() ?? '';
+    if (uuid.isEmpty) return;
+    if (fromPayloadValue(value) == null) {
+      throw const FormatException(
+        'ختم actor في حمولة الرفع تالف (credentialsVersion غير رقمية) '
+        '— يُعزل الصف للمراجعة اليدوية',
+      );
+    }
   }
 
   @override
@@ -345,6 +382,7 @@ bool pushRetryEligible({
   required int? lastFailureEpochSec,
   required int nowEpochSec,
 }) {
+  if (attempts <= 0) return true;
   if (lastFailureEpochSec == null || lastFailureEpochSec <= 0) return true;
   return nowEpochSec - lastFailureEpochSec >=
       pushBackoffDelay(attempts).inSeconds;

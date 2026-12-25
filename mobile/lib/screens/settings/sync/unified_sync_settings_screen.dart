@@ -16,6 +16,7 @@ import '../../../services/cloudflare_config.dart';
 import '../../../services/daos/outbox_dao.dart';
 import '../../../services/sync/sync_gate.dart';
 import '../../../services/worker_endpoints.dart';
+import '../../../utils/safe_prefs.dart';
 import '../../../widgets/settings/settings_section_header.dart';
 import '../../auth/cloudflare_login_screen.dart';
 
@@ -87,14 +88,20 @@ class _UnifiedSyncSettingsScreenState
     if (!mounted) return;
 
     setState(() {
-      _autoSyncEnabled = prefs.getBool(_autoSyncKey) ?? true;
-      _syncOnStartup = prefs.getBool(_syncOnStartupKey) ?? true;
-      _batteryOptimization = prefs.getBool(_batteryOptimizationKey) ?? true;
-      _wifiOnly = prefs.getBool(_wifiOnlyKey) ?? false;
-      _smartSyncEnabled = prefs.getBool(_smartSyncKey) ?? true;
-      _appwriteSyncEnabled = prefs.getBool(_appwriteSyncKey) ?? true;
-      _realtimeSyncEnabled = prefs.getBool(_realtimeSyncKey) ?? true;
-      _syncIntervalMinutes = prefs.getInt(_syncIntervalKey) ?? 15;
+      _autoSyncEnabled = prefs.safeBool(_autoSyncKey, fallback: true);
+      _syncOnStartup = prefs.safeBool(_syncOnStartupKey, fallback: true);
+      _batteryOptimization = prefs.safeBool(
+        _batteryOptimizationKey,
+        fallback: true,
+      );
+      _wifiOnly = prefs.safeBool(_wifiOnlyKey, fallback: false);
+      _smartSyncEnabled = prefs.safeBool(_smartSyncKey, fallback: true);
+      _appwriteSyncEnabled = prefs.safeBool(_appwriteSyncKey, fallback: true);
+      _realtimeSyncEnabled = prefs.safeBool(_realtimeSyncKey, fallback: true);
+      final storedInterval = prefs.safeInt(_syncIntervalKey, fallback: 15);
+      _syncIntervalMinutes = const [5, 15, 30, 60].contains(storedInterval)
+          ? storedInterval
+          : 15;
       _customUrlController.text = WorkerEndpoints.custom ?? '';
     });
   }

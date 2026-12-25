@@ -128,21 +128,18 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       case _DateMode.today:
         return (today, today);
       case _DateMode.week:
-        final sixDaysAgo = DateTime.now().subtract(const Duration(days: 6));
-        final from = HotelTimeEngine.getHotelDayKey(
-          dateTime: DateTime(
-            sixDaysAgo.year,
-            sixDaysAgo.month,
-            sixDaysAgo.day,
-            14,
-            1,
-          ),
-        );
+        // آخر 7 أيام فندقية من اليوم الفندقي الحالي.
+        final fromDay = DateTime.parse(
+          today,
+        ).subtract(const Duration(days: 6));
+        final from =
+            '${fromDay.year}-${fromDay.month.toString().padLeft(2, '0')}-${fromDay.day.toString().padLeft(2, '0')}';
         return (from, today);
       case _DateMode.month:
-        final now = DateTime.now();
-        final from = DateTime(now.year, now.month, 1, 14, 1);
-        return (HotelTimeEngine.getHotelDayKey(dateTime: from), today);
+        final todayDate = DateTime.parse(today);
+        final from =
+            '${todayDate.year}-${todayDate.month.toString().padLeft(2, '0')}-01';
+        return (from, today);
       case _DateMode.custom:
         return (_customFromDay, _customToDay);
     }

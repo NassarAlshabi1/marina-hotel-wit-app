@@ -27,9 +27,10 @@ class PaymentProfileAnalyzer {
     int occupancyDays = 30,
     DateTime? now,
   }) {
-    final ref = now ?? DateTime.now();
-    final lookbackStart = dayStart(ref).subtract(Duration(days: lookbackDays));
-    final occStart = dayStart(ref).subtract(Duration(days: occupancyDays));
+    // النوافذ بأيام فندقية: المرجع هو اليوم الفندقي الحالي.
+    final ref = currentHotelDayLabel(now: now);
+    final lookbackStart = ref.subtract(Duration(days: lookbackDays));
+    final occStart = ref.subtract(Duration(days: occupancyDays));
 
     // ── 1) توزيع وسائل الدفع + أيام التأخر ──────────────────────────
     // مفتاح الوسيلة → (مجموع المبالغ، عدد الدفعات، مجموع أيام التأخر
@@ -42,14 +43,14 @@ class PaymentProfileAnalyzer {
     // فهرس الحجوزات للتأخر: localId → checkinDate
     final checkinByBookingId = <int, DateTime>{};
     for (final b in bookings) {
-      final ci = tryParseDate(b.checkinDate);
+      final ci = hotelDayLabelDate(storedHotelDayKey: b.hotelDayCheckin, date: b.checkinDate);
       if (ci != null) {
         checkinByBookingId[b.id] = ci;
       }
     }
 
     for (final p in payments) {
-      final pd = tryParseDate(p.paymentDate);
+      final pd = hotelDayLabelDate(storedHotelDayKey: p.hotelDayKey, date: p.paymentDate);
       if (pd == null || pd.isBefore(lookbackStart)) continue;
       final method = p.paymentMethod.trim().isEmpty
           ? 'غير محدد'
@@ -97,7 +98,7 @@ class PaymentProfileAnalyzer {
     var soldNights = 0;
     final days = List.generate(
       occupancyDays,
-      (i) => dayStart(ref).subtract(Duration(days: occupancyDays - 1 - i)),
+      (i) => ref.subtract(Duration(days: occupancyDays - 1 - i)),
     );
     final activeBookings = bookings
         .where((b) => b.deletedAt == null && !_isCancelled(b.status))
@@ -112,7 +113,7 @@ class PaymentProfileAnalyzer {
 
     var roomRevenue = 0.0;
     for (final p in payments) {
-      final pd = tryParseDate(p.paymentDate);
+      final pd = hotelDayLabelDate(storedHotelDayKey: p.hotelDayKey, date: p.paymentDate);
       if (pd == null || pd.isBefore(occStart)) continue;
       if (p.isVoided) continue;
       if (p.revenueType == 'room') roomRevenue += p.amount;
@@ -144,20 +145,27 @@ class PaymentProfileAnalyzer {
 
   /// هل يشغل هذا الحجز ليلة اليوم [day]؟ (دخول ≤ اليوم ولم يغادر بعده)
   static bool occupiesOnDay(db.Booking b, DateTime day) {
-    final checkin = tryParseDate(b.checkinDate);
+    // أيام فندقية محلولة: المخزّن يغلب، وبدونه الاشتقاق بحدّ 14:01.
+    final checkin = hotelDayLabelDate(
+      storedHotelDayKey: b.hotelDayCheckin,
+      date: b.checkinDate,
+    );
     if (checkin == null) return false;
-    if (day.isBefore(dayStart(checkin))) return false;
+    final label = dayStart(day);
+    if (label.isBefore(checkin)) return false;
 
     DateTime? out;
     if (b.actualCheckout != null && b.actualCheckout!.trim().isNotEmpty) {
-      out = tryParseDate(b.actualCheckout);
+      out = hotelDayLabelDate(
+        storedHotelDayKey: b.hotelDayCheckout,
+        date: b.actualCheckout,
+      );
     }
-    out ??= tryParseDate(b.checkoutDate);
+    out ??= hotelDayLabelDate(date: b.checkoutDate);
     out ??= checkin.add(Duration(days: b.calculatedNights));
 
-    // ليلة اليوم تحتسب إذا كان المغادرة بعد اليوم (أو لم يغادر بعد).
-    final outDay = dayStart(out);
-    return !day.isBefore(dayStart(checkin)) && outDay.isAfter(day);
+    // ليلة اليوم تحتسب إذا كان يوم الخروج الفندقي بعد اليوم.
+    return out.isAfter(label);
   }
 }
 

@@ -13,9 +13,11 @@ import '../../providers/room_payment_status_provider.dart'; // استيراد ا
 import '../../services/local_db.dart';
 import '../../services/price_adjustment_service.dart';
 import '../../utils/currency_formatter.dart';
+import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/performance_config.dart';
 import '../../utils/responsive.dart';
+import '../../utils/root_save_notifications.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/theme.dart';
 
@@ -87,13 +89,16 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
         ],
         body: roomsStream.when(
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (e, st) => Center(
+          error: (_, __) => Center(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(Icons.error_outline, size: 64, color: Colors.red[300]),
                 const SizedBox(height: 16),
-                Text('خطأ: $e', textAlign: TextAlign.center),
+                const Text(
+                  'تعذّر تحميل الغرف — حاول مجدداً',
+                  textAlign: TextAlign.center,
+                ),
                 const SizedBox(height: 16),
                 ElevatedButton.icon(
                   onPressed: () =>
@@ -437,11 +442,10 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
     // تغيير حالة الغرفة = فعل تعديل (update) — يُرفض بلا صلاحية.
     if (!(ref.read(authProvider).currentUser?.canPerform('rooms', 'update') ??
         false)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('ليست لديك صلاحية تعديل الغرف')),
-        );
-      }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'room_status_change',
+        message: 'ليست لديك صلاحية تعديل الغرف',
+      );
       return;
     }
     final repo = ref.read(roomsRepoProvider);
@@ -451,30 +455,23 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
       final activeBooking = await bookingsRepo.getActiveBookingForRoom(
         room.roomNumber,
       );
-      if (activeBooking != null && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
+      if (activeBooking != null) {
+        RootSaveNotifications.instance.showMessage(
+          scope: 'room_status_change',
+          message:
               'لا يمكن تحويل الغرفة ${room.roomNumber}: يوجد حجز نشط (${activeBooking.guestName})',
-            ),
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
+          backgroundColor: Colors.red,
+          behavior: SnackBarBehavior.floating,
         );
         return;
       }
     }
     await repo.updateByRoomNumber(room.roomNumber, status: newStatus);
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'تم تغيير حالة الغرفة ${room.roomNumber} إلى $newStatus',
-          ),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
-    }
+    RootSaveNotifications.instance.showMessage(
+      scope: 'room_status_change',
+      message: 'تم تغيير حالة الغرفة ${room.roomNumber} إلى $newStatus',
+      behavior: SnackBarBehavior.floating,
+    );
   }
 
   Future<void> _editRoom(
@@ -680,15 +677,12 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
           status: status,
           imageUrl: imageUrl,
         );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text('تمت إضافة الغرفة ${roomNumberCtrl.text.trim()}'),
-              backgroundColor: AppColors.successColor,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
+        RootSaveNotifications.instance.showMessage(
+          scope: 'room_save',
+          message: 'تمت إضافة الغرفة ${roomNumberCtrl.text.trim()}',
+          backgroundColor: AppColors.successColor,
+          behavior: SnackBarBehavior.floating,
+        );
       } else {
         final oldPrice = existing.price;
         final priceChanged = (oldPrice - newPrice).abs() > 0.01;
@@ -715,14 +709,11 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
       // ✅ رفع فوري لغرفة جديدة/محدَّثة إلى Appwrite Cloud.
       unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
     } catch (e) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('فشل حفظ الغرفة: $e'),
-          backgroundColor: Colors.red.shade900,
-        ),
+      dlog(() => '❌ room save failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'room_save',
+        message: 'فشل حفظ الغرفة — لم يُحفظ شيء، حاول مجدداً',
+        backgroundColor: Colors.red.shade900,
       );
     } finally {
       // ✅ إصلاح تسرب ذاكرة: dispose المتحكمات دائماً
@@ -901,14 +892,11 @@ class _RoomsListScreenState extends ConsumerState<RoomsListScreen>
         newPrice: newPrice,
         appliedBy: userName,
       );
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم تحديث أسعار الحجوزات بنجاح'),
-            backgroundColor: AppColors.successColor,
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'room_price_change',
+        message: 'تم تحديث أسعار الحجوزات بنجاح',
+        backgroundColor: AppColors.successColor,
+      );
     }
   }
 

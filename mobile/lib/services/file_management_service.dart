@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_file_name.dart';
 import 'backup_data_service.dart';
 import 'local_backup_service.dart';
 
@@ -149,7 +150,12 @@ class FileManagementService {
       for (final pickedFile in result.files) {
         if (pickedFile.path != null) {
           final sourceFile = File(pickedFile.path!);
-          final targetPath = '${importDir.path}/${pickedFile.name}';
+          // اسم العرض وارد من منتقي الملفات: مقطع واحد داخل مجلد
+          // الاستيراد حتمًا، فلا `../` يكتب فوق بيانات التطبيق.
+          final targetPath = fileWithinDirectory(
+            importDir,
+            pickedFile.name,
+          ).path;
 
           await sourceFile.copy(targetPath);
           importedPaths.add(targetPath);
@@ -199,7 +205,7 @@ class FileManagementService {
       dlog(() => '📦 إنشاء أرشيف: $archiveName');
 
       final exportDir = await _getExportDirectory();
-      final archiveFolder = Directory('${exportDir.path}/$archiveName');
+      final archiveFolder = directoryWithinDirectory(exportDir, archiveName);
       await archiveFolder.create(recursive: true);
 
       for (int i = 0; i < filePaths.length; i++) {
@@ -207,8 +213,14 @@ class FileManagementService {
         final sourceFile = File(sourcePath);
 
         if (sourceFile.existsSync()) {
-          final fileName = sourceFile.path.split('/').last;
-          final targetPath = '${archiveFolder.path}/${i + 1}_$fileName';
+          final fileName = safeFileName(
+            sourceFile.path,
+            fallback: 'file_${i + 1}',
+          );
+          final targetPath = fileWithinDirectory(
+            archiveFolder,
+            '${i + 1}_$fileName',
+          ).path;
           await sourceFile.copy(targetPath);
         }
       }
@@ -218,7 +230,7 @@ class FileManagementService {
       final indexContent = filePaths
           .asMap()
           .entries
-          .map((entry) => '${entry.key + 1}. ${entry.value.split('/').last}')
+          .map((entry) => '${entry.key + 1}. ${safeFileName(entry.value)}')
           .join('\n');
       await indexFile.writeAsString(
         'محتويات أرشيف مارينا هوتيل\n\n$indexContent',
@@ -341,7 +353,7 @@ class FileManagementService {
       }
 
       // إنشاء CSV
-      final csvFile = File('${csvFolder.path}/$tableName.csv');
+      final csvFile = fileWithinDirectory(csvFolder, '$tableName.csv');
       final csvContent = StringBuffer();
 
       // إضافة العناوين
@@ -556,7 +568,7 @@ class FileManagementService {
 
       // حفظ الملف المدمج
       final exportDir = await _getExportDirectory();
-      final mergedPath = '${exportDir.path}/$mergedFileName';
+      final mergedPath = fileWithinDirectory(exportDir, mergedFileName).path;
       final mergedFile = File(mergedPath);
 
       final jsonString = const JsonEncoder.withIndent(

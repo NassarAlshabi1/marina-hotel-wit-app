@@ -4,7 +4,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../utils/debug_log.dart';
-import '../../utils/env.dart';
 
 /// مفاتيح التخزين المحلي لإعدادات Telegram
 ///
@@ -31,6 +30,7 @@ class TelegramConfig {
   static const String _dailyReportEnabledKey = 'telegram_daily_report_enabled';
   static const String _dailyReportTimeKey = 'telegram_daily_report_time';
   static const String _lastReportSentKey = 'telegram_last_report_sent';
+  static const String _firstSetupHandledKey = 'telegram_first_setup_handled';
 
   /// ✅ P0-7: مفتاح SecureStorage للـ Bot Token
   static const String _botTokenSecureKey = 'telegram_bot_token_secure';
@@ -41,11 +41,11 @@ class TelegramConfig {
   /// ✅ P0-7: مفتاح توكين الصلاحية في SharedPreferences
   static const String _tokenExpiryKey = 'telegram_token_expiry';
 
-  // القيم الافتراضية — تُحمّل تلقائياً حتى بعد إلغاء التثبيت وإعادة التثبيت
   static const String defaultReportTime = '02:00';
   static const String telegramApiBase = 'https://api.telegram.org';
-  static const String defaultBotToken = Env.telegramBotToken;
-  static const String defaultChatId = Env.telegramChatId;
+
+  // لا توجد قيم افتراضية حقيقية للتوكن أو Chat ID: يُدخلهما المستخدم
+  // عند الإعداد الأول أو من الإعدادات، ويبقيان فارغين قبل ذلك.
 
   /// ✅ P0-7: FlutterSecureStorage instance مع إعدادات أمان قوية
   static const FlutterSecureStorage _secureStorage = FlutterSecureStorage(
@@ -136,7 +136,7 @@ class TelegramConfig {
     await prefs.setBool(_enabledKey, enabled);
   }
 
-  /// Bot Token — يُحمّل القيمة الافتراضية تلقائياً
+  /// Bot Token المحفوظ من المستخدم — فارغ قبل الإعداد.
   ///
   /// ✅ P0-7: يقرأ من FlutterSecureStorage. عند أول استدعاء، يُهاجر
   /// الـ token من SharedPreferences (إن وُجد) إلى SecureStorage.
@@ -149,16 +149,20 @@ class TelegramConfig {
         return token;
       }
     } catch (e) {
-      // فشل قراءة SecureStorage — fallback إلى default
       dlog(() => '⚠️ Failed to read bot token from secure storage: $e');
     }
-    return defaultBotToken;
+    return '';
   }
 
   /// ✅ P0-7: يكتب Bot Token إلى FlutterSecureStorage فقط
   /// ❌ لا fallback إلى SharedPreferences — يعرض الـ token للاختراق على الأجهزة المروِّتة
   static Future<void> setBotToken(String value) async {
-    await _secureStorage.write(key: _botTokenSecureKey, value: value);
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      await _secureStorage.delete(key: _botTokenSecureKey);
+    } else {
+      await _secureStorage.write(key: _botTokenSecureKey, value: trimmed);
+    }
     // ✅ حذف الـ token القديم من SharedPreferences (تنظيف أمان)
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -201,17 +205,28 @@ class TelegramConfig {
     return DateTime.fromMillisecondsSinceEpoch(expiryTimestamp);
   }
 
-  /// Chat ID — يُحمّل القيمة الافتراضية تلقائياً
+  /// Chat ID المحفوظ من المستخدم — فارغ قبل الإعداد.
   /// (Chat ID ليس سرّاً حساساً مثل Bot Token، يبقى في SharedPreferences)
   static Future<String> getChatId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_chatIdKey) ?? defaultChatId;
+    return prefs.getString(_chatIdKey) ?? '';
   }
 
   static Future<void> setChatId(String value) async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(_chatIdKey, value);
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) {
+      await prefs.remove(_chatIdKey);
+    } else {
+      await prefs.setString(_chatIdKey, trimmed);
+    }
   }
+
+  /// هل يوجد توكن محفوظ؟ دون إرجاع قيمته لطبقة العرض.
+  static Future<bool> hasBotToken() async => (await getBotToken()).isNotEmpty;
+
+  /// هل يوجد Chat ID محفوظ؟ دون إرجاع قيمته لطبقة العرض.
+  static Future<bool> hasChatId() async => (await getChatId()).isNotEmpty;
 
   /// تفعيل/تعطيل الإشعارات الفورية — مفعّل افتراضياً
   static Future<bool> isNotificationsEnabled() async {
@@ -257,11 +272,104 @@ class TelegramConfig {
     await prefs.setString(_lastReportSentKey, dateKey);
   }
 
-  /// التحقق من اكتمال إعدادات Telegram — دائماً صحيح بالافتراضي
+  /// التحقق من اكتمال إعدادات Telegram من قيم أدخلها المستخدم.
   static Future<bool> isConfigured() async {
     final token = await getBotToken();
     final chatId = await getChatId();
     return token.isNotEmpty && chatId.isNotEmpty;
+  }
+
+  // ─── الإعداد الأول (اختياري وقابل للتخطي) ───
+
+  static final RegExp _botTokenPattern = RegExp(
+    r'^\d{5,}:[A-Za-z0-9_-]{20,}$',
+  );
+  static final RegExp _chatIdPattern = RegExp(
+    r'^(-?\d{5,}|@[A-Za-z0-9_]{5,})$',
+  );
+
+  /// تحقق شكلي خفيف من Bot Token دون أي اتصال بالشبكة.
+  static bool isValidBotToken(String value) =>
+      _botTokenPattern.hasMatch(value.trim());
+
+  /// تحقق شكلي خفيف من Chat ID (رقمي، أو سالب للمجموعات، أو @قناة).
+  static bool isValidChatId(String value) =>
+      _chatIdPattern.hasMatch(value.trim());
+
+  /// قرار إظهار الإعداد الأول: يظهر فقط إن لم يُعدّ Telegram ولم
+  /// يُتخطَّ/يُحفظ سابقاً، حتى لا يتكرر الإزعاج.
+  static bool shouldShowFirstSetup({
+    required bool isConfigured,
+    required bool setupHandled,
+  }) => !isConfigured && !setupHandled;
+
+  static Future<bool> isFirstSetupHandled() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(_firstSetupHandledKey) ?? false;
+  }
+
+  /// هل يجب إظهار إدخال التوكن وChat ID عند أول تشغيل؟
+  ///
+  /// إن كان Telegram مُعدّاً أصلاً (تثبيت سابق) تُختم الحالة حتى لا
+  /// يظهر الإعداد لاحقاً إن مُسحت القيم من الإعدادات.
+  static Future<bool> shouldShowFirstSetupPrompt() async {
+    final handled = await isFirstSetupHandled();
+    final configured = await isConfigured();
+    if (configured && !handled) {
+      await markFirstSetupHandled();
+    }
+    return shouldShowFirstSetup(
+      isConfigured: configured,
+      setupHandled: handled,
+    );
+  }
+
+  static Future<void> markFirstSetupHandled() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_firstSetupHandledKey, true);
+  }
+
+  /// التخطي ختم نهائي: لا يظهر الإعداد الأول مجدداً، ويبقى الإعداد
+  /// متاحاً من شاشة إعدادات Telegram في أي وقت.
+  static Future<void> markFirstSetupSkipped() => markFirstSetupHandled();
+
+  /// حفظ الإعداد الأول عبر TelegramConfig فقط: التوكن في
+  /// SecureStorage وChat ID في SharedPreferences، ثم التفعيل وختم
+  /// الحالة. لا تُسجَّل القيم ولا تُعرض في أي رسالة خطأ.
+  static Future<void> saveFirstSetup({
+    required String botToken,
+    required String chatId,
+  }) async {
+    if (!isValidBotToken(botToken) || !isValidChatId(chatId)) {
+      throw ArgumentError('بيانات Telegram غير مكتملة أو غير صحيحة الشكل');
+    }
+    await setBotToken(botToken);
+    await setChatId(chatId);
+    await setEnabled(true);
+    await markFirstSetupHandled();
+  }
+
+  /// حفظ إعداد جُلب من المسار المحمي: التوكن في SecureStorage
+  /// وChat ID محلياً، مع التفعيل وختم الإعداد الأول حتى لا يظهر
+  /// حوار الإدخال. لا تُسجَّل القيم.
+  static Future<void> saveFetchedConfig({
+    required String botToken,
+    required String chatId,
+  }) async {
+    if (!isValidBotToken(botToken) || !isValidChatId(chatId)) {
+      throw ArgumentError('بيانات Telegram غير مكتملة أو غير صحيحة الشكل');
+    }
+    await setBotToken(botToken);
+    await setChatId(chatId);
+    await setEnabled(true);
+    await markFirstSetupHandled();
+  }
+
+  /// مسح الإعداد المحلي كاملاً (حذف المدير) وتعطيل الإرسال.
+  static Future<void> clearConfig() async {
+    await setBotToken('');
+    await setChatId('');
+    await setEnabled(false);
   }
 
   /// مسح حالة آخر تقرير

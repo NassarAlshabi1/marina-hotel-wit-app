@@ -21,6 +21,8 @@ library;
 
 import 'package:drift/drift.dart';
 
+import '../../utils/hotel_time_engine.dart';
+import '../../utils/time.dart';
 import '../../utils/arabic_query.dart';
 import '../local_db.dart';
 import '../repositories/blacklist_repository.dart';
@@ -290,7 +292,15 @@ class GlobalSearchService {
       match = match | t.id.equals(m.bookingId!);
     }
     where = where & match;
-    where = where & _plainDayRange(t.checkinDate, query);
+    where =
+        where &
+        _hotelDayRange(
+          t.hotelDayCheckin,
+          t.checkinDate,
+          fromDay: query.fromDay,
+          toDay: query.toDay,
+          legacyIsIso: true,
+        );
 
     final count = t.id.count();
     final totalRow =
@@ -318,7 +328,10 @@ class GlobalSearchService {
             title: b.guestName,
             subtitle: 'غرفة ${b.roomNumber} • ${b.status}',
             amount: b.remainingBalanceCached,
-            dayKey: _dayOf(b.checkinDate),
+            dayKey: HotelTimeEngine.resolveHotelDayKey(
+              storedHotelDayKey: b.hotelDayCheckin,
+              date: b.checkinDate,
+            ),
             matchedFields: _matchedFields(
               {
                 'اسم النزيل': b.guestName,
@@ -464,7 +477,10 @@ class GlobalSearchService {
               p.paymentMethod,
             ].join(' • '),
             amount: p.amount,
-            dayKey: p.hotelDayKey ?? _dayOf(p.paymentDate),
+            dayKey: HotelTimeEngine.resolveHotelDayKey(
+              storedHotelDayKey: p.hotelDayKey,
+              date: p.paymentDate,
+            ),
             matchedFields: _matchedFields(
               {
                 'الغرفة': p.roomNumber,
@@ -536,7 +552,10 @@ class GlobalSearchService {
             title: e.description,
             subtitle: e.expenseType,
             amount: e.amount,
-            dayKey: e.hotelDayKey ?? _dayOf(e.date),
+            dayKey: HotelTimeEngine.resolveHotelDayKey(
+              storedHotelDayKey: e.hotelDayKey,
+              date: e.date,
+            ),
             matchedFields: _matchedFields(
               {
                 'الوصف': e.description,
@@ -628,7 +647,10 @@ class GlobalSearchService {
                 w.withdrawalType!,
             ].join(' • '),
             amount: w.amount,
-            dayKey: w.hotelDayKey ?? _dayOf(w.withdrawDate),
+            dayKey: HotelTimeEngine.resolveHotelDayKey(
+              storedHotelDayKey: w.hotelDayKey,
+              date: w.withdrawDate,
+            ),
             matchedFields: _matchedFields(
               {
                 'السبب': w.reason,
@@ -673,7 +695,15 @@ class GlobalSearchService {
       match = match | amountMatch;
     }
     where = where & match;
-    where = where & _plainDayRange(t.paymentDate, query);
+    where =
+        where &
+        _hotelDayRange(
+          t.hotelDayOpened,
+          t.paymentDate,
+          fromDay: query.fromDay,
+          toDay: query.toDay,
+          legacyIsIso: true,
+        );
 
     final count = t.id.count();
     final totalRow =
@@ -704,7 +734,10 @@ class GlobalSearchService {
               if (d.isSettled == 1) 'مسدد' else 'قائم',
             ].join(' • '),
             amount: d.remainingAmount,
-            dayKey: _dayOf(d.paymentDate),
+            dayKey: HotelTimeEngine.resolveHotelDayKey(
+              storedHotelDayKey: d.hotelDayOpened,
+              date: d.paymentDate,
+            ),
             matchedFields: _matchedFields(
               {
                 'اسم المدين': d.guestName,
@@ -979,7 +1012,11 @@ class GlobalSearchService {
     return match;
   }
 
-  /// نطاق يوم فندقي على عمود مفتاح + سقوط تاريخي (عقد listFilteredByHotelDay).
+  /// نطاق يوم فندقي دقيق: المفتاح المخزّن يغلب، والقديم بلا مفتاح
+  /// (NULL/فارغ) يُشتق من وقت التسجيل بحدّ 14:01 Asia/Aden — تاريخ
+  /// بلا وقت هو مفتاح يومه، والطابع الكامل ضمن [14:01، 14:01 التالي)
+  /// مع تحويل Z/offset إلى جدار الفندق. مفاتيح النطاق تُتحقق صيغتها
+  /// قبل إدخالها SQL خامًا.
   Expression<bool> _hotelDayRange(
     GeneratedColumn<String> hotelDayKey,
     GeneratedColumn<String> legacyDate, {
@@ -987,40 +1024,39 @@ class GlobalSearchService {
     required String? toDay,
     required bool legacyIsIso,
   }) {
-    Expression<bool>? range;
-    if (fromDay != null) {
-      range =
-          (hotelDayKey.isNotNull() &
-              hotelDayKey.isBiggerOrEqualValue(fromDay)) |
-          (hotelDayKey.isNull() & legacyDate.isBiggerOrEqualValue(fromDay));
+    if (fromDay == null && toDay == null) return const Constant(true);
+    final dayPattern = RegExp(r'^\d{4}-\d{2}-\d{2}$');
+    for (final day in [fromDay, toDay]) {
+      if (day != null && !dayPattern.hasMatch(day)) {
+        return const Constant(false);
+      }
     }
-    if (toDay != null) {
-      final toExpr = legacyIsIso
-          ? legacyDate.isSmallerThanValue(_nextDay(toDay))
-          : legacyDate.isSmallerOrEqualValue(toDay);
-      final upper =
-          (hotelDayKey.isNotNull() & hotelDayKey.isSmallerOrEqualValue(toDay)) |
-          (hotelDayKey.isNull() & toExpr);
-      range = range == null ? upper : range & upper;
-    }
-    return range ?? const Constant(true);
-  }
-
-  /// نطاق على عمود تاريخ نصي 'yyyy-MM-dd' (شامل الطرفين).
-  Expression<bool> _plainDayRange(
-    GeneratedColumn<String> dateColumn,
-    GlobalSearchQuery query,
-  ) {
-    if (query.fromDay != null && query.toDay != null) {
-      return dateColumn.isBetweenValues(query.fromDay!, query.toDay!);
-    }
-    if (query.fromDay != null) {
-      return dateColumn.isBiggerOrEqualValue(query.fromDay!);
-    }
-    if (query.toDay != null) {
-      return dateColumn.isSmallerOrEqualValue(query.toDay!);
-    }
-    return const Constant(true);
+    final k = hotelDayKey.name;
+    final d = legacyDate.name;
+    final hotelDt =
+        "(CASE WHEN TRIM($d) GLOB '*Z' "
+        "OR TRIM($d) GLOB '*[+-][0-9][0-9]:[0-9][0-9]' "
+        "THEN datetime(replace(TRIM($d), ' ', 'T'), '+3 hours') "
+        "ELSE datetime(replace(TRIM($d), ' ', 'T')) END)";
+    final stored = <String>[
+      if (fromDay != null) "$k >= '$fromDay'",
+      if (toDay != null) "$k <= '$toDay'",
+    ];
+    final legacyDateOnly = <String>[
+      if (fromDay != null) "SUBSTR(TRIM($d), 1, 10) >= '$fromDay'",
+      if (toDay != null) "SUBSTR(TRIM($d), 1, 10) <= '$toDay'",
+    ];
+    final legacyTimed = <String>[
+      if (fromDay != null)
+        "$hotelDt >= datetime('${Time.hotelDayStartIso(fromDay)}')",
+      if (toDay != null) "$hotelDt < datetime('${Time.hotelDayEndIso(toDay)}')",
+    ];
+    return CustomExpression<bool>(
+      "(($k IS NOT NULL AND TRIM($k) <> '' AND ${stored.join(' AND ')}) "
+      "OR (($k IS NULL OR TRIM($k) = '') AND ("
+      "(LENGTH(TRIM($d)) <= 10 AND ${legacyDateOnly.join(' AND ')}) "
+      "OR (LENGTH(TRIM($d)) > 10 AND ${legacyTimed.join(' AND ')}))))",
+    );
   }
 
   /// أسماء الحقول التي طابقت — مقارنة مطبَّعة في Dart على الصفوف المرجعة فقط.
@@ -1048,17 +1084,6 @@ class GlobalSearchService {
       labels.add(amountHit);
     }
     return labels;
-  }
-
-  static String _dayOf(String value) =>
-      value.length >= 10 ? value.substring(0, 10) : value;
-
-  static String _nextDay(String day) {
-    final d = DateTime.tryParse(day);
-    if (d == null) {
-      return day;
-    }
-    return d.add(const Duration(days: 1)).toIso8601String().substring(0, 10);
   }
 
   static String _dayKeyOfDate(DateTime d) =>

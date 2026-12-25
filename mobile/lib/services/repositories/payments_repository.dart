@@ -24,6 +24,7 @@ class LatestRoomReceipt {
     required this.roomNumber,
     required this.amount,
     required this.paymentDate,
+    this.hotelDayKey,
   });
 
   factory LatestRoomReceipt.fromRow(Map<String, dynamic> row) {
@@ -31,12 +32,16 @@ class LatestRoomReceipt {
       roomNumber: row['room_number']?.toString() ?? '',
       amount: (row['amount'] as num?)?.toDouble() ?? 0,
       paymentDate: row['payment_date']?.toString() ?? '',
+      hotelDayKey: row['hotel_day_key']?.toString(),
     );
   }
 
   final String roomNumber;
   final double amount;
   final String paymentDate;
+
+  /// المفتاح المخزّن — يغلب التاريخ عند عرض اليوم الفندقي.
+  final String? hotelDayKey;
 }
 
 /// ملخّص استلامات هوية مستخدم واحدة بحسب اليوم الفندقي — سطر واحد
@@ -188,9 +193,11 @@ class PaymentsRepository {
     return db
         .customSelect(
           'WITH ranked_room_receipts AS ('
-          ' SELECT room_number, amount, payment_date,'
+          ' SELECT room_number, amount, payment_date, hotel_day_key,'
+          ' ${_paymentHotelDateTimeExpr()} AS hotel_dt,'
           ' ROW_NUMBER() OVER ('
-          ' PARTITION BY room_number ORDER BY payment_date DESC, id DESC'
+          ' PARTITION BY room_number ORDER BY '
+          ' ${_paymentHotelDateTimeExpr()} DESC, id DESC'
           ' ) AS room_rank'
           ' FROM payments'
           ' WHERE deleted_at IS NULL AND is_voided = 0 AND is_pending_balance = 0'
@@ -198,9 +205,9 @@ class PaymentsRepository {
           " AND revenue_type = 'room'"
           ' AND ${_hotelDayPaymentPredicate()}'
           ') '
-          'SELECT room_number, amount, payment_date '
+          'SELECT room_number, amount, payment_date, hotel_day_key '
           'FROM ranked_room_receipts WHERE room_rank = 1 '
-          'ORDER BY payment_date DESC, room_number ASC',
+          'ORDER BY hotel_dt DESC, room_number ASC',
           variables: _hotelDayPaymentVariables(hotelDayKey),
           readsFrom: {db.payments},
         )
@@ -830,19 +837,9 @@ class PaymentsRepository {
     return dao.getRecordCount();
   }
 
-  /// الحصول على إجمالي المدفوعات لتاريخ محدد
-  Future<double> getTotalByDate(String date) async {
-    final result = await db
-        .customSelect(
-          'SELECT COALESCE(SUM(amount), 0.0) AS total FROM payments '
-          'WHERE payment_date LIKE ? AND deleted_at IS NULL AND is_voided = 0 '
-          'AND is_pending_balance = 0',
-          variables: [d.Variable.withString('$date%')],
-          readsFrom: {db.payments},
-        )
-        .getSingle();
-    return (result.data['total'] as num).toDouble();
-  }
+  /// إجمالي مدفوعات يوم فندقي محدد ([date] مفتاح يوم فندقي):
+  /// المفتاح المخزّن يغلب، والقديم يُشتق من وقت التسجيل بحدّ 14:01.
+  Future<double> getTotalByDate(String date) => getTotalByHotelDayKey(date);
 
   /// قائمة المدفوعات حسب نطاق اليوم الفندقي، بما فيها السجلات التاريخية
   /// التي لا تحمل مفتاح يوم فندقي محفوظاً (تُشتق من وقت الدفعة وحدّ 14:01).

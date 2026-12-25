@@ -48,15 +48,20 @@ void main() {
       }
 
       await insertExpense(date: '2026-09-25 23:59:59', hotelDayKey: '');
+      // صباح اليوم التالي قبل 14:01 ينتمي لليوم الفندقي 2026-09-25.
       await insertExpense(date: '2026-09-26 00:00:00', hotelDayKey: '');
+      await insertExpense(date: '2026-09-26 14:01:00', hotelDayKey: '');
 
       final rows = await expensesDao.listFilteredByHotelDay(
         fromHotelDay: '2026-09-25',
         toHotelDay: '2026-09-25',
       );
 
-      expect(rows, hasLength(1));
-      expect(rows.single.date, '2026-09-25 23:59:59');
+      expect(rows, hasLength(2));
+      expect(
+        rows.map((r) => r.date),
+        containsAll(['2026-09-25 23:59:59', '2026-09-26 00:00:00']),
+      );
     },
   );
 }

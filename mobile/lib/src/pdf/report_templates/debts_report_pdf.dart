@@ -87,8 +87,12 @@ class DebtsReportPdf {
 
   /// مشاركة تقرير الديون.
   static Future<void> share(DebtsReportData data) async {
-    final fromLabel = data.fromDate != null ? _fmt(data.fromDate!) : 'غير محدد';
-    final toLabel = data.toDate != null ? _fmt(data.toDate!) : 'غير محدد';
+    final fromLabel = data.fromDate != null
+        ? ReportPdfBuilder.hotelRangeFromLabel(data.fromDate!)
+        : 'غير محدد';
+    final toLabel = data.toDate != null
+        ? ReportPdfBuilder.hotelRangeToLabel(data.toDate!)
+        : 'غير محدد';
 
     String fmt(double v) => EnhancedPdfUtils.formatNumber(v);
 
@@ -353,5 +357,4 @@ class DebtsReportPdf {
     );
   }
 
-  static String _fmt(DateTime d) => EnhancedPdfUtils.formatDateShort(d);
 }

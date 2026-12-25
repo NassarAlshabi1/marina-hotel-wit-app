@@ -6,8 +6,10 @@ import '../../components/app_scaffold.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../services/salary_entitlement_service.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/root_save_notifications.dart';
 
 class SalaryEntitlementsScreen extends ConsumerStatefulWidget {
   const SalaryEntitlementsScreen({super.key});
@@ -53,12 +55,12 @@ class _SalaryEntitlementsScreenState
       _summary = await _service.getSummary();
       _entitlements = _summary['entitlements'] as List<SalaryEntitlement>;
     } catch (e) {
-      dlog(() => 'Error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('فشل تحميل البيانات: $e')));
-      }
+      dlog(() => '❌ salary entitlements load failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'salary_entitlements_load',
+        message: 'فشل تحميل بيانات الرواتب — حاول مجدداً',
+        backgroundColor: Colors.red,
+      );
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -297,7 +299,13 @@ class _SalaryEntitlementsScreenState
         typeIcon = Icons.circle;
     }
 
-    final dateStr = tx.date.length > 10 ? tx.date.substring(0, 10) : tx.date;
+    // تاريخ العرض: اليوم الفندقي المحلول (المخزّن يغلب).
+    final dateStr =
+        HotelTimeEngine.resolveHotelDayKey(
+          storedHotelDayKey: tx.hotelDayKey,
+          date: tx.date,
+        ) ??
+        (tx.date.length > 10 ? tx.date.substring(0, 10) : tx.date);
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 3),

@@ -5,6 +5,9 @@
 /// - تاريخ فقط: `2026-09-27`
 library;
 
+import '../../utils/hotel_time_engine.dart';
+import '../../utils/hotel_timezone.dart';
+
 /// يحاول تحويل أي صيغة تاريخ معروفة إلى [DateTime]، وإلا null.
 DateTime? tryParseDate(String? raw) {
   if (raw == null) return null;
@@ -32,3 +35,24 @@ DateTime dayStart(DateTime d) => DateTime(d.year, d.month, d.day);
 /// عدد الأيام الكاملة بين تاريخين (b − a).
 int daysBetween(DateTime a, DateTime b) =>
     dayStart(b).difference(dayStart(a)).inDays;
+
+/// تاريخ مسمّى اليوم الفندقي المحلول لسجل مالي (منتصف ليل يوم المفتاح)
+/// لاستعماله في مقارنات الفترات: المفتاح المخزّن يغلب، وبدونه يُشتق
+/// من وقت التسجيل بحدّ 14:01 Asia/Aden — دفعة 2026-12-25 01:00
+/// تعود بتاريخ 2026-12-24.
+DateTime? hotelDayLabelDate({String? storedHotelDayKey, String? date}) {
+  if (date == null) return null;
+  final key = HotelTimeEngine.resolveHotelDayKey(
+    storedHotelDayKey: storedHotelDayKey,
+    date: date,
+  );
+  return key == null ? null : DateTime.tryParse(key);
+}
+
+/// مسمّى اليوم الفندقي الحالي (أو ليوم [now] الفندقي عند حقنه).
+DateTime currentHotelDayLabel({DateTime? now}) {
+  final key = HotelTimeEngine.getHotelDayKey(
+    dateTime: now ?? HotelTimezone.now(),
+  );
+  return DateTime.parse(key);
+}

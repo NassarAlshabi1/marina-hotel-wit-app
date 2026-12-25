@@ -14,6 +14,7 @@ import '../services/daos/sync_log_dao.dart';
 import '../services/sync/sync_gate.dart';
 import '../utils/debug_log.dart';
 import '../utils/loading_snackbar.dart';
+import '../utils/safe_prefs.dart';
 
 class DashboardSyncButton extends ConsumerStatefulWidget {
   const DashboardSyncButton({super.key});
@@ -96,7 +97,7 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
   /// حفاظاً على إعدادات التركيبات القائمة.
   Future<bool> _isAppwriteSyncEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('sync_enabled') ?? true;
+    return prefs.safeBool('sync_enabled', fallback: true);
   }
 
   Future<void> _loadAppwriteEnabled() async {
@@ -809,7 +810,7 @@ class _DashboardSyncButtonState extends ConsumerState<DashboardSyncButton>
 
       // 2) Fallback: اقرأ نفس المفتاح مباشرة من SharedPreferences
       final prefs = await SharedPreferences.getInstance();
-      final stored = prefs.getString('appwrite_device_id');
+      final stored = prefs.safeString('appwrite_device_id');
       if (stored != null && stored.isNotEmpty) {
         return stored;
       }

@@ -4,6 +4,7 @@ import 'package:pdf/pdf.dart' hide PdfColors;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../utils/hotel_time_engine.dart';
 import '../services/local_db.dart';
 import '../src/pdf/enhanced_pdf_utils.dart';
 import '../utils/time.dart';
@@ -151,8 +152,14 @@ class EnhancedPaymentReceipt {
   }
 
   pw.Widget _buildReceiptInfo(ArabicPdfFonts fonts) {
+    // تاريخ الدفع المعروض: اليوم الفندقي + وقت القبض الفعلي.
     final paymentDate =
-        DateTime.tryParse(payment.paymentDate) ?? DateTime.now();
+        HotelTimeEngine.paymentHotelDateTime(
+          storedHotelDayKey: payment.hotelDayKey,
+          paymentDate: payment.paymentDate,
+        ) ??
+        DateTime.tryParse(payment.paymentDate) ??
+        DateTime.now();
     return pw.Column(
       crossAxisAlignment: pw.CrossAxisAlignment.start,
       children: [
@@ -696,7 +703,12 @@ class EnhancedInvoice {
           headers: ['التاريخ', 'المبلغ', 'طريقة الدفع', 'المحاسب'],
           data: payments.map((payment) {
             final date =
-                DateTime.tryParse(payment.paymentDate) ?? DateTime.now();
+                HotelTimeEngine.paymentHotelDateTime(
+                  storedHotelDayKey: payment.hotelDayKey,
+                  paymentDate: payment.paymentDate,
+                ) ??
+                DateTime.tryParse(payment.paymentDate) ??
+                DateTime.now();
             return [
               EnhancedPdfUtils.formatDateTime(date),
               EnhancedPdfUtils.formatCurrency(payment.amount),

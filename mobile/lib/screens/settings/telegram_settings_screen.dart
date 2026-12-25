@@ -4,8 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../components/app_scaffold.dart';
+import '../../providers/auth_provider.dart';
 import '../../providers/telegram_provider.dart';
-import '../../utils/english_digits_input_formatter.dart';
+import '../../services/telegram/telegram_config.dart';
+import '../../services/telegram/telegram_config_sync_service.dart';
 
 /// شاشة إعدادات Telegram Bot
 /// تتيح للمستخدم إعداد Telegram للإشعارات والتقارير اليومية
@@ -23,7 +25,6 @@ class _TelegramSettingsScreenState
   final _chatIdController = TextEditingController();
   final _reportTimeController = TextEditingController();
 
-  bool _showToken = false;
   bool _isLoading = true;
   bool _isSaving = false;
 
@@ -38,8 +39,8 @@ class _TelegramSettingsScreenState
     await Future<void>.delayed(const Duration(milliseconds: 500));
     if (!mounted) return;
     final state = ref.read(telegramProvider);
-    _botTokenController.text = state.botToken;
-    _chatIdController.text = state.chatId;
+    // حقول التوكن وChat ID تبدأ فارغة دائماً: القيم المحفوظة لا
+    // تُعرض، والفارغ عند الحفظ يعني الإبقاء على المحفوظ.
     _reportTimeController.text = state.dailyReportTime;
     setState(() => _isLoading = false);
   }
@@ -54,6 +55,15 @@ class _TelegramSettingsScreenState
 
   @override
   Widget build(BuildContext context) {
+    // العرض والتعديل والحذف للمدير فقط — الموظف يستفيد من الإعداد
+    // المجلوب تلقائياً دون رؤية التوكن/Chat ID أو هذه الشاشة.
+    final isManager = ref.watch(authProvider).currentUser?.isAdmin ?? false;
+    if (!isManager) {
+      return const AppScaffold(
+        title: 'إعدادات Telegram Bot',
+        body: Center(child: Text('إعداد Telegram للمدير فقط')),
+      );
+    }
     final tgState = ref.watch(telegramProvider);
     final theme = Theme.of(context);
 
@@ -238,17 +248,15 @@ class _TelegramSettingsScreenState
             const SizedBox(height: 8),
             TextField(
               controller: _botTokenController,
-              obscureText: !_showToken,
+              obscureText: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              textDirection: TextDirection.ltr,
               decoration: InputDecoration(
-                hintText: '7602573830:AAHxxxxxxxxxxxxxxxxxxx',
+                hintText: state.hasBotToken
+                    ? 'محفوظ — اتركه فارغاً للإبقاء عليه'
+                    : 'من @BotFather',
                 prefixIcon: const Icon(Icons.password, size: 20),
-                suffixIcon: IconButton(
-                  icon: Icon(
-                    _showToken ? Icons.visibility_off : Icons.visibility,
-                    size: 20,
-                  ),
-                  onPressed: () => setState(() => _showToken = !_showToken),
-                ),
                 border: const OutlineInputBorder(),
                 contentPadding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -271,18 +279,24 @@ class _TelegramSettingsScreenState
             const SizedBox(height: 8),
             TextField(
               controller: _chatIdController,
-              decoration: const InputDecoration(
-                hintText: '5944227208',
-                prefixIcon: Icon(Icons.person, size: 20),
-                border: OutlineInputBorder(),
-                contentPadding: EdgeInsets.symmetric(
+              autocorrect: false,
+              enableSuggestions: false,
+              textDirection: TextDirection.ltr,
+              decoration: InputDecoration(
+                hintText: state.hasChatId
+                    ? 'محفوظ — اتركه فارغاً للإبقاء عليه'
+                    : 'من @userinfobot',
+                prefixIcon: const Icon(Icons.person, size: 20),
+                border: const OutlineInputBorder(),
+                contentPadding: const EdgeInsets.symmetric(
                   horizontal: 12,
                   vertical: 10,
                 ),
                 isDense: true,
               ),
-              keyboardType: TextInputType.number,
-              inputFormatters: const [englishIntegerInputFormatter],
+              keyboardType: const TextInputType.numberWithOptions(
+                signed: true,
+              ),
             ),
 
             // مؤشر حالة الاتصال
@@ -764,6 +778,23 @@ class _TelegramSettingsScreenState
                 ),
               ),
             ),
+
+            if (state.isConfigured) ...[
+              const SizedBox(height: 12),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton.icon(
+                  onPressed: () => unawaited(_deleteConfig()),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('حذف إعداد Telegram'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: Colors.red,
+                    side: const BorderSide(color: Colors.red),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+            ],
           ],
         ),
       ),
@@ -774,49 +805,132 @@ class _TelegramSettingsScreenState
   // أدوات مساعدة
   // ─────────────────────────────────────────────────
 
-  Future<void> _saveSettings() async {
-    setState(() => _isSaving = true);
+  String get _accountKey {
+    final user = ref.read(authProvider).currentUser;
+    return TelegramConfigSyncService.accountKeyFor(
+      cloudUserId: user?.cloudUserId,
+      username: user?.username,
+      isManager: user?.isAdmin ?? false,
+    );
+  }
 
+  Future<void> _deleteConfig() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('حذف إعداد Telegram؟'),
+        content: const Text(
+          'سيُحذف التوكن وChat ID من هذا الجهاز ومن الخادم، '
+          'ويتوقف الإرسال والتقرير حتى إعادة الإعداد.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('إلغاء'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    final deleted = await ref
+        .read(telegramProvider.notifier)
+        .deleteConfig(accountKey: _accountKey);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          deleted
+              ? 'تم حذف إعداد Telegram'
+              : 'حُذف محلياً — سيُحذف خادمياً عند عودة الاتصال',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _saveSettings() async {
+    final botToken = _botTokenController.text.trim();
+    final chatId = _chatIdController.text.trim();
+    final state = ref.read(telegramProvider);
+
+    String? error;
+    if (botToken.isEmpty && chatId.isEmpty) {
+      error = state.isConfigured
+          ? null
+          : 'أدخل Bot Token وChat ID، أو اترك الإعداد لاحقاً';
+    } else if (botToken.isNotEmpty &&
+        !TelegramConfig.isValidBotToken(botToken)) {
+      error = 'صيغة Bot Token غير صحيحة';
+    } else if (chatId.isNotEmpty && !TelegramConfig.isValidChatId(chatId)) {
+      error = 'صيغة Chat ID غير صحيحة';
+    } else if (botToken.isEmpty && !state.hasBotToken) {
+      error = 'أدخل Bot Token أيضاً لإكمال الإعداد';
+    } else if (chatId.isEmpty && !state.hasChatId) {
+      error = 'أدخل Chat ID أيضاً لإكمال الإعداد';
+    }
+    if (error != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(error), backgroundColor: Colors.red),
+      );
+      return;
+    }
+    if (botToken.isEmpty && chatId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('الإعداد المحفوظ كما هو دون تغيير')),
+      );
+      return;
+    }
+
+    setState(() => _isSaving = true);
     try {
       final notifier = ref.read(telegramProvider.notifier);
-      await notifier.setBotToken(_botTokenController.text.trim());
-      await notifier.setChatId(_chatIdController.text.trim());
-
-      if (!mounted) {
-        return;
-      }
-      setState(() => _isSaving = false);
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Row(
-            children: [
-              Icon(Icons.check_circle, color: Colors.white),
-              SizedBox(width: 8),
-              Text('تم حفظ الإعدادات بنجاح ✅'),
-            ],
-          ),
-          backgroundColor: Colors.green,
-          duration: Duration(seconds: 2),
-        ),
+      // الفارغ يعني الإبقاء على المحفوظ — لا يُكتب فوقه.
+      if (botToken.isNotEmpty) await notifier.setBotToken(botToken);
+      if (chatId.isNotEmpty) await notifier.setChatId(chatId);
+      // رفع للمسار المحمي ليجلبه جهاز آخر مرة واحدة؛ الفشل أوفلاين
+      // يبقيه معلّقاً لإعادة لاحقة دون فقدان الحفظ المحلي.
+      final uploaded = await notifier.uploadLocalConfig(
+        accountKey: _accountKey,
       );
-    } catch (e) {
-      if (!mounted) {
-        return;
-      }
-      setState(() => _isSaving = false);
+      _botTokenController.clear();
+      _chatIdController.clear();
 
+      if (!mounted) return;
+      setState(() => _isSaving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Row(
             children: [
-              const Icon(Icons.error, color: Colors.white),
+              const Icon(Icons.check_circle, color: Colors.white),
               const SizedBox(width: 8),
-              Text('خطأ في الحفظ: $e'),
+              Text(
+                uploaded
+                    ? 'تم حفظ الإعدادات بنجاح ✅'
+                    : 'تم الحفظ محلياً — سيُرفع عند عودة الاتصال',
+              ),
+            ],
+          ),
+          backgroundColor: Colors.green,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Row(
+            children: [
+              Icon(Icons.error, color: Colors.white),
+              SizedBox(width: 8),
+              Text('خطأ في الحفظ — تحقق من الصيغة وجرّب مجدداً'),
             ],
           ),
           backgroundColor: Colors.red,
-          duration: const Duration(seconds: 3),
+          duration: Duration(seconds: 3),
         ),
       );
     }

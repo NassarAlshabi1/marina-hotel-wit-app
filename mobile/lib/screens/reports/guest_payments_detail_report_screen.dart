@@ -1296,7 +1296,13 @@ class _GuestPaymentsDetailReportScreenState
         payments: payments
             .map(
               (p) => GuestStatementPayment(
-                dateText: p.paymentDate,
+                // تاريخ الكشف: اليوم الفندقي المحلول لا التقويمي.
+                dateText:
+                    HotelTimeEngine.resolvePaymentHotelDayKey(
+                      storedHotelDayKey: p.hotelDayKey,
+                      paymentDate: p.paymentDate,
+                    ) ??
+                    p.paymentDate,
                 amount: p.amount,
                 method: p.paymentMethod,
                 reference: p.referenceNumber ?? '---',

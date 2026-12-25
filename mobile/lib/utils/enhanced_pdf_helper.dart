@@ -12,6 +12,8 @@ import '../models/enhanced_payment_models.dart';
 import '../models/enhanced_reports.dart';
 import '../services/local_db.dart';
 import '../src/pdf/enhanced_pdf_utils.dart';
+import 'hotel_time_engine.dart';
+import 'safe_file_name.dart';
 
 DateTime _safeParseDateTime(String? dateStr, {DateTime? fallback}) {
   if (dateStr == null || dateStr.trim().isEmpty) {
@@ -158,7 +160,13 @@ class EnhancedPdfHelper {
         roomNumber: booking.roomNumber,
         amount: payment.amount,
         method: payment.paymentMethod,
-        paymentDate: _safeParseDateTime(payment.paymentDate),
+        // تاريخ فندقي محلول + وقت القبض الفعلي.
+        paymentDate:
+            HotelTimeEngine.paymentHotelDateTime(
+              storedHotelDayKey: payment.hotelDayKey,
+              paymentDate: payment.paymentDate,
+            ) ??
+            _safeParseDateTime(payment.paymentDate),
         receivedBy: 'النظام',
         notes: payment.notes,
       );
@@ -189,7 +197,12 @@ class EnhancedPdfHelper {
             description: expense.description,
             category: expense.expenseType,
             amount: expense.amount,
-            date: _safeParseDateTime(expense.date),
+            date:
+                HotelTimeEngine.hotelDateTime(
+                  storedHotelDayKey: expense.hotelDayKey,
+                  date: expense.date,
+                ) ??
+                _safeParseDateTime(expense.date),
           ),
         )
         .toList();
@@ -421,7 +434,10 @@ class EnhancedPdfPreviewScreen extends ConsumerWidget {
               final bytes = await pdfGenerator();
               await Printing.sharePdf(
                 bytes: bytes,
-                filename: '${title.replaceAll(' ', '-').toLowerCase()}.pdf',
+                filename: safeFileName(
+                  '${title.replaceAll(' ', '-').toLowerCase()}.pdf',
+                  fallback: 'report.pdf',
+                ),
               );
             },
             tooltip: 'مشاركة PDF',

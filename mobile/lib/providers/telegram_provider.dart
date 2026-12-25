@@ -1,14 +1,13 @@
 import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/alarm_backup.dart';
 import '../services/telegram/telegram_config.dart';
+import '../services/telegram/telegram_config_sync_service.dart';
 import '../services/telegram/telegram_notification_service.dart';
 import '../services/telegram/telegram_report_service.dart';
 import '../services/telegram/telegram_service.dart';
 import '../utils/debug_log.dart';
-import '../utils/env.dart';
 
 /// حالة إعداد Telegram
 enum TelegramSetupStatus { idle, testing, success, error, sendingReport }
@@ -18,12 +17,12 @@ class TelegramState {
   const TelegramState({
     this.status = TelegramSetupStatus.idle,
     this.message,
-    this.isEnabled = true,
-    this.isConfigured = true,
+    this.isEnabled = false,
+    this.isConfigured = false,
     this.isNotificationsEnabled = true,
     this.isDailyReportEnabled = true,
-    this.botToken = Env.telegramBotToken,
-    this.chatId = Env.telegramChatId,
+    this.hasBotToken = false,
+    this.hasChatId = false,
     this.dailyReportTime = '02:00',
     this.lastReportSent,
   });
@@ -33,8 +32,11 @@ class TelegramState {
   final bool isConfigured;
   final bool isNotificationsEnabled;
   final bool isDailyReportEnabled;
-  final String botToken;
-  final String chatId;
+
+  /// وجود القيم فقط — لا تُحمل قيم التوكن/Chat ID في حالة العرض
+  /// حتى لا تُعرض أو تُسجَّل بالخطأ.
+  final bool hasBotToken;
+  final bool hasChatId;
   final String dailyReportTime;
   final String? lastReportSent;
 
@@ -45,8 +47,8 @@ class TelegramState {
     bool? isConfigured,
     bool? isNotificationsEnabled,
     bool? isDailyReportEnabled,
-    String? botToken,
-    String? chatId,
+    bool? hasBotToken,
+    bool? hasChatId,
     String? dailyReportTime,
     String? lastReportSent,
   }) {
@@ -58,8 +60,8 @@ class TelegramState {
       isNotificationsEnabled:
           isNotificationsEnabled ?? this.isNotificationsEnabled,
       isDailyReportEnabled: isDailyReportEnabled ?? this.isDailyReportEnabled,
-      botToken: botToken ?? this.botToken,
-      chatId: chatId ?? this.chatId,
+      hasBotToken: hasBotToken ?? this.hasBotToken,
+      hasChatId: hasChatId ?? this.hasChatId,
       dailyReportTime: dailyReportTime ?? this.dailyReportTime,
       lastReportSent: lastReportSent ?? this.lastReportSent,
     );
@@ -76,38 +78,71 @@ class TelegramNotifier extends StateNotifier<TelegramState> {
   final TelegramReportService _reports = TelegramReportService.instance;
   bool _mounted = true;
 
-  /// تهيئة الحالة من SharedPreferences — القيم الافتراضية مُحمّلة مسبقاً
-  /// ✅ P0-7 FIX: قراءة botToken من FlutterSecureStorage بدلاً من SharedPreferences
+  /// تهيئة الحالة من TelegramConfig — حقول فارغة قبل إعداد المستخدم،
+  /// ولا قيم افتراضية حقيقية.
   Future<void> _initialize() async {
     try {
-      final prefs = await SharedPreferences.getInstance();
-      final enabled = prefs.getBool('telegram_enabled') ?? false;
-      // ✅ ابتداء من 2026-08-06: قراءة botToken من SecureStorage لضمان الأمان
-      final currentBotToken = await TelegramConfig.getBotToken();
-      final chatId =
-          prefs.getString('telegram_chat_id') ?? TelegramConfig.defaultChatId;
-      final notificationsEnabled =
-          prefs.getBool('telegram_notifications_enabled') ?? false;
-      final dailyReportEnabled =
-          prefs.getBool('telegram_daily_report_enabled') ?? false;
-      final reportTime =
-          prefs.getString('telegram_daily_report_time') ?? '02:00';
-      final lastReportSent = prefs.getString('telegram_last_report_sent');
-      final configured = await TelegramConfig.isConfigured();
-
       state = state.copyWith(
-        isEnabled: enabled,
-        botToken: currentBotToken,
-        chatId: chatId,
-        isConfigured: configured,
-        isNotificationsEnabled: notificationsEnabled,
-        isDailyReportEnabled: dailyReportEnabled,
-        dailyReportTime: reportTime,
-        lastReportSent: lastReportSent,
+        isEnabled: await TelegramConfig.isEnabled(),
+        hasBotToken: await TelegramConfig.hasBotToken(),
+        hasChatId: await TelegramConfig.hasChatId(),
+        isConfigured: await TelegramConfig.isConfigured(),
+        isNotificationsEnabled: await TelegramConfig.isNotificationsEnabled(),
+        isDailyReportEnabled: await TelegramConfig.isDailyReportEnabled(),
+        dailyReportTime: await TelegramConfig.getDailyReportTime(),
+        lastReportSent: await TelegramConfig.getLastReportSent(),
       );
     } catch (e) {
       dlog(() => '❌ خطأ في تهيئة TelegramNotifier: $e');
     }
+  }
+
+  Future<void> _refreshConfigured() async {
+    final configured = await TelegramConfig.isConfigured();
+    if (configured) {
+      await TelegramConfig.markFirstSetupHandled();
+    }
+    state = state.copyWith(
+      hasBotToken: await TelegramConfig.hasBotToken(),
+      hasChatId: await TelegramConfig.hasChatId(),
+      isConfigured: configured,
+      isEnabled: await TelegramConfig.isEnabled(),
+    );
+  }
+
+  /// حفظ الإعداد الأول (توكن + Chat ID) محلياً عبر TelegramConfig،
+  /// ثم رفعه للمسار المحمي ليجلبه جهاز آخر مرة واحدة. فشل الرفع
+  /// (أوفلاين) يبقيه عاملاً محلياً ومعلّقاً لإعادة لاحقة.
+  Future<void> saveFirstSetup({
+    required String botToken,
+    required String chatId,
+    String? accountKey,
+  }) async {
+    await TelegramConfig.saveFirstSetup(botToken: botToken, chatId: chatId);
+    if (accountKey != null) {
+      await TelegramConfigSyncService.instance.uploadLocalConfig(
+        accountKey: accountKey,
+      );
+    }
+    await _refreshConfigured();
+  }
+
+  /// رفع الإعداد المحلي الحالي للمسار المحمي بعد تعديل المدير.
+  Future<bool> uploadLocalConfig({required String accountKey}) async {
+    final uploaded = await TelegramConfigSyncService.instance.uploadLocalConfig(
+      accountKey: accountKey,
+    );
+    await _refreshConfigured();
+    return uploaded;
+  }
+
+  /// حذف الإعداد محلياً وخادمياً — للمدير فقط في الواجهة.
+  Future<bool> deleteConfig({required String accountKey}) async {
+    final deleted = await TelegramConfigSyncService.instance.deleteConfig(
+      accountKey: accountKey,
+    );
+    await _refreshConfigured();
+    return deleted;
   }
 
   /// تفعيل/تعطيل Telegram
@@ -121,18 +156,26 @@ class TelegramNotifier extends StateNotifier<TelegramState> {
     _clearMessageAfterDelay();
   }
 
-  /// تحديث Bot Token
+  /// تحديث Bot Token — قيمة فارغة تعني الإبقاء على المحفوظ.
   Future<void> setBotToken(String token) async {
-    await TelegramConfig.setBotToken(token);
-    final configured = await TelegramConfig.isConfigured();
-    state = state.copyWith(botToken: token, isConfigured: configured);
+    final trimmed = token.trim();
+    if (trimmed.isEmpty) return;
+    if (!TelegramConfig.isValidBotToken(trimmed)) {
+      throw ArgumentError('صيغة Bot Token غير صحيحة');
+    }
+    await TelegramConfig.setBotToken(trimmed);
+    await _refreshConfigured();
   }
 
-  /// تحديث Chat ID
+  /// تحديث Chat ID — قيمة فارغة تعني الإبقاء على المحفوظ.
   Future<void> setChatId(String id) async {
-    await TelegramConfig.setChatId(id);
-    final configured = await TelegramConfig.isConfigured();
-    state = state.copyWith(chatId: id, isConfigured: configured);
+    final trimmed = id.trim();
+    if (trimmed.isEmpty) return;
+    if (!TelegramConfig.isValidChatId(trimmed)) {
+      throw ArgumentError('صيغة Chat ID غير صحيحة');
+    }
+    await TelegramConfig.setChatId(trimmed);
+    await _refreshConfigured();
   }
 
   /// تفعيل/تعطيل الإشعارات الفورية

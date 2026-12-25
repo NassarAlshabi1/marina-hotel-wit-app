@@ -7,6 +7,7 @@ import '../../providers/appwrite_providers.dart' as ap;
 import '../../providers/backup_provider.dart';
 import '../../services/alarm_backup.dart';
 import '../../utils/performance_monitor.dart';
+import '../../utils/safe_prefs.dart';
 import 'sync/unified_sync_settings_screen.dart';
 
 /// ✅ (2026-09-17) Cloudflare + نسخ محلي فقط: أُزيلت أقسام Google Drive
@@ -36,10 +37,16 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
 
   Future<void> _loadBackupForm() async {
     final prefs = await SharedPreferences.getInstance();
-    final timeString = prefs.getString('auto_backup_time') ?? '21:0';
+    final timeString = prefs.safeString('auto_backup_time') ?? '21:0';
     final parts = timeString.split(':');
-    final scheduled = prefs.getBool('scheduled_backup_enabled') ?? false;
-    final localAuto = prefs.getBool('auto_local_backup_enabled') ?? true;
+    final scheduled = prefs.safeBool(
+      'scheduled_backup_enabled',
+      fallback: false,
+    );
+    final localAuto = prefs.safeBool(
+      'auto_local_backup_enabled',
+      fallback: true,
+    );
     if (!mounted) {
       return;
     }

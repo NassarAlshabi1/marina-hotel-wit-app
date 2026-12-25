@@ -13,9 +13,9 @@ import '../utils/hotel_time_engine.dart';
 ///
 /// ## الفرق بين هذا و TelegramReportService
 ///
-/// `TelegramReportService` يجمع البيانات ويرسلها عبر WhatsApp فقط (CallMeBot).
-/// `NightAuditService` يفعل ذلك + يكتب في HotelDayLedger + يرسل عبر Telegram Bot
-/// أيضاً + يمكن تشغيله يدوياً من لوحة التحكم.
+/// `TelegramReportService` يجمع ملخص اليوم الفندقي ويرسله عبر Telegram.
+/// `NightAuditService` يستخدم نفس التجميع وبناء الرسالة (أرقام متطابقة)
+/// + يكتب في HotelDayLedger + يمكن تشغيله يدوياً من لوحة التحكم.
 class NightAuditService {
   NightAuditService._();
   static final NightAuditService instance = NightAuditService._();
@@ -69,7 +69,7 @@ class NightAuditService {
       await _writeLedgerEntry(db, hotelDayKey, data);
 
       // 4) ابنِ رسالة التقرير
-      final message = _buildReportMessage(data);
+      final message = buildReportMessage(data);
 
       // 5) أرسل عبر WhatsApp (CallMeBot)
       bool whatsappSent = false;
@@ -169,135 +169,18 @@ class NightAuditService {
     return entry != null && entry.status == 'closed';
   }
 
-  /// جمع كل البيانات المالية لليوم الفندقي
+  /// جمع كل البيانات المالية لليوم الفندقي.
+  ///
+  /// يستخدم تجميع TelegramReportService نفسه: استعلامات SQL تجميعية
+  /// بفلترة `hotelDayKey` دون تحميل جداول كاملة إلى الذاكرة، فتتطابق
+  /// أرقام إقفال اليوم مع التقرير اليومي.
   Future<NightAuditData?> _gatherNightAuditData(String hotelDayKey) async {
-    try {
-      final db = DatabaseManager.instance;
-
-      // ── حالة الغرف ──
-      final rooms = await db.select(db.rooms).get();
-      final totalRooms = rooms.length;
-      int occupied = 0, available = 0, cleaning = 0, maintenance = 0;
-
-      for (final room in rooms) {
-        if (room.deletedAt != null) continue;
-        final s = room.status.toLowerCase();
-        if (s == 'محجوزة' || s == 'مشغولة') {
-          occupied++;
-        } else if (s == 'شاغرة' || s == 'متاحة') {
-          available++;
-        } else if (s == 'تنظيف') {
-          cleaning++;
-        } else if (s == 'صيانة') {
-          maintenance++;
-        }
-      }
-      final occupancyRate = totalRooms > 0
-          ? (occupied / totalRooms * 100)
-          : 0.0;
-
-      // ── حجوزات اليوم ──
-      final bookings = await db.select(db.bookings).get();
-      int newBookings = 0, checkIns = 0, checkOuts = 0, activeBookings = 0;
-
-      for (final b in bookings) {
-        if (b.deletedAt != null) continue;
-        final s = b.status.toLowerCase();
-        if (s == 'نشط' || s == 'محجوزة') activeBookings++;
-        if (b.checkinDate == hotelDayKey ||
-            (b.createdAtIso?.substring(0, 10) == hotelDayKey)) {
-          newBookings++;
-        }
-        if (b.hotelDayCheckin == hotelDayKey) checkIns++;
-        if (b.hotelDayCheckout == hotelDayKey ||
-            (b.actualCheckout?.substring(0, 10) == hotelDayKey)) {
-          checkOuts++;
-        }
-      }
-
-      // ── الإيرادات (مدفوعات اليوم) ──
-      final payments = await db.select(db.payments).get();
-      double totalIncome = 0;
-      int paymentsCount = 0;
-      for (final p in payments) {
-        if (p.deletedAt != null) continue;
-        if (p.hotelDayKey == hotelDayKey && !p.isVoided) {
-          totalIncome += p.amount;
-          paymentsCount++;
-        }
-      }
-
-      // ── المصروفات ──
-      final expenses = await db.select(db.expenses).get();
-      double totalExpenses = 0;
-      int expensesCount = 0;
-      for (final e in expenses) {
-        if (e.deletedAt != null) continue;
-        if (e.hotelDayKey == hotelDayKey) {
-          totalExpenses += e.amount;
-          expensesCount++;
-        }
-      }
-
-      // ── الديون ──
-      final debts = await db.select(db.debts).get();
-      double pendingBalances = 0;
-      int debtsCount = 0;
-      for (final d in debts) {
-        if (d.deletedAt != null) continue;
-        if (d.isSettled == 0) {
-          pendingBalances += d.remainingAmount;
-          debtsCount++;
-        }
-      }
-
-      // ── التنبيهات ──
-      final alerts = <String>[];
-      for (final b in bookings) {
-        if (b.deletedAt != null) continue;
-        final s = b.status.toLowerCase();
-        if (s == 'نشط' || s == 'محجوزة') {
-          if (b.checkoutDate != null &&
-              b.actualCheckout == null &&
-              b.checkoutDate!.compareTo(hotelDayKey) < 0) {
-            alerts.add(
-              '⏰ تأخير مغادرة — غرفة ${b.roomNumber} (${b.guestName})',
-            );
-          }
-        }
-      }
-      if (debtsCount > 0) {
-        alerts.add('💳 $debtsCount ديون غير مسددة');
-      }
-      if (maintenance > 0) {
-        alerts.add('🔧 $maintenance غرف تحت الصيانة');
-      }
-
-      return NightAuditData(
-        hotelDayKey: hotelDayKey,
-        totalRooms: totalRooms,
-        occupiedRooms: occupied,
-        availableRooms: available,
-        cleaningRooms: cleaning,
-        maintenanceRooms: maintenance,
-        occupancyRate: occupancyRate,
-        newBookingsToday: newBookings,
-        checkInsToday: checkIns,
-        checkOutsToday: checkOuts,
-        activeBookings: activeBookings,
-        totalIncome: totalIncome,
-        totalExpenses: totalExpenses,
-        netProfit: totalIncome - totalExpenses,
-        pendingBalances: pendingBalances,
-        paymentsProcessed: paymentsCount,
-        expensesProcessed: expensesCount,
-        debtsProcessed: debtsCount,
-        alerts: alerts,
-      );
-    } catch (e) {
-      dlog(() => '❌ [NightAudit] gather error: $e');
-      return null;
-    }
+    final data = await TelegramReportService.gatherDailyReportData(
+      db: DatabaseManager.instance,
+      hotelDayKey: hotelDayKey,
+    );
+    if (data == null) return null;
+    return NightAuditData.fromTelegramReport(data);
   }
 
   /// كتابة/تحديث سجل HotelDayLedger
@@ -355,62 +238,15 @@ class NightAuditService {
   static String get hotelDayKeyHash =>
       HotelTimeEngine.getHotelDayKey().replaceAll('-', '');
 
-  /// بناء رسالة التقرير — نص عادي متوافق مع WhatsApp و Telegram
-  String _buildReportMessage(NightAuditData d) {
-    final b = StringBuffer();
-
-    b.writeln('🏨 *إقفال اليوم — Marina Hotel*');
-    b.writeln('📅 ${d.hotelDayKey}');
-    b.writeln('━━━━━━━━━━━━━━━━━');
-
-    // حالة الغرف
-    b.writeln();
-    b.writeln('🏨 *حالة الغرف*');
-    b.writeln('┌ الإجمالي: ${d.totalRooms}');
-    b.writeln('├ 🔴 مشغولة: ${d.occupiedRooms}');
-    b.writeln('├ 🟢 متاحة: ${d.availableRooms}');
-    b.writeln('├ 🟡 تنظيف: ${d.cleaningRooms}');
-    b.writeln('└ 🔧 صيانة: ${d.maintenanceRooms}');
-    b.writeln('📈 الإشغال: ${d.occupancyRate.toStringAsFixed(1)}%');
-
-    // الحجوزات
-    b.writeln();
-    b.writeln('📋 *الحجوزات*');
-    b.writeln('┌ جديدة: ${d.newBookingsToday}');
-    b.writeln('├ دخول: ${d.checkInsToday}');
-    b.writeln('├ خروج: ${d.checkOutsToday}');
-    b.writeln('└ نشطة: ${d.activeBookings}');
-
-    // الملخص المالي
-    b.writeln();
-    b.writeln('💰 *الملخص المالي*');
-    b.writeln('┌ الإيرادات: ${d.totalIncome.toStringAsFixed(0)}');
-    b.writeln('├ المصروفات: ${d.totalExpenses.toStringAsFixed(0)}');
-    b.writeln('├ الصافي: ${d.netProfit.toStringAsFixed(0)}');
-    b.writeln('└ الديون المعلقة: ${d.pendingBalances.toStringAsFixed(0)}');
-
-    // المعاملات
-    b.writeln();
-    b.writeln('📊 *المعاملات*');
-    b.writeln('┌ مدفوعات: ${d.paymentsProcessed}');
-    b.writeln('├ مصروفات: ${d.expensesProcessed}');
-    b.writeln('└ ديون: ${d.debtsProcessed}');
-
-    // التنبيهات
-    if (d.alerts.isNotEmpty) {
-      b.writeln();
-      b.writeln('⚠️ *تنبيهات*');
-      for (final a in d.alerts) {
-        b.writeln('• $a');
-      }
-    }
-
-    b.writeln();
-    b.writeln('━━━━━━━━━━━━━━━━━');
-    b.writeln('✅ تم إقفال اليوم');
-    b.writeln('Marina Hotel 🏨');
-
-    return b.toString().trimRight();
+  /// بناء رسالة إقفال اليوم — نفس ملخصات التقرير اليومي حرفياً
+  /// (ملخص تنفيذي، غرف، حركة حجوزات، مالي، أرصدة، معاملات، تنبيهات)
+  /// بعنوان إقفال، وقابل للاختبار دون قاعدة بيانات.
+  static String buildReportMessage(NightAuditData data) {
+    return TelegramReportService.buildReportMessage(
+      data.toTelegramReport(),
+      title: 'إقفال اليوم',
+      footer: '✅ تم إقفال اليوم — Marina Hotel 🏨',
+    );
   }
 }
 
@@ -436,7 +272,48 @@ class NightAuditData {
     required this.expensesProcessed,
     required this.debtsProcessed,
     required this.alerts,
+    this.salaryExpenses = 0,
+    this.salaryExpensesCount = 0,
+    this.activeBookingsRemaining = 0,
+    this.activeBookingsWithBalanceCount = 0,
+    this.guestCreditBalance = 0,
+    this.guestCreditBookingsCount = 0,
+    this.overdueBookings = 0,
+    this.alertCount,
   });
+
+  /// تحويل من ملخص Telegram المشترك حتى لا تختلف الأرقام بين الخدمتين.
+  factory NightAuditData.fromTelegramReport(TelegramDailyReportData data) {
+    return NightAuditData(
+      hotelDayKey: data.reportDate,
+      totalRooms: data.totalRooms,
+      occupiedRooms: data.occupiedRooms,
+      availableRooms: data.availableRooms,
+      cleaningRooms: data.cleaningRooms,
+      maintenanceRooms: data.maintenanceRooms,
+      occupancyRate: data.occupancyRate,
+      newBookingsToday: data.newBookingsToday,
+      checkInsToday: data.checkInsToday,
+      checkOutsToday: data.checkOutsToday,
+      activeBookings: data.activeBookings,
+      totalIncome: data.todayRevenue,
+      totalExpenses: data.todayExpenses,
+      netProfit: data.netProfit,
+      pendingBalances: data.unsettledDebtsAmount,
+      paymentsProcessed: data.paymentsCount,
+      expensesProcessed: data.expensesCount,
+      debtsProcessed: data.unsettledDebts,
+      alerts: data.alerts,
+      salaryExpenses: data.salaryExpenses,
+      salaryExpensesCount: data.salaryExpensesCount,
+      activeBookingsRemaining: data.activeBookingsRemaining,
+      activeBookingsWithBalanceCount: data.activeBookingsWithBalanceCount,
+      guestCreditBalance: data.guestCreditBalance,
+      guestCreditBookingsCount: data.guestCreditBookingsCount,
+      overdueBookings: data.overdueBookings,
+      alertCount: data.alertCount,
+    );
+  }
 
   final String hotelDayKey;
   final int totalRooms;
@@ -457,6 +334,60 @@ class NightAuditData {
   final int expensesProcessed;
   final int debtsProcessed;
   final List<String> alerts;
+
+  /// الرواتب النقدية ضمن [totalExpenses] وعددها (جزء منها لا إضافة).
+  final double salaryExpenses;
+  final int salaryExpensesCount;
+
+  /// متبقي الحجوزات النشطة ورصيد النزلاء الدائن وعدد حجوزات كلٍّ.
+  final double activeBookingsRemaining;
+  final int activeBookingsWithBalanceCount;
+  final double guestCreditBalance;
+  final int guestCreditBookingsCount;
+
+  final int overdueBookings;
+  final int? alertCount;
+
+  double get otherExpenses => totalExpenses - salaryExpenses;
+
+  int get otherExpensesCount => expensesProcessed - salaryExpensesCount;
+
+  int get totalTransactions => paymentsProcessed + expensesProcessed;
+
+  int get effectiveAlertCount => alertCount ?? alerts.length;
+
+  /// التحويل العكسي لبناء الرسالة الموحد.
+  TelegramDailyReportData toTelegramReport() {
+    return TelegramDailyReportData(
+      reportDate: hotelDayKey,
+      totalRooms: totalRooms,
+      occupiedRooms: occupiedRooms,
+      availableRooms: availableRooms,
+      cleaningRooms: cleaningRooms,
+      maintenanceRooms: maintenanceRooms,
+      occupancyRate: occupancyRate,
+      newBookingsToday: newBookingsToday,
+      checkInsToday: checkInsToday,
+      checkOutsToday: checkOutsToday,
+      activeBookings: activeBookings,
+      todayRevenue: totalIncome,
+      todayExpenses: totalExpenses,
+      netProfit: netProfit,
+      unsettledDebts: debtsProcessed,
+      alerts: alerts,
+      paymentsCount: paymentsProcessed,
+      expensesCount: expensesProcessed,
+      salaryExpenses: salaryExpenses,
+      salaryExpensesCount: salaryExpensesCount,
+      activeBookingsRemaining: activeBookingsRemaining,
+      activeBookingsWithBalanceCount: activeBookingsWithBalanceCount,
+      guestCreditBalance: guestCreditBalance,
+      guestCreditBookingsCount: guestCreditBookingsCount,
+      unsettledDebtsAmount: pendingBalances,
+      overdueBookings: overdueBookings,
+      alertCount: alertCount,
+    );
+  }
 }
 
 /// نتيجة إقفال اليوم

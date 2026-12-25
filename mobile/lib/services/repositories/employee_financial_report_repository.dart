@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' as d;
 
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/time.dart';
 import '../local_db.dart';
 import '../salary_expense_classifier.dart';
@@ -105,7 +106,7 @@ class EmployeeFinancialReportRepository {
         .toSet();
 
     for (final expense in expRows) {
-      if (!_inRange(expense.date, fromIso, toIso)) continue;
+      if (!_inRange(expense.date, fromIso, toIso, storedHotelDayKey: expense.hotelDayKey)) continue;
       final type = expense.expenseType.trim();
       final isRepayment = SalaryExpenseClassifier.isLoanRepayment(type);
       final isDeduction = SalaryExpenseClassifier.isSalaryDeduction(type);
@@ -177,7 +178,7 @@ class EmployeeFinancialReportRepository {
         continue;
       }
 
-      if (!_inRange(w.withdrawDate, fromIso, toIso)) continue;
+      if (!_inRange(w.withdrawDate, fromIso, toIso, storedHotelDayKey: w.hotelDayKey)) continue;
 
       final isRepayment =
           w.amount < 0 &&
@@ -274,8 +275,20 @@ class EmployeeFinancialReportRepository {
     );
   }
 
-  bool _inRange(String dateIso, String? fromIso, String? toIso) {
-    final day = Time.safeIsoToDateString(dateIso);
+  /// نطاق نصف مفتوح [from, to) على اليوم الفندقي المحلول للسجل
+  /// (المخزّن يغلب، وبدونه الاشتقاق من وقت التسجيل بحدّ 14:01) —
+  /// الحدود مسميات أيام فندقية.
+  bool _inRange(
+    String dateIso,
+    String? fromIso,
+    String? toIso, {
+    String? storedHotelDayKey,
+  }) {
+    final day = HotelTimeEngine.resolveHotelDayKey(
+      storedHotelDayKey: storedHotelDayKey,
+      date: dateIso,
+    );
+    if (day == null) return false;
     if (fromIso != null && day.compareTo(fromIso) < 0) return false;
     if (toIso != null && day.compareTo(toIso) >= 0) return false;
     return true;
@@ -554,7 +567,7 @@ class EmployeeFinancialReportRepository {
       }
       final isSalary = SalaryExpenseClassifier.isSalaryRelated(type);
       if (salaryFamilyOnly && !isSalary) continue;
-      if (!_inRange(e.date, fromIso, toIso)) continue;
+      if (!_inRange(e.date, fromIso, toIso, storedHotelDayKey: e.hotelDayKey)) continue;
 
       final empUuid = (e.employeeUuid ?? '').trim();
       if (uuid == null || uuid.isEmpty) {
@@ -653,7 +666,7 @@ class EmployeeFinancialReportRepository {
     double directTotal = 0, mirrorTotal = 0;
 
     for (final w in rows) {
-      if (!_inRange(w.withdrawDate, fromIso, toIso)) continue;
+      if (!_inRange(w.withdrawDate, fromIso, toIso, storedHotelDayKey: w.hotelDayKey)) continue;
       final empUuid = (w.employeeUuid ?? '').trim();
       if (empUuid.isEmpty) {
         unresolved.add(

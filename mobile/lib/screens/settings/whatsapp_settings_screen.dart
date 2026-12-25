@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../components/app_scaffold.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/whatsapp_service.dart';
+import '../../utils/safe_prefs.dart';
 import '../../utils/snackbar_helper.dart';
 
 class WhatsAppSettingsScreen extends ConsumerStatefulWidget {
@@ -61,13 +62,13 @@ class _WhatsAppSettingsScreenState
     }
     setState(() {
       _baseUrlController.text =
-          prefs.getString('wa_api_base_url') ?? _defaultBaseUrl;
+          prefs.safeString('wa_api_base_url') ?? _defaultBaseUrl;
       _instanceIdController.text =
-          prefs.getString('wa_api_instance_id') ?? _defaultInstanceId;
-      _tokenController.text = prefs.getString('wa_api_token') ?? _defaultToken;
+          prefs.safeString('wa_api_instance_id') ?? _defaultInstanceId;
+      _tokenController.text = prefs.safeString('wa_api_token') ?? _defaultToken;
       _customUrlController.text =
-          prefs.getString('wa_custom_url_template') ?? '';
-      final typeStr = prefs.getString('wa_api_type');
+          prefs.safeString('wa_custom_url_template') ?? '';
+      final typeStr = prefs.safeString('wa_api_type');
       _selectedApiType = typeStr == 'greenapi'
           ? WhatsAppApiType.greenapi
           : WhatsAppApiType.custom;

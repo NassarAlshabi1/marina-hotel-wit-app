@@ -136,7 +136,15 @@ Future<Map<String, dynamic>> buildPushOperation(
   String? deviceId,
   PushActor? fallbackActor,
 }) async {
-  final rawPayload = jsonDecode(item.payload) as Map<String, dynamic>;
+  final decodedPayload = jsonDecode(item.payload);
+  if (decodedPayload is! Map<String, dynamic>) {
+    // حمولة ليست كائن JSON: صف فاسد يعزله المستدعي dead-letter
+    // بدل أن يُفشل بناء دفعة الرفع كلها.
+    throw const FormatException(
+      'حمولة الرفع تالفة (ليست كائن JSON) — يُعزل الصف للمراجعة اليدوية',
+    );
+  }
+  final rawPayload = decodedPayload;
   // ✅ عقد actor: منفّذ العملية مختوم وقت الإدراج في outbox
   // (`__actor`) فيُنسب لمنشئه ولو أرسلها جهاز/جلسة أخرى لاحقاً؛
   // يُستخرج إلى حقل `actor` في العملية ولا يسافر داخل data أبداً.
@@ -145,9 +153,11 @@ Future<Map<String, dynamic>> buildPushOperation(
   // للمرسِل لا لمنشئه الأصلي المجهول. بلا أيٍّ منهما (admin ثابت
   // بلا cloud_user_id أو بلا جلسة بشرية) يُحذف الحقل كلياً —
   // لا actor:null ولا هوية مخترعة.
-  final actor =
-      PushActor.fromPayloadValue(rawPayload.remove(actorPayloadKey)) ??
-      fallbackActor;
+  final rawActor = rawPayload.remove(actorPayloadKey);
+  // ختم حاضر بهوية ونسخة فاسدة = صف سام يُعزل، لا يُشطب صامتاً
+  // فيسافر بلا فحص سحب صلاحية منشئه (PushActor.validatePayloadActor).
+  PushActor.validatePayloadActor(rawActor);
+  final actor = PushActor.fromPayloadValue(rawActor) ?? fallbackActor;
   // ✅ الدمج الثلاثي (تكافؤ Kotlin PushWireContract): لقطة base
   // تُستخرج من الحمولة المخزنة ولا تسافر داخل data أبداً — حقلها
   // على السلك `base` في العملية، وللتحديث فقط. غيابها يحذف الحقل

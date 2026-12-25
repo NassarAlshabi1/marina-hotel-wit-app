@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../components/app_scaffold.dart';
 import '../../../core/core.dart';
 import '../../../services/appwrite_logger.dart';
+import '../../../utils/safe_prefs.dart';
 
 /// Unified Logs Screen - شاشة موحدة لجميع السجلات
 ///
@@ -41,8 +42,11 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
 
   Future<void> _loadLogSettings() async {
     final prefs = await SharedPreferences.getInstance();
-    final saveLogsEnabled = prefs.getBool(_saveLogsKey) ?? false;
-    final retentionDays = prefs.getInt(_logRetentionKey) ?? 7;
+    final saveLogsEnabled = prefs.safeBool(_saveLogsKey, fallback: false);
+    final storedRetention = prefs.safeInt(_logRetentionKey, fallback: 7);
+    final retentionDays = const [7, 14, 30].contains(storedRetention)
+        ? storedRetention
+        : 7;
     if (saveLogsEnabled) {
       await AppwriteLogger().initialize(enableFile: true);
     }

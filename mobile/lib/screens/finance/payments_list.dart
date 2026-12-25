@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../utils/hotel_time_engine.dart';
 import '../../components/app_scaffold.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/repository_providers.dart';
@@ -355,15 +356,14 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
 
   Widget _buildStatsBar(List<Payment> payments) {
     final total = payments.fold<double>(0, (s, p) => s + p.amount);
-    final now = DateTime.now();
-    final today = payments.where((p) {
-      try {
-        final d = DateTime.parse(p.paymentDate);
-        return d.year == now.year && d.month == now.month && d.day == now.day;
-      } catch (_) {
-        return false;
-      }
-    });
+    final todayKey = HotelTimeEngine.getHotelDayKey();
+    final today = payments.where(
+      (p) => HotelTimeEngine.paymentBelongsToHotelDay(
+        storedHotelDayKey: p.hotelDayKey,
+        paymentDate: p.paymentDate,
+        hotelDayKey: todayKey,
+      ),
+    );
     final todayTotal = today.fold<double>(0, (s, p) => s + p.amount);
     final cashTotal = payments
         .where((p) => p.paymentMethod == 'نقدي')
@@ -470,8 +470,8 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
     final methodColor = _getMethodColor(payment.paymentMethod);
     final methodIcon = _getMethodIcon(payment.paymentMethod);
     final revenueLabel = _getRevenueLabel(payment.revenueType);
-    final formattedDate = _formatDate(payment.paymentDate);
-    final isToday = _isToday(payment.paymentDate);
+    final formattedDate = _formatDate(payment);
+    final isToday = _isToday(payment);
 
     return Card(
       margin: EdgeInsets.zero,
@@ -673,8 +673,8 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   void _showPaymentDetails(Payment payment) {
     final methodColor = _getMethodColor(payment.paymentMethod);
     final revenueLabel = _getRevenueLabel(payment.revenueType);
-    final formattedDate = _formatDate(payment.paymentDate);
-    final isToday = _isToday(payment.paymentDate);
+    final formattedDate = _formatDate(payment);
+    final isToday = _isToday(payment);
 
     unawaited(
       showDialog<void>(
@@ -939,24 +939,20 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
     }
   }
 
-  String _formatDate(String dateStr) {
-    try {
-      final date = DateTime.parse(dateStr);
-      return '${date.year}/${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}';
-    } catch (_) {
-      return dateStr;
-    }
+  /// تاريخ العرض: اليوم الفندقي المحلول (المخزّن يغلب).
+  String _formatDate(Payment payment) {
+    final key = HotelTimeEngine.resolvePaymentHotelDayKey(
+      storedHotelDayKey: payment.hotelDayKey,
+      paymentDate: payment.paymentDate,
+    );
+    return key?.replaceAll('-', '/') ?? payment.paymentDate;
   }
 
-  bool _isToday(String dateStr) {
-    try {
-      final date = DateTime.parse(dateStr);
-      final now = DateTime.now();
-      return date.year == now.year &&
-          date.month == now.month &&
-          date.day == now.day;
-    } catch (_) {
-      return false;
-    }
+  bool _isToday(Payment payment) {
+    return HotelTimeEngine.paymentBelongsToHotelDay(
+      storedHotelDayKey: payment.hotelDayKey,
+      paymentDate: payment.paymentDate,
+      hotelDayKey: HotelTimeEngine.getHotelDayKey(),
+    );
   }
 }

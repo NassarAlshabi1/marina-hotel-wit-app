@@ -17,7 +17,6 @@ import '../../src/pdf/report_templates/salary_withdrawals_report_pdf.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
-import '../../utils/sql_date_range.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
 import '../../widgets/report_date_filter.dart';
@@ -168,7 +167,6 @@ class _SalaryWithdrawalsReportScreenState
         );
     }
     if (toHotelDay != null) {
-      final endRange = SqlDateRange.forDay(toHotelDay);
       query = query
         ..where(
           (tbl) =>
@@ -176,11 +174,9 @@ class _SalaryWithdrawalsReportScreenState
                   tbl.hotelDayKey.equals('').not() &
                   tbl.hotelDayKey.isSmallerOrEqualValue(toHotelDay)) |
               ((tbl.hotelDayKey.isNull() | tbl.hotelDayKey.equals('')) &
-                  (endRange == null
-                      ? tbl.withdrawDate.isSmallerOrEqualValue(toHotelDay)
-                      : tbl.withdrawDate.isSmallerThanValue(
-                          endRange.endExclusive,
-                        ))),
+                  tbl.withdrawDate.isSmallerThanValue(
+                    Time.hotelDayEndIso(toHotelDay),
+                  )),
         );
     }
 
@@ -202,7 +198,19 @@ class _SalaryWithdrawalsReportScreenState
         });
     }
 
-    final withdrawals = await query.get();
+    final withdrawals = (await query.get())
+        .where((sw) {
+          // حسم نهائي باليوم الفندقي المحلول (المخزّن يغلب، والقديم
+          // يُشتق من وقت التسجيل بحدّ 14:01).
+          final key = HotelTimeEngine.resolveHotelDayKey(
+            storedHotelDayKey: sw.hotelDayKey,
+            date: sw.withdrawDate,
+          );
+          if (key == null) return false;
+          return (fromHotelDay == null || key.compareTo(fromHotelDay) >= 0) &&
+              (toHotelDay == null || key.compareTo(toHotelDay) <= 0);
+        })
+        .toList(growable: false);
 
     // ✅ (2026-09-25) تنظيف المرايا المكررة قبل بناء الصفوف:
     // دمج السحوبات المتعددة التي تحلّ لنفس المصروف الحقيقي، وحذف
@@ -233,11 +241,13 @@ class _SalaryWithdrawalsReportScreenState
       final employee = employeeUuid != null && employeeUuid.isNotEmpty
           ? employeeMapByUuid[employeeUuid]
           : employeeMap[sw.employeeId];
-      final hotelDay = sw.hotelDayKey?.trim();
-      final displayDate = hotelDay != null && hotelDay.isNotEmpty
-          ? hotelDay
-          : sw.withdrawDate;
-      final date = _parseDate(displayDate);
+      // تاريخ فندقي محلول + وقت التسجيل الفعلي.
+      final date =
+          HotelTimeEngine.hotelDateTime(
+            storedHotelDayKey: sw.hotelDayKey,
+            date: sw.withdrawDate,
+          ) ??
+          _parseDate(sw.withdrawDate);
       rows.add(
         _SalaryTxRow(
           id: sw.id,
@@ -897,9 +907,12 @@ List<SalaryWithdrawal> dedupeMirrorDuplicates(
   }
 
   String groupKey(SalaryWithdrawal sw) {
-    final day = (sw.hotelDayKey ?? '').trim().isNotEmpty
-        ? sw.hotelDayKey!.trim()
-        : sw.withdrawDate.trim();
+    final day =
+        HotelTimeEngine.resolveHotelDayKey(
+          storedHotelDayKey: sw.hotelDayKey,
+          date: sw.withdrawDate,
+        ) ??
+        sw.withdrawDate.trim();
     final family = sw.amount >= 0 ? 'cash' : 'deduction';
     final employeeKey = (sw.employeeUuid ?? '').trim().toLowerCase();
     final stableOrLegacyKey = employeeKey.isNotEmpty
@@ -1171,22 +1184,18 @@ int _newestUpdatedFirst(SalaryWithdrawal a, SalaryWithdrawal b) {
 /// مطابقة اليوم: hotel_day_key أولاً ثم جزء التاريخ التقويمي —
 /// نفس دلالات _hotelDayKeysMatch في expenses_report_screen.
 bool _mirrorDayMatches(Expense expense, SalaryWithdrawal sw) {
-  final expenseKey = expense.hotelDayKey;
-  final swKey = sw.hotelDayKey;
-  if (expenseKey != null &&
-      expenseKey.isNotEmpty &&
-      swKey != null &&
-      swKey.isNotEmpty) {
-    return expenseKey == swKey;
-  }
-  return _mirrorDatePart(expense.date) == _mirrorDatePart(sw.withdrawDate);
+  // اليوم الفندقي المحلول للطرفين (المخزّن يغلب).
+  final expenseKey = HotelTimeEngine.resolveHotelDayKey(
+    storedHotelDayKey: expense.hotelDayKey,
+    date: expense.date,
+  );
+  final swKey = HotelTimeEngine.resolveHotelDayKey(
+    storedHotelDayKey: sw.hotelDayKey,
+    date: sw.withdrawDate,
+  );
+  return expenseKey != null && expenseKey == swKey;
 }
 
-String _mirrorDatePart(String dateStr) {
-  final trimmed = dateStr.trim();
-  if (trimmed.length >= 10) return trimmed.substring(0, 10);
-  return trimmed;
-}
 
 /// مصروفات النطاق الزمني نفسه (نمط فلترة التقرير: hotel_day_key مع
 /// fallback على date للمفاتيح الفارغة).
@@ -1208,7 +1217,6 @@ Future<List<Expense>> _fetchExpensesInRange(
       );
   }
   if (toHotelDay != null) {
-    final endRange = SqlDateRange.forDay(toHotelDay);
     query = query
       ..where(
         (t) =>
@@ -1216,12 +1224,21 @@ Future<List<Expense>> _fetchExpensesInRange(
                 t.hotelDayKey.equals('').not() &
                 t.hotelDayKey.isSmallerOrEqualValue(toHotelDay)) |
             ((t.hotelDayKey.isNull() | t.hotelDayKey.equals('')) &
-                (endRange == null
-                    ? t.date.isSmallerOrEqualValue(toHotelDay)
-                    : t.date.isSmallerThanValue(endRange.endExclusive))),
+                t.date.isSmallerThanValue(Time.hotelDayEndIso(toHotelDay))),
       );
   }
-  return query.get();
+  final rows = await query.get();
+  return rows
+      .where((expense) {
+        final key = HotelTimeEngine.resolveHotelDayKey(
+          storedHotelDayKey: expense.hotelDayKey,
+          date: expense.date,
+        );
+        if (key == null) return false;
+        return (fromHotelDay == null || key.compareTo(fromHotelDay) >= 0) &&
+            (toHotelDay == null || key.compareTo(toHotelDay) <= 0);
+      })
+      .toList(growable: false);
 }
 
 /// local_uuid الموظف لحقنه في حمولة outbox (نفس عقد المستودع).

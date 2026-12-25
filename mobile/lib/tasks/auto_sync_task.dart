@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../services/unified_sync_orchestrator.dart';
+import '../utils/safe_prefs.dart';
 
 const _kImmediateWorkName = 'marina_auto_sync_now';
 const _kPeriodicWorkName = 'marina_auto_sync_periodic';
@@ -25,7 +26,7 @@ void autoSyncCallbackDispatcher() {
       // Cloudflare التاريخي). مفتاح الإيقاف الداخلي في syncNow() يبقى
       // صاحب القرار النهائي.
       final prefs = await SharedPreferences.getInstance();
-      final cloudPathEnabled = prefs.getBool('sync_enabled') ?? true;
+      final cloudPathEnabled = prefs.safeBool('sync_enabled', fallback: true);
 
       if (!cloudPathEnabled) {
         return true;
@@ -124,7 +125,7 @@ class AutoSyncTask {
   /// استهلاك العلامة المخزنة وتشغيل المزامنة الحقيقية داخل التطبيق الرئيسي
   static Future<void> consumePendingAndSync({bool force = false}) async {
     final prefs = await SharedPreferences.getInstance();
-    final pending = prefs.getBool(_kPendingFlagKey) ?? false;
+    final pending = prefs.safeBool(_kPendingFlagKey, fallback: false);
     if (!pending && !force) {
       return;
     }

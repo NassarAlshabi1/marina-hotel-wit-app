@@ -64,10 +64,10 @@ class SalaryWithdrawalsReportPdf {
   /// مشاركة تقرير سحبيات الرواتب.
   static Future<void> share(SalaryWithdrawalsReportData data) async {
     final fromLabel = data.fromDate != null
-        ? DateFormat('yyyy-MM-dd').format(data.fromDate!)
+        ? ReportPdfBuilder.hotelRangeFromLabel(data.fromDate!)
         : 'غير محدد';
     final toLabel = data.toDate != null
-        ? DateFormat('yyyy-MM-dd').format(data.toDate!)
+        ? ReportPdfBuilder.hotelRangeToLabel(data.toDate!)
         : 'غير محدد';
     final selectedEmpName = data.selectedEmployeeName;
 

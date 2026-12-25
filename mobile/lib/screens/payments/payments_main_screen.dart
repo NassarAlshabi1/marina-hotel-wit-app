@@ -314,7 +314,9 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
 
     return bookingsAsync.when(
       loading: () => const Center(child: CircularProgressIndicator()),
-      error: (e, _) => Center(child: Text('خطأ: $e')),
+      error: (_, __) => const Center(
+        child: Text('تعذّر تحميل الحجوزات النشطة — حاول مجدداً'),
+      ),
       data: (bookings) {
         final activeBookings = bookings
             .where((booking) => StatusUtils.isActiveBooking(booking.status))

@@ -107,15 +107,14 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             income += p.amount.truncateToDouble();
           }
 
-          // المصروفات: فلترة بـ hotelDayKey
-          final expensesQuery = db.select(db.expenses)
-            ..where((e) => e.deletedAt.isNull())
-            ..where(
-              (e) =>
-                  e.hotelDayKey.equals(hotelDay) |
-                  (e.hotelDayKey.isNull() & e.date.like('$hotelDay%')),
-            );
-          final todayExpenses = await expensesQuery.get();
+          // المصروفات: اليوم الفندقي المحلول (المخزّن يغلب، والقديم
+          // يُشتق من وقت التسجيل بحدّ 14:01) عبر نفس DAO التقارير.
+          final todayExpenses = await ref
+              .read(expensesRepoProvider)
+              .listFilteredByHotelDay(
+                fromHotelDay: hotelDay,
+                toHotelDay: hotelDay,
+              );
           double expense = 0;
           for (final e in todayExpenses) {
             expense += e.amount.truncateToDouble();
@@ -292,15 +291,26 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   /// الحجز بلا خروج بعد لا يزال محتلاً حتى اليوم — والخارج يُحتسب حتى
   /// اليوم السابق للخروج. المقارنة على مفاتيح 'yyyy-MM-dd' النصية.
   static bool _occupiedOnHotelDay(Booking b, String dayKey) {
-    final checkin = b.checkinDate.length >= 10
-        ? b.checkinDate.substring(0, 10)
-        : b.checkinDate;
-    if (checkin.compareTo(dayKey) > 0) {
+    // مفاتيح فندقية محلولة: المخزّن يغلب، وبدونه الاشتقاق من وقت
+    // الدخول/الخروج بحدّ 14:01 (دخول 01:00 ينتمي لليوم السابق).
+    final checkin = HotelTimeEngine.resolveHotelDayKey(
+      storedHotelDayKey: b.hotelDayCheckin,
+      date: b.checkinDate,
+    );
+    if (checkin == null || checkin.compareTo(dayKey) > 0) {
       return false;
     }
-    final end = b.actualCheckout ?? b.checkoutDate ?? '';
-    if (end.length >= 10 && end.substring(0, 10).compareTo(dayKey) <= 0) {
-      return false;
+    final endRaw = b.actualCheckout ?? b.checkoutDate;
+    if (endRaw != null && endRaw.trim().isNotEmpty) {
+      final end = HotelTimeEngine.resolveHotelDayKey(
+        storedHotelDayKey: b.actualCheckout != null
+            ? b.hotelDayCheckout
+            : null,
+        date: endRaw,
+      );
+      if (end != null && end.compareTo(dayKey) <= 0) {
+        return false;
+      }
     }
     return true;
   }

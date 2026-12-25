@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../screens/settings/error_tracker_screen.dart'
     show logHttpError, logError, ErrorCategory;
 import '../utils/env.dart';
+import '../utils/safe_prefs.dart';
 import '../utils/weak_device_optimizer.dart';
 import 'appwrite_models.dart' show AppwriteDevice;
 import 'booking_derived_fields_service.dart';
@@ -214,7 +215,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final registeredId =
         _staticDeviceId ??
         _instance._deviceId ??
-        prefs.getString('cf_device_id');
+        prefs.safeString('cf_device_id');
     if (registeredId != null && registeredId.trim().isNotEmpty) {
       setStaticDeviceId(registeredId);
       _instance._deviceId ??= registeredId;
@@ -566,7 +567,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     _db = database ?? _db ?? DatabaseManager.instance;
 
     final prefs = await SharedPreferences.getInstance();
-    _deviceId = prefs.getString('cf_device_id');
+    _deviceId = prefs.safeString('cf_device_id');
     if (_deviceId == null || _deviceId!.isEmpty) {
       _deviceId = _generateDeviceId();
       await prefs.setString('cf_device_id', _deviceId!);
@@ -583,10 +584,15 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     RemoteChangeNotifier.instance.setMyDeviceId(_deviceId!);
 
     // ✅ P0-B: استعادة علامة "full sync مكتملة" من الجلسة السابقة
-    _fullSyncCompleted = prefs.getBool(_kFullSyncCompletedKey) ?? false;
-    _timestampNormalizationDone =
-        prefs.getBool(_kTimestampNormalizationDoneKey) ?? false;
-    _lastPullCursor = prefs.getInt('cf_last_pull_cursor') ?? 0;
+    _fullSyncCompleted = prefs.safeBool(
+      _kFullSyncCompletedKey,
+      fallback: false,
+    );
+    _timestampNormalizationDone = prefs.safeBool(
+      _kTimestampNormalizationDoneKey,
+      fallback: false,
+    );
+    _lastPullCursor = prefs.safeInt('cf_last_pull_cursor', fallback: 0, min: 0);
 
     // ✅ (مراجعة #2+#16) استعادة حالة الحجر الصحي للصفوف اليتيمة —
     // يجب أن تعيش عبر الجلسات حتى يُقارب bootstrap خلال دورات متتالية.
@@ -827,7 +833,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final epoch = rawEpoch is String ? rawEpoch.trim() : '';
     if (epoch.isEmpty) return false;
     final prefs = await SharedPreferences.getInstance();
-    final stored = prefs.getString(kSyncEpochKey);
+    final stored = prefs.safeString(kSyncEpochKey);
     if (stored == epoch) return false;
     await prefs.setString(kSyncEpochKey, epoch);
     if (stored == null || stored.isEmpty || pageBuiltFromZero) return false;
@@ -1106,7 +1112,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // تتجاهله — سلوك إنتاج غير متوقع. OFF يعني OFF لكل المسارات.
     try {
       final prefs = await SharedPreferences.getInstance();
-      final locallyEnabled = prefs.getBool('sync_enabled') ?? true;
+      final locallyEnabled = prefs.safeBool('sync_enabled', fallback: true);
       if (!locallyEnabled) {
         debugPrint('⏸️ Sync disabled locally (sync_enabled=false)');
         return SyncResult(
@@ -1436,34 +1442,17 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         ? serverPushBatchCap
         : optimizerBatch;
     while (true) {
-      final query = outboxDao.select(outboxDao.outbox)
-        ..where(
-          (t) =>
-              t.processingStatus.equals('pending') |
-              t.processingStatus.equals('failed'),
-        )
-        ..orderBy([(t) => OrderingTerm.asc(t.clientTs)])
-        ..limit(500);
-      if (failedThisCall.isNotEmpty) {
-        query.where((t) => t.id.isNotIn(failedThisCall));
-      }
-      final candidates = await query.get();
-      // ✅ backoff فعلي: صف فشل حديثاً لا يُرسل في الدورات
-      // التلقائية حتى ينقضي تأخيره الأسّي من طابع آخر فشل.
-      // اليدوي/عودة الاتصال (forceRetry) يتجاوزه صراحةً.
-      final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final pending = candidates
-          .where(
-            (row) =>
-                forceRetry ||
-                pushRetryEligible(
-                  attempts: row.attempts,
-                  lastFailureEpochSec: row.processingStartedAt,
-                  nowEpochSec: nowSec,
-                ),
-          )
-          .take(pushBatchLimit)
-          .toList();
+      // ✅ أهلية backoff تُفلتر في SQL قبل LIMIT (selectPushCandidates):
+      // صف فشل حديثاً لا يُرسل في الدورات التلقائية حتى ينقضي
+      // تأخيره الأسّي، واليدوي/عودة الاتصال (forceRetry) يتجاوزه
+      // صراحةً — وأكثر من 500 failed أقدم داخل تهدئته لا يحجب
+      // pending مؤهلاً أحدث كما كان يفعل أخذ أقدم 500 ثم الفلترة.
+      final pending = await outboxDao.selectPushCandidates(
+        limit: pushBatchLimit,
+        nowEpochSec: DateTime.now().millisecondsSinceEpoch ~/ 1000,
+        forceRetry: forceRetry,
+        excludeIds: failedThisCall,
+      );
 
       if (pending.isEmpty) break;
 
@@ -1472,8 +1461,10 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       permissionRevoked = permissionRevoked || outcome.permissionRevoked;
       failedThisCall.addAll(outcome.failedIds);
 
-      // إذا فشل الرفع (0 سجل مرفوع), توقف — ستبقى العالقة
-      if (outcome.pushed == 0) break;
+      // إذا فشل الرفع (0 سجل مرفوع) بلا تقدم، توقف — ستبقى
+      // العالقة. دفن صفوف فاسدة/مرفوضة دائماً تقدم فعلي (خرجت
+      // من الطابور مرئياً)، فتابع للدفعة التالية بدل حجبها.
+      if (outcome.pushed == 0 && outcome.deadLettered == 0) break;
 
       debugPrint(
         '📤 Pushed ${outcome.pushed} operations (total: $totalPushed)',
@@ -1492,16 +1483,29 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   ///   - 401/403 → خطأ auth، لا نلمس السجل (سينجح بعد re-auth)
   ///   - 5xx / network → فشل مؤقت، إعادة المحاولة لاحقاً
   ///
-  /// يعيد (pushed, failedIds, permissionRevoked): failedIds هي
-  /// السجلات التي فُصل حالها في هذه الدفعة (failed/dead) —
-  /// تحجرها الحلقة المستدعية من إعادة اختيارها في نفس الاستدعاء
-  /// (مراجعة #14)؛ وpermissionRevoked يعني رفضاً بسحب صلاحية
-  /// يستدعي delta pull فورياً عند المستدعي.
-  Future<({int pushed, Set<int> failedIds, bool permissionRevoked})> _pushBatch(
-    List<OutboxData> pending,
-  ) async {
+  /// يعيد (pushed, failedIds, permissionRevoked, deadLettered):
+  /// failedIds هي السجلات التي فُصل حالها في هذه الدفعة
+  /// (failed/dead) — تحجرها الحلقة المستدعية من إعادة اختيارها
+  /// في نفس الاستدعاء (مراجعة #14)؛ وpermissionRevoked يعني
+  /// رفضاً بسحب صلاحية يستدعي delta pull فورياً عند المستدعي؛
+  /// وdeadLettered عدد ما دُفن مرئياً (فاسد عند البناء أو رفض
+  /// دائم) وهو تقدم يبرر متابعة الحلقة ولو لم يُرفع شيء.
+  Future<
+    ({
+      int pushed,
+      Set<int> failedIds,
+      bool permissionRevoked,
+      int deadLettered,
+    })
+  >
+  _pushBatch(List<OutboxData> pending) async {
     if (pending.isEmpty) {
-      return (pushed: 0, failedIds: const <int>{}, permissionRevoked: false);
+      return (
+        pushed: 0,
+        failedIds: const <int>{},
+        permissionRevoked: false,
+        deadLettered: 0,
+      );
     }
 
     final outboxDao = OutboxDao(_db!);
@@ -1511,22 +1515,70 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final fallbackActor = await currentPushActor();
 
     final operations = <Map<String, dynamic>>[];
+    // ✅ عزل لكل صف عند البناء: حمولة تالفة/ختم actor فاسد
+    // (credentialsVersion غير رقمية) كان يرمي فيُفشل دفعة الرفع
+    // كلها ويحجب السليمة في كل دورة. الآن يُدفن الصف وحده
+    // dead-letter مرئياً (قابلاً للإحياء من شاشة التعارضات،
+    // والإحياء يعيد ختم actor) وتسافر بقية الدفعة.
+    final buildFailedIds = <int>{};
+    final buildRejections = <String>[];
     for (final item in pending) {
-      // ✅ عقد الدفع (2026-09-05): snake_case + local_uuid + vector_clock —
-      // البناء الكامل في buildPushOperation (sync/payload_normalizer.dart)
-      // ليُحارس العقد باختبارات تشغّل المنتجين الحقيقيين للكيانات.
-      // deviceId يُبنى داخل العقد نفسه (fallback `unknown-origin`) —
-      // تكافؤ `PushWireContract.buildOperation` حتى لا تعتمد الصياغة على
-      // ترتيب الحقن بعد البناء.
-      operations.add(
-        await buildPushOperation(
-          item,
-          resolveRowVectorClock: _rowVectorClock,
-          deviceId: _deviceId,
-          fallbackActor: fallbackActor,
-        ),
+      try {
+        // ✅ عقد الدفع (2026-09-05): snake_case + local_uuid + vector_clock —
+        // البناء الكامل في buildPushOperation (sync/payload_normalizer.dart)
+        // ليُحارس العقد باختبارات تشغّل المنتجين الحقيقيين للكيانات.
+        // deviceId يُبنى داخل العقد نفسه (fallback `unknown-origin`) —
+        // تكافؤ `PushWireContract.buildOperation` حتى لا تعتمد الصياغة على
+        // ترتيب الحقن بعد البناء.
+        operations.add(
+          await buildPushOperation(
+            item,
+            resolveRowVectorClock: _rowVectorClock,
+            deviceId: _deviceId,
+            fallbackActor: fallbackActor,
+          ),
+        );
+      } catch (e) {
+        final message = 'حمولة رفع تالفة لا يمكن بناؤها: $e';
+        buildFailedIds.add(item.id);
+        buildRejections.add(
+          'corrupt_payload | ${item.entity}/${item.localUuid} | $message',
+        );
+        try {
+          await outboxDao.setDead(item.id, message, item.attempts + 1);
+          await _recordDeadLetterConflict(item, message);
+        } catch (deadError) {
+          debugPrint(
+            '⚠️ Push: تعذّر دفن الصف الفاسد #${item.id} '
+            '(${item.entity}/${item.localUuid}): $deadError',
+          );
+        }
+      }
+    }
+    if (buildRejections.isNotEmpty) {
+      logError(
+        title:
+            'عُزلت ${buildRejections.length} عملية رفع تالفة في المراجعة اليدوية',
+        message: buildRejections.take(5).join('\n'),
+        category: ErrorCategory.worker,
+        source: 'worker:push',
       );
     }
+    if (operations.isEmpty) {
+      // كل الدفعة فاسدة ودُفنت مرئياً — لا طلب فارغ للخادم،
+      // والحلقة تتابع لما بعدها بفضل deadLettered.
+      return (
+        pushed: 0,
+        failedIds: buildFailedIds,
+        permissionRevoked: false,
+        deadLettered: buildFailedIds.length,
+      );
+    }
+    // الصفوف السليمة وحدها تسافر؛ ما بعد البناء (شبكة/نتائج)
+    // يطابقها بمفاتيحها، والفاسدة محسوبة فاشلة/مدفونة سلفاً.
+    pending = pending
+        .where((item) => !buildFailedIds.contains(item.id))
+        .toList();
 
     // ─── gzip compress the push payload for faster upload ───
     final jsonPayload = jsonEncode({'operations': operations});
@@ -1656,7 +1708,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // في مركز أخطاء المزامنة (validation_error/conflict/مؤقت).
     final workerRejections = <String>[];
     // ✅ (مراجعة #14) السجلات التي فُصل حالها في هذه الدفعة.
-    final failedIds = <int>{};
+    final failedIds = <int>{...buildFailedIds};
+    var deadLettered = buildFailedIds.length;
     var permissionRevoked = false;
 
     // ✅ (مراجعة 2026-09-09 #3) فهرسة الدفعة بمفتاح idempotencyKey:
@@ -1743,6 +1796,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         final nextAttempts = outboxItem.attempts + 1;
         switch (kind) {
           case PushFailureKind.permanent:
+            deadLettered++;
             await outboxDao.setDead(
               outboxItem.id,
               errorMsg ?? 'Permanent validation error',
@@ -1758,6 +1812,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             // تلقائية — الإحياء اليدوي بعد إعادة المنح يعيد
             // ختم actor بجلسة المُحيي (reviveFromDead).
             permissionRevoked = true;
+            deadLettered++;
             final message = errorMsg == null || errorMsg.trim().isEmpty
                 ? permissionRevokedPushMessage
                 : '$permissionRevokedPushMessage — $errorMsg';
@@ -1827,6 +1882,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       pushed: successCount,
       failedIds: failedIds,
       permissionRevoked: permissionRevoked,
+      deadLettered: deadLettered,
     );
   }
 
@@ -2063,7 +2119,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     try {
       final sweepPrefs = await SharedPreferences.getInstance();
       final needsTombstoneSweep =
-          !(sweepPrefs.getBool(_kTombstoneSweepDoneKey) ?? false) &&
+          !sweepPrefs.safeBool(_kTombstoneSweepDoneKey, fallback: false) &&
           (_lastPullCursor > 0 || _fullSyncCompleted);
       if (needsTombstoneSweep) {
         final swept = await _sweepHistoricalTombstones();
@@ -4171,7 +4227,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     if (_db == null || _token == null) return null;
     int handled = 0;
     final prefs = await SharedPreferences.getInstance();
-    int cursor = prefs.getInt(_kTombstoneSweepCursorKey) ?? 0;
+    int cursor = prefs.safeInt(_kTombstoneSweepCursorKey, fallback: 0, min: 0);
     try {
       while (true) {
         final http.Response response;
@@ -4726,7 +4782,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   Future<void> _loadSyncStats() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_kSyncStatsKey);
+      final raw = prefs.safeString(_kSyncStatsKey);
       if (raw == null) return;
       final map = jsonDecode(raw) as Map<String, dynamic>;
       _statTotalSyncs = (map['totalSyncs'] as num?)?.toInt() ?? 0;

@@ -27,6 +27,7 @@ import '../services/local_db.dart';
 import '../services/restore_fix_service.dart';
 import '../services/sqlite_backup_restore.dart';
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 
 // حالة النسخ الاحتياطي
 enum BackupStatus {
@@ -187,9 +188,11 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
       // إعدادات النسخ المحلي التلقائي + النسخ المجدول بالإنذار اليومي
       final enableLocal = await _localBackupService.isAutoLocalBackupEnabled();
       final localFreq = await _localBackupService.getAutoLocalBackupFrequency();
-      final scheduledEnabled =
-          prefs.getBool('scheduled_backup_enabled') ?? true;
-      final scheduledTime = prefs.getString('auto_backup_time') ?? '21:00';
+      final scheduledEnabled = prefs.safeBool(
+        'scheduled_backup_enabled',
+        fallback: true,
+      );
+      final scheduledTime = prefs.safeString('auto_backup_time') ?? '21:00';
 
       state = state.copyWith(
         lastLocalBackupTime: lastLocalBackup,

@@ -2,9 +2,10 @@ import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
-import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
+
+import '../utils/safe_file_name.dart';
 
 /// يفتح اتصال قاعدة البيانات على المنصات الأصلية
 /// (Android / iOS / Windows / Linux / macOS).
@@ -26,7 +27,7 @@ QueryExecutor openAppDatabaseConnection(String dbFileName) {
       final sqfliteDir = await sqflite.getDatabasesPath();
       dbDir = Directory(sqfliteDir);
     }
-    final file = File(p.join(dbDir.path, dbFileName));
+    final file = fileWithinDirectory(dbDir, dbFileName);
     return NativeDatabase.createInBackground(file);
   });
 }

@@ -9,9 +9,9 @@ import 'package:intl/intl.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/english_digits_input_formatter.dart';
-import '../../utils/hotel_timezone.dart';
 import '../../utils/root_save_notifications.dart';
 import '../../utils/status_utils.dart';
 
@@ -557,20 +557,21 @@ class _CreateDebtFromBookingScreenState
         );
         return;
       }
-      final hotelNow = HotelTimezone.now();
-      final now = DateTime(hotelNow.year, hotelNow.month, hotelNow.day);
+      // تاريخا تصنيف الدين: مفتاح اليوم الفندقي الحالي (عند 01:00
+      // يوم 25 يُكتب 2026-12-24) لا التاريخ التقويمي.
+      final hotelDayKey = HotelTimeEngine.getHotelDayKey();
 
       await debtsRepo.create(
         bookingLocalId: booking.id,
         guestName: booking.guestName,
         checkinDate: _formatDate(fromDate),
         checkoutDate: _formatDate(toDate),
-        dateRecorded: _formatDate(now),
+        dateRecorded: hotelDayKey,
         debtReason:
             'دين من حجز الغرفة ${booking.roomNumber} للفترة ${_formatDate(fromDate)} - ${_formatDate(toDate)}',
         totalAmount: amount,
         paidAmount: 0,
-        paymentDate: _formatDate(now),
+        paymentDate: hotelDayKey,
         note: note,
       );
 

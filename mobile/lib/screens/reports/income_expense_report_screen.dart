@@ -19,6 +19,7 @@ import '../../services/daos/outbox_dao.dart';
 import '../../services/daos/payments_dao.dart';
 import '../../src/pdf/report_templates/income_expense_report_pdf.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/time.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/performance_config.dart';
 import '../../utils/salary_expense_classification.dart';
@@ -133,13 +134,23 @@ class _IncomeExpenseReportScreenState
       final bookingsDao = BookingsDao(db, outboxDao);
       final employeesDao = EmployeesDao(db, outboxDao);
 
-      // الحجوزات: فلترة بنطاق تاريخ checkin (تاريخ فقط بدون وقت)
-      final bookingFromStr = fromHotelDay;
-      final bookingToStr = toHotelDay;
-      final bookings = await bookingsDao.list(
-        from: bookingFromStr,
-        to: bookingToStr,
-      );
+      // الحجوزات: يوم دخول فندقي ضمن الفترة (المخزّن يغلب، وبدونه
+      // الاشتقاق من وقت الدخول بحدّ 14:01). جلب SQL واسع حتى نهاية
+      // اليوم الفندقي الأخير ثم حسم في Dart.
+      final bookings = (await bookingsDao.list(
+        from: fromHotelDay,
+        to: Time.hotelDayEndIso(toHotelDay),
+      ))
+          .where((b) {
+            final key = HotelTimeEngine.resolveHotelDayKey(
+              storedHotelDayKey: b.hotelDayCheckin,
+              date: b.checkinDate,
+            );
+            return key != null &&
+                key.compareTo(fromHotelDay) >= 0 &&
+                key.compareTo(toHotelDay) <= 0;
+          })
+          .toList(growable: false);
 
       // ✅ (2026-09-27) لا نقرأ جدول الديون هنا إطلاقاً — تقرير الدخل
       // والخرج تقرير نقدي: الديون ليست مدفوعات (لم يدخل منها نقد) ولها
@@ -189,7 +200,14 @@ class _IncomeExpenseReportScreenState
           expenses: expenses
               .map(
                 (e) => {
-                  'date': e.date,
+                  // مفتاح اليوم الفندقي المحلول — لا التاريخ التقويمي
+                  // الخام (كان ينزاح بالتجميع اليومي/الشهري في PDF).
+                  'date':
+                      HotelTimeEngine.resolveHotelDayKey(
+                        storedHotelDayKey: e.hotelDayKey,
+                        date: e.date,
+                      ) ??
+                      e.date,
                   'type': e.expenseType,
                   'description': e.description,
                   'amount': e.amount.truncateToDouble(),

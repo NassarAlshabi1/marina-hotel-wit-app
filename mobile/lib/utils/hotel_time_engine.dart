@@ -169,6 +169,20 @@ class HotelTimeEngine {
     }
   }
 
+  /// هل ينتمي سجل مالي (دفعة/مصروف/سحب راتب/دين) إلى اليوم الفندقي
+  /// المحدد؟ المفتاح المخزّن يغلب، وبدونه يُشتق من وقت التسجيل.
+  static bool belongsToHotelDay({
+    required String? storedHotelDayKey,
+    required String date,
+    required String hotelDayKey,
+  }) {
+    return resolveHotelDayKey(
+          storedHotelDayKey: storedHotelDayKey,
+          date: date,
+        ) ==
+        hotelDayKey;
+  }
+
   /// هل تنتمي الدفعة إلى اليوم الفندقي المحدد؟
   ///
   /// يكون [storedHotelDayKey] هو المصدر المعتمد إن كان محفوظاً. أما السجلات
@@ -179,24 +193,27 @@ class HotelTimeEngine {
     required String paymentDate,
     required String hotelDayKey,
   }) {
-    return resolvePaymentHotelDayKey(
-          storedHotelDayKey: storedHotelDayKey,
-          paymentDate: paymentDate,
-        ) ==
-        hotelDayKey;
+    return belongsToHotelDay(
+      storedHotelDayKey: storedHotelDayKey,
+      date: paymentDate,
+      hotelDayKey: hotelDayKey,
+    );
   }
 
-  /// حلّ مفتاح اليوم الفندقي للدفعة دون إسناد تاريخ غير صالح إلى اليوم الحالي.
-  static String? resolvePaymentHotelDayKey({
+  /// حلّ مفتاح اليوم الفندقي لأي سجل مالي دون إسناد تاريخ غير صالح
+  /// إلى اليوم الحالي: المفتاح المخزّن يغلب، وبدونه يُشتق من وقت
+  /// التسجيل بحدّ 14:01 (Asia/Aden). التاريخ بلا وقت يُعامل كيوم
+  /// تقويمي محدد عند حد اليوم الفندقي.
+  static String? resolveHotelDayKey({
     required String? storedHotelDayKey,
-    required String paymentDate,
+    required String date,
   }) {
     final storedKey = storedHotelDayKey?.trim();
     if (storedKey != null && storedKey.isNotEmpty) {
       return storedKey;
     }
 
-    final rawDate = paymentDate.trim();
+    final rawDate = date.trim();
     if (rawDate.isEmpty) return null;
     final normalized = rawDate.contains('T')
         ? rawDate
@@ -224,21 +241,53 @@ class HotelTimeEngine {
     }
   }
 
-  /// Date/time for display: hotel-day calendar date plus the actual hotel-local
-  /// time at which the payment was received. The stored instant is unchanged.
-  static DateTime? paymentHotelDateTime({
+  /// حلّ مفتاح اليوم الفندقي للدفعة — نظير [resolveHotelDayKey].
+  static String? resolvePaymentHotelDayKey({
     required String? storedHotelDayKey,
     required String paymentDate,
   }) {
-    final hotelDayKey = resolvePaymentHotelDayKey(
+    return resolveHotelDayKey(
       storedHotelDayKey: storedHotelDayKey,
-      paymentDate: paymentDate,
+      date: paymentDate,
+    );
+  }
+
+  /// عمر سجل (دين مثلاً) بالأيام الفندقية: اليوم الفندقي الحالي ناقص
+  /// يومه الفندقي المحلول (المخزّن يغلب). null عند تعذر الحل.
+  static int? hotelDayAgeInDays({
+    required String? storedHotelDayKey,
+    required String date,
+    DateTime? now,
+  }) {
+    final key = resolveHotelDayKey(
+      storedHotelDayKey: storedHotelDayKey,
+      date: date,
+    );
+    if (key == null) return null;
+    final day = DateTime.tryParse(key);
+    if (day == null) return null;
+    final today = getHotelDay(now ?? HotelTimezone.now());
+    return DateTime(today.year, today.month, today.day)
+        .difference(DateTime(day.year, day.month, day.day))
+        .inDays;
+  }
+
+  /// Date/time for display: hotel-day calendar date plus the actual
+  /// hotel-local registration time. The stored instant is unchanged —
+  /// e.g. a payment at 2026-12-25 01:00 displays 2026-12-24 01:00.
+  static DateTime? hotelDateTime({
+    required String? storedHotelDayKey,
+    required String date,
+  }) {
+    final hotelDayKey = resolveHotelDayKey(
+      storedHotelDayKey: storedHotelDayKey,
+      date: date,
     );
     if (hotelDayKey == null) return null;
     final hotelDay = DateTime.tryParse(hotelDayKey);
     if (hotelDay == null) return null;
     try {
-      final hotelTime = HotelTimezone.parseHotelDateTime(paymentDate);
+      final hotelTime = HotelTimezone.parseHotelDateTime(date);
       return DateTime(
         hotelDay.year,
         hotelDay.month,
@@ -252,6 +301,17 @@ class HotelTimeEngine {
     } catch (_) {
       return null;
     }
+  }
+
+  /// نظير [hotelDateTime] للدفعات.
+  static DateTime? paymentHotelDateTime({
+    required String? storedHotelDayKey,
+    required String paymentDate,
+  }) {
+    return hotelDateTime(
+      storedHotelDayKey: storedHotelDayKey,
+      date: paymentDate,
+    );
   }
 
   /// مفتاح اليوم الفندقي السابق لمفتاح معطى (التسمية D تغطي

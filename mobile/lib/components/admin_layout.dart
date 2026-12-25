@@ -1,9 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../providers/auth_provider.dart';
+import '../services/telegram/telegram_config.dart';
+import '../services/telegram/telegram_config_sync_service.dart';
 import '../utils/performance_monitor.dart';
 import '../utils/theme.dart';
 import 'admin_sidebar.dart';
+import 'telegram_first_setup_dialog.dart';
 
-class AdminLayout extends StatelessWidget {
+class AdminLayout extends ConsumerStatefulWidget {
   const AdminLayout({
     required this.body,
     required this.currentRoute,
@@ -23,7 +30,70 @@ class AdminLayout extends StatelessWidget {
   final void Function(String)? onRouteSelected;
 
   @override
+  ConsumerState<AdminLayout> createState() => _AdminLayoutState();
+}
+
+class _AdminLayoutState extends ConsumerState<AdminLayout> {
+  /// فحص الإعداد الأول مرة واحدة في عمر العملية حتى لا تتكرر
+  /// الحوارات مع إعادة بناء التخطيط أو التنقل بين الشاشات.
+  static bool _telegramSetupCheckStarted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    if (!_telegramSetupCheckStarted) {
+      _telegramSetupCheckStarted = true;
+      // بعد أول إطار وبعد الدخول: إعداد Telegram اختياري قابل
+      // للتخطي ولا يمنع الدخول أو العمل دون اتصال.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_fetchTelegramConfigOnce());
+      });
+    }
+  }
+
+  /// جلب إعداد Telegram مرة واحدة لكل تثبيت/حساب بعد الدخول —
+  /// كل الأدوار حتى يعمل الإرسال والتقرير تلقائياً. حوار الإدخال
+  /// الأول للمدير فقط عند غياب الإعداد الخادمي؛ الموظف لا يراه.
+  /// فشل الشبكة يعيد المحاولة في تشغيل لاحق دون منع الأوفلاين.
+  Future<void> _fetchTelegramConfigOnce() async {
+    try {
+      final user = ref.read(authProvider).currentUser;
+      if (user == null) return;
+      final accountKey = TelegramConfigSyncService.accountKeyFor(
+        cloudUserId: user.cloudUserId,
+        username: user.username,
+        isManager: user.isAdmin,
+      );
+      final result = await TelegramConfigSyncService.instance.fetchOnce(
+        accountKey: accountKey,
+        isManager: user.isAdmin,
+      );
+      if (!mounted || !user.isAdmin) return;
+      if (result != TelegramConfigSyncResult.notConfigured &&
+          result != TelegramConfigSyncResult.retryLater) {
+        return;
+      }
+      if (await TelegramConfig.isConfigured() ||
+          await TelegramConfig.isFirstSetupHandled()) {
+        return;
+      }
+      if (mounted) {
+        await TelegramFirstSetupDialog.show(context, accountKey: accountKey);
+      }
+    } catch (_) {
+      // إعداد Telegram اختياري — أي فشل لا يعطّل الدخول أو الأوفلاين.
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final body = widget.body;
+    final currentRoute = widget.currentRoute;
+    final title = widget.title;
+    final actions = widget.actions;
+    final floatingActionButton = widget.floatingActionButton;
+    final appBar = widget.appBar;
+    final onRouteSelected = widget.onRouteSelected;
     final isTablet = MediaQuery.of(context).size.width >= 768;
 
     if (isTablet) {
@@ -40,7 +110,8 @@ class AdminLayout extends StatelessWidget {
               Expanded(
                 child: Column(
                   children: [
-                    if (title != null || actions != null) _buildTopBar(context),
+                    if (widget.title != null || actions != null)
+                      _buildTopBar(context),
                     Expanded(
                       child: ColoredBox(
                         color: Theme.of(context).scaffoldBackgroundColor,
@@ -105,9 +176,9 @@ class AdminLayout extends StatelessWidget {
         child: Row(
           children: [
             Expanded(
-              child: title != null
+              child: widget.title != null
                   ? Text(
-                      title!,
+                      widget.title!,
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w600,
@@ -118,7 +189,7 @@ class AdminLayout extends StatelessWidget {
                     )
                   : const SizedBox.shrink(),
             ),
-            if (actions != null) ...actions!,
+            if (widget.actions != null) ...widget.actions!,
           ],
         ),
       ),
@@ -127,7 +198,9 @@ class AdminLayout extends StatelessWidget {
 
   PreferredSizeWidget _buildMobileAppBar(BuildContext context) {
     return AppBar(
-      title: title != null ? Text(title!) : const Text('فندق مارينا'),
+      title: widget.title != null
+          ? Text(widget.title!)
+          : const Text('فندق مارينا'),
       backgroundColor: AppColors.primaryColor,
       foregroundColor: Colors.white,
       elevation: 0,
@@ -140,7 +213,7 @@ class AdminLayout extends StatelessWidget {
         fontFamily: 'Tajawal',
       ),
       iconTheme: const IconThemeData(color: Colors.white),
-      actions: [if (actions != null) ...actions!],
+      actions: [if (widget.actions != null) ...widget.actions!],
     );
   }
 }

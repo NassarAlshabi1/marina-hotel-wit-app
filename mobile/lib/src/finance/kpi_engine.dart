@@ -13,6 +13,7 @@ library;
 import 'package:intl/intl.dart';
 
 import '../../services/local_db.dart' as db;
+import '../../utils/hotel_timezone.dart';
 import 'finance_date_utils.dart';
 import 'finance_models.dart';
 import 'payment_profile_analyzer.dart';
@@ -34,8 +35,8 @@ class KpiEngine {
     double? forecastWeek1ConfirmedRatio,
     int coverageTargetWeeks = 4,
   }) {
-    final ref = now ?? DateTime.now();
-    final today = dayStart(ref);
+    // «اليوم» هو اليوم الفندقي الحالي (حدّ 14:01 Asia/Aden).
+    final today = currentHotelDayLabel(now: now);
     final curStart = today.subtract(const Duration(days: 6));
     final prevStart = today.subtract(const Duration(days: 13));
     final prevEnd = curStart.subtract(const Duration(days: 1));
@@ -72,7 +73,7 @@ class KpiEngine {
     var out28 = 0.0;
     final start28 = today.subtract(const Duration(days: 27));
     for (final e in expenses) {
-      final d = tryParseDate(e.date);
+      final d = hotelDayLabelDate(storedHotelDayKey: e.hotelDayKey, date: e.date);
       if (d != null && !d.isBefore(start28) && !d.isAfter(today)) {
         out28 += e.amount;
       }
@@ -242,7 +243,7 @@ class KpiEngine {
     final fmt = (DateTime d) => '${d.day}/${d.month}';
     return KpiSnapshot(
       rows: rows,
-      generatedAt: ref,
+      generatedAt: now ?? HotelTimezone.now(),
       currentPeriodText: '${fmt(curStart)} — ${fmt(today)}',
       previousPeriodText: '${fmt(prevStart)} — ${fmt(prevEnd)}',
     );
@@ -274,14 +275,14 @@ class KpiEngine {
 
     var collected = 0.0, roomRevenue = 0.0, cashIncome = 0.0;
     for (final p in payments) {
-      final d = tryParseDate(p.paymentDate);
+      final d = hotelDayLabelDate(storedHotelDayKey: p.hotelDayKey, date: p.paymentDate);
       if (d == null || d.isBefore(from) || d.isAfter(to)) continue;
       collected += p.amount;
       if (p.revenueType == 'room') roomRevenue += p.amount;
     }
     for (final t in cashTransactions) {
       if (t.transactionType == 'income') {
-        final d = tryParseDate(t.transactionTime);
+        final d = hotelDayLabelDate(date: t.transactionTime);
         if (d == null || d.isBefore(from) || d.isAfter(to)) continue;
         cashIncome += t.amount;
       }
@@ -289,7 +290,7 @@ class KpiEngine {
 
     var expensesTotal = 0.0, salaries = 0.0, diesel = 0.0, other = 0.0;
     for (final e in expenses) {
-      final d = tryParseDate(e.date);
+      final d = hotelDayLabelDate(storedHotelDayKey: e.hotelDayKey, date: e.date);
       if (d == null || d.isBefore(from) || d.isAfter(to)) continue;
       expensesTotal += e.amount;
       final t = e.expenseType.trim();
@@ -332,18 +333,22 @@ class KpiEngine {
     );
   }
 
+  /// يوم خروج فندقي محلول (المخزّن يغلب للخروج الفعلي).
   static DateTime? _effectiveCheckout(db.Booking b) {
     final a = b.actualCheckout;
     if (a != null && a.trim().isNotEmpty) {
-      final d = tryParseDate(a);
+      final d = hotelDayLabelDate(storedHotelDayKey: b.hotelDayCheckout, date: a);
       if (d != null) return d;
     }
     final c = b.checkoutDate;
     if (c != null && c.trim().isNotEmpty) {
-      final d = tryParseDate(c);
+      final d = hotelDayLabelDate(date: c);
       if (d != null) return d;
     }
-    final ci = tryParseDate(b.checkinDate);
+    final ci = hotelDayLabelDate(
+      storedHotelDayKey: b.hotelDayCheckin,
+      date: b.checkinDate,
+    );
     if (ci == null) return null;
     return ci.add(Duration(days: b.calculatedNights));
   }

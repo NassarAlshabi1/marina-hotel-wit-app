@@ -20,12 +20,12 @@ void main() {
     // ✅ (مطابقة بيانات المزامنة 2026-11-29) عقد فرع Cloudflare:
     // برمج الفندق (bot + chat) مضمّن افتراضياً بطلب المالك
     // (2026-09-17) — --dart-define يتجاوزهما. بقية الأسرار فارغة افتراضياً.
-    test('telegramBotToken له قيمة مدمجة افتراضياً (طلب المالك)', () {
-      expect(Env.telegramBotToken, isNotEmpty);
+    test('telegramBotToken فارغ افتراضياً', () {
+      expect(Env.telegramBotToken, isEmpty);
     });
 
-    test('telegramChatId له قيمة مدمجة افتراضياً (طلب المالك)', () {
-      expect(Env.telegramChatId, isNotEmpty);
+    test('telegramChatId فارغ افتراضياً', () {
+      expect(Env.telegramChatId, isEmpty);
     });
 
     test('whatsappPhoneNumber فارغ افتراضياً', () {
@@ -72,8 +72,8 @@ void main() {
   });
 
   group('Env - convenience checks', () {
-    test('isTelegramConfigured = true افتراضياً (القيم المدمجة)', () {
-      expect(Env.isTelegramConfigured, isTrue);
+    test('isTelegramConfigured = false بلا إعداد مستخدم', () {
+      expect(Env.isTelegramConfigured, isFalse);
     });
 
     test('isWhatsAppCallMeBotConfigured = false افتراضياً', () {

@@ -3,8 +3,8 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
-import '../../utils/sql_date_range.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
@@ -134,16 +134,16 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
       );
     }
     if (toHotelDay != null) {
-      final endRange = SqlDateRange.forDay(toHotelDay);
+      // حد SQL واسع حتى نهاية اليوم الفندقي (14:01 اليوم التالي) حتى
+      // لا يسقط مصروف صباح اليوم التالي المنتمي لليوم الفندقي الأخير؛
+      // الحسم النهائي في Dart أدناه عبر resolveHotelDayKey.
       q.where(
         (t) =>
             (t.hotelDayKey.isNotNull() &
                 t.hotelDayKey.equals('').not() &
                 t.hotelDayKey.isSmallerOrEqualValue(toHotelDay)) |
             ((t.hotelDayKey.isNull() | t.hotelDayKey.equals('')) &
-                (endRange == null
-                    ? t.date.isSmallerOrEqualValue(toHotelDay)
-                    : t.date.isSmallerThanValue(endRange.endExclusive))),
+                t.date.isSmallerThanValue(Time.hotelDayEndIso(toHotelDay))),
       );
     }
     if (expenseType != null && expenseType.isNotEmpty) {
@@ -172,7 +172,22 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
     }
 
     q.orderBy([(t) => OrderingTerm.desc(t.date)]);
-    return q.get();
+    final rows = await q.get();
+    if (fromHotelDay == null && toHotelDay == null) return rows;
+    // حسم نهائي باليوم الفندقي المحلول: المخزّن يغلب، والقديم بلا
+    // مفتاح يُشتق من وقت التسجيل بحدّ 14:01 (صباح اليوم التالي ينتمي
+    // لليوم السابق، وصباح يوم البداية ينتمي لما قبله فيُستبعد).
+    return rows
+        .where((expense) {
+          final key = HotelTimeEngine.resolveHotelDayKey(
+            storedHotelDayKey: expense.hotelDayKey,
+            date: expense.date,
+          );
+          if (key == null) return false;
+          return (fromHotelDay == null || key.compareTo(fromHotelDay) >= 0) &&
+              (toHotelDay == null || key.compareTo(toHotelDay) <= 0);
+        })
+        .toList(growable: false);
   }
 
   Stream<List<Expense>> watchList({
@@ -199,36 +214,37 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
   Stream<List<Expense>> watchByHotelDayKey(String hotelDayKey) {
     final q = select(expenses);
     q.where((t) => t.deletedAt.isNull());
-
-    final range = SqlDateRange.forDay(hotelDayKey);
-    q.where((t) {
-      final legacyDateMatch = range == null
-          ? t.date.like('$hotelDayKey%')
-          : (t.date.isBiggerOrEqualValue(range.start) &
-                t.date.isSmallerThanValue(range.endExclusive));
-      return t.hotelDayKey.equals(hotelDayKey) |
-          (t.hotelDayKey.isNull() & legacyDateMatch);
-    });
-    return q.watch();
+    q.where((t) => _hotelDayPredicate(t, hotelDayKey));
+    return q.watch().map(
+      (rows) => rows
+          .where(
+            (expense) => HotelTimeEngine.belongsToHotelDay(
+              storedHotelDayKey: expense.hotelDayKey,
+              date: expense.date,
+              hotelDayKey: hotelDayKey,
+            ),
+          )
+          .toList(growable: false),
+    );
   }
 
-  /// جلب المصروفات لتاريخ محدد
+  /// مسند SQL واسع ليوم فندقي واحد (نظير PaymentsDao): الحسم النهائي
+  /// في Dart عبر resolveHotelDayKey.
+  Expression<bool> _hotelDayPredicate($ExpensesTable t, String hotelDayKey) {
+    final legacyDateMatch =
+        t.date.isBiggerOrEqualValue(hotelDayKey) &
+        t.date.isSmallerThanValue(Time.hotelDayEndIso(hotelDayKey));
+    return t.hotelDayKey.equals(hotelDayKey) |
+        ((t.hotelDayKey.isNull() | t.hotelDayKey.equals('')) &
+            legacyDateMatch);
+  }
+
+  /// جلب مصروفات يوم فندقي محدد ([date] مفتاح يوم فندقي yyyy-MM-dd).
   Future<List<Expense>> listByDate(
     String date, {
     bool includeDeleted = false,
-  }) async {
-    final q = select(expenses);
-    if (!includeDeleted) {
-      q.where((t) => t.deletedAt.isNull());
-    }
-    final range = SqlDateRange.forDay(date);
-    q.where(
-      (t) => range == null
-          ? t.date.like('$date%')
-          : (t.date.isBiggerOrEqualValue(range.start) &
-                t.date.isSmallerThanValue(range.endExclusive)),
-    );
-    return q.get();
+  }) {
+    return listByHotelDayKey(date, includeDeleted: includeDeleted);
   }
 
   Future<List<Expense>> listByHotelDayKey(
@@ -240,16 +256,17 @@ class ExpensesDao extends DatabaseAccessor<AppDatabase>
       q.where((t) => t.deletedAt.isNull());
     }
 
-    final range = SqlDateRange.forDay(hotelDayKey);
-    q.where((t) {
-      final legacyDateMatch = range == null
-          ? t.date.like('$hotelDayKey%')
-          : (t.date.isBiggerOrEqualValue(range.start) &
-                t.date.isSmallerThanValue(range.endExclusive));
-      return t.hotelDayKey.equals(hotelDayKey) |
-          (t.hotelDayKey.isNull() & legacyDateMatch);
-    });
-    return q.get();
+    q.where((t) => _hotelDayPredicate(t, hotelDayKey));
+    final rows = await q.get();
+    return rows
+        .where(
+          (expense) => HotelTimeEngine.belongsToHotelDay(
+            storedHotelDayKey: expense.hotelDayKey,
+            date: expense.date,
+            hotelDayKey: hotelDayKey,
+          ),
+        )
+        .toList(growable: false);
   }
 
   Future<Expense?> getById(int id) =>

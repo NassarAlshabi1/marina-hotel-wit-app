@@ -2,7 +2,6 @@
 // ignore_for_file: unused_element
 
 import 'dart:async';
-import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:drift/drift.dart' hide Column;
@@ -38,8 +37,10 @@ import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_date_helper.dart';
 import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/hotel_timezone.dart';
 import '../../utils/loading_snackbar.dart';
 import '../../utils/root_save_notifications.dart';
+import '../../utils/safe_file_name.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
 import 'payment_history_screen.dart';
@@ -120,7 +121,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       amount: p.amount,
       method: _mapDbMethodToUi(p.paymentMethod),
       status: PaymentStatus.completed,
-      paymentDate: DateTime.tryParse(p.paymentDate) ?? DateTime.now(),
+      // تاريخ العرض في الكشف/الجدول: اليوم الفندقي المحلول + وقت
+      // القبض الفعلي — دفعة 2026-12-25 01:00 تُعرض 2026/12/24.
+      paymentDate:
+          HotelTimeEngine.paymentHotelDateTime(
+            storedHotelDayKey: p.hotelDayKey,
+            paymentDate: p.paymentDate,
+          ) ??
+          DateTime.tryParse(p.paymentDate) ??
+          DateTime.now(),
       notes: p.notes,
       receivedBy: 'admin',
       createdAt: DateTime.now(),
@@ -676,26 +685,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         .where((p) => !p.isVoided && !p.isPendingBalance)
         .fold<double>(0, (s, p) => s + p.amount);
 
-    // ✅ بطاقة «آخر مبلغ مدفوع»: أحدث دفعة غير ملغاة وغير معلّقة لهذا
-    // الحجز. الـ provider (paymentsByBooking) يُرتّب المدفوعات تنازلياً
-    // بتاريخ الدفع، ومع ذلك نتحقق صراحةً بمقارنة التواريخ لضمان الصحيح
-    // حتى لو تغيّر الترتيب مستقبلاً أو وُجد تاريخ بتنسيق غير قابل للتحليل.
-    db.Payment? lastPayment;
-    final activeDbPayments = dbPayments
-        .where((p) => !p.isVoided && !p.isPendingBalance)
-        .toList();
-    if (activeDbPayments.isNotEmpty) {
-      activeDbPayments.sort((a, b) {
-        final dateA = DateTime.tryParse(a.paymentDate);
-        final dateB = DateTime.tryParse(b.paymentDate);
-        final cmp = (dateB ?? DateTime.fromMillisecondsSinceEpoch(0)).compareTo(
-          dateA ?? DateTime.fromMillisecondsSinceEpoch(0),
-        );
-        if (cmp != 0) return cmp;
-        return b.id.compareTo(a.id);
-      });
-      lastPayment = activeDbPayments.first;
-    }
+    // ✅ بطاقة «آخر مبلغ مدفوع»: الاختيار باليوم الفندقي المحلول لا
+    // بالتاريخ التقويمي (مطابقة Kotlin lastPaymentByHotelDay).
+    final lastPayment = selectLastPaymentByHotelDay(dbPayments);
     final hotelDay = HotelTimeEngine.getHotelDayKey();
     final todayPaidAmount = dbPayments
         .where(
@@ -911,9 +903,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     );
   }
 
-  /// ✅ بطاقة صغيرة تعرض آخر مبلغ مدفوع — المبلغ فقط، بدون أي زيادات
-  /// (لا طريقة دفع، لا تاريخ، لا أيقونات).
+  /// ✅ بطاقة صغيرة تعرض آخر مبلغ مدفوع مع تاريخه الفندقي تحت المبلغ
+  /// (مطابقة Kotlin LastPaymentCard): دفعة 2026-12-25 01:00 تُعرض
+  /// 2026/12/24، والمفتاح المخزّن يغلب التاريخ.
   Widget _buildLastPaymentCard(db.Payment lastPayment) {
+    final dateText = lastPaymentHotelDateLabel(lastPayment);
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 16),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -934,13 +928,23 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               ),
             ),
           ),
-          Text(
-            _currencyFmt.format(lastPayment.amount),
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-              color: Colors.green.shade800,
-            ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Text(
+                _currencyFmt.format(lastPayment.amount),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                  color: Colors.green.shade800,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                dateText,
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              ),
+            ],
           ),
         ],
       ),
@@ -3095,11 +3099,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
       await receipt.generatePDF();
     } catch (e) {
-      if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(content: Text('خطأ في إنشاء الإيصال: $e')),
-        );
-      }
+      dlog(() => '❌ receipt PDF failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'booking_receipt_pdf',
+        message: 'تعذّر إنشاء الإيصال — حاول مجدداً',
+        backgroundColor: Colors.red,
+      );
     }
   }
 
@@ -3107,7 +3112,6 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     if (!mounted) {
       return;
     }
-    final messenger = ScaffoldMessenger.of(context);
     try {
       final checkin =
           DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
@@ -3139,11 +3143,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
       await invoice.generatePDF();
     } catch (e) {
-      if (mounted) {
-        messenger.showSnackBar(
-          SnackBar(content: Text('خطأ في إنشاء الفاتورة: $e')),
-        );
-      }
+      dlog(() => '❌ invoice PDF failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'booking_invoice_pdf',
+        message: 'تعذّر إنشاء الفاتورة — حاول مجدداً',
+        backgroundColor: Colors.red,
+      );
     }
   }
 
@@ -5022,9 +5027,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         }
       }
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
+      dlog(() => '❌ booking whatsapp statement failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'booking_whatsapp_statement',
+        message: 'تعذّر إرسال كشف الحساب — حاول مجدداً',
+        backgroundColor: Colors.red,
       );
     }
   }
@@ -5076,9 +5083,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // 2. حفظ PDF في ملف مؤقت
       final pdfBytes = await invoice.generatePdfBytes();
       final tempDir = await getTemporaryDirectory();
-      final fileName =
-          'كشف_حساب_${widget.booking.guestName}_${widget.booking.roomNumber}.pdf';
-      final file = File('${tempDir.path}/$fileName');
+      // اسم النزيل مُدخل يدويًا وقد يحمل `/` أو `../`: مقطع واحد
+      // داخل مجلد المؤقت حتمًا.
+      final file = fileWithinDirectory(
+        tempDir,
+        'كشف_حساب_${widget.booking.guestName}_${widget.booking.roomNumber}.pdf',
+      );
       await file.writeAsBytes(pdfBytes);
 
       // 3. إغلاق إشعار التحميل
@@ -5094,12 +5104,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
     } catch (e) {
       if (mounted) loading.close();
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('خطأ في إنشاء PDF: $e'),
-          backgroundColor: Colors.red,
-        ),
+      dlog(() => '❌ statement PDF failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'booking_statement_pdf',
+        message: 'تعذّر إنشاء كشف الحساب PDF — حاول مجدداً',
+        backgroundColor: Colors.red,
       );
     }
   }
@@ -5323,21 +5332,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         }
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).hideCurrentSnackBar();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.error, color: Colors.white),
-                const SizedBox(width: 8),
-                Text('خطأ: $e'),
-              ],
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      dlog(() => '❌ booking whatsapp send failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'booking_whatsapp_send',
+        message: 'تعذّر إرسال رسالة واتساب — حاول مجدداً',
+        backgroundColor: Colors.red,
+      );
     }
   }
 
@@ -5396,14 +5396,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         }
       }
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('خطأ في إرسال التذكير: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      dlog(() => '❌ payment reminder failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'booking_payment_reminder',
+        message: 'تعذّر إرسال تذكير الدفع — حاول مجدداً',
+        backgroundColor: Colors.red,
+      );
     }
   }
 
@@ -5751,4 +5749,68 @@ class _PaymentTotals {
   const _PaymentTotals(this.total, this.remaining);
   final double total;
   final double remaining;
+}
+
+
+/// آخر دفعة بحسب اليوم الفندقي لا التاريخ التقويمي (مطابقة Kotlin
+/// `BookingFinancials.lastPaymentByHotelDay`): دفعة 2026-12-25 01:00
+/// تنتمي لليوم الفندقي 2026-12-24 فتتقدم دفعات ذلك اليوم ولا تتقدم
+/// دفعة اليوم الفندقي 2026-12-25. المفتاح المخزّن يغلب التاريخ،
+/// وداخل اليوم نفسه الأحدث وقتًا فعليًا ثم الأحدث إنشاءً/معرّفًا.
+/// الملغاة والمعلّقة خارج الحساب.
+db.Payment? selectLastPaymentByHotelDay(List<db.Payment> payments) {
+  db.Payment? best;
+  for (final payment in payments) {
+    if (payment.isVoided || payment.isPendingBalance) continue;
+    if (best == null || _comparePaymentHotelRecency(payment, best) > 0) {
+      best = payment;
+    }
+  }
+  return best;
+}
+
+int _comparePaymentHotelRecency(db.Payment a, db.Payment b) {
+  final keyA =
+      HotelTimeEngine.resolvePaymentHotelDayKey(
+        storedHotelDayKey: a.hotelDayKey,
+        paymentDate: a.paymentDate,
+      ) ??
+      '';
+  final keyB =
+      HotelTimeEngine.resolvePaymentHotelDayKey(
+        storedHotelDayKey: b.hotelDayKey,
+        paymentDate: b.paymentDate,
+      ) ??
+      '';
+  final byKey = keyA.compareTo(keyB);
+  if (byKey != 0) return byKey;
+  final byInstant = _paymentInstantMillis(
+    a.paymentDate,
+  ).compareTo(_paymentInstantMillis(b.paymentDate));
+  if (byInstant != 0) return byInstant;
+  final byCreated = a.createdAt.compareTo(b.createdAt);
+  if (byCreated != 0) return byCreated;
+  return a.id.compareTo(b.id);
+}
+
+int _paymentInstantMillis(String paymentDate) {
+  try {
+    return HotelTimezone.parseHotelDateTime(
+      paymentDate,
+    ).millisecondsSinceEpoch;
+  } catch (_) {
+    return -9223372036854775808;
+  }
+}
+
+/// تاريخ شريط «آخر مبلغ مدفوع» بصيغة yyyy/MM/dd من اليوم الفندقي
+/// المحلول، مع سقوط على بادئة التاريخ عند تعذر الحل.
+String lastPaymentHotelDateLabel(db.Payment payment) {
+  final key = HotelTimeEngine.resolvePaymentHotelDayKey(
+    storedHotelDayKey: payment.hotelDayKey,
+    paymentDate: payment.paymentDate,
+  );
+  if (key != null) return key.replaceAll('-', '/');
+  final raw = payment.paymentDate.trim();
+  return (raw.length >= 10 ? raw.substring(0, 10) : raw).replaceAll('-', '/');
 }

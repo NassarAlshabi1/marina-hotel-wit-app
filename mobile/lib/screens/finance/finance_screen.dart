@@ -15,6 +15,7 @@ import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/performance_config.dart';
+import '../../utils/root_save_notifications.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/stream_helpers.dart';
 import '../../utils/time.dart';
@@ -1004,14 +1005,10 @@ class _FinanceScreenState extends ConsumerState<FinanceScreen>
   ) async {
     final parsedAmount = CurrencyFormatter.parseAmount(amountText);
     if (parsedAmount == null || parsedAmount <= 0) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('يرجى إدخال مبلغ صحيح'),
-          backgroundColor: Colors.red,
-        ),
+      RootSaveNotifications.instance.showMessage(
+        scope: 'finance_standalone_payment',
+        message: 'يرجى إدخال مبلغ صحيح',
+        backgroundColor: Colors.red,
       );
       return;
     }
@@ -1057,25 +1054,23 @@ class _FinanceScreenState extends ConsumerState<FinanceScreen>
 
       if (mounted) {
         Navigator.pop(dialogContext);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'تم تسجيل الدفعة ${CurrencyFormatter.formatAmount(parsedAmount)} بنجاح',
-            ),
-            backgroundColor: Colors.green,
-          ),
-        );
       }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'finance_standalone_payment',
+        message:
+            'تم تسجيل الدفعة ${CurrencyFormatter.formatAmount(parsedAmount)} بنجاح',
+        backgroundColor: Colors.green,
+      );
     } catch (e) {
+      dlog(() => '❌ finance standalone payment failed: $e');
       if (mounted) {
         Navigator.pop(dialogContext);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل تسجيل الدفعة: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
       }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'finance_standalone_payment',
+        message: 'فشل تسجيل الدفعة — لم يُحفظ شيء، حاول مجدداً',
+        backgroundColor: Colors.red,
+      );
     } finally {
       if (mounted) {
         setState(() => _isSavingPayment = false);

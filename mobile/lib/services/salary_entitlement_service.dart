@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' as d;
 
+import '../utils/hotel_time_engine.dart';
 import '../utils/currency_formatter.dart';
 import '../utils/debug_log.dart';
 import '../utils/hotel_timezone.dart';
@@ -92,12 +93,16 @@ class SalaryTransaction {
     required this.type,
     required this.amount,
     required this.date,
+    this.hotelDayKey,
     this.note,
     this.category,
   });
   final String type; // 'سحب', 'سلفة', 'خصم'
   final double amount;
   final String date;
+
+  /// المفتاح المخزّن — يغلب التاريخ عند عرض اليوم الفندقي.
+  final String? hotelDayKey;
   final String? note;
   final String?
   category; // 'سحب راتب', 'سلفة', 'غياب', 'خصم راتب', 'خصم من الراتب', ...
@@ -191,7 +196,7 @@ class SalaryEntitlementService {
     for (final expense in expenses) {
       // المستقبلي لا يُخصم فوراً: سحب/سلفة/قسط مؤرخ بعد اليوم
       // الفندقي الحالي لا يدخل الاستحقاق حتى يحل تاريخه.
-      if (_isAfterDay(expense.date, now)) continue;
+      if (_isAfterDay(expense.date, now, storedHotelDayKey: expense.hotelDayKey)) continue;
       final type = expense.expenseType.trim();
 
       // ✅ تسديد السلفة أولاً — قبل فحص الخصم/النقدي (النص يحتوي «سلفة»)
@@ -205,6 +210,7 @@ class SalaryEntitlementService {
             type: 'تسديد سلفة',
             amount: expense.amount,
             date: expense.date,
+            hotelDayKey: expense.hotelDayKey,
             note: expense.description,
             category: 'تسديد سلفة من الراتب',
           ),
@@ -229,6 +235,7 @@ class SalaryEntitlementService {
                 type: 'خصم',
                 amount: expense.amount,
                 date: expense.date,
+                hotelDayKey: expense.hotelDayKey,
                 note: expense.description,
                 category: 'خصم من الراتب',
               ),
@@ -242,6 +249,7 @@ class SalaryEntitlementService {
               type: 'خصم',
               amount: expense.amount,
               date: expense.date,
+              hotelDayKey: expense.hotelDayKey,
               note: expense.description,
               category: type,
             ),
@@ -258,6 +266,7 @@ class SalaryEntitlementService {
               type: 'سلفة',
               amount: expense.amount,
               date: expense.date,
+              hotelDayKey: expense.hotelDayKey,
               note: expense.description,
               category: 'سلفة',
             ),
@@ -270,6 +279,7 @@ class SalaryEntitlementService {
               type: 'سحب',
               amount: expense.amount,
               date: expense.date,
+              hotelDayKey: expense.hotelDayKey,
               note: expense.description,
               category: 'سحب راتب',
             ),
@@ -301,6 +311,7 @@ class SalaryEntitlementService {
             type: 'تسديد سلفة',
             amount: paid,
             date: w.date,
+            hotelDayKey: w.hotelDayKey,
             note: w.description,
             category: 'تسديد سلفة نقدي',
           ),
@@ -314,6 +325,7 @@ class SalaryEntitlementService {
             type: 'سلفة',
             amount: w.amount,
             date: w.date,
+            hotelDayKey: w.hotelDayKey,
             note: w.description,
             category: 'سلفة',
           ),
@@ -325,6 +337,7 @@ class SalaryEntitlementService {
             type: 'سحب',
             amount: w.amount,
             date: w.date,
+            hotelDayKey: w.hotelDayKey,
             note: w.description,
             category: 'سحب راتب',
           ),
@@ -373,33 +386,24 @@ class SalaryEntitlementService {
   static int _daysInMonth(int year, int month) =>
       DateTime(year, month + 1, 0).day;
 
-  /// هل تاريخ السجل (يومه التقويمي) بعد يوم المرجع؟
-  static bool _isAfterDay(String raw, DateTime reference) {
-    final parsed = _parseDateStatic(raw);
-    if (parsed == null) return false;
-    return DateTime(parsed.year, parsed.month, parsed.day).isAfter(
-      DateTime(reference.year, reference.month, reference.day),
+  /// هل اليوم الفندقي المحلول للسجل (المخزّن يغلب، وبدونه الاشتقاق
+  /// من وقت التسجيل بحدّ 14:01) بعد اليوم الفندقي للمرجع؟
+  static bool _isAfterDay(
+    String raw,
+    DateTime reference, {
+    String? storedHotelDayKey,
+  }) {
+    final key = HotelTimeEngine.resolveHotelDayKey(
+      storedHotelDayKey: storedHotelDayKey,
+      date: raw,
     );
+    if (key == null) return false;
+    return key.compareTo(
+          HotelTimeEngine.getHotelDayKey(dateTime: reference),
+        ) >
+        0;
   }
 
-  static DateTime? _parseDateStatic(String dateStr) {
-    if (dateStr.isEmpty) return null;
-    try {
-      final normalized = dateStr.contains('T')
-          ? dateStr
-          : dateStr.replaceFirst(' ', 'T');
-      final withSeconds = normalized.length == 16
-          ? '$normalized:00'
-          : normalized;
-      return HotelTimezone.parseHotelDateTime(withSeconds);
-    } catch (_) {
-      try {
-        return DateTime.parse(dateStr.split(' ').first);
-      } catch (_) {
-        return null;
-      }
-    }
-  }
 
   Future<Map<String, dynamic>> getSummary() async {
     final entitlements = await calculateAllEntitlements();
@@ -745,7 +749,7 @@ class SalaryEntitlementService {
       if (expDate == null) continue;
       if (expDate.isBefore(cycleStart) || expDate.isAfter(cycleEnd)) continue;
       // المستقبلي داخل الدورة الجارية لا يُخصم قبل حلول تاريخه.
-      if (_isAfterDay(expense.date, today)) continue;
+      if (_isAfterDay(expense.date, today, storedHotelDayKey: expense.hotelDayKey)) continue;
 
       final type = expense.expenseType.trim();
 
@@ -759,6 +763,7 @@ class SalaryEntitlementService {
             type: 'تسديد سلفة',
             amount: expense.amount,
             date: expense.date,
+            hotelDayKey: expense.hotelDayKey,
             note: expense.description,
             category: 'تسديد سلفة من الراتب',
           ),
@@ -777,6 +782,7 @@ class SalaryEntitlementService {
                 type: 'خصم',
                 amount: expense.amount,
                 date: expense.date,
+                hotelDayKey: expense.hotelDayKey,
                 note: expense.description,
                 category: 'خصم من الراتب',
               ),
@@ -789,6 +795,7 @@ class SalaryEntitlementService {
               type: 'خصم',
               amount: expense.amount,
               date: expense.date,
+              hotelDayKey: expense.hotelDayKey,
               note: expense.description,
               category: type,
             ),
@@ -802,6 +809,7 @@ class SalaryEntitlementService {
               type: 'سلفة',
               amount: expense.amount,
               date: expense.date,
+              hotelDayKey: expense.hotelDayKey,
               note: expense.description,
               category: 'سلفة',
             ),
@@ -813,6 +821,7 @@ class SalaryEntitlementService {
               type: 'سحب',
               amount: expense.amount,
               date: expense.date,
+              hotelDayKey: expense.hotelDayKey,
               note: expense.description,
               category: 'سحب راتب',
             ),
@@ -842,6 +851,7 @@ class SalaryEntitlementService {
             type: 'تسديد سلفة',
             amount: -w.amount,
             date: w.date,
+            hotelDayKey: w.hotelDayKey,
             note: w.description,
             category: 'تسديد سلفة نقدي',
           ),
@@ -855,6 +865,7 @@ class SalaryEntitlementService {
             type: 'سلفة',
             amount: w.amount,
             date: w.date,
+            hotelDayKey: w.hotelDayKey,
             note: w.description,
             category: 'سلفة',
           ),
@@ -866,6 +877,7 @@ class SalaryEntitlementService {
             type: 'سحب',
             amount: w.amount,
             date: w.date,
+            hotelDayKey: w.hotelDayKey,
             note: w.description,
             category: 'سحب راتب',
           ),
@@ -944,7 +956,8 @@ class SalaryEntitlementService {
 
     final result = <_DirectWithdrawalData>[];
     for (final sw in rows) {
-      if (notAfter != null && _isAfterDay(sw.withdrawDate, notAfter)) {
+      if (notAfter != null &&
+          _isAfterDay(sw.withdrawDate, notAfter, storedHotelDayKey: sw.hotelDayKey)) {
         continue;
       }
       // ✅ تسديد السلفة: مرآة سالبة بنوع تسديد سلفة.
@@ -975,6 +988,7 @@ class SalaryEntitlementService {
           _DirectWithdrawalData(
             amount: sw.amount,
             date: sw.withdrawDate,
+            hotelDayKey: sw.hotelDayKey,
             withdrawalType: sw.withdrawalType,
             description: sw.description,
           ),
@@ -1010,6 +1024,7 @@ class SalaryEntitlementService {
         _DirectWithdrawalData(
           amount: sw.amount,
           date: sw.withdrawDate,
+          hotelDayKey: sw.hotelDayKey,
           withdrawalType: sw.withdrawalType,
           description: sw.description,
         ),
@@ -1228,6 +1243,7 @@ class SalaryCycleTransaction {
     required this.type,
     required this.amount,
     required this.date,
+    this.hotelDayKey,
     this.note,
     this.category,
     this.isCarryOver = false,
@@ -1236,6 +1252,7 @@ class SalaryCycleTransaction {
   final String type;
   final double amount;
   final String date;
+  final String? hotelDayKey;
   final String? note;
   final String? category;
   final bool isCarryOver;
@@ -1262,11 +1279,13 @@ class _DirectWithdrawalData {
   _DirectWithdrawalData({
     required this.amount,
     required this.date,
+    this.hotelDayKey,
     this.withdrawalType,
     this.description,
   });
   final double amount;
   final String date;
+  final String? hotelDayKey;
   final String? withdrawalType;
   final String? description;
 }

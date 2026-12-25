@@ -5,7 +5,6 @@ import 'package:drift/drift.dart';
 
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
-import '../../utils/sql_date_range.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
@@ -200,39 +199,46 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
     if (!includeVoided) {
       q.where((t) => t.isVoided.equals(false));
     }
-    final range = SqlDateRange.forDay(hotelDayKey);
-    q.where((t) {
-      final legacyDateMatch = range == null
-          ? t.paymentDate.like('$hotelDayKey%')
-          : (t.paymentDate.isBiggerOrEqualValue(range.start) &
-                t.paymentDate.isSmallerThanValue(range.endExclusive));
-      return t.hotelDayKey.equals(hotelDayKey) |
-          (t.hotelDayKey.isNull() & legacyDateMatch);
-    });
-    return q.watch();
+    q.where((t) => _hotelDayPredicate(t, hotelDayKey));
+    return q.watch().map(
+      (rows) => rows
+          .where(
+            (payment) => HotelTimeEngine.paymentBelongsToHotelDay(
+              storedHotelDayKey: payment.hotelDayKey,
+              paymentDate: payment.paymentDate,
+              hotelDayKey: hotelDayKey,
+            ),
+          )
+          .toList(growable: false),
+    );
   }
 
-  /// جلب المدفوعات لتاريخ محدد
+  /// جلب مدفوعات يوم فندقي محدد ([date] مفتاح يوم فندقي yyyy-MM-dd):
+  /// المفتاح المخزّن يغلب، والقديم بلا مفتاح يُشتق من وقت التسجيل
+  /// بحدّ 14:01 — لا ببادئة التاريخ التقويمي.
   Future<List<Payment>> listByDate(
     String date, {
     bool includeDeleted = false,
     bool includeVoided = false,
-  }) async {
-    final q = select(payments);
-    if (!includeDeleted) {
-      q.where((t) => t.deletedAt.isNull());
-    }
-    if (!includeVoided) {
-      q.where((t) => t.isVoided.equals(false));
-    }
-    final range = SqlDateRange.forDay(date);
-    q.where(
-      (t) => range == null
-          ? t.paymentDate.like('$date%')
-          : (t.paymentDate.isBiggerOrEqualValue(range.start) &
-                t.paymentDate.isSmallerThanValue(range.endExclusive)),
+  }) {
+    return listByHotelDayKey(
+      date,
+      includeDeleted: includeDeleted,
+      includeVoided: includeVoided,
     );
-    return q.get();
+  }
+
+  /// مسند SQL واسع (superset) ليوم فندقي واحد: المفتاح المخزّن، أو
+  /// قديم بلا مفتاح (NULL/فارغ) تاريخه ضمن [اليوم، نهاية اليوم
+  /// الفندقي) نصيًا. الحسم النهائي في Dart عبر resolvePaymentHotelDayKey
+  /// (يعالج صباح اليوم التالي وطوابع Z).
+  Expression<bool> _hotelDayPredicate($PaymentsTable t, String hotelDayKey) {
+    final legacyDateMatch =
+        t.paymentDate.isBiggerOrEqualValue(hotelDayKey) &
+        t.paymentDate.isSmallerThanValue(Time.hotelDayEndIso(hotelDayKey));
+    return t.hotelDayKey.equals(hotelDayKey) |
+        ((t.hotelDayKey.isNull() | t.hotelDayKey.equals('')) &
+            legacyDateMatch);
   }
 
   /// فلترة حسب نطاق الأيام الفندقية — الطريقة الصحيحة للتقارير
@@ -331,21 +337,22 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
       q.where((t) => t.isVoided.equals(false));
     }
 
-    final range = SqlDateRange.forDay(hotelDayKey);
-    q.where((t) {
-      final legacyDateMatch = range == null
-          ? t.paymentDate.like('$hotelDayKey%')
-          : (t.paymentDate.isBiggerOrEqualValue(range.start) &
-                t.paymentDate.isSmallerThanValue(range.endExclusive));
-      return t.hotelDayKey.equals(hotelDayKey) |
-          (t.hotelDayKey.isNull() & legacyDateMatch);
-    });
+    q.where((t) => _hotelDayPredicate(t, hotelDayKey));
 
     if (revenueType != null && revenueType.isNotEmpty) {
       q.where((t) => t.revenueType.equals(revenueType));
     }
 
-    return q.get();
+    final rows = await q.get();
+    return rows
+        .where(
+          (payment) => HotelTimeEngine.paymentBelongsToHotelDay(
+            storedHotelDayKey: payment.hotelDayKey,
+            paymentDate: payment.paymentDate,
+            hotelDayKey: hotelDayKey,
+          ),
+        )
+        .toList(growable: false);
   }
 
   Future<Payment?> getById(int id) =>

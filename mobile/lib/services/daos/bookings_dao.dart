@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:drift/drift.dart';
 
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
@@ -332,21 +333,23 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
         .get();
   }
 
-  /// حجوزات قادمة (checkinDate >= today)
+  /// حجوزات قادمة: يوم دخول فندقي >= اليوم الفندقي الحالي
+  /// (المخزّن يغلب، وبدونه الاشتقاق من وقت الدخول بحدّ 14:01).
   Future<List<Booking>> getUpcomingBookings({int? limit}) async {
-    final today = DateTime.now().toIso8601String().split('T').first;
+    final today = HotelTimeEngine.getHotelDayKey();
     final query = select(bookings)
-      ..where(
-        (t) =>
-            t.deletedAt.isNull() &
-            t.checkinDate.isBiggerOrEqualValue(today) &
-            t.status.equals('نشط'),
-      )
+      ..where((t) => t.deletedAt.isNull() & t.status.equals('نشط'))
       ..orderBy([(t) => OrderingTerm(expression: t.checkinDate)]);
-    if (limit != null) {
-      query.limit(limit);
-    }
-    return query.get();
+    final rows = (await query.get())
+        .where((b) {
+          final day = HotelTimeEngine.resolveHotelDayKey(
+            storedHotelDayKey: b.hotelDayCheckin,
+            date: b.checkinDate,
+          );
+          return day != null && day.compareTo(today) >= 0;
+        })
+        .toList(growable: false);
+    return limit != null ? rows.take(limit).toList(growable: false) : rows;
   }
 
   /// البحث عن حجوزات حسب نص (اسم الضيف، رقم الهاتف، رقم الغرفة)

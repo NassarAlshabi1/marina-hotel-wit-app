@@ -12,8 +12,10 @@ import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../services/repositories/employees_repository.dart';
 import '../../utils/currency_formatter.dart';
+import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/manual_sync_trigger.dart';
+import '../../utils/root_save_notifications.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/stream_helpers.dart';
 import '../../utils/theme.dart';
@@ -448,26 +450,20 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
                     if (ctx.mounted) {
                       Navigator.pop(ctx);
                     }
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            'تم إنهاء خدمة ${employee.name} ($terminationType)',
-                          ),
-                          backgroundColor: Colors.orange,
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    }
+                    RootSaveNotifications.instance.showMessage(
+                      scope: 'employee_terminate',
+                      message:
+                          'تم إنهاء خدمة ${employee.name} ($terminationType)',
+                      backgroundColor: Colors.orange,
+                      behavior: SnackBarBehavior.floating,
+                    );
                   } catch (e) {
-                    if (context.mounted) {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text('فشل إنهاء الخدمة: $e'),
-                          backgroundColor: Colors.red,
-                        ),
-                      );
-                    }
+                    dlog(() => '❌ employee terminate failed: $e');
+                    RootSaveNotifications.instance.showMessage(
+                      scope: 'employee_terminate',
+                      message: 'فشل إنهاء الخدمة — لم يُحفظ شيء، حاول مجدداً',
+                      backgroundColor: Colors.red,
+                    );
                   }
                 },
                 icon: const Icon(Icons.person_off, size: 18),
@@ -539,25 +535,20 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
       markDataChanged();
       // ✅ رفع فوري لإعادة تفعيل موظف إلى Appwrite Cloud.
       unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم إعادة تفعيل الموظف بنجاح'),
-            backgroundColor: AppColors.successColor,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'employee_reactivate',
+        message: 'تم إعادة تفعيل الموظف بنجاح',
+        backgroundColor: AppColors.successColor,
+        behavior: SnackBarBehavior.floating,
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل إعادة التفعيل: $e'),
-            backgroundColor: AppColors.dangerColor,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      dlog(() => '❌ employee reactivate failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'employee_reactivate',
+        message: 'فشل إعادة التفعيل — لم يُحفظ شيء، حاول مجدداً',
+        backgroundColor: AppColors.dangerColor,
+        behavior: SnackBarBehavior.floating,
+      );
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -648,25 +639,20 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
       markDataChanged();
       // ✅ رفع فوري لحذف موظف إلى Appwrite Cloud.
       unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('تم حذف الموظف بنجاح'),
-            backgroundColor: AppColors.successColor,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'employee_delete',
+        message: 'تم حذف الموظف بنجاح',
+        backgroundColor: AppColors.successColor,
+        behavior: SnackBarBehavior.floating,
+      );
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل حذف الموظف: $e'),
-            backgroundColor: AppColors.dangerColor,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
-      }
+      dlog(() => '❌ employee delete failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'employee_delete',
+        message: 'فشل حذف الموظف — لم يُحذف شيء، حاول مجدداً',
+        backgroundColor: AppColors.dangerColor,
+        behavior: SnackBarBehavior.floating,
+      );
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -1083,15 +1069,12 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
           hireDate: hireDateStr,
           status: status,
         );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('تمت إضافة الموظف بنجاح'),
-              backgroundColor: AppColors.successColor,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
+        RootSaveNotifications.instance.showMessage(
+          scope: 'employee_save',
+          message: 'تمت إضافة الموظف بنجاح',
+          backgroundColor: AppColors.successColor,
+          behavior: SnackBarBehavior.floating,
+        );
       } else {
         await repo.update(
           existing.id,
@@ -1104,29 +1087,23 @@ class _EmployeesListScreenState extends ConsumerState<EmployeesListScreen>
           hireDate: hireDateStr,
           status: status,
         );
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('تم تعديل بيانات الموظف بنجاح'),
-              backgroundColor: AppColors.successColor,
-              behavior: SnackBarBehavior.floating,
-            ),
-          );
-        }
+        RootSaveNotifications.instance.showMessage(
+          scope: 'employee_save',
+          message: 'تم تعديل بيانات الموظف بنجاح',
+          backgroundColor: AppColors.successColor,
+          behavior: SnackBarBehavior.floating,
+        );
       }
       markDataChanged();
       // ✅ رفع فوري لموظف جديد/محدَّث إلى Appwrite Cloud.
       unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
     } catch (e) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('فشل حفظ الموظف: $e'),
-          backgroundColor: AppColors.dangerColor,
-          behavior: SnackBarBehavior.floating,
-        ),
+      dlog(() => '❌ employee save failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'employee_save',
+        message: 'فشل حفظ الموظف — لم يُحفظ شيء، حاول مجدداً',
+        backgroundColor: AppColors.dangerColor,
+        behavior: SnackBarBehavior.floating,
       );
     } finally {
       if (mounted) {

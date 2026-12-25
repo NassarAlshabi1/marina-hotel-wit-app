@@ -449,25 +449,23 @@ final employeesCountProvider = StreamProvider.autoDispose<int>((ref) {
       .map((row) => row.read<int>('c'));
 });
 
-/// يبث مفتاح اليوم الفندقي عند عبور وقت بداية اليوم الفندقي.
-/// يستخدم فقط لإعادة بناء مؤشرات Dashboard التي تعتمد على اليوم الحالي.
-final hotelDayTickerProvider = StreamProvider<String>((ref) {
-  final controller = StreamController<String>.broadcast();
+/// يبث مفتاح اليوم الفندقي الحالي فوراً ثم عند عبور وقت بداية
+/// اليوم الفندقي. يستخدم فقط لإعادة بناء مؤشرات Dashboard التي
+/// تعتمد على اليوم الحالي. autoDispose: المؤقّت يعيش ما دام
+/// مستهلك حيّاً فقط، بدل مؤقّت 30 ثانية طوال عمر التطبيق.
+final hotelDayTickerProvider = StreamProvider.autoDispose<String>((
+  ref,
+) async* {
   var lastEmitted = HotelTimeEngine.getHotelDayKey();
-  final timer = Timer.periodic(const Duration(seconds: 30), (_) {
+  yield lastEmitted;
+  while (true) {
+    await Future<void>.delayed(const Duration(seconds: 30));
     final current = HotelTimeEngine.getHotelDayKey();
     if (current != lastEmitted) {
       lastEmitted = current;
-      controller.add(current);
+      yield current;
     }
-  });
-
-  ref.onDispose(() {
-    timer.cancel();
-    unawaited(controller.close());
-  });
-
-  return controller.stream;
+  }
 });
 
 // Daily Statistics Providers — تحديث فوري عبر Stream من قاعدة البيانات

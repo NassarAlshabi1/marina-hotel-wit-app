@@ -7,6 +7,7 @@ import '../../components/app_scaffold.dart';
 import '../../providers/remote_config_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/currency_formatter.dart';
 
 /// شاشة إرسال تنبيه واتساب للمبالغ المتأخرة
@@ -107,14 +108,14 @@ class _LatePaymentWhatsAppScreenState
   }
 
   int _getDaysPassed(Debt debt) {
-    final dateStr = debt.dateRecorded.isNotEmpty
-        ? debt.dateRecorded
-        : debt.checkoutDate;
-    final date = DateTime.tryParse(dateStr);
-    if (date == null) {
-      return 0;
-    }
-    return DateTime.now().difference(date).inDays;
+    // عمر الدين بالأيام الفندقية (المخزّن يغلب).
+    return HotelTimeEngine.hotelDayAgeInDays(
+          storedHotelDayKey: debt.hotelDayOpened,
+          date: debt.dateRecorded.isNotEmpty
+              ? debt.dateRecorded
+              : debt.checkoutDate,
+        ) ??
+        0;
   }
 
   bool _isOverdue(Debt debt) {

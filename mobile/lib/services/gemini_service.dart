@@ -7,6 +7,8 @@ import 'package:uuid/uuid.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/hotel_time_engine.dart';
+import '../utils/hotel_timezone.dart';
+import '../utils/time.dart';
 import '../utils/status_utils.dart';
 import 'booking_derived_fields_service.dart';
 import 'local_db.dart';
@@ -241,6 +243,27 @@ class GeminiService {
   static final GeminiService _instance = GeminiService._();
   static GeminiService get instance => _instance;
 
+  /// مفتاح اليوم الفندقي الحالي (حدّ 14:01 Asia/Aden) — كل تصنيف
+  /// «اليوم»/النطاقات في السياق والتقارير به لا بالتاريخ التقويمي.
+  static String _hotelTodayKey() => HotelTimeEngine.getHotelDayKey();
+
+  static DateTime _hotelTodayDate() => DateTime.parse(_hotelTodayKey());
+
+  /// هل اليوم الفندقي المحلول للسجل ضمن [from, to] (مسميات فندقية)؟
+  /// المخزّن يغلب، وبدونه الاشتقاق من وقت التسجيل.
+  static bool _inHotelRange({
+    String? storedHotelDayKey,
+    required String date,
+    required String from,
+    required String to,
+  }) {
+    final key = HotelTimeEngine.resolveHotelDayKey(
+      storedHotelDayKey: storedHotelDayKey,
+      date: date,
+    );
+    return key != null && key.compareTo(from) >= 0 && key.compareTo(to) <= 0;
+  }
+
   static const _uuid = Uuid();
   static final _random = Random();
   GenerativeModel? _model;
@@ -374,8 +397,8 @@ class GeminiService {
 
     final db = DatabaseManager.instance;
     final s = StringBuffer();
-    final now = DateTime.now();
-    final today = now.toIso8601String().split('T')[0];
+    final now = HotelTimezone.now();
+    final today = _hotelTodayKey();
 
     try {
       s.writeln('═══ سياق الفندق (موسع) ═══');
@@ -666,15 +689,20 @@ class GeminiService {
       // ═══════════════════════════════════════════════════════════
       //  3. تنبيهات المغادرة — ضيوف يجب مغادرتهم اليوم أو غداً
       // ═══════════════════════════════════════════════════════════
-      final tomorrow = now
-          .add(const Duration(days: 1))
-          .toIso8601String()
-          .split('T')[0];
+      final tomorrowDate = _hotelTodayDate().add(const Duration(days: 1));
+      final tomorrow =
+          '${tomorrowDate.year}-${tomorrowDate.month.toString().padLeft(2, '0')}-${tomorrowDate.day.toString().padLeft(2, '0')}';
+      String? checkoutHotelDay(Booking b) => b.checkoutDate == null
+          ? null
+          : HotelTimeEngine.resolveHotelDayKey(
+              storedHotelDayKey: null,
+              date: b.checkoutDate!,
+            );
       final checkoutToday = activeBookings
-          .where((b) => b.checkoutDate?.split('T').first == today)
+          .where((b) => checkoutHotelDay(b) == today)
           .toList();
       final checkoutTomorrow = activeBookings
-          .where((b) => b.checkoutDate?.split('T').first == tomorrow)
+          .where((b) => checkoutHotelDay(b) == tomorrow)
           .toList();
 
       if (checkoutToday.isNotEmpty || checkoutTomorrow.isNotEmpty) {
@@ -744,19 +772,55 @@ class GeminiService {
       // ═══════════════════════════════════════════════════════════
       //  5. الإيرادات والمصروفات اليوم — مع تفصيل حسب النوع
       // ═══════════════════════════════════════════════════════════
+      final todayEnd = Time.hotelDayEndIso(today);
       final todayPayments =
-          await (db.select(db.payments)
-                ..where((p) => p.paymentDate.like('$today%'))
-                ..where((p) => p.deletedAt.isNull())
-                ..where((p) => p.isVoided.equals(false)))
-              .get();
+          (await (db.select(db.payments)
+                    ..where(
+                      (p) =>
+                          p.hotelDayKey.equals(today) |
+                          (p.paymentDate.isBiggerOrEqualValue(today) &
+                              p.paymentDate.isSmallerThanValue(todayEnd)),
+                    )
+                    ..where((p) => p.deletedAt.isNull())
+                    ..where((p) => p.isVoided.equals(false)))
+                  .get())
+              .where(
+                (p) => _inHotelRange(
+                  storedHotelDayKey: p.hotelDayKey,
+                  date: p.paymentDate,
+                  from: today,
+                  to: today,
+                ),
+              )
+              .toList();
       final todayExpenses =
-          await (db.select(db.expenses)
-                ..where((e) => e.date.like('$today%'))
-                ..where((e) => e.deletedAt.isNull()))
-              .get();
+          (await (db.select(db.expenses)
+                    ..where(
+                      (e) =>
+                          e.hotelDayKey.equals(today) |
+                          (e.date.isBiggerOrEqualValue(today) &
+                              e.date.isSmallerThanValue(todayEnd)),
+                    )
+                    ..where((e) => e.deletedAt.isNull()))
+                  .get())
+              .where(
+                (e) => _inHotelRange(
+                  storedHotelDayKey: e.hotelDayKey,
+                  date: e.date,
+                  from: today,
+                  to: today,
+                ),
+              )
+              .toList();
 
-      final totalIncome = todayPayments.fold<double>(0, (s, p) => s + p.amount);
+      // المعلّقة لا تدخل إيراد اليوم (تُعرض وحدها لاحقًا).
+      final settledTodayPayments = todayPayments
+          .where((p) => !p.isPendingBalance)
+          .toList();
+      final totalIncome = settledTodayPayments.fold<double>(
+        0,
+        (s, p) => s + p.amount,
+      );
       final totalExpenses = todayExpenses.fold<double>(
         0,
         (s, e) => s + e.amount,
@@ -765,7 +829,7 @@ class GeminiService {
       s.writeln();
       s.writeln('═══ ملخص اليوم ($today) ═══');
       s.writeln(
-        'الإيرادات: ${totalIncome.toStringAsFixed(0)} ريال (${todayPayments.length} عملية)',
+        'الإيرادات: ${totalIncome.toStringAsFixed(0)} ريال (${settledTodayPayments.length} عملية)',
       );
       s.writeln(
         'المصروفات: ${totalExpenses.toStringAsFixed(0)} ريال (${todayExpenses.length} عملية)',
@@ -776,7 +840,7 @@ class GeminiService {
 
       // تفصيل المدفوعات حسب نوع الإيراد
       final revenueByType = <String, double>{};
-      for (final p in todayPayments) {
+      for (final p in settledTodayPayments) {
         final type = p.revenueType;
         revenueByType[type] = (revenueByType[type] ?? 0) + p.amount;
       }
@@ -791,7 +855,7 @@ class GeminiService {
 
       // تفصيل المدفوعات حسب طريقة الدفع
       final paymentsByMethod = <String, double>{};
-      for (final p in todayPayments) {
+      for (final p in settledTodayPayments) {
         final method = p.paymentMethod;
         paymentsByMethod[method] = (paymentsByMethod[method] ?? 0) + p.amount;
       }
@@ -831,7 +895,7 @@ class GeminiService {
               ? ' | ملاحظة: ${p.notes}'
               : '';
           s.writeln(
-            '  $room | ${p.amount.toStringAsFixed(0)} ريال | ${p.paymentMethod} | ${p.revenueType} | ${p.paymentDate}$note',
+            '  $room | ${p.amount.toStringAsFixed(0)} ريال | ${p.paymentMethod} | ${p.revenueType} | يوم فندقي ${HotelTimeEngine.resolvePaymentHotelDayKey(storedHotelDayKey: p.hotelDayKey, paymentDate: p.paymentDate) ?? '-'} | تسجيل ${p.paymentDate}$note',
           );
         }
       }
@@ -847,7 +911,7 @@ class GeminiService {
               ? ' | ${e.description}'
               : '';
           s.writeln(
-            '  ${e.expenseType}: ${e.amount.toStringAsFixed(0)} ريال | ${e.date}$desc',
+            '  ${e.expenseType}: ${e.amount.toStringAsFixed(0)} ريال | يوم فندقي ${HotelTimeEngine.resolveHotelDayKey(storedHotelDayKey: e.hotelDayKey, date: e.date) ?? '-'} | تسجيل ${e.date}$desc',
           );
         }
       }
@@ -861,8 +925,8 @@ class GeminiService {
         (s, b) =>
             s + (b.remainingBalanceCached > 0 ? b.remainingBalanceCached : 0),
       );
-      final avgPayment = todayPayments.isNotEmpty
-          ? totalIncome / todayPayments.length
+      final avgPayment = settledTodayPayments.isNotEmpty
+          ? totalIncome / settledTodayPayments.length
           : 0.0;
       final totalDueAll = activeBookings.fold<double>(
         0,
@@ -895,21 +959,48 @@ class GeminiService {
       s.writeln();
       s.writeln('═══ اتجاه الإيرادات (آخر 14 يوم) ═══');
       for (var i = 13; i >= 0; i--) {
-        final pastDate = now
-            .subtract(Duration(days: i))
-            .toIso8601String()
-            .split('T')[0];
+        final pastDay = _hotelTodayDate().subtract(Duration(days: i));
+        final pastDate =
+            '${pastDay.year}-${pastDay.month.toString().padLeft(2, '0')}-${pastDay.day.toString().padLeft(2, '0')}';
+        final pastEnd = Time.hotelDayEndIso(pastDate);
         final dayPayments =
-            await (db.select(db.payments)
-                  ..where((p) => p.paymentDate.like('$pastDate%'))
-                  ..where((p) => p.deletedAt.isNull())
-                  ..where((p) => p.isVoided.equals(false)))
-                .get();
+            (await (db.select(db.payments)
+                      ..where(
+                        (p) =>
+                            p.hotelDayKey.equals(pastDate) |
+                            (p.paymentDate.isBiggerOrEqualValue(pastDate) &
+                                p.paymentDate.isSmallerThanValue(pastEnd)),
+                      )
+                      ..where((p) => p.deletedAt.isNull())
+                      ..where((p) => p.isVoided.equals(false))
+                      ..where((p) => p.isPendingBalance.equals(false)))
+                    .get())
+                .where(
+                  (p) => _inHotelRange(
+                    storedHotelDayKey: p.hotelDayKey,
+                    date: p.paymentDate,
+                    from: pastDate,
+                    to: pastDate,
+                  ),
+                );
         final dayExpenses =
-            await (db.select(db.expenses)
-                  ..where((e) => e.date.like('$pastDate%'))
-                  ..where((e) => e.deletedAt.isNull()))
-                .get();
+            (await (db.select(db.expenses)
+                      ..where(
+                        (e) =>
+                            e.hotelDayKey.equals(pastDate) |
+                            (e.date.isBiggerOrEqualValue(pastDate) &
+                                e.date.isSmallerThanValue(pastEnd)),
+                      )
+                      ..where((e) => e.deletedAt.isNull()))
+                    .get())
+                .where(
+                  (e) => _inHotelRange(
+                    storedHotelDayKey: e.hotelDayKey,
+                    date: e.date,
+                    from: pastDate,
+                    to: pastDate,
+                  ),
+                );
         final dayIncome = dayPayments.fold<double>(0, (s, p) => s + p.amount);
         final dayExpense = dayExpenses.fold<double>(0, (s, e) => s + e.amount);
         final dayNet = dayIncome - dayExpense;
@@ -1157,7 +1248,7 @@ class GeminiService {
       s.writeln('قاعدة الحسم: الساعة 14:01 (ظهراً)');
       s.writeln('اليوم الفندقي يمتد من 14:01 حتى 14:00 من اليوم التالي');
       s.writeln('التاريخ/الوقت الحالي: ${now.toIso8601String()}');
-      final currentHotelDay = today; // مبسّط — التطبيق يحسب بال HotelTimeEngine
+      final currentHotelDay = today;
       s.writeln('اليوم الفندقي الحالي: $currentHotelDay');
 
       // الغرف التي يتغير يومها الفندقي قريباً (تنبيه)
@@ -1247,7 +1338,7 @@ class GeminiService {
                 .firstOrNull;
             final empName = emp?.name ?? 'موظف محذوف';
             s.writeln(
-              '  $empName | ${w.amount.toStringAsFixed(0)} ريال | ${w.withdrawalType ?? "عادي"} | ${w.reason ?? ""} | ${w.withdrawDate}',
+              '  $empName | ${w.amount.toStringAsFixed(0)} ريال | ${w.withdrawalType ?? "عادي"} | ${w.reason ?? ""} | يوم فندقي ${HotelTimeEngine.resolveHotelDayKey(storedHotelDayKey: w.hotelDayKey, date: w.withdrawDate) ?? '-'} | تسجيل ${w.withdrawDate}',
             );
           }
         }
@@ -1269,9 +1360,21 @@ class GeminiService {
       s.writeln('═══ التسويات المالية والاستحقاقات ═══');
 
       // حركات الصندوق اليوم
-      final todayCashTransactions = await (db.select(
-        db.cashTransactions,
-      )..where((t) => t.transactionTime.like('$today%'))).get();
+      final todayCashTransactions =
+          (await (db.select(db.cashTransactions)..where(
+                    (t) =>
+                        t.transactionTime.isBiggerOrEqualValue(today) &
+                        t.transactionTime.isSmallerThanValue(todayEnd),
+                  ))
+                  .get())
+              .where(
+                (t) => _inHotelRange(
+                  date: t.transactionTime,
+                  from: today,
+                  to: today,
+                ),
+              )
+              .toList();
       final cashIn = todayCashTransactions
           .where((t) => t.transactionType == 'income')
           .fold<double>(0, (s, t) => s + t.amount);
@@ -1314,9 +1417,18 @@ class GeminiService {
       }
 
       // المدفوعات الملغاة اليوم
-      final voidedPayments = await (db.select(
-        db.paymentVoids,
-      )..where((v) => v.voidedAtIso.like('$today%'))).get();
+      final voidedPayments =
+          (await (db.select(db.paymentVoids)..where(
+                    (v) =>
+                        v.voidedAtIso.isBiggerOrEqualValue(today) &
+                        v.voidedAtIso.isSmallerThanValue(todayEnd),
+                  ))
+                  .get())
+              .where(
+                (v) =>
+                    _inHotelRange(date: v.voidedAtIso, from: today, to: today),
+              )
+              .toList();
       if (voidedPayments.isNotEmpty) {
         s.writeln('مدفوعات ملغاة اليوم: ${voidedPayments.length}');
         for (final v in voidedPayments) {
@@ -1993,14 +2105,16 @@ class GeminiService {
             break;
           }
 
-          final today = now.toIso8601String().split('T')[0];
+          // خروج فعلي بطابع كامل بتوقيت الفندق + مفتاح يومه الفندقي.
+          final hotelNow = HotelTimezone.now();
 
           await (db.update(
             db.bookings,
           )..where((b) => b.id.equals(activeBooking.id))).write(
             BookingsCompanion(
               status: const Value('checked_out'),
-              actualCheckout: Value(today),
+              actualCheckout: Value(hotelNow.toIso8601String()),
+              hotelDayCheckout: Value(_hotelTodayKey()),
               updatedAt: Value(now.millisecondsSinceEpoch),
               lastModified: Value(now.millisecondsSinceEpoch),
               updatedAtIso: Value(now.toIso8601String()),
@@ -2136,7 +2250,7 @@ class GeminiService {
                 (targetDebt.totalAmount - newPaid).clamp(0.0, double.infinity),
               ),
               isSettled: Value(isFullySettled ? 1 : 0),
-              paymentDate: Value(now.toIso8601String().split('T')[0]),
+              paymentDate: Value(_hotelTodayKey()),
               updatedAt: Value(now.millisecondsSinceEpoch),
               lastModified: Value(now.millisecondsSinceEpoch),
               updatedAtIso: Value(now.toIso8601String()),
@@ -2332,7 +2446,7 @@ class GeminiService {
   String _buildSystemPrompt() => _systemPromptImpl();
 
   String _systemPromptImpl() {
-    final today = DateTime.now().toIso8601String().split('T')[0];
+    final today = HotelTimezone.now().toIso8601String().split('T')[0];
     final todayHotelDay = HotelTimeEngine.getHotelDayKey();
     final timeUntilNext = HotelTimeEngine.timeUntilNextHotelDay();
     final hoursLeft = timeUntilNext.inHours;
@@ -2731,7 +2845,8 @@ class GeminiService {
     String? dateTo,
   ) async {
     try {
-      final today = DateTime.now().toIso8601String().split('T')[0];
+      // النطاقات الافتراضية بمسميات أيام فندقية.
+      final today = _hotelTodayKey();
 
       String? resolvedFrom = dateFrom;
       String? resolvedTo = dateTo;
@@ -2746,7 +2861,7 @@ class GeminiService {
       }
 
       if (resolvedFrom == 'week' || resolvedFrom == 'this_week') {
-        final now = DateTime.now();
+        final now = _hotelTodayDate();
         final start = now.subtract(Duration(days: now.weekday - 1));
         resolvedFrom =
             '${start.year}-${start.month.toString().padLeft(2, '0')}-${start.day.toString().padLeft(2, '0')}';
@@ -2754,7 +2869,7 @@ class GeminiService {
       }
 
       if (resolvedFrom == 'last_week') {
-        final now = DateTime.now();
+        final now = _hotelTodayDate();
         final startThisWeek = now.subtract(Duration(days: now.weekday - 1));
         final startLastWeek = startThisWeek.subtract(const Duration(days: 7));
         final endLastWeek = startThisWeek.subtract(const Duration(days: 1));
@@ -2765,13 +2880,13 @@ class GeminiService {
       }
 
       if (resolvedFrom == 'month' || resolvedFrom == 'this_month') {
-        final now = DateTime.now();
+        final now = _hotelTodayDate();
         resolvedFrom = '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
         resolvedTo = today;
       }
 
       if (resolvedFrom == 'last_month') {
-        final now = DateTime.now();
+        final now = _hotelTodayDate();
         final firstThisMonth = DateTime(now.year, now.month);
         final lastMonthEnd = firstThisMonth.subtract(const Duration(days: 1));
         final lastMonthStart = DateTime(lastMonthEnd.year, lastMonthEnd.month);
@@ -2782,7 +2897,7 @@ class GeminiService {
       }
 
       if (resolvedFrom == null && resolvedTo == null) {
-        final now = DateTime.now();
+        final now = _hotelTodayDate();
         resolvedFrom = '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
         resolvedTo = today;
       }
@@ -2814,36 +2929,95 @@ class GeminiService {
   }
 
   Future<String> _generateDailyReport(AppDatabase db) async {
-    final today = DateTime.now().toIso8601String().split('T')[0];
+    // اليوم الفندقي الحالي؛ جلب SQL واسع ثم حسم باليوم المحلول.
+    final today = _hotelTodayKey();
+    final todayEnd = Time.hotelDayEndIso(today);
     final lines = <String>['📊 تقرير يومي - $today', ''];
 
-    // الإيرادات
+    // الإيرادات (المعلّقة خارج الإيراد)
     final todayPayments =
-        await (db.select(db.payments)
-              ..where((p) => p.paymentDate.like('$today%'))
-              ..where((p) => p.deletedAt.isNull())
-              ..where((p) => p.isVoided.equals(false)))
-            .get();
+        (await (db.select(db.payments)
+                    ..where(
+                      (p) =>
+                          p.hotelDayKey.equals(today) |
+                          (p.paymentDate.isBiggerOrEqualValue(today) &
+                              p.paymentDate.isSmallerThanValue(todayEnd)),
+                    )
+                    ..where((p) => p.deletedAt.isNull())
+                    ..where((p) => p.isVoided.equals(false))
+                    ..where((p) => p.isPendingBalance.equals(false)))
+                  .get())
+              .where(
+                (p) => _inHotelRange(
+                  storedHotelDayKey: p.hotelDayKey,
+                  date: p.paymentDate,
+                  from: today,
+                  to: today,
+                ),
+              )
+              .toList();
     final totalIncome = todayPayments.fold<double>(0, (s, p) => s + p.amount);
 
     // المصروفات
     final todayExpenses =
-        await (db.select(db.expenses)
-              ..where((e) => e.date.like('$today%'))
-              ..where((e) => e.deletedAt.isNull()))
-            .get();
+        (await (db.select(db.expenses)
+                    ..where(
+                      (e) =>
+                          e.hotelDayKey.equals(today) |
+                          (e.date.isBiggerOrEqualValue(today) &
+                              e.date.isSmallerThanValue(todayEnd)),
+                    )
+                    ..where((e) => e.deletedAt.isNull()))
+                  .get())
+              .where(
+                (e) => _inHotelRange(
+                  storedHotelDayKey: e.hotelDayKey,
+                  date: e.date,
+                  from: today,
+                  to: today,
+                ),
+              )
+              .toList();
     final totalExpenses = todayExpenses.fold<double>(0, (s, e) => s + e.amount);
 
     final payrollPayments =
-        await (db.select(db.salaryPayments)
-              ..where((p) => p.paymentDateIso.like('$today%'))
-              ..where((p) => p.deletedAt.isNull()))
-            .get();
+        (await (db.select(db.salaryPayments)
+                    ..where(
+                      (p) =>
+                          p.hotelDayKey.equals(today) |
+                          (p.paymentDateIso.isBiggerOrEqualValue(today) &
+                              p.paymentDateIso.isSmallerThanValue(todayEnd)),
+                    )
+                    ..where((p) => p.deletedAt.isNull()))
+                  .get())
+              .where(
+                (p) => _inHotelRange(
+                  storedHotelDayKey: p.hotelDayKey,
+                  date: p.paymentDateIso,
+                  from: today,
+                  to: today,
+                ),
+              )
+              .toList();
     final payrollWithdrawals =
-        await (db.select(db.salaryWithdrawals)
-              ..where((w) => w.withdrawDate.like('$today%'))
-              ..where((w) => w.deletedAt.isNull()))
-            .get();
+        (await (db.select(db.salaryWithdrawals)
+                    ..where(
+                      (w) =>
+                          w.hotelDayKey.equals(today) |
+                          (w.withdrawDate.isBiggerOrEqualValue(today) &
+                              w.withdrawDate.isSmallerThanValue(todayEnd)),
+                    )
+                    ..where((w) => w.deletedAt.isNull()))
+                  .get())
+              .where(
+                (w) => _inHotelRange(
+                  storedHotelDayKey: w.hotelDayKey,
+                  date: w.withdrawDate,
+                  from: today,
+                  to: today,
+                ),
+              )
+              .toList();
     final totalPayroll =
         payrollPayments.fold<int>(0, (s, p) => s + p.amount) +
         payrollWithdrawals.fold<double>(0, (s, w) => s + w.amount).round();
@@ -2882,18 +3056,48 @@ class GeminiService {
 
     // حجوزات جديدة اليوم
     final todayBookings =
-        await (db.select(db.bookings)
-              ..where((b) => b.checkinDate.like('$today%'))
-              ..where((b) => b.deletedAt.isNull()))
-            .get();
+        (await (db.select(db.bookings)
+                    ..where(
+                      (b) =>
+                          b.hotelDayCheckin.equals(today) |
+                          (b.checkinDate.isBiggerOrEqualValue(today) &
+                              b.checkinDate.isSmallerThanValue(todayEnd)),
+                    )
+                    ..where((b) => b.deletedAt.isNull()))
+                  .get())
+              .where(
+                (b) => _inHotelRange(
+                  storedHotelDayKey: b.hotelDayCheckin,
+                  date: b.checkinDate,
+                  from: today,
+                  to: today,
+                ),
+              )
+              .toList();
     lines.add('📋 حجوزات جديدة اليوم: ${todayBookings.length}');
 
     // خروج اليوم
     final todayCheckouts =
-        await (db.select(db.bookings)
-              ..where((b) => b.actualCheckout.like('$today%'))
-              ..where((b) => b.deletedAt.isNull()))
-            .get();
+        (await (db.select(db.bookings)
+                    ..where(
+                      (b) =>
+                          b.hotelDayCheckout.equals(today) |
+                          (b.actualCheckout.isBiggerOrEqualValue(today) &
+                              b.actualCheckout.isSmallerThanValue(todayEnd)),
+                    )
+                    ..where((b) => b.deletedAt.isNull()))
+                  .get())
+              .where(
+                (b) =>
+                    b.actualCheckout != null &&
+                    _inHotelRange(
+                      storedHotelDayKey: b.hotelDayCheckout,
+                      date: b.actualCheckout!,
+                      from: today,
+                      to: today,
+                    ),
+              )
+              .toList();
     lines.add('🚪 تسجيلات خروج اليوم: ${todayCheckouts.length}');
 
     final employees = await (db.select(
@@ -2917,21 +3121,37 @@ class GeminiService {
     String? from,
     String? to,
   ) async {
-    final now = DateTime.now();
+    final now = _hotelTodayDate();
     final dateFrom =
         from ?? '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
-    final dateTo = to ?? now.toIso8601String().split('T')[0];
-    final dateToEnd = '${dateTo}T23:59:59.999';
+    final dateTo = to ?? _hotelTodayKey();
+    // حد SQL واسع حتى نهاية اليوم الفندقي الأخير؛ الحسم في Dart.
+    final dateToEnd = Time.hotelDayEndIso(dateTo);
 
     final lines = <String>['💰 تقرير الإيرادات: $dateFrom إلى $dateTo', ''];
 
     final payments =
-        await (db.select(db.payments)
-              ..where((p) => p.paymentDate.isBiggerOrEqualValue(dateFrom))
-              ..where((p) => p.paymentDate.isSmallerOrEqualValue(dateToEnd))
+        (await (db.select(db.payments)
+              ..where(
+                (p) =>
+                    (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                        p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                    (p.paymentDate.isBiggerOrEqualValue(dateFrom) &
+                        p.paymentDate.isSmallerThanValue(dateToEnd)),
+              )
               ..where((p) => p.deletedAt.isNull())
               ..where((p) => p.isVoided.equals(false)))
-            .get();
+            .get())
+            .where(
+              (p) =>
+                  _inHotelRange(
+                    storedHotelDayKey: p.hotelDayKey,
+                    date: p.paymentDate,
+                    from: dateFrom,
+                    to: dateTo,
+                  ) && !p.isPendingBalance,
+            )
+            .toList();
 
     final totalIncome = payments.fold<double>(0, (s, p) => s + p.amount);
 
@@ -2969,11 +3189,12 @@ class GeminiService {
     String? from,
     String? to,
   ) async {
-    final now = DateTime.now();
+    final now = _hotelTodayDate();
     final dateFrom =
         from ?? '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
-    final dateTo = to ?? now.toIso8601String().split('T')[0];
-    final dateToEnd = '${dateTo}T23:59:59.999';
+    final dateTo = to ?? _hotelTodayKey();
+    // حد SQL واسع حتى نهاية اليوم الفندقي الأخير؛ الحسم في Dart.
+    final dateToEnd = Time.hotelDayEndIso(dateTo);
 
     final lines = <String>[
       '👥 تقرير الرواتب والموظفين: $dateFrom إلى $dateTo',
@@ -3004,17 +3225,47 @@ class GeminiService {
     lines.add('');
 
     final salaryPayments =
-        await (db.select(db.salaryPayments)
-              ..where((p) => p.paymentDateIso.isBiggerOrEqualValue(dateFrom))
-              ..where((p) => p.paymentDateIso.isSmallerOrEqualValue(dateToEnd))
+        (await (db.select(db.salaryPayments)
+              ..where(
+                (p) =>
+                    (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                        p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                    (p.paymentDateIso.isBiggerOrEqualValue(dateFrom) &
+                        p.paymentDateIso.isSmallerThanValue(dateToEnd)),
+              )
               ..where((p) => p.deletedAt.isNull()))
-            .get();
+            .get())
+            .where(
+              (p) =>
+                  _inHotelRange(
+                    storedHotelDayKey: p.hotelDayKey,
+                    date: p.paymentDateIso,
+                    from: dateFrom,
+                    to: dateTo,
+                  ),
+            )
+            .toList();
     final withdrawals =
-        await (db.select(db.salaryWithdrawals)
-              ..where((w) => w.withdrawDate.isBiggerOrEqualValue(dateFrom))
-              ..where((w) => w.withdrawDate.isSmallerOrEqualValue(dateToEnd))
+        (await (db.select(db.salaryWithdrawals)
+              ..where(
+                (w) =>
+                    (w.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                        w.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                    (w.withdrawDate.isBiggerOrEqualValue(dateFrom) &
+                        w.withdrawDate.isSmallerThanValue(dateToEnd)),
+              )
               ..where((w) => w.deletedAt.isNull()))
-            .get();
+            .get())
+            .where(
+              (w) =>
+                  _inHotelRange(
+                    storedHotelDayKey: w.hotelDayKey,
+                    date: w.withdrawDate,
+                    from: dateFrom,
+                    to: dateTo,
+                  ),
+            )
+            .toList();
 
     final totalSalaryPayments = salaryPayments.fold<int>(
       0,
@@ -3118,41 +3369,102 @@ class GeminiService {
     String? from,
     String? to,
   ) async {
-    final now = DateTime.now();
+    final now = _hotelTodayDate();
     final dateFrom =
         from ?? '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
-    final dateTo = to ?? now.toIso8601String().split('T')[0];
-    final dateToEnd = '${dateTo}T23:59:59.999';
+    final dateTo = to ?? _hotelTodayKey();
+    // حد SQL واسع حتى نهاية اليوم الفندقي الأخير؛ الحسم في Dart.
+    final dateToEnd = Time.hotelDayEndIso(dateTo);
 
     final lines = <String>['📊 تقرير مالي شامل: $dateFrom إلى $dateTo', ''];
 
     final payments =
-        await (db.select(db.payments)
-              ..where((p) => p.paymentDate.isBiggerOrEqualValue(dateFrom))
-              ..where((p) => p.paymentDate.isSmallerOrEqualValue(dateToEnd))
+        (await (db.select(db.payments)
+              ..where(
+                (p) =>
+                    (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                        p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                    (p.paymentDate.isBiggerOrEqualValue(dateFrom) &
+                        p.paymentDate.isSmallerThanValue(dateToEnd)),
+              )
               ..where((p) => p.deletedAt.isNull())
               ..where((p) => p.isVoided.equals(false)))
-            .get();
+            .get())
+            .where(
+              (p) =>
+                  _inHotelRange(
+                    storedHotelDayKey: p.hotelDayKey,
+                    date: p.paymentDate,
+                    from: dateFrom,
+                    to: dateTo,
+                  ) && !p.isPendingBalance,
+            )
+            .toList();
 
     final expenses =
-        await (db.select(db.expenses)
-              ..where((e) => e.date.isBiggerOrEqualValue(dateFrom))
-              ..where((e) => e.date.isSmallerOrEqualValue(dateToEnd))
+        (await (db.select(db.expenses)
+              ..where(
+                (e) =>
+                    (e.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                        e.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                    (e.date.isBiggerOrEqualValue(dateFrom) &
+                        e.date.isSmallerThanValue(dateToEnd)),
+              )
               ..where((e) => e.deletedAt.isNull()))
-            .get();
+            .get())
+            .where(
+              (e) =>
+                  _inHotelRange(
+                    storedHotelDayKey: e.hotelDayKey,
+                    date: e.date,
+                    from: dateFrom,
+                    to: dateTo,
+                  ),
+            )
+            .toList();
 
     final salaryPayments =
-        await (db.select(db.salaryPayments)
-              ..where((p) => p.paymentDateIso.isBiggerOrEqualValue(dateFrom))
-              ..where((p) => p.paymentDateIso.isSmallerOrEqualValue(dateToEnd))
+        (await (db.select(db.salaryPayments)
+              ..where(
+                (p) =>
+                    (p.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                        p.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                    (p.paymentDateIso.isBiggerOrEqualValue(dateFrom) &
+                        p.paymentDateIso.isSmallerThanValue(dateToEnd)),
+              )
               ..where((p) => p.deletedAt.isNull()))
-            .get();
+            .get())
+            .where(
+              (p) =>
+                  _inHotelRange(
+                    storedHotelDayKey: p.hotelDayKey,
+                    date: p.paymentDateIso,
+                    from: dateFrom,
+                    to: dateTo,
+                  ),
+            )
+            .toList();
     final withdrawals =
-        await (db.select(db.salaryWithdrawals)
-              ..where((w) => w.withdrawDate.isBiggerOrEqualValue(dateFrom))
-              ..where((w) => w.withdrawDate.isSmallerOrEqualValue(dateToEnd))
+        (await (db.select(db.salaryWithdrawals)
+              ..where(
+                (w) =>
+                    (w.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                        w.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                    (w.withdrawDate.isBiggerOrEqualValue(dateFrom) &
+                        w.withdrawDate.isSmallerThanValue(dateToEnd)),
+              )
               ..where((w) => w.deletedAt.isNull()))
-            .get();
+            .get())
+            .where(
+              (w) =>
+                  _inHotelRange(
+                    storedHotelDayKey: w.hotelDayKey,
+                    date: w.withdrawDate,
+                    from: dateFrom,
+                    to: dateTo,
+                  ),
+            )
+            .toList();
 
     final totalIncome = payments.fold<double>(0, (s, p) => s + p.amount);
     final totalExpenses = expenses.fold<double>(0, (s, e) => s + e.amount);
@@ -3318,20 +3630,36 @@ class GeminiService {
     String? from,
     String? to,
   ) async {
-    final now = DateTime.now();
+    final now = _hotelTodayDate();
     final dateFrom =
         from ?? '${now.year}-${now.month.toString().padLeft(2, '0')}-01';
-    final dateTo = to ?? now.toIso8601String().split('T')[0];
-    final dateToEnd = '${dateTo}T23:59:59.999';
+    final dateTo = to ?? _hotelTodayKey();
+    // حد SQL واسع حتى نهاية اليوم الفندقي الأخير؛ الحسم في Dart.
+    final dateToEnd = Time.hotelDayEndIso(dateTo);
 
     final lines = <String>['📉 تقرير المصروفات: $dateFrom إلى $dateTo', ''];
 
     final expenses =
-        await (db.select(db.expenses)
-              ..where((e) => e.date.isBiggerOrEqualValue(dateFrom))
-              ..where((e) => e.date.isSmallerOrEqualValue(dateToEnd))
+        (await (db.select(db.expenses)
+              ..where(
+                (e) =>
+                    (e.hotelDayKey.isBiggerOrEqualValue(dateFrom) &
+                        e.hotelDayKey.isSmallerOrEqualValue(dateTo)) |
+                    (e.date.isBiggerOrEqualValue(dateFrom) &
+                        e.date.isSmallerThanValue(dateToEnd)),
+              )
               ..where((e) => e.deletedAt.isNull()))
-            .get();
+            .get())
+            .where(
+              (e) =>
+                  _inHotelRange(
+                    storedHotelDayKey: e.hotelDayKey,
+                    date: e.date,
+                    from: dateFrom,
+                    to: dateTo,
+                  ),
+            )
+            .toList();
 
     if (expenses.isEmpty) {
       lines.add('لا توجد مصروفات في الفترة المحددة.');

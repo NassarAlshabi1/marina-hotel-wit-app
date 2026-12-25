@@ -92,10 +92,10 @@ class ExpensesReportPdf {
   static Future<void> share(ExpensesReportData data) async {
     final labels = data.labels;
     final fromLabel = data.fromDate != null
-        ? DateFormat('yyyy-MM-dd').format(data.fromDate!)
+        ? ReportPdfBuilder.hotelRangeFromLabel(data.fromDate!)
         : 'غير محدد';
     final toLabel = data.toDate != null
-        ? DateFormat('yyyy-MM-dd').format(data.toDate!)
+        ? ReportPdfBuilder.hotelRangeToLabel(data.toDate!)
         : 'غير محدد';
 
     // عرض عمود الموظف تلقائياً عند وجود بيانات رواتب.

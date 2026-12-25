@@ -14,6 +14,7 @@
 
 import 'package:drift/drift.dart';
 
+import '../utils/hotel_time_engine.dart';
 import 'local_db.dart';
 import 'salary_expense_classifier.dart';
 import 'sync/payload_mapper.dart';
@@ -284,11 +285,17 @@ class SalaryMirrorMatcher {
     String? withdrawalHotelDayKey,
     String withdrawDate,
   ) {
-    final eDay = (e.hotelDayKey ?? '').trim();
-    final wDay = (withdrawalHotelDayKey ?? '').trim();
-    if (eDay.isNotEmpty && wDay.isNotEmpty) return eDay == wDay;
-    final eDate = (e.date ?? '').trim();
-    return eDate.isNotEmpty && eDate == withdrawDate.trim();
+    // اليوم الفندقي المحلول للطرفين: المخزّن يغلب، وبدونه الاشتقاق
+    // من وقت التسجيل بحدّ 14:01.
+    final eDay = HotelTimeEngine.resolveHotelDayKey(
+      storedHotelDayKey: e.hotelDayKey,
+      date: e.date ?? '',
+    );
+    final wDay = HotelTimeEngine.resolveHotelDayKey(
+      storedHotelDayKey: withdrawalHotelDayKey,
+      date: withdrawDate,
+    );
+    return eDay != null && eDay == wDay;
   }
 }
 

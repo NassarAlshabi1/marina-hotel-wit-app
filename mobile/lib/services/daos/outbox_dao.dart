@@ -854,6 +854,68 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         .get();
   }
 
+  /// بثّ السجلات الـ dead لشاشة المراجعة اليدوية (تعارضات
+  /// المزامنة): تظهر فور دفنها وتختفي فور إحيائها بلا تحديث يدوي.
+  Stream<List<OutboxData>> watchDead({int limit = 100}) {
+    return (select(outbox)
+          ..where((t) => t.processingStatus.equals('dead'))
+          ..orderBy([(t) => OrderingTerm.desc(t.id)])
+          ..limit(limit))
+        .watch();
+  }
+
+  /// اختيار دفعة الرفع: أهلية backoff تُفلتر في SQL **قبل**
+  /// LIMIT، لا بعده. كان الاختيار يأخذ أقدم 500 مرشح ثم يفلتر
+  /// backoff في Dart، فأكثر من 500 صف failed أقدم داخل تهدئته
+  /// يحجب pending مؤهلاً أحدث عن كل دورة حتى تنقضي تهدئاتها.
+  ///
+  /// الأهلية مطابقة حرفياً لـ[pushRetryEligible]: بلا طابع فشل
+  /// أو بلا محاولات = مؤهل فوراً، وإلا انقضاء التأخير الأسّي
+  /// (30ث تتضاعف بسقف 30 دقيقة) من طابع آخر فشل. [forceRetry]
+  /// (يدوي/عودة اتصال) يتجاوز backoff صراحة. [excludeIds] ما
+  /// فُصل حاله في استدعاء الرفع الحالي فلا يُعاد اختياره فيه.
+  Future<List<OutboxData>> selectPushCandidates({
+    required int limit,
+    required int nowEpochSec,
+    bool forceRetry = false,
+    Set<int> excludeIds = const {},
+  }) async {
+    final variables = <Variable<Object>>[
+      Variable<int>(forceRetry ? 1 : 0),
+      Variable<int>(nowEpochSec),
+    ];
+    var excludeClause = '';
+    if (excludeIds.isNotEmpty) {
+      excludeClause =
+          'AND id NOT IN (${List.filled(excludeIds.length, '?').join(',')}) ';
+      variables.addAll(excludeIds.map(Variable<int>.new));
+    }
+    variables.add(Variable<int>(limit));
+    final rows = await attachedDatabase
+        .customSelect(
+          'SELECT * FROM outbox '
+          "WHERE processing_status IN ('pending', 'failed') "
+          'AND (? = 1 '
+          '  OR processing_started_at IS NULL '
+          '  OR processing_started_at <= 0 '
+          '  OR attempts <= 0 '
+          '  OR ? - processing_started_at >= CASE '
+          '       WHEN attempts <= 1 THEN 30 '
+          '       WHEN attempts = 2 THEN 60 '
+          '       WHEN attempts = 3 THEN 120 '
+          '       WHEN attempts = 4 THEN 240 '
+          '       WHEN attempts = 5 THEN 480 '
+          '       WHEN attempts = 6 THEN 960 '
+          '       ELSE 1800 END) '
+          '$excludeClause'
+          'ORDER BY client_ts ASC LIMIT ?',
+          variables: variables,
+          readsFrom: {outbox},
+        )
+        .get();
+    return rows.map((row) => outbox.map(row.data)).toList();
+  }
+
   /// ✅ P0-2: إعادة تفعيل سجل dead (يضعه في حالة pending لإعادة المحاولة).
   /// يُستخدم من شاشة المراجعة اليدوية بعد إصلاح سبب الفشل.
   ///
@@ -863,38 +925,46 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// نسخة اعتمادات ما قبل السحب، وإعادة المنح ترفع النسخة
   /// مجدداً، فإبقاء الختم القديم يجعل كل إعادة محاولة تُرفض
   /// للأبد. النسبة الجديدة لمن أحياها وتحمل مسؤوليتها.
-  Future<void> reviveFromDead(int id) async {
-    final row = await (select(
-      outbox,
-    )..where((t) => t.id.equals(id))).getSingleOrNull();
+  /// يعيد هل أُحيي الصف فعلاً: صف لم يعد dead (أُحيي/حُذف
+  /// بسباق واجهة) لا يُمس — لا تصفير محاولات لعملية حية.
+  Future<bool> reviveFromDead(int id) async {
+    final row =
+        await (select(outbox)..where(
+              (t) => t.id.equals(id) & t.processingStatus.equals('dead'),
+            ))
+            .getSingleOrNull();
+    if (row == null) return false;
     String? restampedPayload;
-    if (row != null) {
-      try {
-        final payload = jsonDecode(row.payload) as Map<String, dynamic>;
-        restampedPayload = jsonEncode(
-          stampPushActor(payload, await currentPushActor()),
-        );
-      } catch (e) {
-        // حمولة تالفة: الإحياء كما كان بلا إعادة ختم.
-        dlog(
-          () =>
-              '⚠️ [OutboxDao.reviveFromDead] تعذّر إعادة ختم actor '
-              'للسجل #$id — يُحيا بحمولته كما هي: $e',
-        );
-      }
+    try {
+      final payload = jsonDecode(row.payload) as Map<String, dynamic>;
+      restampedPayload = jsonEncode(
+        stampPushActor(payload, await currentPushActor()),
+      );
+    } catch (e) {
+      // حمولة تالفة: الإحياء كما كان بلا إعادة ختم.
+      dlog(
+        () =>
+            '⚠️ [OutboxDao.reviveFromDead] تعذّر إعادة ختم actor '
+            'للسجل #$id — يُحيا بحمولته كما هي: $e',
+      );
     }
-    await (update(outbox)..where((t) => t.id.equals(id))).write(
-      OutboxCompanion(
-        processingStatus: const Value('pending'),
-        attempts: const Value(0),
-        lastError: const Value(null),
-        processingStartedAt: const Value(null),
-        processingWorker: const Value(null),
-        payload: restampedPayload == null
-            ? const Value.absent()
-            : Value(restampedPayload),
-      ),
-    );
+    final affected =
+        await (update(outbox)..where(
+              (t) => t.id.equals(id) & t.processingStatus.equals('dead'),
+            ))
+            .write(
+              OutboxCompanion(
+                processingStatus: const Value('pending'),
+                attempts: const Value(0),
+                lastError: const Value(null),
+                processingStartedAt: const Value(null),
+                processingWorker: const Value(null),
+                payload: restampedPayload == null
+                    ? const Value.absent()
+                    : Value(restampedPayload),
+              ),
+            );
+    return affected > 0;
   }
 
   Future<void> markCompleted(List<int> ids) async {

@@ -80,6 +80,7 @@ class RootSaveNotifications {
     Color? backgroundColor,
     Duration duration = const Duration(seconds: 4),
     SnackBarAction? action,
+    SnackBarBehavior? behavior,
   }) {
     return showOnce(
       eventId: eventId,
@@ -88,7 +89,30 @@ class RootSaveNotifications {
         backgroundColor: backgroundColor,
         duration: duration,
         action: action,
+        behavior: behavior,
       ),
+    );
+  }
+
+  /// رسالة عابرة عبر الجذر بهوية جديدة لكل استدعاء — للشاشات
+  /// المالية/الحفظ التي كانت تعرض SnackBar بسياقها فتضيع إن
+  /// أُغلقت أثناء `await`. محاولات الحفظ القابلة لإعادة الاستدعاء
+  /// تبقى على [showMessageOnce] بهوية مولّدة قبل الحفظ.
+  bool showMessage({
+    required String scope,
+    required String message,
+    Color? backgroundColor,
+    Duration duration = const Duration(seconds: 4),
+    SnackBarAction? action,
+    SnackBarBehavior? behavior,
+  }) {
+    return showMessageOnce(
+      eventId: newEventId(scope),
+      message: message,
+      backgroundColor: backgroundColor,
+      duration: duration,
+      action: action,
+      behavior: behavior,
     );
   }
 

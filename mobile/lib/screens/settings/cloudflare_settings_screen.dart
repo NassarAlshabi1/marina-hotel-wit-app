@@ -17,6 +17,7 @@ import '../../services/appwrite_models.dart';
 import '../../services/cloudflare_backup_service.dart';
 import '../../services/cloudflare_csv_export_service.dart';
 import '../../services/cloudflare_xlsx_export_service.dart';
+import '../../utils/safe_prefs.dart';
 import 'cloudflare_connection_settings_screen.dart';
 import 'cloudflare_logs_screen.dart';
 import 'cloudflare_sync_stats_screen.dart';
@@ -60,13 +61,24 @@ class _AppwriteSettingsScreenState
     if (!mounted) {
       return;
     }
+    // قراءات آمنة: قيمة فاسدة النوع/خارج خيارات القائمة المنسدلة
+    // كانت ترمي TypeError أو تُسقط Dropdown (قيمة بلا عنصر).
+    final cacheTtl = prefs.safeInt('appwrite_cache_ttl', fallback: 6);
+    final cacheMaxSize = prefs.safeInt(
+      'appwrite_cache_max_size',
+      fallback: 20,
+    );
     setState(() {
-      _cacheEnabled = prefs.getBool('appwrite_cache_enabled') ?? true;
-      _cacheTTLHours = prefs.getInt('appwrite_cache_ttl') ?? 6;
-      _cacheMaxSizeMB = prefs.getInt('appwrite_cache_max_size') ?? 20;
-      _logLevel = prefs.getString('appwrite_log_level') ?? 'info';
-      _logConsole = prefs.getBool('appwrite_log_console') ?? true;
-      _logFile = prefs.getBool('appwrite_log_file') ?? false;
+      _cacheEnabled = prefs.safeBool('appwrite_cache_enabled', fallback: true);
+      _cacheTTLHours = const [1, 2, 6, 12, 24].contains(cacheTtl)
+          ? cacheTtl
+          : 6;
+      _cacheMaxSizeMB = const [5, 10, 20, 50, 100].contains(cacheMaxSize)
+          ? cacheMaxSize
+          : 20;
+      _logLevel = prefs.safeString('appwrite_log_level') ?? 'info';
+      _logConsole = prefs.safeBool('appwrite_log_console', fallback: true);
+      _logFile = prefs.safeBool('appwrite_log_file', fallback: false);
     });
     await _applyLoggerSettings();
   }

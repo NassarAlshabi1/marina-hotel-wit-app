@@ -23,7 +23,9 @@ import '../utils/loading_snackbar.dart';
 import '../utils/performance_config.dart';
 import '../utils/performance_monitor.dart';
 import '../utils/responsive.dart';
+import '../utils/safe_prefs.dart';
 import '../utils/status_utils.dart';
+import '../utils/theme.dart' show AppColors;
 import '../widgets/dashboard_conflicts_badge.dart';
 import '../widgets/domain_renewal_reminder.dart';
 import '../widgets/dashboard_sync_button.dart';
@@ -137,7 +139,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Future<void> _autoPullFromAppwriteInner() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final appwriteEnabled = prefs.getBool('sync_enabled') ?? true;
+      // قيمة فاسدة النوع لا تُسكت السحب بصمت: افتراضي مفعّل كالغائب.
+      final appwriteEnabled = prefs.safeBool('sync_enabled', fallback: true);
 
       if (!appwriteEnabled) {
         return;
@@ -145,8 +148,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
       // ─── فحص ذكي: هل مرت ساعة منذ آخر سحب عند الفتح؟ ───
       // نفس مفتاح فحص إقلاع التطبيق (lastAppOpenPullKey) — مصدر واحد للحقيقة.
-      final lastPullEpochMs = prefs.getInt(SyncConstants.lastAppOpenPullKey);
-      if (lastPullEpochMs != null) {
+      final lastPullEpochMs = prefs.safeInt(
+        SyncConstants.lastAppOpenPullKey,
+        fallback: 0,
+        min: 0,
+      );
+      if (lastPullEpochMs > 0) {
         final lastPull = DateTime.fromMillisecondsSinceEpoch(lastPullEpochMs);
         final elapsed = DateTime.now().difference(lastPull);
         if (elapsed < SyncConstants.appOpenSyncInterval) {
@@ -254,7 +261,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Future<void> _dashboardDeltaPull() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (!(prefs.getBool('sync_enabled') ?? true)) {
+      if (!prefs.safeBool('sync_enabled', fallback: true)) {
         return;
       }
       final result = await _runRobustSilentPull();
@@ -718,11 +725,15 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             final timeLabel = paidAt == null
                 ? 'الوقت غير متاح'
                 : _formatReceiptTime(paidAt);
-            final dateLabel = paidAt == null
+            // المفتاح المخزّن يغلب؛ وبدونه يُشتق من وقت التسجيل.
+            final receiptDayKey =
+                HotelTimeEngine.resolvePaymentHotelDayKey(
+                  storedHotelDayKey: receipt.hotelDayKey,
+                  paymentDate: receipt.paymentDate,
+                );
+            final dateLabel = paidAt == null || receiptDayKey == null
                 ? ''
-                : HotelTimeEngine.getHotelDayKeyFromIso(
-                    receipt.paymentDate,
-                  ).replaceAll('-', '/');
+                : receiptDayKey.replaceAll('-', '/');
 
             return Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -776,7 +787,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     String roomNumber,
     RoomWithPaymentStatus? rws,
   ) {
-    final Color bgColor = rws?.roomColor ?? Colors.grey.shade400;
+    final Color bgColor = rws?.roomColor ?? AppColors.roomUnregistered;
     final String tooltipText = rws != null ? rws.displayStatus : 'غير مسجلة';
     final bool isOverdue = rws?.isPaymentOverdue ?? false;
     final bool isLatePayment = rws?.isLatePayment ?? false;
@@ -804,8 +815,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               begin: Alignment.centerRight,
               end: Alignment.centerLeft,
               colors: [
-                Colors.red.shade800,
-                Colors.red.shade600,
+                AppColors.roomOverdue,
+                AppColors.roomOccupied,
                 Colors.red.shade400,
               ],
               stops: const [0.0, 0.5, 1.0],
@@ -816,17 +827,17 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           )
         : isLatePayment
         ? BoxDecoration(
-            gradient: LinearGradient(
+            gradient: const LinearGradient(
               // RTL: نبدأ من اليمين. اليمين = أحمر، اليسار = برتقالي
               begin: Alignment.centerRight,
               end: Alignment.centerLeft,
               colors: [
-                Colors.red.shade600,
-                Colors.red.shade600,
-                Colors.orange.shade500,
-                Colors.orange.shade500,
+                AppColors.roomOccupied,
+                AppColors.roomOccupied,
+                AppColors.roomLate22,
+                AppColors.roomLate22,
               ],
-              stops: const [0.0, 0.55, 0.55, 1.0],
+              stops: [0.0, 0.55, 0.55, 1.0],
             ),
             borderRadius: BorderRadius.circular(10),
             // ✅ حدود برتقالية لإبراز التنبيه

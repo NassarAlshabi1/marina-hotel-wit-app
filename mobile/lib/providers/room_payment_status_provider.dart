@@ -6,7 +6,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/local_db.dart';
 import '../services/repositories/payments_repository.dart';
 import '../utils/hotel_time_engine.dart';
+import '../utils/hotel_timezone.dart';
 import '../utils/status_utils.dart';
+import '../utils/theme.dart' show AppColors;
 import 'repository_providers.dart';
 
 /// مفتاح اليوم الفندقي الحالي؛ يُعاد احتسابه تلقائيًا عند حد 14:01.
@@ -81,7 +83,7 @@ class RoomWithPaymentStatus {
   Color get roomColor {
     // صيانة - الأولوية القصوى
     if (StatusUtils.isUnderMaintenance(room.status)) {
-      return Colors.orange.shade600;
+      return AppColors.roomMaintenance;
     }
 
     // ✅ نعتمد على وجود حجز نشط فعلي بدلاً من room.status المخزن
@@ -91,11 +93,11 @@ class RoomWithPaymentStatus {
     // هذا يضمن أن الغرفة تظهر باللون الأخضر فور تسجيل المغادرة (حتى لو لم تتزامن الحالة بعد)
     if (hasActiveBooking) {
       // غرفة محجوزة بنشاط - أحمر
-      return Colors.red.shade600;
+      return AppColors.roomOccupied;
     }
 
     // لا يوجد حجز نشط أو تم تسجيل المغادرة - خضراء (شاغرة)
-    return Colors.green.shade600;
+    return AppColors.roomVacant;
   }
 
   /// ✅ الحالة المعروضة للغرفة - مشتقة من الحجز النشط
@@ -124,7 +126,8 @@ final roomsWithPaymentStatusProvider =
       // التتبع الأخير لكل ستيرام لتجنب التكرار
       List<Room>? lastRooms;
       List<Booking>? lastBookings;
-      DateTime lastTime = DateTime.now();
+      // عتبات 22:00/23:00 بتوقيت الفندق (Asia/Aden) لا ساعة الجهاز.
+      DateTime lastTime = HotelTimezone.now();
 
       // ✅ تخزين آخر نتيجة مُرسلة لمنع إعادة الإرسال عند عدم التغيير
       List<RoomWithPaymentStatus>? lastEmitted;
@@ -209,7 +212,7 @@ final roomsWithPaymentStatusProvider =
       // خارج النافذتين نحدّث الوقت فقط بدون إعادة حساب مكلفة
       // تنبيه: تغييرات البيانات (غرف/حجوزات) تُعيد الحساب دائماً بغض النظر عن الوقت
       final timer = Timer.periodic(const Duration(minutes: 1), (_) {
-        lastTime = DateTime.now();
+        lastTime = HotelTimezone.now();
         final hour = lastTime.hour;
         if (hour >= 22 || hour < 5) {
           computeAndEmit();

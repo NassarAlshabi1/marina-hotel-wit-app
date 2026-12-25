@@ -72,11 +72,11 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
         db.debts,
       )..where((t) => t.deletedAt.isNull())).get();
       String? debtHotelDay(Debt debt) {
-        final raw = debt.paymentDate.trim();
-        if (raw.length == 10) return raw;
-        return HotelTimeEngine.resolvePaymentHotelDayKey(
-          storedHotelDayKey: null,
-          paymentDate: raw,
+        // hotelDayOpened المخزّن يغلب؛ وبدونه الاشتقاق من paymentDate
+        // بحدّ 14:01 (تاريخ بلا وقت هو مفتاح يومه).
+        return HotelTimeEngine.resolveHotelDayKey(
+          storedHotelDayKey: debt.hotelDayOpened,
+          date: debt.paymentDate,
         );
       }
 
@@ -131,7 +131,9 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
         guestEntry.remainingAmount += CurrencyFormatter.truncateAmount(
           debt.remainingAmount,
         );
-        final date = _parseDateTime(debt.paymentDate);
+        // التجميع الشهري بشهر اليوم الفندقي المحلول لا التقويمي.
+        final debtKey = debtHotelDay(debt);
+        final date = debtKey == null ? null : DateTime.tryParse(debtKey);
         if (date == null) continue;
         final monthKey =
             '${date.year}-${date.month.toString().padLeft(2, '0')}';
@@ -219,11 +221,14 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
             final roomPrice = _roomPriceMap[debt.bookingLocalId] ?? 0.0;
             return DebtsReportDetailRow(
               guestName: debt.guestName,
-              recordedDate: Time.safeIsoToDateString(
-                debt.dateRecorded.isNotEmpty
-                    ? debt.dateRecorded
-                    : debt.paymentDate,
-              ),
+              recordedDate:
+                  HotelTimeEngine.resolveHotelDayKey(
+                    storedHotelDayKey: debt.hotelDayOpened,
+                    date: debt.dateRecorded.isNotEmpty
+                        ? debt.dateRecorded
+                        : debt.paymentDate,
+                  ) ??
+                  Time.safeIsoToDateString(debt.paymentDate),
               roomPrice: roomPrice,
               totalAmount: debt.totalAmount,
               paidAmount: debt.paidAmount,
@@ -470,7 +475,11 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
               style: const TextStyle(fontSize: 9, fontWeight: FontWeight.w600),
             ),
             Text(
-              Time.safeIsoToDateString(debt.paymentDate),
+              HotelTimeEngine.resolveHotelDayKey(
+                    storedHotelDayKey: debt.hotelDayOpened,
+                    date: debt.paymentDate,
+                  ) ??
+                  Time.safeIsoToDateString(debt.paymentDate),
               style: const TextStyle(fontSize: 9),
             ),
             Text(
@@ -494,23 +503,6 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
   /// ✅ إصلاح حرج: إرجاع null عند فشل تحليل التاريخ بدلاً من epoch(1970)
   /// السلوك السابق كان يُرجع DateTime.fromMillisecondsSinceEpoch(0) عند الفشل
   /// مما يُدخل سجلات فاسدة في ملخصات 1970 ويُفسد المجاميع الشهرية
-  DateTime? _parseDateTime(String value) {
-    if (value.isEmpty) return null;
-    final normalized = value.contains('T')
-        ? value
-        : value.replaceFirst(' ', 'T');
-    try {
-      return DateTime.parse(normalized);
-    } catch (_) {
-      try {
-        final safeDate = Time.safeIsoToDateString(value);
-        return DateTime.parse('${safeDate}T00:00:00');
-      } catch (_) {
-        // بيانات تاريخ فاسدة — إرجاع null لتجاهل السجل في التجميع
-        return null;
-      }
-    }
-  }
 
   String _formatDisplayDate(String value) {
     if (value.isEmpty) {

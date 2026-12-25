@@ -330,7 +330,6 @@ class SalaryWithdrawalsRepository {
           .get();
       if (rows.isEmpty) return;
 
-      final normalizedOldDate = Time.safeIsoToDateString(oldDate);
       final now = Time.nowEpoch();
 
       for (final row in rows) {
@@ -346,14 +345,18 @@ class SalaryWithdrawalsRepository {
         // أي ربط exp_ (لهذا المصروف أو غيره) يُدار عبر المسار الرئيسي
         if (reason != null && reason.contains('exp_')) continue;
 
-        // مطابقة اليوم: مفتاح اليوم الفندقي أو التاريخ التقويمي
+        // مطابقة اليوم الفندقي المحلول للطرفين (المخزّن يغلب).
         final hdKey = row.data['hotel_day_key'] as String?;
         final wDate = row.data['withdraw_date'] as String? ?? '';
-        final dayMatches =
-            (oldHotelDayKey != null &&
-                oldHotelDayKey.isNotEmpty &&
-                hdKey == oldHotelDayKey) ||
-            (normalizedOldDate.isNotEmpty && wDate == normalizedOldDate);
+        final oldKey = HotelTimeEngine.resolveHotelDayKey(
+          storedHotelDayKey: oldHotelDayKey,
+          date: oldDate,
+        );
+        final wKey = HotelTimeEngine.resolveHotelDayKey(
+          storedHotelDayKey: hdKey,
+          date: wDate,
+        );
+        final dayMatches = oldKey != null && oldKey == wKey;
         if (!dayMatches) continue;
 
         final id = row.read<int>('id');

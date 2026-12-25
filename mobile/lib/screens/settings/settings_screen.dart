@@ -346,18 +346,21 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
-          _SettingsItem(
-            title: 'Telegram',
-            subtitle: 'إعداد البوت وإشعارات الأحداث والتقرير اليومي',
-            icon: Icons.send,
-            color: Colors.lightBlue,
-            onTap: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute<void>(
-                builder: (context) => const TelegramSettingsScreen(),
+          // إعداد Telegram للمدير فقط عرضاً وتعديلاً وحذفاً؛ الموظف
+          // يستفيد من الإعداد المجلوب تلقائياً دون رؤية الشاشة.
+          if (canManageMaintenance)
+            _SettingsItem(
+              title: 'Telegram',
+              subtitle: 'إعداد البوت وإشعارات الأحداث والتقرير اليومي',
+              icon: Icons.send,
+              color: Colors.lightBlue,
+              onTap: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (context) => const TelegramSettingsScreen(),
+                ),
               ),
             ),
-          ),
         ];
 
       case 'app':

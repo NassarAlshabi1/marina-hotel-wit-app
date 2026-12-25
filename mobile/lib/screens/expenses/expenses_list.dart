@@ -226,8 +226,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
             );
           },
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) =>
-              Center(child: Text('تعذر تحميل الموظفين: $error')),
+          error: (_, __) =>
+              const Center(child: Text('تعذر تحميل الموظفين — حاول مجدداً')),
         ),
       ),
     );
@@ -288,7 +288,11 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
     final fromHotelDay = _fromDate != null
         ? _hotelDayKeyFromDate(_fromDate!)
         : null;
-    final toHotelDay = _toDate != null ? _hotelDayKeyFromDate(_toDate!) : null;
+    // _toDate نهاية فعلية (14:00:59 اليوم التالي): مفتاحها بحدّ
+    // 14:01، لا بتاريخها التقويمي (كان يضيف يومًا فندقيًا زائدًا).
+    final toHotelDay = _toDate != null
+        ? HotelTimeEngine.getHotelDayKey(dateTime: _toDate)
+        : null;
     return Stream.fromFuture(
       repo.listFilteredByHotelDay(
         fromHotelDay: fromHotelDay,
@@ -555,7 +559,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         ? _dateFormat.format(_fromDate!)
         : hotelDay;
     final toDisplay = (_filterActive && _toDate != null)
-        ? _dateFormat.format(_toDate!)
+        ? HotelTimeEngine.getHotelDayKey(
+            dateTime: _toDate,
+          ).replaceAll('-', '/')
         : hotelDay;
     final scheme = Theme.of(context).colorScheme;
     return Container(
@@ -821,7 +827,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                       // التاريخ مكرر معه. عند غياب المفتاح يُستخدم
                       // تاريخ المصروف احتياطيًا تحت نفس التسمية.
                       'اليوم الفندقي: '
-                      '${(expense.hotelDayKey?.isNotEmpty ?? false) ? expense.hotelDayKey : (expense.date.length >= 10 ? expense.date.substring(0, 10) : expense.date)}',
+                      '${HotelTimeEngine.resolveHotelDayKey(storedHotelDayKey: expense.hotelDayKey, date: expense.date) ?? expense.date}',
                     ),
                   ),
                   if (employeeName != null) ...[
@@ -1573,14 +1579,17 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
 
         // ✅ إصلاح: توسيع الفلتر تلقائياً إذا كان hotelDayKey للمصروف المحفوظ
         // يختلف عن نطاق الفلتر الحالي — لضمان ظهور المصروف الجديد دائماً
-        final savedHotelDayKey = _hotelDayKeyFromDate(
-          DateTime.parse(trimmedDate),
-        );
+        final savedHotelDayKey =
+            HotelTimeEngine.resolveHotelDayKey(
+              storedHotelDayKey: null,
+              date: trimmedDate,
+            ) ??
+            _hotelDayKeyFromDate(DateTime.parse(trimmedDate));
         final currentFromKey = _filterActive && _fromDate != null
             ? _hotelDayKeyFromDate(_fromDate!)
             : HotelTimeEngine.getHotelDayKey();
         final currentToKey = _filterActive && _toDate != null
-            ? _hotelDayKeyFromDate(_toDate!)
+            ? HotelTimeEngine.getHotelDayKey(dateTime: _toDate)
             : HotelTimeEngine.getHotelDayKey();
         if (savedHotelDayKey.compareTo(currentFromKey) < 0 ||
             savedHotelDayKey.compareTo(currentToKey) > 0) {

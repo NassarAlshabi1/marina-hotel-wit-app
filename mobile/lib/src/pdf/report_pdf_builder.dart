@@ -8,6 +8,8 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart' show PdfPageFormat;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../../utils/hotel_time_engine.dart';
+import '../../utils/safe_file_name.dart';
 import 'enhanced_pdf_utils.dart';
 
 /// إعدادات تقرير PDF
@@ -77,6 +79,25 @@ class ReportPdfBuilder {
   /// يُحمّل الخطوط، يبني الرأس والمحتوى والتذييل، ويعيد المستند جاهزاً.
   /// يُفيد في الحالات التي يحتاج فيها المستدعي للمستند قبل المشاركة
   /// (مثل الطباعة أو الحفظ المحلي).
+  /// مسمّى يوم فندقي لحدّ فترة: لحظة البداية (14:00/14:01) تُحلّ
+  /// بحدّ 14:01، ولحظة النهاية (14:00:59 اليوم التالي) تعود لليوم
+  /// الفندقي المنتهي لا لتاريخها التقويمي. منتصف الليل مسمّى مباشر.
+  static String hotelRangeFromLabel(DateTime from) {
+    if (from.hour == 0 && from.minute == 0 && from.second == 0) {
+      return DateFormat('yyyy-MM-dd').format(from);
+    }
+    return HotelTimeEngine.getHotelDayKey(
+      dateTime: from.add(const Duration(seconds: 1)),
+    );
+  }
+
+  static String hotelRangeToLabel(DateTime to) {
+    if (to.hour == 0 && to.minute == 0 && to.second == 0) {
+      return DateFormat('yyyy-MM-dd').format(to);
+    }
+    return HotelTimeEngine.getHotelDayKey(dateTime: to);
+  }
+
   static Future<pw.Document> buildDocument(ReportPdfConfig config) async {
     final fonts = await EnhancedPdfUtils.loadArabicFonts();
     final doc = pw.Document();
@@ -106,7 +127,10 @@ class ReportPdfBuilder {
   /// يُنشئ التقرير ويعرض خيارات المشاركة (حفظ، مشاركة، طباعة).
   static Future<void> buildAndShare(ReportPdfConfig config) async {
     final doc = await buildDocument(config);
-    await Printing.sharePdf(bytes: await doc.save(), filename: config.fileName);
+    await Printing.sharePdf(
+      bytes: await doc.save(),
+      filename: safeFileName(config.fileName, fallback: 'report.pdf'),
+    );
   }
 
   /// بناء رأس التقرير الافتراضي
@@ -256,10 +280,10 @@ class ReportPdfBuilder {
     ReportPdfConfig config,
   ) {
     final fromLabel = config.fromDate != null
-        ? DateFormat('yyyy-MM-dd').format(config.fromDate!)
+        ? hotelRangeFromLabel(config.fromDate!)
         : 'غير محدد';
     final toLabel = config.toDate != null
-        ? DateFormat('yyyy-MM-dd').format(config.toDate!)
+        ? hotelRangeToLabel(config.toDate!)
         : 'غير محدد';
     final periodText = 'الفترة من $fromLabel إلى $toLabel';
     final extra = (config.extraHeaderLine ?? '').trim();
@@ -328,10 +352,10 @@ class ReportPdfBuilder {
     ReportPdfConfig config,
   ) {
     final fromLabel = config.fromDate != null
-        ? DateFormat('yyyy-MM-dd').format(config.fromDate!)
+        ? hotelRangeFromLabel(config.fromDate!)
         : 'غير محدد';
     final toLabel = config.toDate != null
-        ? DateFormat('yyyy-MM-dd').format(config.toDate!)
+        ? hotelRangeToLabel(config.toDate!)
         : 'غير محدد';
     final periodText = 'الفترة من تاريخ $fromLabel إلى تاريخ $toLabel';
 

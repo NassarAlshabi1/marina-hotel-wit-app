@@ -334,27 +334,40 @@ class ExpensesRepository {
     return dao.getRecordCount();
   }
 
-  /// الحصول على إجمالي المصروفات لتاريخ محدد
-  Future<double> getTotalByDate(String date) async {
-    final result = await db
-        .customSelect(
-          'SELECT COALESCE(SUM(amount), 0.0) AS total FROM expenses WHERE date LIKE ? AND deleted_at IS NULL',
-          variables: [d.Variable.withString('$date%')],
-          readsFrom: {db.expenses},
-        )
-        .getSingle();
-    return (result.data['total'] as num).toDouble();
-  }
+  /// مسند يوم فندقي واحد للمصروفات: المفتاح المخزّن يغلب، والقديم
+  /// بلا مفتاح (NULL/فارغ) يُشتق من وقت التسجيل بحدّ 14:01 — تاريخ
+  /// بلا وقت هو مفتاح يومه، والطابع الكامل ضمن [14:01، 14:01 التالي)
+  /// مع تحويل طوابع Z/offset إلى جدار الفندق (+3).
+  String _hotelDayExpensePredicate() =>
+      "(hotel_day_key = ? OR ((hotel_day_key IS NULL OR TRIM(hotel_day_key) = '') "
+      'AND ((LENGTH(TRIM(date)) <= 10 AND SUBSTR(TRIM(date), 1, 10) = ?) '
+      'OR (LENGTH(TRIM(date)) > 10 '
+      'AND ${_expenseHotelDateTimeExpr()} >= datetime(?) '
+      'AND ${_expenseHotelDateTimeExpr()} < datetime(?)))))';
+
+  String _expenseHotelDateTimeExpr() =>
+      '(CASE '
+      "WHEN TRIM(date) GLOB '*Z' "
+      "OR TRIM(date) GLOB '*[+-][0-9][0-9]:[0-9][0-9]' "
+      "THEN datetime(replace(TRIM(date), ' ', 'T'), '+3 hours') "
+      "ELSE datetime(replace(TRIM(date), ' ', 'T')) END)";
+
+  List<d.Variable<Object>> _hotelDayExpenseVariables(String hotelDayKey) => [
+    d.Variable.withString(hotelDayKey),
+    d.Variable.withString(hotelDayKey),
+    d.Variable.withString(Time.hotelDayStartIso(hotelDayKey)),
+    d.Variable.withString(Time.hotelDayEndIso(hotelDayKey)),
+  ];
+
+  /// إجمالي مصروفات يوم فندقي محدد ([date] مفتاح يوم فندقي).
+  Future<double> getTotalByDate(String date) => getTotalByHotelDayKey(date);
 
   Future<double> getTotalByHotelDayKey(String hotelDayKey) async {
     final result = await db
         .customSelect(
           'SELECT COALESCE(SUM(amount), 0.0) AS total FROM expenses '
-          'WHERE deleted_at IS NULL AND (hotel_day_key = ? OR (hotel_day_key IS NULL AND date LIKE ?))',
-          variables: [
-            d.Variable.withString(hotelDayKey),
-            d.Variable.withString('$hotelDayKey%'),
-          ],
+          'WHERE deleted_at IS NULL AND ${_hotelDayExpensePredicate()}',
+          variables: _hotelDayExpenseVariables(hotelDayKey),
           readsFrom: {db.expenses},
         )
         .getSingle();
@@ -368,35 +381,31 @@ class ExpensesRepository {
     return db
         .customSelect(
           'SELECT COALESCE(SUM(amount), 0.0) AS total FROM expenses '
-          'WHERE deleted_at IS NULL AND (hotel_day_key = ? OR (hotel_day_key IS NULL AND date LIKE ?))',
-          variables: [
-            d.Variable.withString(hotelDayKey),
-            d.Variable.withString('$hotelDayKey%'),
-          ],
+          'WHERE deleted_at IS NULL AND ${_hotelDayExpensePredicate()}',
+          variables: _hotelDayExpenseVariables(hotelDayKey),
           readsFrom: {db.expenses},
         )
         .watchSingle()
         .map((result) => (result.data['total'] as num).toDouble());
   }
 
-  /// إصلاح سجلات المصروفات القديمة التي تحتوي على hotelDayKey خاطئ
-  /// (كان يُعيَّن بالتاريخ التقويمي بدلاً من مفتاح اليوم الفندقي)
-  ///
-  /// يُستدعى مرة واحدة عند تشغيل التطبيق لتصحيح البيانات التاريخية.
+  /// تعبئة hotelDayKey للمصروفات القديمة الفارغة فقط، مشتقًا من وقت
+  /// التسجيل بحدّ 14:01. المفتاح المخزّن يغلب دائمًا ولا يُستبدل.
   Future<int> backfillHotelDayKeys() async {
     final allExpenses = await dao.list(includeDeleted: true);
     final toFix = <({int id, String localUuid, String correctKey})>[];
     for (final expense in allExpenses) {
-      final correctKey = _hotelDayKeyFromCalendarDate(expense.date);
-      if (expense.hotelDayKey == null ||
-          expense.hotelDayKey!.isEmpty ||
-          expense.hotelDayKey != correctKey) {
-        toFix.add((
-          id: expense.id,
-          localUuid: expense.localUuid,
-          correctKey: correctKey,
-        ));
-      }
+      if ((expense.hotelDayKey ?? '').trim().isNotEmpty) continue;
+      final correctKey = HotelTimeEngine.resolveHotelDayKey(
+        storedHotelDayKey: null,
+        date: expense.date,
+      );
+      if (correctKey == null) continue;
+      toFix.add((
+        id: expense.id,
+        localUuid: expense.localUuid,
+        correctKey: correctKey,
+      ));
     }
     if (toFix.isEmpty) return 0;
 

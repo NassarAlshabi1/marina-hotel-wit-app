@@ -28,6 +28,7 @@ import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../utils/safe_file_name.dart';
 import 'local_db.dart';
 
 /// نموذج بيانات سحب راتب للتصدير
@@ -492,8 +493,10 @@ class ExportService {
     if (bytes == null) throw Exception('Failed to generate Excel file');
 
     final dir = await getApplicationDocumentsDirectory();
-    final fileName = 'marina_hotel_salary_expenses_$month.xlsx';
-    final file = File('${dir.path}/$fileName');
+    final file = fileWithinDirectory(
+      dir,
+      'marina_hotel_salary_expenses_$month.xlsx',
+    );
     await file.writeAsBytes(bytes);
 
     return file;
@@ -728,7 +731,7 @@ class ExportService {
         await downloadsDir.create(recursive: true);
       }
 
-      final newFile = File('${downloadsDir.path}/$fileName');
+      final newFile = fileWithinDirectory(downloadsDir, fileName);
       await file.copy(newFile.path);
       return newFile;
     } catch (e) {

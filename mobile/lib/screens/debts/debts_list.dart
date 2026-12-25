@@ -13,12 +13,15 @@ import '../../providers/appwrite_providers.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/currency_formatter.dart';
+import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_timezone.dart';
 import '../../utils/time.dart';
 import 'create_debt_from_booking.dart';
 import '../../utils/responsive.dart';
+import '../../utils/root_save_notifications.dart';
 
 class DebtsListScreen extends ConsumerStatefulWidget {
   const DebtsListScreen({super.key});
@@ -298,12 +301,14 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
           matchesFilter = debt.isSettled == 1 || debt.remainingAmount <= 0;
         case 'overdue':
           // الديون المتأخرة (أكثر من 30 يوم)
-          final debtDateStr = debt.dateRecorded.isNotEmpty
-              ? debt.dateRecorded
-              : debt.checkoutDate;
-          final debtDate = DateTime.tryParse(debtDateStr);
-          if (debtDate != null) {
-            final daysPassed = DateTime.now().difference(debtDate).inDays;
+          // عمر الدين بالأيام الفندقية (المخزّن يغلب).
+          final daysPassed = HotelTimeEngine.hotelDayAgeInDays(
+            storedHotelDayKey: debt.hotelDayOpened,
+            date: debt.dateRecorded.isNotEmpty
+                ? debt.dateRecorded
+                : debt.checkoutDate,
+          );
+          if (daysPassed != null) {
             matchesFilter =
                 daysPassed > 30 &&
                 debt.isSettled == 0 &&
@@ -379,12 +384,15 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
   Widget _buildDebtCard(Debt debt) {
     final isSettled = debt.isSettled == 1 || debt.remainingAmount <= 0;
-    final debtDate = DateTime.tryParse(
-      debt.dateRecorded.isNotEmpty ? debt.dateRecorded : debt.checkoutDate,
-    );
-    final daysPassed = debtDate != null
-        ? DateTime.now().difference(debtDate).inDays
-        : 0;
+    // عمر الدين بالأيام الفندقية (المخزّن يغلب).
+    final daysPassed =
+        HotelTimeEngine.hotelDayAgeInDays(
+          storedHotelDayKey: debt.hotelDayOpened,
+          date: debt.dateRecorded.isNotEmpty
+              ? debt.dateRecorded
+              : debt.checkoutDate,
+        ) ??
+        0;
     final isOverdue = daysPassed > 30 && !isSettled;
 
     Color cardColor = Colors.white;
@@ -683,13 +691,15 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
   Widget _buildStatusBadge(Debt debt) {
     final isSettled = debt.isSettled == 1 || debt.remainingAmount <= 0;
-    final debtDateStr = debt.dateRecorded.isNotEmpty
-        ? debt.dateRecorded
-        : debt.checkoutDate;
-    final debtDate = DateTime.tryParse(debtDateStr);
-    final daysPassed = debtDate != null
-        ? DateTime.now().difference(debtDate).inDays
-        : 0;
+    // عمر الدين بالأيام الفندقية (المخزّن يغلب).
+    final daysPassed =
+        HotelTimeEngine.hotelDayAgeInDays(
+          storedHotelDayKey: debt.hotelDayOpened,
+          date: debt.dateRecorded.isNotEmpty
+              ? debt.dateRecorded
+              : debt.checkoutDate,
+        ) ??
+        0;
     final isOverdue = daysPassed > 30 && !isSettled && debt.remainingAmount > 0;
 
     String text;
@@ -816,11 +826,10 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
   Future<void> _markAsSettled(Debt debt) async {
     if (!(ref.read(authProvider).currentUser?.canSettleDebts ?? false)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('ليست لديك صلاحية سداد الدين — راجع مدير النظام'),
-          backgroundColor: Colors.red,
-        ),
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_settle_permission',
+        message: 'ليست لديك صلاحية سداد الدين — راجع مدير النظام',
+        backgroundColor: Colors.red,
       );
       return;
     }
@@ -912,7 +921,8 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
             isSettled: 1,
             paidAmount: debt.totalAmount,
             remainingAmount: 0,
-            paymentDate: Time.nowDateString(),
+            // تاريخ تصنيف الدين: مفتاح اليوم الفندقي الحالي.
+            paymentDate: HotelTimeEngine.getHotelDayKey(),
           );
           if (updatedRows != 1) {
             throw StateError('تعذر تحديث سجل الدين');
@@ -933,20 +943,16 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
         markDataChanged();
 
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('تم تسجيل سداد دين ${debt.guestName}')),
-          );
-        }
+        RootSaveNotifications.instance.showMessage(
+          scope: 'debt_settle',
+          message: 'تم تسجيل سداد دين ${debt.guestName}',
+        );
       } catch (e) {
-        if (!mounted) {
-          return;
-        }
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('فشل تسجيل السداد: $e'),
-            backgroundColor: Colors.red.shade900,
-          ),
+        dlog(() => '❌ debt settle failed: $e');
+        RootSaveNotifications.instance.showMessage(
+          scope: 'debt_settle',
+          message: 'فشل تسجيل السداد — لم يُحفظ شيء، حاول مجدداً',
+          backgroundColor: Colors.red.shade900,
         );
       }
     }
@@ -1089,11 +1095,10 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
   /// مثال: دين 20,000 → دفع 5,000 في 1-1-2026 → دفع 4,000 في 10-2-2026.
   Future<void> _showPartialPaymentDialog(Debt debt) async {
     if (!(ref.read(authProvider).currentUser?.canSettleDebts ?? false)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('ليست لديك صلاحية سداد الدين — راجع مدير النظام'),
-          backgroundColor: Colors.red,
-        ),
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_settle_permission',
+        message: 'ليست لديك صلاحية سداد الدين — راجع مدير النظام',
+        backgroundColor: Colors.red,
       );
       return;
     }
@@ -1286,25 +1291,20 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       double.tryParse(amountStr) ?? 0,
     );
     if (amount <= 0) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('⚠️ المبلغ غير صالح'),
-          backgroundColor: Colors.red,
-        ),
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_partial_payment',
+        message: '⚠️ المبلغ غير صالح',
+        backgroundColor: Colors.red,
       );
       return;
     }
 
     if (amount > CurrencyFormatter.truncateAmount(debt.remainingAmount)) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_partial_payment',
+        message:
             '⚠️ المبلغ يتجاوز المتبقي (${fmt.format(debt.remainingAmount)})',
-          ),
-          backgroundColor: Colors.red,
-        ),
+        backgroundColor: Colors.red,
       );
       return;
     }
@@ -1359,23 +1359,19 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
 
       markDataChanged();
 
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_partial_payment',
+        message:
             '✅ تم تسجيل دفعة ${fmt.format(amount)} بتاريخ ${DateFormat('yyyy-MM-dd').format(selectedDate)}'
             '${isSettled == 1 ? " — تمت تسوية الدين بالكامل" : ""}',
-          ),
-          backgroundColor: Colors.blue,
-        ),
+        backgroundColor: Colors.blue,
       );
     } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('فشل تسجيل الدفعة: $e'),
-          backgroundColor: Colors.red,
-        ),
+      dlog(() => '❌ debt partial payment failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_partial_payment',
+        message: 'فشل تسجيل الدفعة — لم يُحفظ شيء، حاول مجدداً',
+        backgroundColor: Colors.red,
       );
     }
   }
@@ -1713,7 +1709,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
         debtReason: debtReason,
         totalAmount: totalAmount,
         paidAmount: paidAmount,
-        paymentDate: Time.nowDateString(),
+        paymentDate: HotelTimeEngine.getHotelDayKey(),
         pledge: pledge,
         pledgeType: pledgeType,
         note: note,
@@ -1722,15 +1718,17 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       // ✅ رفع فوري لدين جديد/محدَّث إلى Appwrite Cloud.
       unawaited(ref.read(appwriteSyncManagerProvider).pushLocalChanges());
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'تم تحديث الدين بنجاح',
-            ),
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_update',
+        message: 'تم تحديث الدين بنجاح',
+      );
+    } catch (e) {
+      dlog(() => '❌ debt update failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_update',
+        message: 'فشل تحديث الدين — لم يُحفظ شيء، حاول مجدداً',
+        backgroundColor: Colors.red,
+      );
     } finally {
       totalCtrl.removeListener(recalculate);
       paidCtrl.removeListener(recalculate);
@@ -1764,27 +1762,21 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     } catch (_) {}
 
     if (phone.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('لا يوجد رقم هاتف لهذا النزيل'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_whatsapp',
+        message: 'لا يوجد رقم هاتف لهذا النزيل',
+        backgroundColor: Colors.orange,
+      );
       return;
     }
 
     final cleanedPhone = _cleanAndFormatPhone(phone);
     if (cleanedPhone.isEmpty) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('رقم الهاتف غير صالح'),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_whatsapp',
+        message: 'رقم الهاتف غير صالح',
+        backgroundColor: Colors.orange,
+      );
       return;
     }
 
@@ -1793,12 +1785,15 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     try {
       final whatsappService = ref.read(whatsappServiceProvider);
 
-      final debtDate = DateTime.tryParse(
-        debt.dateRecorded.isNotEmpty ? debt.dateRecorded : debt.checkoutDate,
-      );
-      final daysPassed = debtDate != null
-          ? DateTime.now().difference(debtDate).inDays
-          : 0;
+      // عمر الدين بالأيام الفندقية (المخزّن يغلب).
+      final daysPassed =
+          HotelTimeEngine.hotelDayAgeInDays(
+            storedHotelDayKey: debt.hotelDayOpened,
+            date: debt.dateRecorded.isNotEmpty
+                ? debt.dateRecorded
+                : debt.checkoutDate,
+          ) ??
+          0;
 
       final message = StringBuffer()
         ..writeln('عزيزي ${debt.guestName}')
@@ -1835,32 +1830,31 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       if (mounted) {
         setState(() => _isSendingWhatsApp = false);
         if (result.quotaMessage != null) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(result.quotaMessage!),
-              backgroundColor: Colors.orange,
-            ),
+          RootSaveNotifications.instance.showMessage(
+            scope: 'debt_whatsapp',
+            message: result.quotaMessage!,
+            backgroundColor: Colors.orange,
           );
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(
-              content: Text(
-                result.success
-                    ? 'تم إرسال تنبيه واتساب لـ ${debt.guestName}'
-                    : 'تعذّر إرسال واتساب لـ ${debt.guestName}',
-              ),
-              backgroundColor: result.success ? Colors.green : Colors.red,
-            ),
+          RootSaveNotifications.instance.showMessage(
+            scope: 'debt_whatsapp',
+            message: result.success
+                ? 'تم إرسال تنبيه واتساب لـ ${debt.guestName}'
+                : 'تعذّر إرسال واتساب لـ ${debt.guestName}',
+            backgroundColor: result.success ? Colors.green : Colors.red,
           );
         }
       }
     } catch (e) {
+      dlog(() => '❌ debt whatsapp failed: $e');
       if (mounted) {
         setState(() => _isSendingWhatsApp = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('خطأ: $e'), backgroundColor: Colors.red),
-        );
       }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_whatsapp',
+        message: 'تعذّر إرسال تنبيه واتساب — حاول مجدداً',
+        backgroundColor: Colors.red,
+      );
     }
   }
 
@@ -1897,20 +1891,16 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       await repo.delete(debt.id);
       markDataChanged();
 
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('تم حذف دين ${debt.guestName}')));
-      }
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_delete',
+        message: 'تم حذف دين ${debt.guestName}',
+      );
     } catch (e) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('فشل حذف الدين: $e'),
-          backgroundColor: Colors.red.shade900,
-        ),
+      dlog(() => '❌ debt delete failed: $e');
+      RootSaveNotifications.instance.showMessage(
+        scope: 'debt_delete',
+        message: 'فشل حذف الدين — لم يُحذف شيء، حاول مجدداً',
+        backgroundColor: Colors.red.shade900,
       );
     }
   }

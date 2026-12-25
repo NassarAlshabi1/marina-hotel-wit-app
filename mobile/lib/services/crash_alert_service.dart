@@ -7,7 +7,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'package:http/http.dart' as http;
-import '../utils/env.dart';
+import 'telegram/telegram_config.dart';
 
 /// خدمة تنبيهات الأعطال عبر Telegram
 class CrashAlertService {
@@ -107,19 +107,23 @@ class CrashAlertService {
 
   /// إرسال تنبيه Telegram
   Future<void> _sendTelegramAlert(double crashRate) async {
-    if (!Env.isTelegramConfigured) return;
+    // بيانات أدخلها المستخدم عند الإعداد الأول فقط — لا قيم مدمجة،
+    // وغيابها يعني ببساطة عدم إرسال تنبيه أعطال.
+    final botToken = await TelegramConfig.getBotToken();
+    final chatId = await TelegramConfig.getChatId();
+    if (botToken.isEmpty || chatId.isEmpty) return;
 
     try {
       final message = _buildAlertMessage(crashRate);
       final url = Uri.parse(
-        'https://api.telegram.org/bot${Env.telegramBotToken}/sendMessage',
+        '${TelegramConfig.telegramApiBase}/bot$botToken/sendMessage',
       );
 
       await http
           .post(
             url,
             body: {
-              'chat_id': Env.telegramChatId,
+              'chat_id': chatId,
               'text': message,
               'parse_mode': 'HTML',
             },
@@ -127,12 +131,12 @@ class CrashAlertService {
           .timeout(const Duration(seconds: 10));
 
       developer.log(
-        '🚨 Crash alert sent to Telegram (rate=${(crashRate * 100).toStringAsFixed(1)}%)',
+        'Crash alert sent via Telegram',
         name: 'CrashAlertService',
       );
     } catch (e) {
       developer.log(
-        '⚠️ Failed to send crash alert: $e',
+        'Failed to send crash alert: $e',
         name: 'CrashAlertService',
       );
     }

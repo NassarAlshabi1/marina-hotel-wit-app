@@ -595,7 +595,12 @@ class HotelDayKeyFixService {
         // بناء خريطة مصروفات الرواتب: (employeeId, hotelDayKey) → List<Expense>
         final expenseMap = <String, List<Expense>>{};
         for (final exp in salaryTypeExpenses) {
-          final dayKey = exp.hotelDayKey ?? _extractDatePart(exp.date);
+          final dayKey =
+              HotelTimeEngine.resolveHotelDayKey(
+                storedHotelDayKey: exp.hotelDayKey,
+                date: exp.date,
+              ) ??
+              _extractDatePart(exp.date);
           final key = '${exp.relatedId}_$dayKey';
           expenseMap.putIfAbsent(key, () => []).add(exp);
         }
@@ -627,7 +632,12 @@ class HotelDayKeyFixService {
           if (hasExpRef) continue;
 
           // البحث عن مصروف مطابق
-          final swDayKey = sw.hotelDayKey ?? _extractDatePart(sw.withdrawDate);
+          final swDayKey =
+              HotelTimeEngine.resolveHotelDayKey(
+                storedHotelDayKey: sw.hotelDayKey,
+                date: sw.withdrawDate,
+              ) ??
+              _extractDatePart(sw.withdrawDate);
           final key = '${sw.employeeId}_$swDayKey';
           final candidates = expenseMap[key];
           if (candidates == null || candidates.isEmpty) continue;

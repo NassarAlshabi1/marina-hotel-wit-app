@@ -16,7 +16,7 @@ import '../../src/pdf/report_templates/expenses_report_pdf.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
-import '../../utils/sql_date_range.dart';
+import '../../utils/time.dart';
 import '../../widgets/report_date_filter.dart';
 import 'report_page_scaffold.dart';
 
@@ -308,7 +308,6 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
             );
         }
         if (toHotelDay != null) {
-          final endRange = SqlDateRange.forDay(toHotelDay);
           swQuery = swQuery
             ..where(
               (tbl) =>
@@ -316,14 +315,24 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
                       tbl.hotelDayKey.equals('').not() &
                       tbl.hotelDayKey.isSmallerOrEqualValue(toHotelDay)) |
                   ((tbl.hotelDayKey.isNull() | tbl.hotelDayKey.equals('')) &
-                      (endRange == null
-                          ? tbl.withdrawDate.isSmallerOrEqualValue(toHotelDay)
-                          : tbl.withdrawDate.isSmallerThanValue(
-                              endRange.endExclusive,
-                            ))),
+                      tbl.withdrawDate.isSmallerThanValue(
+                        Time.hotelDayEndIso(toHotelDay),
+                      )),
             );
         }
-        salaryWithdrawals = await swQuery.get();
+        salaryWithdrawals = (await swQuery.get())
+            .where((sw) {
+              // حسم نهائي باليوم الفندقي المحلول (المخزّن يغلب).
+              final key = HotelTimeEngine.resolveHotelDayKey(
+                storedHotelDayKey: sw.hotelDayKey,
+                date: sw.withdrawDate,
+              );
+              if (key == null) return false;
+              return (fromHotelDay == null ||
+                      key.compareTo(fromHotelDay) >= 0) &&
+                  (toHotelDay == null || key.compareTo(toHotelDay) <= 0);
+            })
+            .toList(growable: false);
         // إضافة أرقام الموظفين من salary_withdrawals
         for (final sw in salaryWithdrawals) {
           employeeIds.add(sw.employeeId);
@@ -438,11 +447,13 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
           : null;
       // ✅ إصلاح: عرض تاريخ اليوم الفندقي بدلاً من التاريخ التقويمي
       // المصروفات القديمة قد يكون date فيها تقويمياً مختلفاً عن hotelDayKey
-      final displayDateStr =
-          (expense.hotelDayKey != null && expense.hotelDayKey!.isNotEmpty)
-          ? expense.hotelDayKey!
-          : expense.date;
-      final date = _parseExpenseDate(displayDateStr);
+      // تاريخ فندقي محلول + وقت التسجيل الفعلي.
+      final date =
+          HotelTimeEngine.hotelDateTime(
+            storedHotelDayKey: expense.hotelDayKey,
+            date: expense.date,
+          ) ??
+          _parseExpenseDate(expense.date);
       totalAmount += expense.amount.truncateToDouble();
       if (_isSalaryType(expense.expenseType)) {
         hasSalaryData = true;
@@ -560,11 +571,12 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
               ? employeeMapByUuid[employeeUuid]
               : employeeMap[sw.employeeId];
           // ✅ إصلاح: عرض تاريخ اليوم الفندقي بدلاً من التاريخ التقويمي
-          final swDisplayDate =
-              (sw.hotelDayKey != null && sw.hotelDayKey!.isNotEmpty)
-              ? sw.hotelDayKey!
-              : sw.withdrawDate;
-          final date = _parseExpenseDate(swDisplayDate);
+          final date =
+              HotelTimeEngine.hotelDateTime(
+                storedHotelDayKey: sw.hotelDayKey,
+                date: sw.withdrawDate,
+              ) ??
+              _parseExpenseDate(sw.withdrawDate);
           final wType = sw.withdrawalType ?? 'سحب راتب';
           final isDeduction =
               wType.contains('خصم') || wType.contains('deduction');
@@ -1279,15 +1291,17 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     String expenseDate,
     String swDate,
   ) {
-    // أفضل حالة: كلاهما يحتوي على hotelDayKey
-    if (expenseHotelDayKey != null &&
-        expenseHotelDayKey.isNotEmpty &&
-        swHotelDayKey != null &&
-        swHotelDayKey.isNotEmpty) {
-      return expenseHotelDayKey == swHotelDayKey;
-    }
-    // حالة احتياطية: مقارنة جزء التاريخ فقط (للسجلات القديمة بدون hotelDayKey)
-    return _extractDatePart(expenseDate) == _extractDatePart(swDate);
+    // اليوم الفندقي المحلول للطرفين: المخزّن يغلب، وبدونه الاشتقاق
+    // من وقت التسجيل بحدّ 14:01 — لا مقارنة التاريخ التقويمي.
+    final expenseKey = HotelTimeEngine.resolveHotelDayKey(
+      storedHotelDayKey: expenseHotelDayKey,
+      date: expenseDate,
+    );
+    final swKey = HotelTimeEngine.resolveHotelDayKey(
+      storedHotelDayKey: swHotelDayKey,
+      date: swDate,
+    );
+    return expenseKey != null && expenseKey == swKey;
   }
 
   DateTime _parseExpenseDate(String value) {
@@ -1307,16 +1321,6 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
     }
   }
 
-  /// استخراج جزء التاريخ فقط (yyyy-MM-dd) من سلسلة نصية
-  /// قد تحتوي على وقت مثل "2025-06-03 14:30" → "2025-06-03"
-  /// يُستخدم لمقارنة الأيام بدلاً من مقارنة نص التاريخ الكامل
-  static String _extractDatePart(String dateStr) {
-    final trimmed = dateStr.trim();
-    if (trimmed.length >= 10) {
-      return trimmed.substring(0, 10);
-    }
-    return trimmed;
-  }
 }
 
 class _ExpenseReportRow {
