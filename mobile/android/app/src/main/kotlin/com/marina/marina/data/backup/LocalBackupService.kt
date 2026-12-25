@@ -897,7 +897,11 @@ class LocalBackupService @Inject constructor(
         val file = File(filePath).canonicalFile
         val allowedParents = listOfNotNull(
             appPrivateBackupDirectory().canonicalFile,
-            legacyPublicBackupDirectory()?.canonicalFile
+            legacyPublicBackupDirectory()?.canonicalFile,
+            // مجلدا التطبيق الخاصان: ملف مستورد/مؤقت داخلهما محتوى
+            // بحدود التطبيق نفسه، لا مسار خارجي هارب.
+            context.cacheDir.canonicalFile,
+            context.filesDir.canonicalFile
         )
         require(file.parentFile in allowedParents) {
             "مسار النسخة خارج مجلد النسخ الاحتياطية"

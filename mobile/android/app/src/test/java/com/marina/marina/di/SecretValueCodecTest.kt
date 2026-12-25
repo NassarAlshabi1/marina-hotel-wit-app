@@ -85,7 +85,7 @@ class SecretValueCodecTest {
         val expected = setOf(
             "auth_token", "current_user_json", "session_issued_at_ms",
             "fcm_token", "cf_password_override_secure",
-            "cf_d1_api_token"
+            "cf_d1_api_token", "telegram_bot_token", "telegram_chat_id"
         )
         assertEquals(expected, EncryptedSharedPreferencesManager.SECRET_KEYS)
     }
