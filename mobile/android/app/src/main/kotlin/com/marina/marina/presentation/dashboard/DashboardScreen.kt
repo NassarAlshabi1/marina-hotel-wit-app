@@ -48,7 +48,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import com.marina.marina.presentation.common.CollectUiEvents
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +86,7 @@ import kotlinx.coroutines.launch
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.components.SidebarMenuButton
+import com.marina.marina.presentation.common.CollectUiEvents
 /**
  * Dashboard — a reference-aligned Compose adaptation of the Flutter `DashboardScreen`
  * (`lib/screens/dashboard_screen.dart`):

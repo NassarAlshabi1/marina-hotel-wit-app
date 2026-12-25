@@ -41,7 +41,6 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import com.marina.marina.presentation.common.CollectUiEvents
 import androidx.compose.runtime.collectAsState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
@@ -68,6 +67,7 @@ import com.marina.marina.components.MarinaToolbarActionButton
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.presentation.common.CollectUiEvents
 
 /**
  * التقارير — port 1:1 من `reports_screen.dart` (فرع
