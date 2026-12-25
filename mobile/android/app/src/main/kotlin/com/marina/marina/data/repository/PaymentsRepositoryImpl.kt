@@ -11,6 +11,7 @@ import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.model.PaymentUserHotelDaySummary
 import com.marina.marina.domain.model.PaymentVoid
 import com.marina.marina.domain.model.isAutoRemainingDebt
+import com.marina.marina.domain.model.isVoidedOrMarked
 import com.marina.marina.domain.model.paymentUserHotelDaySummaries
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.session.PaymentSessionContext
@@ -41,7 +42,7 @@ class PaymentsRepositoryImpl @Inject constructor(
     override fun watchByHotelDay(hotelDayKey: String): Flow<List<Payment>> =
         paymentsDao.watchByHotelDayCandidates(hotelDayKey).map { entities ->
             entities.map { it.toDomain() }.filter {
-                !it.isPendingBalance &&
+                !it.isVoidedOrMarked && !it.isPendingBalance &&
                     HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.paymentDate) == hotelDayKey
             }
         }
@@ -675,7 +676,7 @@ class PaymentsRepositoryImpl @Inject constructor(
         paymentsDao.watchByHotelDayCandidates(hotelDayKey).map { entities ->
             entities.map { it.toDomain() }
                 .filter {
-                    !it.isVoided && !it.isPendingBalance &&
+                    !it.isVoidedOrMarked && !it.isPendingBalance &&
                         HotelTimeEngine.resolvePaymentHotelDayKey(
                             it.hotelDayKey, it.paymentDate
                         ) == hotelDayKey

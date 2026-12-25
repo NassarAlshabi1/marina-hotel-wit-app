@@ -62,3 +62,14 @@ data class Payment(
     val version: Int = 1,
     val linkedDebtUuid: String? = null
 ) : Parcelable
+
+/**
+ * إلغاء صريح أو علامة إلغاء وصلت قبل علم `is_voided` (تصحيح D1/سحب جزئي):
+ * لا تدخل مدفوعات اليوم ولا العجز ولا استلامات اليوم.
+ */
+val Payment.isVoidedOrMarked: Boolean
+    get() = isVoided || (voidedAt ?: 0L) > 0L || !voidReason.isNullOrBlank()
+
+/** رد رصيد دائن عند مغادرة؛ الصحيح منه يبقى محسوبًا ما دام الحجز مغادرًا. */
+val Payment.isCheckoutRefund: Boolean
+    get() = referenceNumber?.trim()?.startsWith("CHECKOUT_REFUND") == true

@@ -35,7 +35,7 @@ fun paymentUserHotelDaySummaries(
     excludedUserCloudId: String? = null
 ): List<PaymentUserHotelDaySummary> {
     val counted = payments.filter { payment ->
-        !payment.isVoided && !payment.isPendingBalance && payment.deletedAt == null &&
+        !payment.isVoidedOrMarked && !payment.isPendingBalance && payment.deletedAt == null &&
             HotelTimeEngine.resolvePaymentHotelDayKey(payment.hotelDayKey, payment.paymentDate) ==
             hotelDayKey
     }

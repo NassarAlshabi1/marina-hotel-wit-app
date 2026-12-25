@@ -5,6 +5,7 @@ import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.SystemClock
+import com.google.firebase.messaging.FirebaseMessaging
 import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.remote.realtime.CloudflareRealtimeClient
@@ -17,6 +18,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
+import kotlin.coroutines.resume
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -26,6 +28,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 
 /** فحص دوري لعمل outbox معلّق — نظير `SyncGuardian._startPendingMonitor`
  * في Flutter (كل 5 دقائق، يعتمد على علم `auto_sync_pending`): شبكة أمان
@@ -142,6 +145,25 @@ class AutoSyncEngine @Inject constructor(
             // ✅ P1: تسجيل الجهاز وتوكن FCM بعد توفر توكن الخادم —
             // `/api/devices/register` لم يكن يُستدعى إطلاقاً من Android،
             // فلا إشعارات دفع ولا صف `devices` للجهاز على D1.
+            // Firebase may already have a token before onNewToken ever fires
+            // (upgrade/reinstall with retained registration). Fetch and save
+            // the current token first; failure is non-fatal and offline work
+            // continues, with onNewToken/register retrying on a later cycle.
+            recover {
+                // No kotlinx-coroutines-play-services dependency: bridge the
+                // Play services Task with a cancellable continuation instead.
+                val fcmToken = suspendCancellableCoroutine<String?> { continuation ->
+                    FirebaseMessaging.getInstance().token
+                        .addOnSuccessListener { token ->
+                            if (continuation.isActive) continuation.resume(token)
+                        }
+                        .addOnFailureListener {
+                            if (continuation.isActive) continuation.resume(null)
+                        }
+                }
+                fcmToken?.takeIf { it.isNotBlank() }
+                    ?.let(preferences::saveFcmToken)
+            }
             recover { serviceProvider.get().registerDeviceIfNeeded() }
         }
         appScope.launch {

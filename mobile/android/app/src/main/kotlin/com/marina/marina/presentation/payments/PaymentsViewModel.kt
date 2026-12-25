@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Payment
+import com.marina.marina.domain.model.isCheckoutRefund
+import com.marina.marina.domain.model.isVoidedOrMarked
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.SyncRepository
@@ -55,13 +57,30 @@ data class PaymentsUiState(
 )
 
 /** فلترة مدفوعات اليوم الفندقي — نقية وقابلة للاختبار، تُستدعى على Default. */
-internal fun todayHotelDayPayments(payments: List<Payment>, todayKey: String): List<Payment> =
-    payments.filter {
-        !it.isVoided && !it.isPendingBalance &&
+internal fun todayHotelDayPayments(
+    payments: List<Payment>,
+    todayKey: String,
+    bookings: List<Booking> = emptyList()
+): List<Payment> {
+    val activeBookingUuids = bookings
+        .filter { it.deletedAt == null && it.actualCheckout.isNullOrBlank() }
+        .mapNotNull { it.localUuid.trim().takeIf { uuid -> uuid.isNotEmpty() } }
+        .toSet()
+    val activeBookingIds = bookings
+        .filter { it.deletedAt == null && it.actualCheckout.isNullOrBlank() }
+        .map { it.id }
+        .toSet()
+    return payments.filter {
+        !it.isVoidedOrMarked && !it.isPendingBalance &&
+            !(it.isCheckoutRefund && (
+                it.bookingUuidCache?.trim() in activeBookingUuids ||
+                    (it.bookingUuidCache.isNullOrBlank() && it.bookingLocalId in activeBookingIds)
+                )) &&
             HotelTimeEngine.resolvePaymentHotelDayKey(
                 it.hotelDayKey, it.paymentDate
             ) == todayKey
     }
+}
 
 @HiltViewModel
 class PaymentsViewModel @Inject constructor(
@@ -95,7 +114,7 @@ class PaymentsViewModel @Inject constructor(
             bookingsRepository.getAll(),
             hotelDayKeyFlow
         ) { payments, bookings, todayKey ->
-            val today = todayHotelDayPayments(payments, todayKey)
+            val today = todayHotelDayPayments(payments, todayKey, bookings)
             PaymentsUiState(
                 isLoading = false,
                 payments = payments,

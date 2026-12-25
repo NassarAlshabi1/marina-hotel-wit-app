@@ -163,7 +163,23 @@ interface PaymentsDao {
         """
         SELECT COALESCE(SUM(amount), 0.0) FROM payments
         WHERE deleted_at IS NULL AND is_voided = 0
+          AND COALESCE(voided_at, 0) = 0
+          AND TRIM(COALESCE(void_reason, '')) = ''
           AND is_pending_balance = 0
+          AND NOT (
+            TRIM(COALESCE(reference_number, '')) LIKE 'CHECKOUT_REFUND%'
+            AND EXISTS (
+              SELECT 1 FROM bookings b
+              WHERE b.deleted_at IS NULL
+                AND TRIM(COALESCE(b.actual_checkout, '')) = ''
+                AND (
+                  (TRIM(COALESCE(payments.booking_uuid_cache, '')) <> ''
+                    AND b.local_uuid = payments.booking_uuid_cache)
+                  OR (TRIM(COALESCE(payments.booking_uuid_cache, '')) = ''
+                    AND b.id = payments.booking_local_id)
+                )
+            )
+          )
           AND received_by_user_id = :userId
           AND received_session_uuid = :sessionUuid
         """
@@ -197,6 +213,22 @@ interface PaymentsDao {
         """
         SELECT * FROM payments
         WHERE deleted_at IS NULL AND is_voided = 0 AND is_pending_balance = 0
+          AND COALESCE(voided_at, 0) = 0
+          AND TRIM(COALESCE(void_reason, '')) = ''
+          AND NOT (
+            TRIM(COALESCE(reference_number, '')) LIKE 'CHECKOUT_REFUND%'
+            AND EXISTS (
+              SELECT 1 FROM bookings b
+              WHERE b.deleted_at IS NULL
+                AND TRIM(COALESCE(b.actual_checkout, '')) = ''
+                AND (
+                  (TRIM(COALESCE(payments.booking_uuid_cache, '')) <> ''
+                    AND b.local_uuid = payments.booking_uuid_cache)
+                  OR (TRIM(COALESCE(payments.booking_uuid_cache, '')) = ''
+                    AND b.id = payments.booking_local_id)
+                )
+            )
+          )
           AND (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = :hotelDayKey
                OR (TRIM(REPLACE(REPLACE(COALESCE(hotel_day_key, ''), CHAR(9), ' '), CHAR(10), ' ')) = ''
                    AND ((payment_date >= date(:hotelDayKey, '-1 day')

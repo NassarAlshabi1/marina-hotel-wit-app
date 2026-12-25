@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.payments
 
+import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.HotelTimeEngine
 import org.junit.Assert.assertEquals
@@ -54,6 +55,43 @@ class PaymentSummaryStateTest {
 
         assertEquals(1, today.size)
         assertEquals(750.0, today.sumOf { it.amount }, 0.001)
+    }
+
+    @Test
+    fun `cancelled checkout refund and void markers stay out of today total`() {
+        val todayKey = HotelTimeEngine.currentHotelDayKey()
+        val active = Booking(id = 401, localUuid = "booking-401", actualCheckout = null)
+        val departed = Booking(
+            id = 402, localUuid = "booking-402",
+            actualCheckout = "2026-12-25T22:45:04"
+        )
+        val today = todayHotelDayPayments(
+            listOf(
+                Payment(id = 1, amount = 15000.0, hotelDayKey = todayKey),
+                // مغادرة أُلغيت وعاد الحجز نشطًا، ولو لم يصل is_voided بعد.
+                Payment(
+                    id = 2, amount = -134000.0, hotelDayKey = todayKey,
+                    referenceNumber = "CHECKOUT_REFUND",
+                    bookingUuidCache = "booking-401", bookingLocalId = 401
+                ),
+                // علامة إلغاء بلا علم isVoided.
+                Payment(
+                    id = 3, amount = -5000.0, hotelDayKey = todayKey,
+                    voidedAt = 1798228247L, voidReason = "مغادرة سُجلت بالخطأ"
+                ),
+                // رد مغادرة صحيحة يبقى محسوبًا.
+                Payment(
+                    id = 4, amount = -2000.0, hotelDayKey = todayKey,
+                    referenceNumber = "CHECKOUT_REFUND",
+                    bookingUuidCache = "booking-402", bookingLocalId = 402
+                )
+            ),
+            todayKey,
+            listOf(active, departed)
+        )
+
+        assertEquals(listOf(1L, 4L), today.map { it.id })
+        assertEquals(13000.0, today.sumOf { it.amount }, 0.001)
     }
 
     @Test
