@@ -8,8 +8,11 @@ import java.lang.reflect.Proxy
 import java.util.Calendar
 import java.util.TimeZone
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
@@ -52,7 +55,10 @@ class ReportLoadErrorTest {
     }
 
     @Test
-    fun failedRefetchKeepsRowsMarkedStaleAndRetryClearsError() {
+    fun failedRefetchKeepsRowsMarkedStaleAndRetryClearsError() = runBlocking {
+        // fetch() يعمل على Dispatchers.Default (تجميع الجدول الكامل خارج
+        // Main) فالنتائج غير متزامنة: ننتظر الحالة المستقرة بدل افتراض
+        // اكتمالها فور عودة fetch كما كان مع Main غير المحصور.
         var fail = false
         val debt = Debt(
             id = 1,
@@ -85,13 +91,18 @@ class ReportLoadErrorTest {
         viewModel.setRange(
             ReportDateRange(HotelTimeEngine.hotelDayStart(fixed), HotelTimeEngine.hotelDayEnd(fixed) - 1)
         )
-        assertEquals(1, viewModel.state.value.rows.size)
-        assertNull(viewModel.state.value.error)
-        assertTrue(viewModel.state.value.canExport)
+        val loaded = withTimeout(15_000) {
+            viewModel.state.first { !it.isLoading && it.rows.size == 1 }
+        }
+        assertEquals(1, loaded.rows.size)
+        assertNull(loaded.error)
+        assertTrue(loaded.canExport)
 
         fail = true
         viewModel.fetch()
-        val failed = viewModel.state.value
+        val failed = withTimeout(15_000) {
+            viewModel.state.first { !it.isLoading && it.error != null }
+        }
         assertEquals(REPORT_LOAD_ERROR, failed.error)
         assertTrue(failed.isStale)
         assertFalse(failed.canExport)
@@ -101,7 +112,9 @@ class ReportLoadErrorTest {
 
         fail = false
         viewModel.fetch()
-        val recovered = viewModel.state.value
+        val recovered = withTimeout(15_000) {
+            viewModel.state.first { !it.isLoading && it.error == null && !it.isStale }
+        }
         assertNull(recovered.error)
         assertFalse(recovered.isStale)
         assertTrue(recovered.canExport)
