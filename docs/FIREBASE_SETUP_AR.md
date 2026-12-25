@@ -46,3 +46,5 @@
 - فتح Crashlytics بعد تشغيل تجريبي، والتحقق أن لا بيانات نزيل أو مبالغ تصل
   إلى Analytics/Crashlytics.
 - اختبار Windows دون Firebase Messaging للتأكد أن الإقلاع والمزامنة لا يتأثران.
+
+<!-- ci rerun: performance gate emulator timeout check 2026-12-25 -->
