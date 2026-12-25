@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/safe_prefs.dart';
+
 /// Hybrid Logical Clock (HLC) - يجمع بين Physical Time و Logical Counter
 /// يحل مشكلة اختلاف أوقات الأجهزة
 class HybridLogicalClock {
@@ -24,8 +26,8 @@ class HybridLogicalClock {
     }
 
     final prefs = await SharedPreferences.getInstance();
-    final savedPhysical = prefs.getInt(_prefsKeyPhysical) ?? 0;
-    final savedLogical = prefs.getInt(_prefsKeyLogical) ?? 0;
+    final savedPhysical = prefs.safeIntOrNull(_prefsKeyPhysical) ?? 0;
+    final savedLogical = prefs.safeIntOrNull(_prefsKeyLogical) ?? 0;
 
     final now = DateTime.now().millisecondsSinceEpoch;
     final physical = now > savedPhysical ? now : savedPhysical;

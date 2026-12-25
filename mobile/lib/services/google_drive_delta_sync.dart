@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/id.dart';
+import '../utils/safe_prefs.dart';
 import '../utils/time.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/source.dart';
@@ -60,7 +61,7 @@ class GoogleDriveDeltaSync {
 
   Future<void> _initializeDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
-    _deviceId = prefs.getString(_prefsDeviceIdKey);
+    _deviceId = prefs.safeString(_prefsDeviceIdKey);
     if (_deviceId == null) {
       _deviceId = IdGen.uuid();
       await prefs.setString(_prefsDeviceIdKey, _deviceId!);
@@ -106,7 +107,7 @@ class GoogleDriveDeltaSync {
     // ✅ تعطيل المزامنة حتى مع تسجيل الدخول
     final pushPrefs = await SharedPreferences.getInstance();
     final pushSyncEnabled =
-        pushPrefs.getBool('google_drive_sync_enabled') ?? false;
+        pushPrefs.safeBoolOrNull('google_drive_sync_enabled') ?? false;
     if (!pushSyncEnabled) {
       return DeltaSyncResult(
         success: false,
@@ -188,7 +189,7 @@ class GoogleDriveDeltaSync {
     // ✅ تعطيل المزامنة حتى مع تسجيل الدخول
     final pullPrefs = await SharedPreferences.getInstance();
     final pullSyncEnabled =
-        pullPrefs.getBool('google_drive_sync_enabled') ?? false;
+        pullPrefs.safeBoolOrNull('google_drive_sync_enabled') ?? false;
     if (!pullSyncEnabled) {
       return DeltaSyncResult(
         success: false,
@@ -901,11 +902,11 @@ class GoogleDriveDeltaSync {
 
   Future<int> _getLastPushTimestamp() async {
     final prefs = await SharedPreferences.getInstance();
-    final cached = prefs.getInt(_prefsLastPushTsKey);
+    final cached = prefs.safeIntOrNull(_prefsLastPushTsKey);
     if (cached != null) {
       return cached;
     }
-    final legacy = prefs.getInt(_prefsLegacyLastDeltaSyncKey);
+    final legacy = prefs.safeIntOrNull(_prefsLegacyLastDeltaSyncKey);
     if (legacy != null) {
       await prefs.setInt(_prefsLastPushTsKey, legacy);
       return legacy;
@@ -915,11 +916,11 @@ class GoogleDriveDeltaSync {
 
   Future<int> _getLastPullTimestamp() async {
     final prefs = await SharedPreferences.getInstance();
-    final cached = prefs.getInt(_prefsLastPullTsKey);
+    final cached = prefs.safeIntOrNull(_prefsLastPullTsKey);
     if (cached != null) {
       return cached;
     }
-    final legacy = prefs.getInt(_prefsLegacyLastDeltaSyncKey);
+    final legacy = prefs.safeIntOrNull(_prefsLegacyLastDeltaSyncKey);
     if (legacy != null) {
       await prefs.setInt(_prefsLastPullTsKey, legacy);
       return legacy;

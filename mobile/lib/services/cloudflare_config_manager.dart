@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'cloudflare_app_config.dart';
 
 class CloudflareConfigManager {
@@ -26,15 +27,15 @@ class CloudflareConfigManager {
 
   static Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
-    _endpoint = prefs.getString(_endpointKey) ?? CloudflareAppConfig.endpoint;
+    _endpoint = prefs.safeString(_endpointKey) ?? CloudflareAppConfig.endpoint;
     _projectId =
-        prefs.getString(_projectIdKey) ?? CloudflareAppConfig.projectId;
+        prefs.safeString(_projectIdKey) ?? CloudflareAppConfig.projectId;
     _databaseId =
-        prefs.getString(_databaseIdKey) ?? CloudflareAppConfig.databaseId;
+        prefs.safeString(_databaseIdKey) ?? CloudflareAppConfig.databaseId;
     // ✅ إذا لم يُخزَّن مفتاح API في prefs، نستخدم المفتاح الافتراضي المُدمج.
     // هذا يضمن أن التطبيق يعمل "out-of-the-box" دون الحاجة لإدخال مفتاح يدوياً.
     _apiKeyValue =
-        prefs.getString(_apiKey) ?? CloudflareAppConfig.defaultApiKey;
+        prefs.safeString(_apiKey) ?? CloudflareAppConfig.defaultApiKey;
 
     if (kDebugMode) {
       dlog('📱 Appwrite Config Loaded:');

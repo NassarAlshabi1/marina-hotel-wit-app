@@ -13,6 +13,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../utils/safe_prefs.dart';
+
 class CacheEntry<T> {
   CacheEntry(this.value, this.timestamp, this.ttl);
   final T value;
@@ -123,7 +125,7 @@ class LayeredCacheService {
   static Future<T?> _getFromDisk<T>(String key) async {
     try {
       final prefs = await _prefs;
-      final json = prefs.getString('cache_v1_$key');
+      final json = prefs.safeString('cache_v1_$key');
       if (json == null) {
         return null;
       }

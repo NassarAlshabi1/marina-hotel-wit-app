@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'adapters/id_resolver.dart';
 import 'appwrite_logger.dart';
 import 'appwrite_sync_utils.dart';
@@ -604,30 +605,32 @@ class SecondaryCloudflareService {
   Future<Map<String, dynamic>> _appSettingsToMap() async {
     final prefs = await SharedPreferences.getInstance();
     final now = DateTime.now().millisecondsSinceEpoch;
-    final deviceId = prefs.getString('appwrite_delta_device_id') ?? 'default';
+    final deviceId = prefs.safeString('appwrite_delta_device_id') ?? 'default';
 
     final map = <String, dynamic>{
       'localUuid': 'whatsapp_settings',
       'value': '',
-      'hotel_name': prefs.getString('hotel_name') ?? 'فندق مارينا بلازا',
-      'hotel_cutoff_hour': prefs.getInt('hotel_cutoff_hour') ?? 14,
-      'dark_mode': prefs.getBool('dark_mode') ?? false,
-      'wa_api_type': prefs.getString('wa_api_type') ?? 'greenapi',
-      'wa_api_base_url': prefs.getString('wa_api_base_url') ?? '',
-      'wa_api_instance_id': prefs.getString('wa_api_instance_id') ?? '',
-      'wa_custom_url_template': prefs.getString('wa_custom_url_template') ?? '',
-      'wa_sendzen_api_key': prefs.getString('wa_sendzen_api_key') ?? '',
-      'wa_sendzen_from_number': prefs.getString('wa_sendzen_from_number') ?? '',
-      'telegram_enabled': prefs.getBool('telegram_enabled') ?? false,
-      'telegram_chat_id': prefs.getString('telegram_chat_id') ?? '',
+      'hotel_name': prefs.safeString('hotel_name') ?? 'فندق مارينا بلازا',
+      'hotel_cutoff_hour': prefs.safeIntOrNull('hotel_cutoff_hour') ?? 14,
+      'dark_mode': prefs.safeBoolOrNull('dark_mode') ?? false,
+      'wa_api_type': prefs.safeString('wa_api_type') ?? 'greenapi',
+      'wa_api_base_url': prefs.safeString('wa_api_base_url') ?? '',
+      'wa_api_instance_id': prefs.safeString('wa_api_instance_id') ?? '',
+      'wa_custom_url_template':
+          prefs.safeString('wa_custom_url_template') ?? '',
+      'wa_sendzen_api_key': prefs.safeString('wa_sendzen_api_key') ?? '',
+      'wa_sendzen_from_number':
+          prefs.safeString('wa_sendzen_from_number') ?? '',
+      'telegram_enabled': prefs.safeBoolOrNull('telegram_enabled') ?? false,
+      'telegram_chat_id': prefs.safeString('telegram_chat_id') ?? '',
       'telegram_notifications_enabled':
-          prefs.getBool('telegram_notifications_enabled') ?? false,
+          prefs.safeBoolOrNull('telegram_notifications_enabled') ?? false,
       'telegram_daily_report_enabled':
-          prefs.getBool('telegram_daily_report_enabled') ?? false,
+          prefs.safeBoolOrNull('telegram_daily_report_enabled') ?? false,
       'telegram_daily_report_time':
-          prefs.getString('telegram_daily_report_time') ?? '',
+          prefs.safeString('telegram_daily_report_time') ?? '',
       'cloudflare_sync_interval':
-          prefs.getInt('cloudflare_sync_interval') ?? 15,
+          prefs.safeIntOrNull('cloudflare_sync_interval') ?? 15,
       // حقول المزامنة الأساسية (SyncFields)
       'deviceId': deviceId,
       'serverId': null,

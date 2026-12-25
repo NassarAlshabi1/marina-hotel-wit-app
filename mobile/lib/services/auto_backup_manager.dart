@@ -17,6 +17,7 @@ import 'dart:async';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'local_backup_service.dart';
 
 /// مدير النسخ الاحتياطي التلقائي المحلي — يُشغَّل بعد تغيّر البيانات.
@@ -65,13 +66,13 @@ class AutoBackupManager {
     }
     try {
       final prefs = await SharedPreferences.getInstance();
-      final enabled = prefs.getBool(_autoLocalBackupEnabledKey) ?? true;
+      final enabled = prefs.safeBoolOrNull(_autoLocalBackupEnabledKey) ?? true;
       if (!enabled) {
         _pendingChanges = 0;
         return;
       }
 
-      final lastMs = prefs.getInt(_lastAutoBackupKey) ?? 0;
+      final lastMs = prefs.safeIntOrNull(_lastAutoBackupKey) ?? 0;
       final elapsed = DateTime.now().millisecondsSinceEpoch - lastMs;
       if (elapsed < _minInterval.inMilliseconds) {
         dlog(
@@ -114,10 +115,10 @@ class AutoBackupManager {
   Future<Map<String, dynamic>> getStatus() async {
     final prefs = await SharedPreferences.getInstance();
     return {
-      'enabled': prefs.getBool(_autoLocalBackupEnabledKey) ?? true,
+      'enabled': prefs.safeBoolOrNull(_autoLocalBackupEnabledKey) ?? true,
       'is_backing_up': _isBackingUp,
       'pending_changes': _pendingChanges,
-      'last_auto_backup': prefs.getInt(_lastAutoBackupKey),
+      'last_auto_backup': prefs.safeIntOrNull(_lastAutoBackupKey),
       'debounce_seconds': _debounceWindow.inSeconds,
       'min_interval_minutes': _minInterval.inMinutes,
       'target': 'local',

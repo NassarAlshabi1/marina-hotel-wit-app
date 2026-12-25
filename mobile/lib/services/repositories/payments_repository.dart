@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/booking_payment_matcher.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/safe_prefs.dart';
 import '../../utils/time.dart';
 import '../auth_local_store.dart';
 import '../auto_backup_manager.dart';
@@ -229,7 +230,8 @@ class PaymentsRepository {
     try {
       final prefs = await SharedPreferences.getInstance();
       final device =
-          prefs.getString('appwrite_device_id') ?? prefs.getString('device_id');
+          prefs.safeString('appwrite_device_id') ??
+          prefs.safeString('device_id');
       final user = await AuthLocalStore().loadCurrentUser();
       final name = (user?['full_name'] ?? user?['name'] ?? user?['username'])
           ?.toString();

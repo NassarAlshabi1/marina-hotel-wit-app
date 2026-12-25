@@ -28,6 +28,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'cloudflare_app_config.dart';
 import 'cloudflare_sdk_compat.dart';
 import 'cloudflare_service.dart';
@@ -142,8 +143,8 @@ class CloudflareMessagingService {
       // الحصول على معرف الجهاز المحفوظ
       final prefs = await SharedPreferences.getInstance();
       final deviceId =
-          prefs.getString('appwrite_device_id') ??
-          prefs.getString('appwrite_realtime_device_id') ??
+          prefs.safeString('appwrite_device_id') ??
+          prefs.safeString('appwrite_realtime_device_id') ??
           'device_${DateTime.now().millisecondsSinceEpoch}';
 
       // تسجيل/تحديث في collection "devices" (لا يستخدم Messaging Targets API
@@ -236,7 +237,7 @@ class CloudflareMessagingService {
       try {
         // إن لم يكن لدينا target مسجّل، لا يمكننا الاشتراك
         final prefs = await SharedPreferences.getInstance();
-        final targetId = prefs.getString('messaging_target_id');
+        final targetId = prefs.safeString('messaging_target_id');
 
         if (targetId == null) {
           dlog(() => '⚠️ No target registered — cannot subscribe to $topicId');
@@ -253,7 +254,7 @@ class CloudflareMessagingService {
 
         // حفظ قائمة الاشتراكات محلياً
         final subscribed =
-            prefs.getStringList('messaging_subscribed_topics') ?? [];
+            prefs.safeStringListOrNull('messaging_subscribed_topics') ?? [];
         if (!subscribed.contains(topicId)) {
           subscribed.add(topicId);
           await prefs.setStringList('messaging_subscribed_topics', subscribed);
@@ -269,7 +270,7 @@ class CloudflareMessagingService {
     try {
       final prefs = await SharedPreferences.getInstance();
       final subscribed =
-          prefs.getStringList('messaging_subscribed_topics') ?? [];
+          prefs.safeStringListOrNull('messaging_subscribed_topics') ?? [];
       subscribed.remove(topicId);
       await prefs.setStringList('messaging_subscribed_topics', subscribed);
       dlog(() => '✅ Unsubscribed from: $topicId');
@@ -411,8 +412,8 @@ class CloudflareMessagingService {
   /// الحصول على معرف الجهاز المحفوظ
   Future<String?> _getMyDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('appwrite_device_id') ??
-        prefs.getString('appwrite_realtime_device_id');
+    return prefs.safeString('appwrite_device_id') ??
+        prefs.safeString('appwrite_realtime_device_id');
   }
 
   /// تهيئة الإشعارات المحلية
@@ -466,7 +467,7 @@ class CloudflareMessagingService {
   /// قائمة الـ Topics المشترك بها محلياً
   Future<List<String>> get subscribedTopics async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getStringList('messaging_subscribed_topics') ?? [];
+    return prefs.safeStringListOrNull('messaging_subscribed_topics') ?? [];
   }
 
   /// تنظيف الموارد

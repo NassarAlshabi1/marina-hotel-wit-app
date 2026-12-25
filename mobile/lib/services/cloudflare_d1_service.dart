@@ -4,6 +4,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/safe_prefs.dart';
+
 /// خدمة تشخيص Cloudflare D1 للقراءة فقط (فحص توكن/قاعدة وسرد جداول).
 /// الرفع الإداري المباشر معطّل نهائياً (انظر [uploadData]) — الكتابة
 /// السحابية تمر حصراً عبر CloudflareD1PushMirror وWorker sync.
@@ -412,8 +414,8 @@ class CloudflareD1Settings {
     final prefs = await SharedPreferences.getInstance();
     final token = await _secure.read(key: _tokenKey);
     return CloudflareD1Config(
-      accountId: prefs.getString(_accountKey) ?? knownAccountId,
-      databaseId: prefs.getString(_databaseKey) ?? knownDatabaseId,
+      accountId: prefs.safeString(_accountKey) ?? knownAccountId,
+      databaseId: prefs.safeString(_databaseKey) ?? knownDatabaseId,
       apiToken: token ?? '',
     );
   }
@@ -437,6 +439,6 @@ class CloudflareD1Settings {
 
   static Future<String> deviceLabel() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_deviceLabelKey) ?? '';
+    return prefs.safeString(_deviceLabelKey) ?? '';
   }
 }

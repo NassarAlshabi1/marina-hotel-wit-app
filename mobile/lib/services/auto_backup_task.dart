@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'google_drive_backup_service.dart';
 import 'local_backup_service.dart';
 
@@ -231,8 +232,10 @@ void callbackDispatcher() {
 
       // قراءة إعدادات النسخ التلقائي
       final prefs = await SharedPreferences.getInstance();
-      final enableGoogleDrive = prefs.getBool('auto_backup_enabled') ?? false;
-      final enableLocal = prefs.getBool('auto_local_backup_enabled') ?? true;
+      final enableGoogleDrive =
+          prefs.safeBoolOrNull('auto_backup_enabled') ?? false;
+      final enableLocal =
+          prefs.safeBoolOrNull('auto_local_backup_enabled') ?? true;
 
       final localBackupService = LocalBackupService();
       final backupFormat = await localBackupService.getPreferredBackupFormat();

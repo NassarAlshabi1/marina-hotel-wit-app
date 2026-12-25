@@ -37,6 +37,7 @@ import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
 
+import '../utils/safe_prefs.dart';
 import 'unified_sync_orchestrator.dart';
 
 /// معرّفات المهام في WorkManager
@@ -105,7 +106,7 @@ class SyncContinuationService {
       await prefs.setBool(kSyncActiveFlag, true);
 
       // تسجيل وقت البدء (للفحص الزمني)
-      if (prefs.getInt(kSyncStartTimeKey) == null) {
+      if (prefs.safeIntOrNull(kSyncStartTimeKey) == null) {
         await prefs.setInt(
           kSyncStartTimeKey,
           DateTime.now().millisecondsSinceEpoch,
@@ -194,8 +195,8 @@ class SyncContinuationService {
   /// هل توجد عمليات معلّقة؟
   static Future<bool> hasPendingOperations() async {
     final prefs = await SharedPreferences.getInstance();
-    return (prefs.getBool(kSyncPendingPushFlag) ?? false) ||
-        (prefs.getBool(kSyncPendingPullFlag) ?? false);
+    return (prefs.safeBoolOrNull(kSyncPendingPushFlag) ?? false) ||
+        (prefs.safeBoolOrNull(kSyncPendingPullFlag) ?? false);
   }
 
   /// استهلاك العمليات المعلّقة وتشغيل المزامنة في التطبيق الرئيسي
@@ -205,8 +206,10 @@ class SyncContinuationService {
   static Future<void> consumePendingAndSync() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final hasPendingPush = prefs.getBool(kSyncPendingPushFlag) ?? false;
-      final hasPendingPull = prefs.getBool(kSyncPendingPullFlag) ?? false;
+      final hasPendingPush =
+          prefs.safeBoolOrNull(kSyncPendingPushFlag) ?? false;
+      final hasPendingPull =
+          prefs.safeBoolOrNull(kSyncPendingPullFlag) ?? false;
 
       if (!hasPendingPush && !hasPendingPull) {
         return;
@@ -255,13 +258,13 @@ class SyncContinuationService {
     final prefs = await SharedPreferences.getInstance();
     return {
       'initialized': _initialized,
-      'active': prefs.getBool(kSyncActiveFlag) ?? false,
-      'pending_push': prefs.getBool(kSyncPendingPushFlag) ?? false,
-      'pending_pull': prefs.getBool(kSyncPendingPullFlag) ?? false,
-      'start_time': prefs.getInt(kSyncStartTimeKey),
-      'elapsed_seconds': prefs.getInt(kSyncStartTimeKey) != null
+      'active': prefs.safeBoolOrNull(kSyncActiveFlag) ?? false,
+      'pending_push': prefs.safeBoolOrNull(kSyncPendingPushFlag) ?? false,
+      'pending_pull': prefs.safeBoolOrNull(kSyncPendingPullFlag) ?? false,
+      'start_time': prefs.safeIntOrNull(kSyncStartTimeKey),
+      'elapsed_seconds': prefs.safeIntOrNull(kSyncStartTimeKey) != null
           ? (DateTime.now().millisecondsSinceEpoch -
-                    prefs.getInt(kSyncStartTimeKey)!) ~/
+                    prefs.safeIntOrNull(kSyncStartTimeKey)!) ~/
                 1000
           : 0,
     };

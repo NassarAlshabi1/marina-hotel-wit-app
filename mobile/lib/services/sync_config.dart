@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/safe_prefs.dart';
+
 abstract class SyncConfig {
   static const Duration conflictThreshold = Duration(seconds: 30);
   static const Duration snapshotInterval = Duration(minutes: 20);
@@ -18,7 +20,7 @@ abstract class SyncConfig {
 
   static Future<Duration> getAdaptiveConflictThreshold() async {
     final prefs = await SharedPreferences.getInstance();
-    final seconds = prefs.getInt(_prefsConflictThresholdKey);
+    final seconds = prefs.safeIntOrNull(_prefsConflictThresholdKey);
     if (seconds != null && seconds > 0) {
       return Duration(seconds: seconds);
     }
@@ -32,7 +34,7 @@ abstract class SyncConfig {
 
   static Future<Duration> getSnapshotInterval() async {
     final prefs = await SharedPreferences.getInstance();
-    final minutes = prefs.getInt(_prefsSnapshotIntervalKey);
+    final minutes = prefs.safeIntOrNull(_prefsSnapshotIntervalKey);
     if (minutes != null && minutes > 0) {
       return Duration(minutes: minutes);
     }
@@ -46,7 +48,8 @@ abstract class SyncConfig {
 
   static Future<int> getDevicePriority() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getInt(_prefsDevicePriorityKey) ?? defaultDevicePriority;
+    return prefs.safeIntOrNull(_prefsDevicePriorityKey) ??
+        defaultDevicePriority;
   }
 
   static Future<void> setDevicePriority(int priority) async {

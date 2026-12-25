@@ -26,7 +26,9 @@ class AdminSidebar extends ConsumerWidget {
     const headerColor = Color(0xFF16213C);
     final cardOverlay = Colors.white.withValues(alpha: 0.08);
     final dividerColor = Colors.white.withValues(alpha: 0.12);
-    final inactiveColor = Colors.white.withValues(alpha: 0.72);
+    // نص الشريط الجانبي أبيض ناصع دائمًا (خلفيته داكنة في الوضعين)؛
+    // تمييز العنصر النشط بخلفية التحديد لا بتخفيف النص.
+    const inactiveColor = Colors.white;
 
     return Container(
       width: 280,
@@ -101,7 +103,7 @@ class AdminSidebar extends ConsumerWidget {
                               auth.currentUser?.userType == 'admin'
                                   ? 'مدير النظام'
                                   : 'موظف',
-                              style: TextStyle(
+                              style: const TextStyle(
                                 color: inactiveColor,
                                 fontSize: 12,
                               ),
@@ -285,14 +287,12 @@ class AdminSidebar extends ConsumerWidget {
       child: ListTile(
         leading: Icon(
           icon,
-          color: isActive ? Colors.white : Colors.white.withValues(alpha: 0.72),
+          color: Colors.white,
         ),
         title: Text(
           title,
           style: TextStyle(
-            color: isActive
-                ? Colors.white
-                : Colors.white.withValues(alpha: 0.72),
+            color: Colors.white,
             fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
           ),
         ),

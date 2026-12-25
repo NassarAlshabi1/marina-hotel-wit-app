@@ -4,6 +4,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../utils/debug_log.dart';
+import '../../utils/safe_prefs.dart';
 
 /// مفاتيح التخزين المحلي لإعدادات Telegram
 ///
@@ -81,7 +82,7 @@ class TelegramConfig {
 
       // 2. محاولة قراءة الـ token من SharedPreferences (legacy)
       final prefs = await SharedPreferences.getInstance();
-      final legacyToken = prefs.getString(_botTokenKey);
+      final legacyToken = prefs.safeString(_botTokenKey);
 
       if (legacyToken != null && legacyToken.isNotEmpty) {
         // 3. ترحيل الـ token إلى SecureStorage
@@ -98,7 +99,7 @@ class TelegramConfig {
   static Future<bool> isTokenExpired() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final expiryTimestamp = prefs.getInt(_tokenExpiryKey) ?? 0;
+      final expiryTimestamp = prefs.safeIntOrNull(_tokenExpiryKey) ?? 0;
       final now = DateTime.now().millisecondsSinceEpoch;
       return now > expiryTimestamp;
     } catch (e) {
@@ -128,7 +129,7 @@ class TelegramConfig {
   /// ✅ P0-7: التحقق من تفعيل Telegram/WhatsApp — مفعّل افتراضياً
   static Future<bool> isEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_enabledKey) ?? true;
+    return prefs.safeBoolOrNull(_enabledKey) ?? true;
   }
 
   static Future<void> setEnabled(bool enabled) async {
@@ -200,7 +201,7 @@ class TelegramConfig {
   /// ✅ P0-7: جلب تاريخ انتهاء صلاحية التوكن
   static Future<DateTime?> getTokenExpiry() async {
     final prefs = await SharedPreferences.getInstance();
-    final expiryTimestamp = prefs.getInt(_tokenExpiryKey);
+    final expiryTimestamp = prefs.safeIntOrNull(_tokenExpiryKey);
     if (expiryTimestamp == null) return null;
     return DateTime.fromMillisecondsSinceEpoch(expiryTimestamp);
   }
@@ -209,7 +210,7 @@ class TelegramConfig {
   /// (Chat ID ليس سرّاً حساساً مثل Bot Token، يبقى في SharedPreferences)
   static Future<String> getChatId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_chatIdKey) ?? '';
+    return prefs.safeString(_chatIdKey) ?? '';
   }
 
   static Future<void> setChatId(String value) async {
@@ -231,7 +232,7 @@ class TelegramConfig {
   /// تفعيل/تعطيل الإشعارات الفورية — مفعّل افتراضياً
   static Future<bool> isNotificationsEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_notificationsEnabledKey) ?? true;
+    return prefs.safeBoolOrNull(_notificationsEnabledKey) ?? true;
   }
 
   static Future<void> setNotificationsEnabled(bool enabled) async {
@@ -242,7 +243,7 @@ class TelegramConfig {
   /// تفعيل/تعطيل التقرير اليومي — مفعّل افتراضياً
   static Future<bool> isDailyReportEnabled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_dailyReportEnabledKey) ?? true;
+    return prefs.safeBoolOrNull(_dailyReportEnabledKey) ?? true;
   }
 
   static Future<void> setDailyReportEnabled(bool enabled) async {
@@ -253,7 +254,7 @@ class TelegramConfig {
   /// وقت إرسال التقرير اليومي
   static Future<String> getDailyReportTime() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_dailyReportTimeKey) ?? defaultReportTime;
+    return prefs.safeString(_dailyReportTimeKey) ?? defaultReportTime;
   }
 
   static Future<void> setDailyReportTime(String time) async {
@@ -264,7 +265,7 @@ class TelegramConfig {
   /// آخر تقرير تم إرساله
   static Future<String?> getLastReportSent() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_lastReportSentKey);
+    return prefs.safeString(_lastReportSentKey);
   }
 
   static Future<void> setLastReportSent(String dateKey) async {
@@ -305,7 +306,7 @@ class TelegramConfig {
 
   static Future<bool> isFirstSetupHandled() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_firstSetupHandledKey) ?? false;
+    return prefs.safeBoolOrNull(_firstSetupHandledKey) ?? false;
   }
 
   /// هل يجب إظهار إدخال التوكن وChat ID عند أول تشغيل؟

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../tasks/auto_sync_task.dart';
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'local_db.dart';
 import 'sync_constants.dart';
 import 'unified_sync_orchestrator.dart';
@@ -169,7 +170,7 @@ class SyncGuardian {
 
   Future<void> _restoreDevicePriority() async {
     final prefs = await SharedPreferences.getInstance();
-    final priority = prefs.getInt('sync_guardian_device_priority');
+    final priority = prefs.safeIntOrNull('sync_guardian_device_priority');
     if (priority != null) {
       _priorityOverridden = priority > 100;
     }
@@ -182,7 +183,7 @@ class SyncGuardian {
       // unhandled async error → Crashlytics Fatal عند أي استثناء.
       try {
         final prefs = await SharedPreferences.getInstance();
-        final pending = prefs.getBool('auto_sync_pending') ?? false;
+        final pending = prefs.safeBoolOrNull('auto_sync_pending') ?? false;
         _pendingEvents = pending;
         if (pending) {
           await _consumePending(force: false);
@@ -219,7 +220,7 @@ class SyncGuardian {
 
   Future<void> _refreshPendingFlag() async {
     final prefs = await SharedPreferences.getInstance();
-    _pendingEvents = prefs.getBool('auto_sync_pending') ?? false;
+    _pendingEvents = prefs.safeBoolOrNull('auto_sync_pending') ?? false;
   }
 
   void _emitHealth() {

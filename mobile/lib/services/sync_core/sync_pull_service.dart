@@ -7,6 +7,7 @@ import 'package:drift/drift.dart' as drift;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../utils/safe_prefs.dart';
 import '../appwrite_logger.dart';
 import '../cloudflare_app_config.dart';
 import '../cloudflare_sdk_compat.dart';
@@ -852,7 +853,7 @@ class SyncPullService {
   /// يُعالج الحالة التي يكون فيها الطابع الزمني بالميلي ثانية بتحويله للثواني.
   Future<int> getBookingNightsPullTs() async {
     final prefs = await SharedPreferences.getInstance();
-    final ts = prefs.getInt('sync_last_pull_booking_nights') ?? 0;
+    final ts = prefs.safeIntOrNull('sync_last_pull_booking_nights') ?? 0;
     if (ts > 10000000000) {
       return ts ~/ 1000;
     }
@@ -924,7 +925,7 @@ class SyncPullService {
   Future<Map<String, int>> getEntityPullTsMap() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_entityPullTsMapKey);
+      final raw = prefs.safeString(_entityPullTsMapKey);
       if (raw == null || raw.isEmpty) return {};
       final decoded = jsonDecode(raw) as Map<String, dynamic>;
       return decoded.map((k, v) => MapEntry(k, (v as num).toInt()));

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/safe_prefs.dart';
 
 /// نوع الحدث
 enum SyncEventType {
@@ -447,7 +448,7 @@ class SyncMonitoringSystem {
       final prefs = await SharedPreferences.getInstance();
       final key =
           'sync_events_${DateTime.now().toIso8601String().split('T')[0]}';
-      final existing = prefs.getStringList(key) ?? [];
+      final existing = prefs.safeStringListOrNull(key) ?? [];
       existing.add(jsonEncode(event.toJson()));
 
       if (existing.length > 100) {
@@ -466,7 +467,7 @@ class SyncMonitoringSystem {
       final prefs = await SharedPreferences.getInstance();
       final today = DateTime.now().toIso8601String().split('T')[0];
       final key = 'sync_events_$today';
-      final jsonList = prefs.getStringList(key) ?? [];
+      final jsonList = prefs.safeStringListOrNull(key) ?? [];
 
       for (final jsonStr in jsonList) {
         final event = SyncEvent.fromJson(

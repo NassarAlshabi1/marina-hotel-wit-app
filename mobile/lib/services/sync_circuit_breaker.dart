@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'sync_constants.dart';
 
 /// ✅ Circuit Breaker for sync operations.
@@ -91,12 +92,12 @@ class SyncCircuitBreaker {
 
   Future<void> restore() async {
     final prefs = await SharedPreferences.getInstance();
-    _consecutiveFailures = prefs.getInt('_cb_failures') ?? 0;
-    final lastMs = prefs.getInt('_cb_last_failure') ?? 0;
+    _consecutiveFailures = prefs.safeIntOrNull('_cb_failures') ?? 0;
+    final lastMs = prefs.safeIntOrNull('_cb_last_failure') ?? 0;
     _lastFailureAt = lastMs > 0
         ? DateTime.fromMillisecondsSinceEpoch(lastMs)
         : null;
-    _isOpen = prefs.getBool('_cb_open') ?? false;
+    _isOpen = prefs.safeBoolOrNull('_cb_open') ?? false;
 
     // If the cooldown has elapsed since the last failure, close the breaker.
     if (_isOpen && !shouldAttempt()) {

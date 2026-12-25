@@ -2,6 +2,8 @@ import 'package:google_sign_in/google_sign_in.dart';
 import 'package:googleapis/drive/v3.dart' as drive;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/safe_prefs.dart';
+
 const List<String> kGoogleDriveScopes = [
   drive.DriveApi.driveFileScope,
   drive.DriveApi.driveAppdataScope,
@@ -69,13 +71,13 @@ class GoogleDriveSignInManager {
   /// حتى لو لم يكن هناك حساب حالي.
   Future<bool> wasPreviouslySignedIn() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_prefsWasSignedInKey) ?? false;
+    return prefs.safeBoolOrNull(_prefsWasSignedInKey) ?? false;
   }
 
   /// البريد الإلكتروني لآخر حساب مسجّل
   Future<String?> getLastSignedInEmail() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_prefsSignedInEmailKey);
+    return prefs.safeString(_prefsSignedInEmailKey);
   }
 
   // ──────────────────────────────────────────────────────────

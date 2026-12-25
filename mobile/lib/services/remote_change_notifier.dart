@@ -15,6 +15,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/safe_prefs.dart';
 import 'local_notification_service.dart';
 
 /// ✅ إشعار محلي عند تطبيق تغييرات قادمة من جهاز آخر.
@@ -47,7 +48,7 @@ class RemoteChangeNotifier {
     if (_dedupLoaded) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final keys = prefs.getStringList(_kDedupKey) ?? <String>[];
+      final keys = prefs.safeStringListOrNull(_kDedupKey) ?? <String>[];
       _dedupKeys.addAll(keys);
       _dedupLoaded = true;
       debugPrint(

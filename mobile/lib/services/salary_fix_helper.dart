@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
 import '../utils/expense_reason_matcher.dart';
+import '../utils/safe_prefs.dart';
 import 'local_db.dart';
 import 'repositories/expenses_repository.dart';
 import 'sync/payload_mapper.dart';
@@ -44,7 +45,7 @@ class SalaryFixHelper {
   Future<void> runOnceAfterFirstPull() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      if (prefs.getBool(_fixDoneKey) ?? false) {
+      if (prefs.safeBoolOrNull(_fixDoneKey) ?? false) {
         // سبق تنفيذه — لا حاجة للتكرار.
         return;
       }

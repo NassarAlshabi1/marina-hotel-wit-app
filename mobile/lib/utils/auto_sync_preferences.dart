@@ -1,5 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'safe_prefs.dart';
+
 Future<T> migrateAutoSyncPreference<T>({
   required SharedPreferences prefs,
   required String newKey,
@@ -14,13 +16,15 @@ Future<T> migrateAutoSyncPreference<T>({
   T value;
   if (T == int) {
     final resolved =
-        prefs.getInt(newKey) ?? prefs.getInt(legacyKey) ?? defaultValue as int;
+        prefs.safeIntOrNull(newKey) ??
+        prefs.safeIntOrNull(legacyKey) ??
+        defaultValue as int;
     await prefs.setInt(newKey, resolved);
     value = resolved as T;
   } else {
     final resolved =
-        prefs.getBool(newKey) ??
-        prefs.getBool(legacyKey) ??
+        prefs.safeBoolOrNull(newKey) ??
+        prefs.safeBoolOrNull(legacyKey) ??
         defaultValue as bool;
     await prefs.setBool(newKey, resolved);
     value = resolved as T;

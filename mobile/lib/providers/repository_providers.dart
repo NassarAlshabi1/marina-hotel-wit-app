@@ -34,6 +34,7 @@ import '../services/sync_guardian.dart';
 import '../services/whatsapp_service.dart';
 import '../utils/env.dart';
 import '../utils/hotel_time_engine.dart';
+import '../utils/safe_prefs.dart';
 import '../utils/status_utils.dart';
 import '../utils/stream_helpers.dart';
 // ✅ P2 Performance Fix (2026-08-10): استيراد WeakDeviceOptimizer
@@ -180,13 +181,13 @@ final whatsappSettingsProvider = FutureProvider<Map<String, String>>((
 ) async {
   final prefs = await SharedPreferences.getInstance();
   return {
-    'apiType': prefs.getString('wa_api_type') ?? 'custom',
+    'apiType': prefs.safeString('wa_api_type') ?? 'custom',
     'baseUrl':
-        prefs.getString('wa_api_base_url') ?? 'https://7103.api.greenapi.com',
+        prefs.safeString('wa_api_base_url') ?? 'https://7103.api.greenapi.com',
     'instanceId':
-        prefs.getString('wa_api_instance_id') ?? Env.whatsappInstanceId,
-    'token': prefs.getString('wa_api_token') ?? Env.whatsappApiToken,
-    'customUrlTemplate': prefs.getString('wa_custom_url_template') ?? '',
+        prefs.safeString('wa_api_instance_id') ?? Env.whatsappInstanceId,
+    'token': prefs.safeString('wa_api_token') ?? Env.whatsappApiToken,
+    'customUrlTemplate': prefs.safeString('wa_custom_url_template') ?? '',
   };
 });
 

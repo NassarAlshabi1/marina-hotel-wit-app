@@ -24,6 +24,7 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'cloudflare_config.dart';
 import 'remote_config_service.dart';
 
@@ -120,7 +121,7 @@ class CloudflareDualRunService {
       final prefs = await SharedPreferences.getInstance();
       // تجاوز محلي موثّق (يستخدمه التشغيل لإيقاف محلي بلا Firebase)
       if (prefs.containsKey('cloudflare_sync_local_override')) {
-        return prefs.getBool('cloudflare_sync_local_override') ?? true;
+        return prefs.safeBoolOrNull('cloudflare_sync_local_override') ?? true;
       }
     } catch (_) {
       // prefs غير متاحة — نكمل بالقيمة البعيدة
@@ -211,7 +212,7 @@ class CloudflareDualRunService {
   Future<Map<String, dynamic>?> lastComparisonJson() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_kLastComparisonKey);
+      final raw = prefs.safeString(_kLastComparisonKey);
       if (raw == null) return null;
       return jsonDecode(raw) as Map<String, dynamic>;
     } catch (_) {

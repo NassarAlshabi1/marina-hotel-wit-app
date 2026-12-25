@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'connectivity_service.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
@@ -546,7 +547,7 @@ class SyncOrchestrator {
   Future<void> _loadPersistedMetrics() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final json = prefs.getString('sync_orchestrator_metrics');
+      final json = prefs.safeString('sync_orchestrator_metrics');
       if (json != null) {
         final data = jsonDecode(json) as Map<String, dynamic>;
         _metrics.totalSyncs = (data['totalSyncs'] as num?)?.toInt() ?? 0;

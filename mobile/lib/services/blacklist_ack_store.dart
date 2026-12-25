@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/safe_prefs.dart';
 import 'blacklist_name_matcher.dart';
 
 /// إقرار موثّق بمراجعة تنبيه Blacklist قبل حفظ حجز.
@@ -95,7 +96,7 @@ class BlacklistAckStore {
   Future<List<BlacklistAcknowledgement>> loadAcks() async {
     try {
       final prefs = await _instance();
-      final raw = prefs.getString(_ackKey);
+      final raw = prefs.safeString(_ackKey);
       if (raw == null || raw.isEmpty) return const [];
       final decoded = jsonDecode(raw);
       if (decoded is! List) return const [];
@@ -164,7 +165,7 @@ class BlacklistAckStore {
   Future<List<String>> _loadNotified() async {
     try {
       final prefs = await _instance();
-      return prefs.getStringList(_notifiedKey) ?? const [];
+      return prefs.safeStringListOrNull(_notifiedKey) ?? const [];
     } catch (_) {
       return const [];
     }

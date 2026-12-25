@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' as d;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import '../utils/time.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
@@ -84,7 +85,7 @@ class BookingChildUuidBackfillService {
   /// every live note is queued once to replace the remote copies without it.
   Future<int> repushNotesOnce(AppDatabase db) async {
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(notesRepushPrefKey) ?? false) return 0;
+    if (prefs.safeBoolOrNull(notesRepushPrefKey) ?? false) return 0;
 
     final rows = await db
         .customSelect(

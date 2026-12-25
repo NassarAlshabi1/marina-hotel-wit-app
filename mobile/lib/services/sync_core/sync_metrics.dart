@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/safe_prefs.dart';
 
 /// معلومات دورة مزامنة واحدة
 class SyncSession {
@@ -238,7 +239,7 @@ class SyncMetrics {
   Future<void> loadHistory() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final jsonList = prefs.getStringList(_prefsKey) ?? [];
+      final jsonList = prefs.safeStringListOrNull(_prefsKey) ?? [];
 
       _history.clear();
       for (final jsonStr in jsonList) {

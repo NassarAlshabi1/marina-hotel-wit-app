@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 
 /// إعدادات الوجهة الثانوية لـ Appwrite (نسخة احتياطية/طوارئ)
 ///
@@ -58,62 +59,62 @@ class SecondaryCloudflareConfig {
 
   static bool get isEnabled {
     ensureInitializedSync();
-    return _prefs!.getBool(_keyEnabled) ?? defaultEnabled;
+    return _prefs!.safeBoolOrNull(_keyEnabled) ?? defaultEnabled;
   }
 
   static bool get isConfigured {
     ensureInitializedSync();
-    final endpoint = _prefs!.getString(_keyEndpoint) ?? defaultEndpoint;
-    final projectId = _prefs!.getString(_keyProjectId) ?? defaultProjectId;
-    final databaseId = _prefs!.getString(_keyDatabaseId) ?? defaultDatabaseId;
+    final endpoint = _prefs!.safeString(_keyEndpoint) ?? defaultEndpoint;
+    final projectId = _prefs!.safeString(_keyProjectId) ?? defaultProjectId;
+    final databaseId = _prefs!.safeString(_keyDatabaseId) ?? defaultDatabaseId;
     return endpoint.isNotEmpty && projectId.isNotEmpty && databaseId.isNotEmpty;
   }
 
   static String get endpoint {
     ensureInitializedSync();
-    return _prefs!.getString(_keyEndpoint) ?? defaultEndpoint;
+    return _prefs!.safeString(_keyEndpoint) ?? defaultEndpoint;
   }
 
   static String get projectId {
     ensureInitializedSync();
-    return _prefs!.getString(_keyProjectId) ?? defaultProjectId;
+    return _prefs!.safeString(_keyProjectId) ?? defaultProjectId;
   }
 
   static String get databaseId {
     ensureInitializedSync();
-    return _prefs!.getString(_keyDatabaseId) ?? defaultDatabaseId;
+    return _prefs!.safeString(_keyDatabaseId) ?? defaultDatabaseId;
   }
 
   static String get apiKey {
     ensureInitializedSync();
-    return _prefs!.getString(_keyApiKey) ?? defaultApiKey;
+    return _prefs!.safeString(_keyApiKey) ?? defaultApiKey;
   }
 
   static bool get isPushEnabled {
     ensureInitializedSync();
-    return _prefs!.getBool(_keyPushEnabled) ?? defaultPushEnabled;
+    return _prefs!.safeBoolOrNull(_keyPushEnabled) ?? defaultPushEnabled;
   }
 
   static bool get isPullEnabled {
     ensureInitializedSync();
-    return _prefs!.getBool(_keyPullEnabled) ?? defaultPullEnabled;
+    return _prefs!.safeBoolOrNull(_keyPullEnabled) ?? defaultPullEnabled;
   }
 
   static DateTime? get lastSyncTime {
     ensureInitializedSync();
-    final ts = _prefs!.getInt(_keyLastSync);
+    final ts = _prefs!.safeIntOrNull(_keyLastSync);
     return ts != null ? DateTime.fromMillisecondsSinceEpoch(ts) : null;
   }
 
   static String get syncStatus {
     ensureInitializedSync();
-    return _prefs!.getString(_keySyncStatus) ?? 'never';
+    return _prefs!.safeString(_keySyncStatus) ?? 'never';
   }
 
   /// هل تجاوز الفشل (Failover) مُفعّل؟
   static bool get isFailoverActive {
     ensureInitializedSync();
-    return _prefs!.getBool(_keyFailoverActive) ?? false;
+    return _prefs!.safeBoolOrNull(_keyFailoverActive) ?? false;
   }
 
   /// تفعيل/تعطيل تجاوز الفشل

@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../utils/safe_prefs.dart';
 import 'sync_checkpoint_store.dart';
 import 'sync_pull_service.dart' show SyncPullService;
 
@@ -47,7 +48,7 @@ class TombstoneParentsRepull {
     required SyncCheckpointStore checkpoints,
     required SharedPreferences prefs,
   }) async {
-    if (prefs.getBool(doneKey) ?? false) return false;
+    if (prefs.safeBoolOrNull(doneKey) ?? false) return false;
 
     await checkpoints.reset(collection);
     await prefs.setBool(doneKey, true);

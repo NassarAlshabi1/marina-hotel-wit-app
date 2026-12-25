@@ -7,6 +7,8 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../utils/safe_prefs.dart';
+
 /// سجل مُسحوب معاد جدولته: الكيان + الحمولة الكاملة (لإعادة الحل محلياً).
 typedef PullRecord = ({String entity, Map<String, dynamic> record});
 
@@ -104,14 +106,14 @@ class PullQuarantine {
   /// يجب أن تعيش عبر الجلسات حتى يُقارب bootstrap خلال دورات متتالية.
   void restore(SharedPreferences prefs) {
     try {
-      final countsRaw = prefs.getString(_kQuarantineCountsKey);
+      final countsRaw = prefs.safeString(_kQuarantineCountsKey);
       if (countsRaw != null && countsRaw.isNotEmpty) {
         final decoded = jsonDecode(countsRaw) as Map<String, dynamic>;
         decoded.forEach((key, value) {
           _orphanBlockCounts[key] = (value as num?)?.toInt() ?? 0;
         });
       }
-      final quarantinedRaw = prefs.getString(_kQuarantinedKey);
+      final quarantinedRaw = prefs.safeString(_kQuarantinedKey);
       if (quarantinedRaw != null && quarantinedRaw.isNotEmpty) {
         final decoded = jsonDecode(quarantinedRaw) as Map<String, dynamic>;
         decoded.forEach((key, value) {
@@ -123,7 +125,7 @@ class PullQuarantine {
       // ✅ (2026-09-15) استعادة سجل الانتظار (الحمولات المحجوبة تحت
       // العتبة) — تعيش عبر الجلسات كالحجر، وإلا فُقدت حمولة سجل
       // محجوب عند إعادة تشغيل التطبيق وعاد الحجب من الصفر.
-      final pendingRaw = prefs.getString(_kBlockedPendingKey);
+      final pendingRaw = prefs.safeString(_kBlockedPendingKey);
       if (pendingRaw != null && pendingRaw.isNotEmpty) {
         final decoded = jsonDecode(pendingRaw) as Map<String, dynamic>;
         decoded.forEach((key, value) {

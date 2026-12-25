@@ -115,7 +115,7 @@ class AppScaffold extends ConsumerWidget {
                         fontWeight: FontWeight.w600,
                         color:
                             subtitleColor ??
-                            (isLightBg ? Colors.black54 : Colors.white70),
+                            (isLightBg ? Colors.black54 : Colors.white),
                       ),
                     ),
                   ],

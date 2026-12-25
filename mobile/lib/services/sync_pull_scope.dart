@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/safe_prefs.dart';
 import 'sync_constants.dart';
 
 /// بيانات وصفية لجدول (collection) قابل للسحب من Appwrite.
@@ -60,7 +61,7 @@ class SyncPullScope {
   static Future<void> load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final stored = prefs.getStringList(prefsKey) ?? const <String>[];
+      final stored = prefs.safeStringListOrNull(prefsKey) ?? const <String>[];
       _disabled
         ..clear()
         ..addAll(stored.where((n) => catalogNames.contains(n)));

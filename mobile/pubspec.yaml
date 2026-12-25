@@ -7,7 +7,7 @@ publish_to: none
 # إعادة الدخول C5 + WebSocket عبر الجسر C6-WS + جيل المزامنة epoch).
 # رقم البناء الجديد يتيح تمييز APK الموزَّع (فرضية H1 في تقرير التشخيص)
 # وتمكين تحديث النسخ المثبتة عبر versionCode.
-version: 1.2.0+5
+version: 1.2.0+6
 environment:
   sdk: '>=3.9.0 <4.0.0'
   flutter: '>=3.44.0'

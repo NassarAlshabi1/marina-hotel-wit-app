@@ -20,6 +20,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqlite3/sqlite3.dart' show SqliteException;
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
 import 'adapters/adapter_registry.dart';
@@ -130,7 +131,7 @@ mixin CloudflareLegacyDocumentSync {
   _loadPendingSalaryWithdrawalOrphans() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_pendingSalaryWithdrawalOrphansKey);
+      final raw = prefs.safeString(_pendingSalaryWithdrawalOrphansKey);
       if (raw == null || raw.isEmpty) return <Map<String, dynamic>>[];
       final decoded = jsonDecode(raw);
       if (decoded is! List) return <Map<String, dynamic>>[];

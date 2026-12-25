@@ -18,6 +18,7 @@ import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/pdf_utils.dart';
+import '../../utils/safe_prefs.dart';
 
 class InformationScreen extends ConsumerStatefulWidget {
   const InformationScreen({super.key});
@@ -636,7 +637,7 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
       // ✅ تحميل الخطوط العربية أولاً — أي فشل هنا يُغلق العملية مبكراً برسالة واضحة.
       final fonts = await PdfUtils.loadArabicFonts();
       final prefs = await SharedPreferences.getInstance();
-      final hotelName = prefs.getString('hotel_name') ?? 'فندق مارينا بلازا';
+      final hotelName = prefs.safeString('hotel_name') ?? 'فندق مارينا بلازا';
       final headers = [
         'تاريخ الدخول',
         'الملاحظات',

@@ -13,6 +13,7 @@ import 'package:marina_hotel_mobile/services/auth_local_store.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_config.dart';
 import 'package:marina_hotel_mobile/services/sync/app_open_pull_gate.dart';
 import 'package:marina_hotel_mobile/services/sync_constants.dart';
+import 'package:marina_hotel_mobile/services/telegram/telegram_config.dart';
 import 'package:marina_hotel_mobile/services/worker_endpoints.dart';
 import 'package:marina_hotel_mobile/utils/safe_prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -294,6 +295,80 @@ void main() {
       expect(notifier.state.currentUser?.username, 'emp');
       expect(notifier.state.currentUser?.permissions, ['dashboard']);
       notifier.dispose();
+    });
+  });
+
+  group('نسخ nullable وTelegram', () {
+    test(
+      'OrNull: غائب/فاسد = null، الصحيح يبقى، فيسري افتراضي المستدعي',
+      () async {
+        final prefs = await prefsWith({
+          'b': true,
+          'bBad': 'true',
+          'i': 7.0,
+          'iBad': '7',
+          'd': 2,
+          'dBad': true,
+          'l': <String>['x', 'y'],
+          'lBad': 'x',
+        });
+        expect(prefs.safeBoolOrNull('missing'), isNull);
+        expect(prefs.safeBoolOrNull('b'), isTrue);
+        expect(prefs.safeBoolOrNull('bBad'), isNull);
+        expect(prefs.safeBoolOrNull('bBad') ?? true, isTrue);
+        expect(prefs.safeIntOrNull('i'), 7);
+        expect(prefs.safeIntOrNull('iBad'), isNull);
+        expect(prefs.safeDoubleOrNull('d'), 2.0);
+        expect(prefs.safeDoubleOrNull('dBad'), isNull);
+        expect(prefs.safeStringListOrNull('l'), ['x', 'y']);
+        expect(prefs.safeStringListOrNull('lBad'), isNull);
+        expect(prefs.safeStringListOrNull('missing'), isNull);
+      },
+    );
+
+    test(
+      'TelegramConfig: كل مفاتيحه فاسدة النوع = افتراضيات بلا رمي',
+      () async {
+        await prefsWith({
+          'telegram_enabled': 'yes',
+          'telegram_chat_id': 12345,
+          'telegram_notifications_enabled': 1,
+          'telegram_daily_report_enabled': 'on',
+          'telegram_daily_report_time': 200,
+          'telegram_last_report_sent': true,
+          'telegram_token_expiry': 'never',
+          'telegram_first_setup_handled': 1,
+        });
+        // كان getChatId الخام يرمي TypeError هنا فيسقط isConfigured.
+        expect(await TelegramConfig.getChatId(), '');
+        expect(await TelegramConfig.hasChatId(), isFalse);
+        expect(await TelegramConfig.isConfigured(), isFalse);
+        expect(await TelegramConfig.isEnabled(), isTrue);
+        expect(await TelegramConfig.isNotificationsEnabled(), isTrue);
+        expect(await TelegramConfig.isDailyReportEnabled(), isTrue);
+        expect(
+          await TelegramConfig.getDailyReportTime(),
+          TelegramConfig.defaultReportTime,
+        );
+        expect(await TelegramConfig.getLastReportSent(), isNull);
+        expect(await TelegramConfig.getTokenExpiry(), isNull);
+        expect(await TelegramConfig.isFirstSetupHandled(), isFalse);
+      },
+    );
+
+    test('TelegramConfig: القيم السليمة تبقى كما هي', () async {
+      await prefsWith({
+        'telegram_enabled': false,
+        'telegram_chat_id': '-1001234567890',
+        'telegram_daily_report_time': '03:30',
+        'telegram_last_report_sent': '2026-12-24',
+        'telegram_first_setup_handled': true,
+      });
+      expect(await TelegramConfig.isEnabled(), isFalse);
+      expect(await TelegramConfig.getChatId(), '-1001234567890');
+      expect(await TelegramConfig.getDailyReportTime(), '03:30');
+      expect(await TelegramConfig.getLastReportSent(), '2026-12-24');
+      expect(await TelegramConfig.isFirstSetupHandled(), isTrue);
     });
   });
 }

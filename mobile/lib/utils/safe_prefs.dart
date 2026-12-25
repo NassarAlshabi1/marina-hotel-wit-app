@@ -107,6 +107,51 @@ extension SafePrefs on SharedPreferences {
     return fallback;
   }
 
+  // ─── نسخ nullable بنفس عقد getters الأصلية ───
+  // بديل مباشر عن getBool/getInt/getDouble/getStringList في
+  // المواضع التي تفرّق بين «غائب» وقيمة (null-check أو `??`
+  // افتراضي تاريخي عند المستدعي): الغائب والفاسد كلاهما null،
+  // فيسري افتراضي المستدعي كما كان، دون TypeError. حيث يجب أن
+  // يختلف الفاسد عن الغائب (منح جلسة/صلاحية) تُستخدم safeBool
+  // بـcorruptFallback بدل هذه.
+
+  bool? safeBoolOrNull(String key) {
+    final raw = get(key);
+    if (raw == null) return null;
+    if (raw is bool) return raw;
+    _warnCorrupt(key, 'bool', raw);
+    return null;
+  }
+
+  int? safeIntOrNull(String key) {
+    final raw = get(key);
+    if (raw == null) return null;
+    if (raw is num && raw.isFinite) return raw.toInt();
+    _warnCorrupt(key, 'int', raw);
+    return null;
+  }
+
+  double? safeDoubleOrNull(String key) {
+    final raw = get(key);
+    if (raw == null) return null;
+    if (raw is num && raw.isFinite) return raw.toDouble();
+    _warnCorrupt(key, 'double', raw);
+    return null;
+  }
+
+  List<String>? safeStringListOrNull(String key) {
+    final raw = get(key);
+    if (raw == null) return null;
+    if (raw is List) {
+      return [
+        for (final e in raw)
+          if (e is String) e,
+      ];
+    }
+    _warnCorrupt(key, 'List<String>', raw);
+    return null;
+  }
+
   /// خريطة JSON مخزّنة كنص — فاسد/غير خريطة ⇒ null مع تسجيل.
   Map<String, dynamic>? safeJsonMap(String key) {
     final raw = safeString(key);

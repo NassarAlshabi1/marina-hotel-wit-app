@@ -17,6 +17,7 @@ import 'package:workmanager/workmanager.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/debug_logs.dart';
+import '../utils/safe_prefs.dart';
 import '../utils/system_settings_keys.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/source.dart';
@@ -486,7 +487,7 @@ class GoogleDriveBackupService {
         'wa_custom_url_template',
       ];
       for (final key in waKeys) {
-        final value = prefs.getString(key);
+        final value = prefs.safeString(key);
         if (value != null && value.isNotEmpty) {
           whatsappSettings[key] = value;
         }
@@ -1811,7 +1812,7 @@ class GoogleDriveBackupService {
                   '🔄 إعادة جدولة مهام النسخ الاحتياطي وفق الإعدادات الجديدة...',
                 );
 
-                final timeStr = prefs.getString('auto_backup_time') ?? '21:00';
+                final timeStr = prefs.safeString('auto_backup_time') ?? '21:00';
                 final parts = timeStr.split(':');
                 final parsedHour = parts.isNotEmpty
                     ? int.tryParse(parts[0])
@@ -1823,7 +1824,7 @@ class GoogleDriveBackupService {
                 final hour = (parsedHour ?? 21).clamp(0, 23);
                 final minute = (parsedMinute ?? 0).clamp(0, 59);
                 final scheduledEnabled =
-                    prefs.getBool('scheduled_backup_enabled') ?? true;
+                    prefs.safeBoolOrNull('scheduled_backup_enabled') ?? true;
 
                 if (scheduledEnabled) {
                   await AlarmBackup.rescheduleDaily(hour, minute);
@@ -1921,7 +1922,8 @@ class GoogleDriveBackupService {
       try {
         _log('🔄 بدء مزامنة البيانات مع Appwrite...');
         final prefs = await SharedPreferences.getInstance();
-        final syncEnabled = prefs.getBool('appwrite_sync_enabled') ?? true;
+        final syncEnabled =
+            prefs.safeBoolOrNull('appwrite_sync_enabled') ?? true;
 
         if (syncEnabled) {
           final appwriteService = CloudflareService();
@@ -1980,15 +1982,15 @@ class GoogleDriveBackupService {
 
   Future<void> scheduleAutoBackup() async {
     final prefs = await SharedPreferences.getInstance();
-    final isEnabled = prefs.getBool(_prefsAutoBackupKey) ?? false;
+    final isEnabled = prefs.safeBoolOrNull(_prefsAutoBackupKey) ?? false;
 
     if (!isEnabled) {
       await cancelAutoBackup();
       return;
     }
 
-    final frequency = prefs.getString(_prefsAutoBackupFrequencyKey) ?? 'daily';
-    final timeString = prefs.getString(_prefsAutoBackupTimeKey) ?? '02:00';
+    final frequency = prefs.safeString(_prefsAutoBackupFrequencyKey) ?? 'daily';
+    final timeString = prefs.safeString(_prefsAutoBackupTimeKey) ?? '02:00';
 
     Duration initialDelay;
     Duration frequencyDuration;
@@ -2073,7 +2075,7 @@ class GoogleDriveBackupService {
 
   Future<DateTime?> getLastBackupTime() async {
     final prefs = await SharedPreferences.getInstance();
-    final timeString = prefs.getString(_prefsLastBackupKey);
+    final timeString = prefs.safeString(_prefsLastBackupKey);
     return timeString != null ? DateTime.parse(timeString) : null;
   }
 
@@ -2095,7 +2097,7 @@ class GoogleDriveBackupService {
       await scheduleAutoBackup();
       return true;
     }
-    return prefs.getBool(_prefsAutoBackupKey) ?? true;
+    return prefs.safeBoolOrNull(_prefsAutoBackupKey) ?? true;
   }
 
   Future<void> setAutoBackupFrequency(String frequency) async {
@@ -2110,7 +2112,7 @@ class GoogleDriveBackupService {
 
   Future<String> getAutoBackupFrequency() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_prefsAutoBackupFrequencyKey) ?? 'daily';
+    return prefs.safeString(_prefsAutoBackupFrequencyKey) ?? 'daily';
   }
 
   Future<void> setAutoBackupTime(String time) async {
@@ -2125,7 +2127,7 @@ class GoogleDriveBackupService {
 
   Future<String> getAutoBackupTime() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_prefsAutoBackupTimeKey) ?? '02:00';
+    return prefs.safeString(_prefsAutoBackupTimeKey) ?? '02:00';
   }
 
   Future<int> estimateDatabaseSize() async {

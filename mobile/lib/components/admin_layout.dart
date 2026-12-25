@@ -182,9 +182,8 @@ class _AdminLayoutState extends ConsumerState<AdminLayout> {
                       style: TextStyle(
                         fontSize: 20,
                         fontWeight: FontWeight.w600,
-                        color: isDark
-                            ? const Color(0xFFE0D5F0)
-                            : AppColors.textPrimary,
+                        // نص ليلي أبيض ناصع بقرار المالك.
+                        color: isDark ? Colors.white : AppColors.textPrimary,
                       ),
                     )
                   : const SizedBox.shrink(),
@@ -327,18 +326,18 @@ class StatCard extends StatelessWidget {
                   const SizedBox(height: 4),
                   Text(
                     title,
-                    style: TextStyle(
+                    style: const TextStyle(
                       fontSize: 14,
-                      color: Colors.white.withValues(alpha: 0.9),
+                      color: Colors.white,
                     ),
                   ),
                   if (subtitle != null) ...[
                     const SizedBox(height: 4),
                     Text(
                       subtitle!,
-                      style: TextStyle(
+                      style: const TextStyle(
                         fontSize: 12,
-                        color: Colors.white.withValues(alpha: 0.7),
+                        color: Colors.white,
                       ),
                     ),
                   ],
@@ -400,7 +399,12 @@ class _AdminTableState extends State<AdminTable> {
               children: [
                 Text(
                   'عرض ${startIndex + 1}-$endIndex من $totalRows',
-                  style: const TextStyle(fontSize: 12, color: Colors.grey),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Colors.white
+                        : Colors.grey,
+                  ),
                 ),
                 Row(
                   children: [
@@ -445,10 +449,9 @@ class _AdminTableState extends State<AdminTable> {
                   ? const Color(0xFF2C1E38)
                   : AppColors.darkGray,
             ),
-            headingTextStyle: TextStyle(
-              color: Theme.of(context).brightness == Brightness.dark
-                  ? const Color(0xFFE0D5F0)
-                  : Colors.white,
+            // أبيض ناصع في الوضعين (خلفية العنوان داكنة دائمًا).
+            headingTextStyle: const TextStyle(
+              color: Colors.white,
               fontWeight: FontWeight.w600,
             ),
             decoration: widget.bordered

@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../utils/debug_log.dart';
 import '../../utils/env.dart';
+import '../../utils/safe_prefs.dart';
 import '../cloudflare_config.dart';
 import '../resilient_http_client.dart';
 import 'telegram_config.dart';
@@ -96,7 +97,7 @@ class TelegramConfigSyncService {
 
   Future<bool> _isDone(String accountKey) async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool('$_doneKeyPrefix$accountKey') ?? false;
+    return prefs.safeBoolOrNull('$_doneKeyPrefix$accountKey') ?? false;
   }
 
   Future<void> _markDone(String accountKey) async {
@@ -107,7 +108,7 @@ class TelegramConfigSyncService {
 
   Future<String?> _pendingAction(String accountKey) async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('$_pendingKeyPrefix$accountKey');
+    return prefs.safeString('$_pendingKeyPrefix$accountKey');
   }
 
   Future<void> _setPending(String accountKey, String? action) async {

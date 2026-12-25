@@ -21,6 +21,7 @@ import 'package:drift/drift.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'backup_serializers.dart';
 import 'local_db.dart';
 
@@ -205,7 +206,7 @@ class BackupDataService {
         'wa_custom_url_template',
       ];
       for (final key in waKeys) {
-        final value = prefs.getString(key);
+        final value = prefs.safeString(key);
         if (value != null && value.isNotEmpty) {
           whatsappSettings[key] = value;
         }

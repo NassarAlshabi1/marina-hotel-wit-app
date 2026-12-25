@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'appwrite_config.dart';
 
 /// مُحسِّن أداء المزامنة
@@ -257,7 +258,7 @@ class SyncPerformanceOptimizer {
   Future<bool> _isWifiOnlyEnabled() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool('wifi_only_sync') ?? false;
+      return prefs.safeBoolOrNull('wifi_only_sync') ?? false;
     } catch (e) {
       dlog(() => '❌ خطأ في قراءة إعدادات WiFi Only: $e');
       return false;
@@ -359,7 +360,7 @@ class SyncPerformanceOptimizer {
   Future<bool> isAdaptiveIntervalEnabled() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool('adaptive_interval_enabled') ?? true;
+      return prefs.safeBoolOrNull('adaptive_interval_enabled') ?? true;
     } catch (e) {
       dlog(() => '❌ خطأ في قراءة إعدادات الفترة التكيفية: $e');
       return true;
@@ -370,7 +371,7 @@ class SyncPerformanceOptimizer {
   Future<bool> isBatteryOptimizationEnabled() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getBool('battery_optimization_enabled') ?? true;
+      return prefs.safeBoolOrNull('battery_optimization_enabled') ?? true;
     } catch (e) {
       dlog(() => '❌ خطأ في قراءة إعدادات تحسين البطارية: $e');
       return true;

@@ -7,6 +7,7 @@ import '../services/telegram/telegram_config.dart';
 import '../services/telegram/telegram_report_service.dart';
 import '../utils/debug_log.dart';
 import '../utils/env.dart';
+import '../utils/safe_prefs.dart';
 
 /// حالة إعداد التقرير اليومي عبر واتساب
 enum WhatsAppReportStatus { idle, testing, success, error, sendingReport }
@@ -74,14 +75,14 @@ class WhatsAppDailyReportNotifier
   Future<void> _initialize() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final enabled = prefs.getBool('telegram_enabled') ?? true;
+      final enabled = prefs.safeBoolOrNull('telegram_enabled') ?? true;
       final notificationsEnabled =
-          prefs.getBool('telegram_notifications_enabled') ?? true;
+          prefs.safeBoolOrNull('telegram_notifications_enabled') ?? true;
       final dailyReportEnabled =
-          prefs.getBool('telegram_daily_report_enabled') ?? true;
+          prefs.safeBoolOrNull('telegram_daily_report_enabled') ?? true;
       final reportTime =
-          prefs.getString('telegram_daily_report_time') ?? '02:00';
-      final lastReportSent = prefs.getString('telegram_last_report_sent');
+          prefs.safeString('telegram_daily_report_time') ?? '02:00';
+      final lastReportSent = prefs.safeString('telegram_last_report_sent');
 
       state = state.copyWith(
         isEnabled: enabled,

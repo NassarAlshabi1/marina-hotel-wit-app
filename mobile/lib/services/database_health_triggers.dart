@@ -1,6 +1,7 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'database_fixer.dart';
 import 'database_health_monitor.dart';
 
@@ -16,7 +17,7 @@ class DatabaseHealthTriggers {
 
     try {
       final prefs = await SharedPreferences.getInstance();
-      final lastScan = prefs.getInt('health_last_scan') ?? 0;
+      final lastScan = prefs.safeIntOrNull('health_last_scan') ?? 0;
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
 
       final hoursSinceLastScan = (now - lastScan) / 3600;
@@ -67,7 +68,8 @@ class DatabaseHealthTriggers {
         dlog(() => '⚠️ [HealthTrigger] ${report.totalIssues} issues found');
 
         final prefs = await SharedPreferences.getInstance();
-        final autoFix = prefs.getBool('health_auto_fix_before_sync') ?? false;
+        final autoFix =
+            prefs.safeBoolOrNull('health_auto_fix_before_sync') ?? false;
 
         if (autoFix) {
           dlog('🔧 [HealthTrigger] Auto-fixing...');
@@ -96,7 +98,8 @@ class DatabaseHealthTriggers {
         );
 
         final prefs = await SharedPreferences.getInstance();
-        final autoFix = prefs.getBool('health_auto_fix_after_restore') ?? true;
+        final autoFix =
+            prefs.safeBoolOrNull('health_auto_fix_after_restore') ?? true;
 
         if (autoFix) {
           dlog('🔧 [HealthTrigger] Auto-fixing after restore...');
@@ -130,7 +133,8 @@ class DatabaseHealthTriggers {
       );
 
       if (report.hasIssues) {
-        final autoFix = prefs.getBool('health_auto_fix_scheduled') ?? false;
+        final autoFix =
+            prefs.safeBoolOrNull('health_auto_fix_scheduled') ?? false;
 
         if (autoFix && report.totalIssues <= 20) {
           dlog('🔧 [HealthTrigger] Auto-fixing scheduled issues...');

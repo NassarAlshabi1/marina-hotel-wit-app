@@ -12,6 +12,8 @@
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/safe_prefs.dart';
+
 /// مزود خدمة AI
 enum AiProviderType {
   gemini('Firebase AI (Gemini)'),
@@ -120,7 +122,7 @@ class AiSettingsService {
 
   /// المزود الحالي
   String get provider {
-    return _prefs?.getString(_keyProvider) ?? 'gemini';
+    return _prefs?.safeString(_keyProvider) ?? 'gemini';
   }
 
   set provider(String value) {
@@ -129,7 +131,7 @@ class AiSettingsService {
 
   /// الموديل الحالي
   String get model {
-    return _prefs?.getString(_keyModel) ?? 'gemini-2.5-flash';
+    return _prefs?.safeString(_keyModel) ?? 'gemini-2.5-flash';
   }
 
   set model(String value) {
@@ -138,7 +140,7 @@ class AiSettingsService {
 
   /// مفتاح API (لـ OpenRouter)
   String get apiKey {
-    return _prefs?.getString(_keyApiKey) ?? '';
+    return _prefs?.safeString(_keyApiKey) ?? '';
   }
 
   set apiKey(String value) {
@@ -147,7 +149,7 @@ class AiSettingsService {
 
   /// عنوان الـ API
   String get baseUrl {
-    return _prefs?.getString(_keyBaseUrl) ?? 'https://openrouter.ai/api/v1';
+    return _prefs?.safeString(_keyBaseUrl) ?? 'https://openrouter.ai/api/v1';
   }
 
   set baseUrl(String value) {
@@ -156,7 +158,7 @@ class AiSettingsService {
 
   /// درجة الحرارة (0.0 - 1.0)
   double get temperature {
-    return _prefs?.getDouble(_keyTemperature) ?? 0.2;
+    return _prefs?.safeDoubleOrNull(_keyTemperature) ?? 0.2;
   }
 
   set temperature(double value) {
@@ -165,7 +167,7 @@ class AiSettingsService {
 
   /// الحد الأقصى للتوكنز
   int get maxTokens {
-    return _prefs?.getInt(_keyMaxTokens) ?? 4096;
+    return _prefs?.safeIntOrNull(_keyMaxTokens) ?? 4096;
   }
 
   set maxTokens(int value) {
@@ -174,7 +176,7 @@ class AiSettingsService {
 
   /// تعليمات إضافية للـ system prompt
   String get systemPromptExtra {
-    return _prefs?.getString(_keySystemPromptExtra) ?? '';
+    return _prefs?.safeString(_keySystemPromptExtra) ?? '';
   }
 
   set systemPromptExtra(String value) {

@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/hotel_time_engine.dart';
+import '../utils/safe_prefs.dart';
 import '../utils/time.dart';
 import 'daos/outbox_dao.dart';
 import 'local_db.dart';
@@ -105,7 +106,7 @@ class HotelDayKeyFixService {
     if (_dirtyTables.isEmpty) return;
     try {
       final prefs = await SharedPreferences.getInstance();
-      final persisted = prefs.getStringList(_dirtyPrefsKey) ?? const [];
+      final persisted = prefs.safeStringListOrNull(_dirtyPrefsKey) ?? const [];
       final merged = <String>{...persisted, ..._dirtyTables}.toList();
       await prefs.setStringList(_dirtyPrefsKey, merged);
     } catch (_) {
@@ -343,7 +344,7 @@ class HotelDayKeyFixService {
   Future<Map<String, dynamic>> _loadStamps() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_stampsPrefsKey);
+      final raw = prefs.safeString(_stampsPrefsKey);
       if (raw == null || raw.isEmpty) return {};
       final decoded = jsonDecode(raw);
       return decoded is Map<String, dynamic> ? decoded : {};
@@ -356,7 +357,7 @@ class HotelDayKeyFixService {
     try {
       final prefs = await SharedPreferences.getInstance();
       return Set<String>.of(
-        prefs.getStringList(_dirtyPrefsKey) ?? const [],
+        prefs.safeStringListOrNull(_dirtyPrefsKey) ?? const [],
       );
     } catch (_) {
       return {};

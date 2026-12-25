@@ -29,6 +29,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/debug_log.dart';
 import '../utils/env.dart';
+import '../utils/safe_prefs.dart';
 import 'crashlytics_service.dart';
 import 'local_db.dart';
 
@@ -266,8 +267,8 @@ class FcmSender {
       // استخدام SharedPreferences عبر AppwriteSyncManager
       // تجنّباً لـ import cycle
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getString('appwrite_device_id') ??
-          prefs.getString('appwrite_realtime_device_id');
+      return prefs.safeString('appwrite_device_id') ??
+          prefs.safeString('appwrite_realtime_device_id');
     } catch (_) {
       return null;
     }

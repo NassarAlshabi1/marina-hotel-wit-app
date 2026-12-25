@@ -15,6 +15,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/local_db.dart';
 import '../services/repositories/blacklist_repository.dart';
+import '../utils/safe_prefs.dart';
 import 'blacklist_ack_store.dart';
 import 'blacklist_name_matcher.dart';
 import 'sync_notification_manager.dart';
@@ -201,8 +202,7 @@ class BlacklistAlertService {
     // تحقق من عدم وجود تنبيه مكرر لنفس الحجز×السجل
     final existing = _activeAlerts.where(
       (a) =>
-          a.bookingId == bookingId &&
-          a.blacklistEntry.uuidKey == match.uuidKey,
+          a.bookingId == bookingId && a.blacklistEntry.uuidKey == match.uuidKey,
     );
     if (existing.isNotEmpty) return existing.first;
 
@@ -220,7 +220,9 @@ class BlacklistAlertService {
     _alertsController.add(_activeAlerts);
     await _persistAlerts();
 
-    debugPrint('🚨 BLACKLIST ALERT: ${top.result.level.name} in room $roomNumber');
+    debugPrint(
+      '🚨 BLACKLIST ALERT: ${top.result.level.name} in room $roomNumber',
+    );
 
     return alert;
   }
@@ -266,8 +268,7 @@ class BlacklistAlertService {
               bookingUuid: bookingUuid,
               blacklistUuid: m.entry.uuidKey,
               level: m.result.level,
-              nameFingerprint:
-                  BlacklistNameMatcher.nameFingerprint(guestName),
+              nameFingerprint: BlacklistNameMatcher.nameFingerprint(guestName),
               identityMatch: m.result.identityMatch,
               phoneMatch: m.result.phoneMatch,
             );
@@ -317,7 +318,7 @@ class BlacklistAlertService {
   Future<void> _loadPersistedAlerts(AppDatabase db) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final jsonStr = prefs.getString(_storageKey);
+      final jsonStr = prefs.safeString(_storageKey);
       if (jsonStr == null || jsonStr.isEmpty) return;
 
       final list = jsonDecode(jsonStr) as List;

@@ -21,6 +21,7 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../utils/safe_prefs.dart';
 import '../payment_session_context.dart';
 import 'sync_closure_policy.dart' show PushActor;
 
@@ -36,7 +37,7 @@ Future<PushActor?> currentPushActor() async {
   if (activeUuid.isEmpty) return null;
   try {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(currentUserSessionKey);
+    final raw = prefs.safeString(currentUserSessionKey);
     if (raw == null || raw.isEmpty) return null;
     final decoded = jsonDecode(raw);
     if (decoded is! Map) return null;

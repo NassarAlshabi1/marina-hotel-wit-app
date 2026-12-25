@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../utils/safe_prefs.dart';
+
 /// إعدادات أداء المزامنة - يحتوي على ملفات التعريف المحددة مسبقاً وإدارة الإعدادات
 class SyncPerformanceSettings {
   /// ملفات التعريف المحددة مسبقاً للأداء
@@ -36,7 +38,7 @@ class SyncPerformanceSettings {
     try {
       final prefs = await SharedPreferences.getInstance();
       final currentProfile =
-          prefs.getString('sync_performance_profile') ?? 'balanced';
+          prefs.safeString('sync_performance_profile') ?? 'balanced';
 
       // التأكد من أن ملف التعريف موجود في القائمة المحددة مسبقاً
       if (predefinedProfiles.containsKey(currentProfile)) {
@@ -151,21 +153,23 @@ class SyncPerformanceSettings {
 
       return {
         'current_profile': currentProfile,
-        'sync_interval_minutes': prefs.getInt('sync_interval_minutes') ?? 5,
-        'wifi_only_sync': prefs.getBool('wifi_only_sync') ?? false,
+        'sync_interval_minutes':
+            prefs.safeIntOrNull('sync_interval_minutes') ?? 5,
+        'wifi_only_sync': prefs.safeBoolOrNull('wifi_only_sync') ?? false,
         'low_power_mode_enabled':
-            prefs.getBool('low_power_mode_enabled') ?? false,
-        'daily_data_limit_mb': prefs.getInt('daily_data_limit_mb') ?? 200,
+            prefs.safeBoolOrNull('low_power_mode_enabled') ?? false,
+        'daily_data_limit_mb':
+            prefs.safeIntOrNull('daily_data_limit_mb') ?? 200,
         'adaptive_interval_enabled':
-            prefs.getBool('adaptive_interval_enabled') ?? true,
+            prefs.safeBoolOrNull('adaptive_interval_enabled') ?? true,
         'battery_optimization_enabled':
-            prefs.getBool('battery_optimization_enabled') ?? true,
-        'batch_size': prefs.getInt('batch_size') ?? 50,
+            prefs.safeBoolOrNull('battery_optimization_enabled') ?? true,
+        'batch_size': prefs.safeIntOrNull('batch_size') ?? 50,
         'connection_timeout_seconds':
-            prefs.getInt('connection_timeout_seconds') ?? 20,
+            prefs.safeIntOrNull('connection_timeout_seconds') ?? 20,
         'background_sync_enabled':
-            prefs.getBool('background_sync_enabled') ?? true,
-        'max_retry_attempts': prefs.getInt('max_retry_attempts') ?? 3,
+            prefs.safeBoolOrNull('background_sync_enabled') ?? true,
+        'max_retry_attempts': prefs.safeIntOrNull('max_retry_attempts') ?? 3,
       };
     } catch (e) {
       debugPrint('❌ خطأ في قراءة جميع الإعدادات: $e');

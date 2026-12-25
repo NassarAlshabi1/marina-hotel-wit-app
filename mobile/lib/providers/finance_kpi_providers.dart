@@ -22,6 +22,7 @@ import '../src/finance/finance_models.dart';
 import '../src/finance/forecast_engine.dart';
 import '../src/finance/kpi_engine.dart';
 import '../src/finance/payment_profile_analyzer.dart';
+import '../utils/safe_prefs.dart';
 import 'cloudflare_providers.dart';
 import 'repository_providers.dart';
 
@@ -38,7 +39,7 @@ class ScenarioSettingsController extends StateNotifier<List<ScenarioParams>> {
   Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString(_kScenarioPrefsKey);
+      final raw = prefs.safeString(_kScenarioPrefsKey);
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
       if (decoded is! List) return;

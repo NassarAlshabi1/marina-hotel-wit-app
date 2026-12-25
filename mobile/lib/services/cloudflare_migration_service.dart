@@ -12,6 +12,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../screens/settings/error_tracker_screen.dart'
     show logHttpError, logError, ErrorCategory;
+import '../utils/safe_prefs.dart';
 import 'cloudflare_config.dart';
 import 'cloudflare_d1_service.dart';
 import 'local_db.dart';
@@ -38,13 +39,13 @@ class CloudflareMigrationService {
   /// Check if migration has already been completed
   Future<bool> isMigrationComplete() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getBool(_migrationCompleteKey) ?? false;
+    return prefs.safeBoolOrNull(_migrationCompleteKey) ?? false;
   }
 
   /// Get migration progress (which tables are done)
   Future<Map<String, bool>> getMigrationProgress() async {
     final prefs = await SharedPreferences.getInstance();
-    final json = prefs.getString(_migrationProgressKey);
+    final json = prefs.safeString(_migrationProgressKey);
     if (json == null) return {};
     return Map<String, bool>.from(jsonDecode(json) as Map);
   }
@@ -128,7 +129,7 @@ class CloudflareMigrationService {
     // the server's integer pull cursor (> comparison) silently skips rows
     // at page boundaries — permanent data loss.
     final tsPrefs = await SharedPreferences.getInstance();
-    int tsCursor = tsPrefs.getInt(_migrationTsCursorKey) ?? 0;
+    int tsCursor = tsPrefs.safeIntOrNull(_migrationTsCursorKey) ?? 0;
     int nextUniqueTimestamp() {
       final nowSec = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       return tsCursor = tsCursor + 1 > nowSec ? tsCursor + 1 : nowSec;

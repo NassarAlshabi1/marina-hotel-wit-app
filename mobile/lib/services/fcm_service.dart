@@ -10,6 +10,7 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../utils/app_logger.dart';
+import '../utils/safe_prefs.dart';
 import 'appwrite_sync_manager.dart';
 
 /// خدمة Firebase Cloud Messaging
@@ -283,8 +284,8 @@ class FcmService {
   /// الحصول على معرف الجهاز الحالي
   Future<String?> _getMyDeviceId() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString('appwrite_device_id') ??
-        prefs.getString('appwrite_realtime_device_id');
+    return prefs.safeString('appwrite_device_id') ??
+        prefs.safeString('appwrite_realtime_device_id');
   }
 
   /// الحصول على SyncManager (import دائري لذلك نستخدم getter خارجي)

@@ -38,6 +38,7 @@ import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 import 'sync_notification_manager.dart';
 
 /// ✅ Wave 7: Service for showing local notifications when remote changes
@@ -179,7 +180,7 @@ class RemoteChangeNotificationService {
       accepted = [
         for (final r in candidates)
           if (!index.containsKey(r.fingerprint) &&
-              prefs.getBool('$_dedupKeyPrefix${r.fingerprint}') != true)
+              prefs.safeBoolOrNull('$_dedupKeyPrefix${r.fingerprint}') != true)
             r,
       ];
       // بصمات مُخطاة بالفعل دائماً تدخل dedup الجلسة (كما كان).
@@ -211,7 +212,7 @@ class RemoteChangeNotificationService {
   }
 
   Map<String, dynamic> _readDedupIndex(SharedPreferences prefs) {
-    final indexJson = prefs.getString(_dedupIndexKey) ?? '{}';
+    final indexJson = prefs.safeString(_dedupIndexKey) ?? '{}';
     return Map<String, dynamic>.from(
       jsonDecode(indexJson) as Map<String, dynamic>,
     );

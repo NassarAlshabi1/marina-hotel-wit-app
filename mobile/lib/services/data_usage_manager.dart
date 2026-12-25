@@ -5,6 +5,7 @@ import 'package:battery_plus/battery_plus.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../utils/debug_log.dart';
+import '../utils/safe_prefs.dart';
 
 /// مدير استخدام البيانات - يتتبع استهلاك البيانات ويوفر إحصائيات مفصلة
 class DataUsageManager {
@@ -44,16 +45,16 @@ class DataUsageManager {
     final prefs = await SharedPreferences.getInstance();
 
     // تحميل الاستخدام اليومي
-    _todayUsageMB = prefs.getDouble(_keyTodayUsage) ?? 0.0;
+    _todayUsageMB = prefs.safeDoubleOrNull(_keyTodayUsage) ?? 0.0;
 
     // تحميل تاريخ آخر إعادة تعيين
-    final lastResetString = prefs.getString(_keyLastResetDate);
+    final lastResetString = prefs.safeString(_keyLastResetDate);
     if (lastResetString != null) {
       _lastResetDate = DateTime.tryParse(lastResetString);
     }
 
     // تحميل عدد الفشل المتتالي
-    _consecutiveFailures = prefs.getInt(_keyConsecutiveFailures) ?? 0;
+    _consecutiveFailures = prefs.safeIntOrNull(_keyConsecutiveFailures) ?? 0;
 
     // التحقق من الحاجة لإعادة التعيين اليومي
     await _checkDailyReset();
@@ -152,7 +153,7 @@ class DataUsageManager {
   Future<Map<String, dynamic>> getUsageStats() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      final dailyLimitMB = prefs.getInt(_keyDailyLimit) ?? 200;
+      final dailyLimitMB = prefs.safeIntOrNull(_keyDailyLimit) ?? 200;
 
       // حساب النسبة المئوية للاستخدام
       final usagePercentage = dailyLimitMB > 0
@@ -254,7 +255,7 @@ class DataUsageManager {
   Future<int> getDailyLimit() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      return prefs.getInt(_keyDailyLimit) ?? 200;
+      return prefs.safeIntOrNull(_keyDailyLimit) ?? 200;
     } catch (e) {
       dlog(() => '❌ خطأ في قراءة الحد اليومي: $e');
       return 200; // القيمة الافتراضية

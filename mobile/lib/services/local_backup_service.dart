@@ -15,6 +15,7 @@ import '../providers/repository_providers.dart';
 import '../utils/app_logger.dart';
 import '../utils/debug_log.dart';
 import '../utils/json_isolate.dart';
+import '../utils/safe_prefs.dart';
 import 'adapters/adapter_registry.dart';
 import 'adapters/source.dart';
 import 'backup_data_service.dart';
@@ -995,7 +996,7 @@ class LocalBackupService {
       'cf_pull_quarantined_records',
     ];
     for (final key in guardedPreferenceKeys) {
-      final raw = prefs.getString(key);
+      final raw = prefs.safeString(key);
       if (raw == null || raw.trim().isEmpty || raw.trim() == '{}') continue;
       try {
         final decoded = jsonDecode(raw);
@@ -1259,7 +1260,7 @@ class LocalBackupService {
       await prefs.setBool(_prefsAutoLocalBackupKey, true);
       return true;
     }
-    return prefs.getBool(_prefsAutoLocalBackupKey) ?? true;
+    return prefs.safeBoolOrNull(_prefsAutoLocalBackupKey) ?? true;
   }
 
   Future<void> setPreferredBackupFormat(BackupFormat format) async {
@@ -1269,7 +1270,7 @@ class LocalBackupService {
 
   Future<BackupFormat> getPreferredBackupFormat() async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_prefsBackupFormatKey);
+    final raw = prefs.safeString(_prefsBackupFormatKey);
     // ✅ الافتراضي: SQLite (.db) — النسخ التلقائي (المنبه/Workmanager)
     // ينتج نسخ .db خام بدلاً من JSON المضغوط.
     return BackupFormat.values.firstWhere(
@@ -1285,13 +1286,13 @@ class LocalBackupService {
 
   Future<String> getAutoLocalBackupFrequency() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(_prefsAutoLocalBackupFrequencyKey) ?? 'daily';
+    return prefs.safeString(_prefsAutoLocalBackupFrequencyKey) ?? 'daily';
   }
 
   /// الحصول على وقت آخر نسخة احتياطية محلية
   Future<DateTime?> getLastLocalBackupTime() async {
     final prefs = await SharedPreferences.getInstance();
-    final timeString = prefs.getString(_prefsLastLocalBackupKey);
+    final timeString = prefs.safeString(_prefsLastLocalBackupKey);
     return timeString != null ? DateTime.parse(timeString) : null;
   }
 
