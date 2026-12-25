@@ -9,6 +9,7 @@ import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.ExpenseSearchMatcher
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SalaryExpenseClassifier
 import com.marina.marina.domain.util.SalaryMirrorMatcher
@@ -31,7 +32,9 @@ data class ExpenseReportRow(
     val amount: Double,
     val employeeId: Long?,
     val employeeName: String?,
-    val isSalaryWithdrawal: Boolean
+    val isSalaryWithdrawal: Boolean,
+    /** سحب بعلامة مرآة لم تُحل — يُحصى للتنبيه ضمن النتائج المعروضة فقط. */
+    val hasUnresolvedMirror: Boolean = false
 )
 
 data class ExpenseTypeGroup(
@@ -48,6 +51,8 @@ data class ExpensesReportUiState(
     val range: ReportDateRange = ReportDateRange.defaultHotelDay(),
     val availableTypes: List<String> = emptyList(),
     val selectedType: String? = null, // null = الكل
+    /** نص البحث الحالي — [groups] والمجاميع نتائجه بعد فلاتر النطاق/النوع. */
+    val searchQuery: String = "",
     val groups: List<ExpenseTypeGroup> = emptyList(),
     val totalAmount: Double = 0.0,
     val salaryTotal: Double = 0.0,
@@ -71,6 +76,51 @@ private fun isSalaryType(type: String?): Boolean =
         (SalaryExpenseClassifier.isSalaryRelated(type) || type.trim() in salaryTypes)
 
 private fun uuidComparable(value: String): String = value.trim().replace("-", "").lowercase()
+
+/** نتيجة بحث التقرير: المجموعات المعروضة ومجاميعها من الصفوف نفسها. */
+internal data class ExpensesReportSearchResult(
+    val groups: List<ExpenseTypeGroup>,
+    val totalAmount: Double,
+    val salaryTotal: Double,
+    val salaryCount: Int,
+    val unresolvedMirrorCount: Int
+)
+
+/**
+ * بحث تقرير المصروفات فوق نتيجة فلاتر النطاق/النوع: تطبيع عربي وكلمات
+ * AND والمبلغ عبر [ExpenseSearchMatcher]، ويشمل اسم الموظف المعروض
+ * وسحوبات الرواتب المولّدة. المجاميع تُحسب من الصفوف المطابقة فقط،
+ * فالمعروض والمصدَّر (PDF يقرأ الحالة نفسها) متطابقان دائماً.
+ */
+internal fun searchExpensesReport(
+    groups: List<ExpenseTypeGroup>,
+    query: String
+): ExpensesReportSearchResult {
+    val filtered = groups.mapNotNull { group ->
+        val rows = group.rows.filter { row ->
+            ExpenseSearchMatcher.matchesFields(
+                description = row.description,
+                type = row.type,
+                amount = row.amount,
+                date = row.date,
+                hotelDayKey = row.displayDate,
+                extraText = row.employeeName.orEmpty(),
+                query = query
+            )
+        }
+        if (rows.isEmpty()) null
+        else ExpenseTypeGroup(group.type, rows, rows.sumOf { it.amount })
+    }.sortedByDescending { it.subtotal }
+    val allRows = filtered.flatMap { it.rows }
+    val salaryRows = allRows.filter { cashSalaryTypes.contains(it.type.trim()) }
+    return ExpensesReportSearchResult(
+        groups = filtered,
+        totalAmount = allRows.sumOf { it.amount },
+        salaryTotal = salaryRows.sumOf { it.amount },
+        salaryCount = salaryRows.size,
+        unresolvedMirrorCount = allRows.count { it.hasUnresolvedMirror }
+    )
+}
 
 /**
  * ترشيح مصروفات لغرض المطابقة — نظير `expenseCandidates` في Dart:
@@ -113,7 +163,29 @@ class ExpensesReportViewModel @Inject constructor(
     private val _state = MutableStateFlow(ExpensesReportUiState())
     val state: StateFlow<ExpensesReportUiState> = _state.asStateFlow()
 
+    /**
+     * آخر نتيجة جلب ناجحة قبل البحث (بعد فلاتر النطاق/النوع). البحث
+     * يُطبَّق عليها محلياً فوراً بلا إعادة جلب، واكتمال جلب جديد يطبّق
+     * نص البحث الحالي عليها — القفل يمنع سباق كتابة/اكتمال جلب.
+     */
+    private var unfilteredGroups: List<ExpenseTypeGroup> = emptyList()
+    private val searchLock = Any()
+
     init { fetch() }
+
+    fun setSearchQuery(query: String) {
+        synchronized(searchLock) {
+            val result = searchExpensesReport(unfilteredGroups, query)
+            _state.value = _state.value.copy(
+                searchQuery = query,
+                groups = result.groups,
+                totalAmount = result.totalAmount,
+                salaryTotal = result.salaryTotal,
+                salaryCount = result.salaryCount,
+                unresolvedMirrorCount = result.unresolvedMirrorCount
+            )
+        }
+    }
 
     fun setRange(range: ReportDateRange) {
         _state.value = _state.value.copy(range = range)
@@ -164,7 +236,6 @@ class ExpensesReportViewModel @Inject constructor(
                 // Explicit source links only; unverified rows remain visible.
                 // ------------------------------------------------------------------
                 val rows = mutableListOf<ExpenseReportRow>()
-                var unresolvedMirrorCount = 0
                 val showSalary = selectedType == null || isSalaryType(selectedType)
 
                 // ✅ إصلاح المعادلة (نظير Dart l.394-397): الخصوم تسويات
@@ -236,11 +307,10 @@ class ExpensesReportViewModel @Inject constructor(
                             return@forEach
                         }
 
-                        // علامة مرآة لم تحل (رابط أجنبي/يتيم) — تُحصى للتنبيه
-                        // الإضافي المضاف محلياً (لا نظير لها في Dart).
-                        if (SalaryMirrorMatcher.hasMirrorMarker(w.expenseId, w.reason)) {
-                            unresolvedMirrorCount++
-                        }
+                        // علامة مرآة لم تحل (رابط أجنبي/يتيم) — تُعلَّم على
+                        // الصف وتُحصى للتنبيه ضمن نتائج البحث المعروضة فقط.
+                        val hasUnresolvedMirror =
+                            SalaryMirrorMatcher.hasMirrorMarker(w.expenseId, w.reason)
 
                         val employee = employeeForLink(w.employeeUuid, w.employeeId)
                         // نظير Dart l.477-486: reason يُخفى إن كان exp_N.
@@ -261,7 +331,8 @@ class ExpensesReportViewModel @Inject constructor(
                                 amount = BookingFinancials.wholeAmount(w.amount),
                                 employeeId = employee?.id,
                                 employeeName = employee?.name ?: w.employeeName.ifBlank { null },
-                                isSalaryWithdrawal = true
+                                isSalaryWithdrawal = true,
+                                hasUnresolvedMirror = hasUnresolvedMirror
                             )
                         )
                     }
@@ -275,20 +346,24 @@ class ExpensesReportViewModel @Inject constructor(
                     .map { (type, list) -> ExpenseTypeGroup(type, list, list.sumOf { it.amount }) }
                     .sortedByDescending { it.subtotal }
 
-                val total = sorted.sumOf { it.amount }
-                val salaryRows = sorted.filter { cashSalaryTypes.contains(it.type.trim()) }
-
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    error = null,
-                    isStale = false,
-                    availableTypes = allTypes,
-                    groups = grouped,
-                    totalAmount = total,
-                    salaryTotal = salaryRows.sumOf { it.amount },
-                    salaryCount = salaryRows.size,
-                    unresolvedMirrorCount = unresolvedMirrorCount
-                )
+                // البحث الحالي يُطبَّق على نتيجة الجلب الجديدة داخل القفل
+                // نفسه الذي تكتب فيه setSearchQuery — لا حالة وسيطة يعرض
+                // فيها النص بحثاً والمجموعات نتيجة بحث سابق.
+                synchronized(searchLock) {
+                    unfilteredGroups = grouped
+                    val result = searchExpensesReport(grouped, _state.value.searchQuery)
+                    _state.value = _state.value.copy(
+                        isLoading = false,
+                        error = null,
+                        isStale = false,
+                        availableTypes = allTypes,
+                        groups = result.groups,
+                        totalAmount = result.totalAmount,
+                        salaryTotal = result.salaryTotal,
+                        salaryCount = result.salaryCount,
+                        unresolvedMirrorCount = result.unresolvedMirrorCount
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

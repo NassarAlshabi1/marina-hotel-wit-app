@@ -72,6 +72,25 @@ fun ExpensesReportScreen(
                     ReportDateFilter(range = state.range, onChange = { viewModel.setRange(it) })
                 }
                 item {
+                    // بحث فوري فوق فلاتر النطاق/النوع — المجاميع والتصدير
+                    // يتبعان النتائج المعروضة نفسها.
+                    OutlinedTextField(
+                        value = state.searchQuery,
+                        onValueChange = viewModel::setSearchQuery,
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        textStyle = AppTypography.bodyMedium.copy(color = AppColors.TextPrimary),
+                        placeholder = {
+                            Text(
+                                "ابحث بالوصف أو النوع أو الموظف أو المبلغ...",
+                                style = AppTypography.bodyMedium,
+                                color = AppColors.TextSecondary
+                            )
+                        },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                }
+                item {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -156,7 +175,16 @@ fun ExpensesReportScreen(
                 }
 
                 if (state.groups.isEmpty() && !state.isLoading && state.error == null) {
-                    item { ReportEmptyCard("لا توجد بيانات", "لم يتم العثور على مصروفات ضمن النطاق المحدد.") }
+                    item {
+                        if (state.searchQuery.isNotBlank()) {
+                            ReportEmptyCard(
+                                "لا توجد نتائج مطابقة",
+                                "لم يتم العثور على مصروفات مطابقة للبحث ضمن النطاق والفلاتر المحددة."
+                            )
+                        } else {
+                            ReportEmptyCard("لا توجد بيانات", "لم يتم العثور على مصروفات ضمن النطاق المحدد.")
+                        }
+                    }
                 } else {
                     state.groups.forEach { group ->
                         item(key = "group_${group.type}") {
@@ -263,6 +291,9 @@ internal fun exportExpensesPdf(context: android.content.Context, state: Expenses
                         "من ${state.range.fromHotelDayKey} إلى ${state.range.toHotelDayKey}"
                     ))
                     add(PdfExporter.InfoRow.KeyValue("نوع المصروف", state.selectedType ?: "الكل"))
+                    if (state.searchQuery.isNotBlank()) {
+                        add(PdfExporter.InfoRow.KeyValue("البحث", state.searchQuery.trim()))
+                    }
                     add(PdfExporter.InfoRow.KeyValue("عدد السجلات", "${allRows.size}"))
                     if (hasSalaryData) {
                         add(PdfExporter.InfoRow.KeyValue(

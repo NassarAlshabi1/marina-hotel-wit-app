@@ -87,6 +87,9 @@ import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.MarinaPalette
 import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.presentation.common.CollectUiEvents
+/** وجهة بطاقة «مدفوعات اليوم»: شاشة الصندوق والمالية. */
+internal val DashboardTodayPaymentsRoute: String = Screen.Finance.route
+
 /**
  * Dashboard — a reference-aligned Compose adaptation of the Flutter `DashboardScreen`
  * (`lib/screens/dashboard_screen.dart`):
@@ -194,7 +197,7 @@ fun DashboardScreen(
 
                 StatisticsCardsRow(
                     stats = financialStats,
-                    onPaymentsClick = { onNavigate("payments") },
+                    onPaymentsClick = { onNavigate(DashboardTodayPaymentsRoute) },
                     onExpensesClick = { onNavigate("expenses") }
                 )
 
@@ -595,7 +598,7 @@ private fun StatisticsCardsRow(
             },
             modifier = Modifier.weight(1f)
         )
-        // Card 2: مدفوعات اليوم → Payments screen.
+        // Card 2: مدفوعات اليوم → الصندوق والمالية (Finance).
         StatCard(
             title = "مدفوعات اليوم",
             value = stats?.let { formatCurrency(it.todayPayments) } ?: "…",
