@@ -99,7 +99,11 @@ void main() {
     );
 
     test('صفحة سليمة تطبق', () {
-      final d = validate({'changes': <dynamic>[], 'cursor': '200', 'has_more': false});
+      final d = validate({
+        'changes': <dynamic>[],
+        'cursor': '200',
+        'has_more': false,
+      });
       expect(d.verdict, PullPageVerdict.apply);
       expect(d.nextCursor, 200);
     });
@@ -114,14 +118,22 @@ void main() {
         PullPageVerdict.reject,
       );
       expect(
-        validate({'changes': <dynamic>[], 'cursor': 'x', 'has_more': false}).verdict,
+        validate({
+          'changes': <dynamic>[],
+          'cursor': 'x',
+          'has_more': false,
+        }).verdict,
         PullPageVerdict.reject,
       );
     });
 
     test('تراجع مؤشر وصفوف بلا تقدم وتوقف ترقيم ترفض', () {
       expect(
-        validate({'changes': <dynamic>[], 'cursor': '50', 'has_more': false}).verdict,
+        validate({
+          'changes': <dynamic>[],
+          'cursor': '50',
+          'has_more': false,
+        }).verdict,
         PullPageVerdict.reject,
       );
       expect(
@@ -135,7 +147,11 @@ void main() {
         PullPageVerdict.reject,
       );
       expect(
-        validate({'changes': <dynamic>[], 'cursor': '100', 'has_more': true}).verdict,
+        validate({
+          'changes': <dynamic>[],
+          'cursor': '100',
+          'has_more': true,
+        }).verdict,
         PullPageVerdict.reject,
       );
     });

@@ -821,6 +821,14 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         lastError: Value(message),
         attempts: Value(attempts),
         processingStatus: const Value('dead'),
+        // ✅ تكافؤ Kotlin markDeadLetterPrimary: المدفون «مُسلَّم»
+        // بمعنى الخروج من الطابور — بلا هذا العلم يبقى
+        // delivered_to_primary=0 فيحجب بوابة السحب للأبد (بما فيها
+        // سحب الدلتا المفروض بعد permission_revoked، فلا يصل
+        // app_users ولا يعمل حارس الجلسة). الحمولة تبقى ظاهرة
+        // للمراجعة/الإحياء اليدوي، وحماية الصف من الطمس الصامت
+        // في بوابة السحب عبر _pendingOutboxEdit.
+        deliveredToPrimary: const Value(true),
         processingStartedAt: Value(
           DateTime.now().millisecondsSinceEpoch ~/ 1000,
         ),
@@ -957,6 +965,11 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                 processingStatus: const Value('pending'),
                 attempts: const Value(0),
                 lastError: const Value(null),
+                // الإحياء يعيد الصف للطابور فعلاً: بلا تصفير علم
+                // التسليم (الذي يضبطه setDead) يبقى pending
+                // «مُسلَّماً» فلا تلتقطه دفعة الرفع أبداً — نظير
+                // retryDeadLetter في Kotlin.
+                deliveredToPrimary: const Value(false),
                 processingStartedAt: const Value(null),
                 processingWorker: const Value(null),
                 payload: restampedPayload == null
@@ -1172,10 +1185,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// ✅ حذف السجلات التي تم تسليمها لكلا الوجهتين (Primary + Secondary)
   /// تُستدعى بعد bulk flag operations لمنع تراكم السجلات المُكتملة.
   Future<int> _cleanupFullyDeliveredRecords() async {
+    // ⚠️ استثناء dead إلزامي (نظير cleanupDelivered في Kotlin):
+    // المدفون يحمل delivered_to_primary=1 ليخرج من الطابور
+    // ويظهر للمراجعة — بلا الاستثناء يحذفه التنظيف فيعود
+    // الدفن غير مرئي وتضيع حمولته.
     return (delete(outbox)..where(
           (t) =>
               t.deliveredToPrimary.equals(true) &
-              t.deliveredToSecondary.equals(true),
+              t.deliveredToSecondary.equals(true) &
+              t.processingStatus.equals('dead').not(),
         ))
         .go();
   }

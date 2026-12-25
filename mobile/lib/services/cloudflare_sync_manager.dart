@@ -496,7 +496,12 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final row = await db
         .customSelect(
           'SELECT COUNT(*) AS c FROM outbox '
-          "WHERE source = 'local' AND delivered_to_primary = 0",
+          "WHERE source = 'local' AND delivered_to_primary = 0 "
+          // المدفون محسوم ومرئي (setDead يضبط delivered=1 الآن
+          // كـKotlin)؛ الاستثناء لصفوف إرثية دُفنت قبل العلم —
+          // حجبها كان يوقف كل سحب للأبد بما فيه دلتا
+          // permission_revoked. حماية صفها في _pendingOutboxEdit.
+          "AND processing_status != 'dead'",
         )
         .getSingleOrNull();
     return (row?.data['c'] as num?)?.toInt() ?? 0;
@@ -2541,7 +2546,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             _failedCollectionsInLastSync.add('pull');
           }
           logError(
-            title: 'صفحة سحب مرفوضة قبل التطبيق',
+            title: 'Worker: صفحة سحب مرفوضة قبل التطبيق',
             message:
                 '$errorMessage — لم تُطبَّق صفوف الصفحة ولم يتقدم '
                 'المؤشر؛ الدورة القادمة تعيد المحاولة من المؤشر نفسه.',
@@ -3261,6 +3266,14 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       }
       final notNull = (col['notnull'] as num?)?.toInt() == 1;
       if (!forUpdate && !notNull && !baseDefaults.containsKey(name)) {
+        continue;
+      }
+      if (forUpdate && !notNull && !baseDefaults.containsKey(name)) {
+        // غائب قابل للnull عند التحديث = مسح صريح null (صف كامل)
+        // لا قيمة نوع صفرية: تعبئة deleted_at الغائب بـ0 كانت
+        // تُخفي الصف الحي من كل شرط deleted_at IS NULL فيبدو
+        // محذوفاً بعد أول تحديث مسحوب بلا deleted_at على السلك.
+        out[name] = null;
         continue;
       }
       if (baseDefaults.containsKey(name)) {

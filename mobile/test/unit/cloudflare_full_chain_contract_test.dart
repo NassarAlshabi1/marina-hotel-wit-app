@@ -185,6 +185,12 @@ const Set<String> _droppableKeys = {'sync_timestamp', 'clear_employee_link'};
 const Map<String, Set<String>> _serverOnlyColumns = {
   // مرجع ذاتي قديم في جدول employees على D1 بلا استخدام محلي
   'employees': {'employee_id'},
+  // أعمدة D1 الإرثية للقائمة السوداء بلا عمود محلي بنفس الاسم —
+  // قيمها تُستهلك بترجمة السحب (wireToLocalAliases: guest_name→
+  // name، guest_id_number→national_id، guest_phone→phone،
+  // is_active→active، نظير localAliases في Kotlin) ثم تُسقط
+  // الأسماء الغريبة؛ القيمة نفسها محفوظة محلياً باسمها المحلي.
+  'blacklist': {'guest_name', 'guest_id_number', 'guest_phone', 'is_active'},
   // عمود تخزين UUID الحجز على D1 — يُستخدم في حلّ booking_id عند السحب
   // (uuidCacheColumn في fk_rules) ثم يُسقط؛ لا عمود مرآة محلي له.
   'booking_notes': {'booking_uuid_cache'},
@@ -575,14 +581,25 @@ void main() {
   // ═════════════════════════════════════════════════════════════
   group('حدود النطاق المعماري', () {
     test(
-      'ENTITY_TABLES في الـ worker مطابقة تماماً لخريطة CloudflareConfig',
+      'ENTITY_TABLES في الـ worker مطابقة لخريطة CloudflareConfig '
+      'عدا تأخر Worker فرع Dart الموثق',
       () {
         final workerEntities = _loadWorkerEntities();
         final dartEntities = CloudflareConfig.entityToTable.keys.toSet();
+        // ✅ مطابقة Kotlin (توجيه المالك 2026-12-13): نطاق
+        // المزامنة 26 كياناً يشمل hotel_day_ledger و
+        // custom_list_items، والـWorker المنشور (فرع Kotlin)
+        // يدعمهما في ENTITY_TABLES. نسخة worker/ في فرع Dart
+        // متقادمة عنهما — قائمة مغلقة بالاسم: أي كيان إضافي
+        // بلا مرآة يفشل، ومتى حُوذيت نسخة الفرع يفشل هذا
+        // التوقع نفسه فيُحذف الاستثناء. لا نشر Worker من
+        // فرع Dart قبل المحاذاة الكاملة.
         expect(
           dartEntities.difference(workerEntities),
-          isEmpty,
-          reason: 'كيانات في Dart بلا مرآة في worker ENTITY_TABLES',
+          {'hotel_day_ledger', 'custom_list_items'},
+          reason:
+              'كيانات في Dart بلا مرآة في worker ENTITY_TABLES '
+              'عدا تأخر نسخة فرع Dart الموثق أعلاه',
         );
         expect(
           workerEntities.difference(dartEntities),
@@ -602,18 +619,19 @@ void main() {
     );
 
     test(
-      'hotel_day_ledger محلي محسوب — مستبعد من المزامنة السحابية عمداً',
+      'hotel_day_ledger كيان مزامنة كامل — توجيه المالك 2026-12-13 '
+      'ألغى الاستبعاد المحلي D8 (مطابقة Kotlin)',
       () async {
         expect(
-          _loadWorkerEntities().contains('hotel_day_ledger'),
-          isFalse,
-          reason: 'جدول مشتق محلي لا يجوز رفعه إلى D1',
+          CloudflareConfig.entityToTable.containsKey('hotel_day_ledger'),
+          isTrue,
+          reason: 'سجل اليوم الفندقي ضمن نطاق المزامنة 26 كياناً',
         );
         expect(
-          CloudflareConfig.entityToTable.containsKey('hotel_day_ledger'),
-          isFalse,
+          CloudflareConfig.tableNameFor('hotel_day_ledger'),
+          'hotel_day_ledger',
         );
-        // موجود محلياً فقط
+        // موجود محلياً في Drift أيضاً
         final tables = await dbA
             .customSelect("SELECT name FROM sqlite_master WHERE type='table'")
             .get();

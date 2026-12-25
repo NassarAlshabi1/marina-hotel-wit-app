@@ -26,6 +26,24 @@ const Map<String, Map<String, String>> wireToLocalAliases = {
   'employees': {'employee_id': 'employee_i_d'},
   'inventory_items': {'current_quantity': 'quantity'},
   'inventory_transactions': {'transaction_type': 'movement_type'},
+  // أعمدة D1 الإرثية للقائمة السوداء (نظير localAliases في
+  // SyncWireFields عند Kotlin): المحلي name/national_id/phone/
+  // active — بلا الترجمة تُسقط قيم guest_*/is_active عند
+  // الفلترة إن غاب الاسم المحلي أو فرغ. المفتاحان معاً لأن
+  // الاستدعاء يمر باسم الجدول المحلي (blacklist_entries)
+  // واسم الكيان على السلك blacklist.
+  'blacklist': {
+    'guest_name': 'name',
+    'guest_id_number': 'national_id',
+    'guest_phone': 'phone',
+    'is_active': 'active',
+  },
+  'blacklist_entries': {
+    'guest_name': 'name',
+    'guest_id_number': 'national_id',
+    'guest_phone': 'phone',
+    'is_active': 'active',
+  },
 };
 
 /// العمود المحلي في Dart → الاسم المقابل على السلك (اتجاه الرفع).
