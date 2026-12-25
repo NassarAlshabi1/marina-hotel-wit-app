@@ -176,7 +176,7 @@ class TelegramConfigSyncTest {
             coordinator.ensureFetchedOnce(employee, canManageConfig = false)
         )
         assertTrue(store.isConfigured())
-        assertFalse(store.shouldPromptOnFirstRun(employee, canManageConfig = false))
+        assertFalse(store.shouldPromptOnFirstRun(employee, isAdmin = false))
 
         // مرة واحدة لهذا الحساب: لا GET ثانٍ.
         assertEquals(
@@ -213,16 +213,16 @@ class TelegramConfigSyncTest {
                 TelegramConfigFetchOutcome.SERVER_ABSENT,
                 coordinator.ensureFetchedOnce(employee, canManageConfig = false)
             )
-            assertFalse(store.shouldPromptOnFirstRun(employee, canManageConfig = false))
+            assertFalse(store.shouldPromptOnFirstRun(employee, isAdmin = false))
             // المدير حساب مختلف: لا حوار قبل جلبه هو مرة واحدة.
-            assertFalse(store.shouldPromptOnFirstRun(admin, canManageConfig = true))
+            assertFalse(store.shouldPromptOnFirstRun(admin, isAdmin = true))
 
             assertEquals(
                 TelegramConfigFetchOutcome.SERVER_ABSENT,
                 coordinator.ensureFetchedOnce(admin, canManageConfig = true)
             )
-            assertTrue(store.shouldPromptOnFirstRun(admin, canManageConfig = true))
-            assertFalse(store.shouldPromptOnFirstRun(admin, canManageConfig = false))
+            assertTrue(store.shouldPromptOnFirstRun(admin, isAdmin = true))
+            assertFalse(store.shouldPromptOnFirstRun(admin, isAdmin = false))
 
             // لا جلب متكرر بعد إتمام أي حساب.
             assertEquals(
@@ -251,7 +251,7 @@ class TelegramConfigSyncTest {
                 coordinator.ensureFetchedOnce(employee, canManageConfig = false)
             )
             assertFalse(store.hasFetchedConfig(employee))
-            assertFalse(store.shouldPromptOnFirstRun(employee, canManageConfig = true))
+            assertFalse(store.shouldPromptOnFirstRun(employee, isAdmin = true))
 
             assertEquals(
                 TelegramConfigFetchOutcome.UNAVAILABLE,
