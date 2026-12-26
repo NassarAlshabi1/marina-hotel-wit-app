@@ -93,9 +93,14 @@ class Env {
     defaultValue: 'https://openrouter.ai/api/v1',
   );
 
-  // إرسال FCM من العميل محذوف: لا مفتاح خادم ولا حساب خدمة في
-  // التطبيق — الإرسال خادمي فقط (Worker)، والعميل يستقبل ويسجّل
-  // التوكن فقط (FcmService).
+  // إرسال FCM الفعلي خادمي فقط (Worker)، والعميل يستقبل ويسجّل
+  // التوكن فقط (FcmService). ملف fcm_sender.dart باقٍ بقرار المالك
+  // (لا حذف) وغير مستدعى من أي مسار؛ تعريفا المفتاح أدناه من
+  // --dart-define فقط (فارغان افتراضياً، لا سر مدمج في الكود).
+  static const String fcmServerKey = String.fromEnvironment('FCM_SERVER_KEY');
+
+  /// هل تم تكوين FCM للإرسال المباشر (Legacy Server Key)؟
+  static bool get isFcmSendConfigured => fcmServerKey.isNotEmpty;
 
   // ═══════════════════════════════════════════════════════════════
   //  PostHog Analytics (Session Replay + Feature Flags + Product Analytics)

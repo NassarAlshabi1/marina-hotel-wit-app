@@ -36,6 +36,7 @@ import 'sync/payload_normalizer.dart';
 import 'sync/pull_apply_rules.dart';
 import 'sync/pull_parity_policy.dart';
 import 'sync/pull_quarantine.dart';
+import 'sync/pull_transaction_retry.dart';
 import 'sync/sync_closure_policy.dart';
 import 'sync/wire_field_parity.dart' show applyWireFieldAliases;
 import 'sync_enums.dart';
@@ -2804,13 +2805,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         // ✅ تسريع — الصفحة كلها في معاملة واحدة: commit واحد لكل صفحة
         // بدل commit لكل صف — أكبر مكسب زمني على تخزين الجهاز
         // (7,300 commit → ~18 commit في السحب الكامل).
-        final report = await _db!.transaction(
-          () => _applyPulledRecords(
-            batchRecords,
-            deferredSink: deferredRecords,
-            conflictedSink: conflictedRecords,
-            failedSink: failedRecords,
-          ),
+        final report = await _applyPullPageInTransaction(
+          batchRecords,
+          deferredSink: deferredRecords,
+          conflictedSink: conflictedRecords,
+          failedSink: failedRecords,
         );
         totalPulled += report.appliedCount;
 
@@ -4550,6 +4549,57 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     List<({String entity, Map<String, dynamic> record})> records,
   ) => _applyPulledRecords(records);
 
+  /// معاملة صفحة سحب واحدة محصّنة ضد قفل SQLite العابر
+  /// (تقرير جهاز 2026-12-26: COMMIT فشل بـ«database is locked /
+  /// SQL statements in progress» ففشلت الدورة جزئياً):
+  /// لمسة كتابة بلا صفوف أول ما داخل المعاملة تحجز قفل الكتابة
+  /// قبل أي قراءة، فلا تثبت لقطة قراءة تتقادم بكتابة متزامنة
+  /// (حفظ واجهة/ليالٍ تلقائية) ويعجز الـCOMMIT عن ترقيتها —
+  /// busy_timeout لا يعالج لقطة قديمة. وإن وقع قفل رغم ذلك
+  /// تُعاد الصفحة كاملة بسقف محاولات: التطبيق idempotent
+  /// (LWW/dedup/upsert) والمصارف تُرجَع لأطوالها قبل كل إعادة
+  /// حتى لا تتكرر صفوف التأجيل/الفشل.
+  Future<PullApplyReport> _applyPullPageInTransaction(
+    List<({String entity, Map<String, dynamic> record})> records, {
+    List<({String entity, Map<String, dynamic> record})>? deferredSink,
+    List<({String entity, Map<String, dynamic> record})>? conflictedSink,
+    List<({String entity, Map<String, dynamic> record})>? failedSink,
+  }) {
+    final sinkLengths = <int>[
+      deferredSink?.length ?? 0,
+      conflictedSink?.length ?? 0,
+      failedSink?.length ?? 0,
+    ];
+    void truncate(
+      List<({String entity, Map<String, dynamic> record})>? sink,
+      int length,
+    ) {
+      if (sink != null && sink.length > length) {
+        sink.length = length;
+      }
+    }
+
+    return retryPullPageOnLock(
+      () => _db!.transaction(() async {
+        await _db!.customStatement(
+          'UPDATE sync_remote_meta '
+          'SET remote_updated_at_sec = remote_updated_at_sec WHERE 0',
+        );
+        return _applyPulledRecords(
+          records,
+          deferredSink: deferredSink,
+          conflictedSink: conflictedSink,
+          failedSink: failedSink,
+        );
+      }),
+      rollbackSinks: () {
+        truncate(deferredSink, sinkLengths[0]);
+        truncate(conflictedSink, sinkLengths[1]);
+        truncate(failedSink, sinkLengths[2]);
+      },
+    );
+  }
+
   Future<PullApplyReport> _applyPulledRecords(
     List<({String entity, Map<String, dynamic> record})> records, {
     List<({String entity, Map<String, dynamic> record})>? deferredSink,
@@ -4960,13 +5010,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           }
         }
         if (batchRecords.isNotEmpty) {
-          final report = await _db!.transaction(
-            () => _applyPulledRecords(
-              batchRecords,
-              deferredSink: <({String entity, Map<String, dynamic> record})>[],
-              conflictedSink:
-                  <({String entity, Map<String, dynamic> record})>[],
-            ),
+          final report = await _applyPullPageInTransaction(
+            batchRecords,
+            deferredSink: <({String entity, Map<String, dynamic> record})>[],
+            conflictedSink:
+                <({String entity, Map<String, dynamic> record})>[],
           );
           handled += report.appliedCount;
           if (report.errors.isNotEmpty) {
