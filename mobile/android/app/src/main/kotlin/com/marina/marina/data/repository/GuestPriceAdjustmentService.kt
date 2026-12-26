@@ -322,7 +322,7 @@ class GuestPriceAdjustmentService @Inject constructor(
             context, preview,
             operationType = operationType,
             entityUuid = opened.localUuid,
-            previous = emptyMap(),
+            previous = mapOf("exists" to false),
             newState = adjustmentState(opened),
             user = user
         )

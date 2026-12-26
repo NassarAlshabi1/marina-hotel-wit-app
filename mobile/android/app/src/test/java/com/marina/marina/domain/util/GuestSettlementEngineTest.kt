@@ -626,7 +626,7 @@ class GuestSettlementEngineTest {
             "adj-surcharge", 2_000, type = 1, from = "2026-02-01"
         )
         val nullType = adjustment(
-            "adj-null-type", 1_000, type = 1, from = "2026-02-01"
+            "adj-zzz-null-type", 1_000, type = 1, from = "2026-02-01"
         ).copy(adjustmentType = null, adjustmentMode = "weekly")
         val tenNights = nights("2026-02-01", 10)
         val result = settle(

@@ -761,7 +761,16 @@ class GuestSettlementRepositoryTest {
                 enhanced2, derived2, outbox2, db2.auditLogsDao()
             )
             val second = service2.currentSettlement(booking2Id)
-            assertEquals(first.totalDue, second.totalDue)
+            assertEquals(
+                "second booking=" + db2.bookingsDao().getById(booking2Id) +
+                    " nights=" + db2.bookingNightsDao()
+                        .getByBookingOrUuid(booking2Id, "b-settle") +
+                    " rooms=" + db2.roomsDao().getByNumber("102") +
+                    " adjustments=" + db2.bookingPriceAdjustmentsDao()
+                        .getActiveByBookingOrId(booking2Id, "b-settle") +
+                    " report=" + report,
+                first.totalDue, second.totalDue
+            )
             assertEquals(first.remaining, second.remaining)
             assertEquals(
                 first.periods.map { it.due },
