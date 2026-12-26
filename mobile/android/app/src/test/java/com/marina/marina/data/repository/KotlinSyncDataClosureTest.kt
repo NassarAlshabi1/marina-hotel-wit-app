@@ -195,7 +195,8 @@ class KotlinSyncDataClosureTest {
                     results = listOf(
                         WorkerPushResult(
                             idempotencyKey = "key-room-b", success = true,
-                            entity = "rooms", entityId = "room-b", error = null
+                            entity = "rooms", entityId = "room-b", error = null,
+                            skipped = false, status = null
                         )
                     ),
                     summary = WorkerPushSummary(2, 1, 0, 0)

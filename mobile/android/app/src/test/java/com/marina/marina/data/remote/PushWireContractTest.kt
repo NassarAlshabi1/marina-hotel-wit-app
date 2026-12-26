@@ -285,7 +285,6 @@ class PushWireContractTest {
     }
 
     @Test
-    @Test
     fun `unknown origin never bumps a shared vector clock counter`() {
         val op = PushWireContract.buildOperation(outboxRow(), deviceId = "unknown-origin")
         assertEquals("{}", op.vectorClock)

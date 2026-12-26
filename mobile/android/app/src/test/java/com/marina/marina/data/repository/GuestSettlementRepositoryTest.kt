@@ -305,7 +305,7 @@ class GuestSettlementRepositoryTest {
                 bookingLocalId = bookingId, bookingUuidCache = "b-settle",
                 roomNumber = "101", amount = 15_000.0,
                 paymentDate = "${today.minusDays(2)} 16:00",
-                paymentMethod = "نقدي", localUuid = "pay-before-move"
+                paymentMethod = "نقدي", revenueType = "room", localUuid = "pay-before-move"
             )
         )
         val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
@@ -445,7 +445,7 @@ class GuestSettlementRepositoryTest {
                 bookingLocalId = bookingId, bookingUuidCache = "b-settle",
                 roomNumber = "101", amount = 20_000.0,
                 paymentDate = "${today.minusDays(1)} 16:00",
-                paymentMethod = "نقدي", localUuid = "pay-surface"
+                paymentMethod = "نقدي", revenueType = "room", localUuid = "pay-surface"
             )
         )
         db.paymentsDao().insert(
@@ -453,7 +453,7 @@ class GuestSettlementRepositoryTest {
                 bookingLocalId = bookingId, bookingUuidCache = "b-settle",
                 roomNumber = "101", amount = 99_000.0,
                 paymentDate = "${today.minusDays(1)} 17:00",
-                paymentMethod = "نقدي", localUuid = "pay-voided",
+                paymentMethod = "نقدي", revenueType = "room", localUuid = "pay-voided",
                 isVoided = true
             )
         )
@@ -565,7 +565,7 @@ class GuestSettlementRepositoryTest {
                     bookingLocalId = id, bookingUuidCache = uuid,
                     roomNumber = "101", amount = 10_000.0 + index,
                     paymentDate = "${today.minusDays(1)} 16:00",
-                    paymentMethod = "نقدي", localUuid = "pay-$uuid"
+                    paymentMethod = "نقدي", revenueType = "room", localUuid = "pay-$uuid"
                 )
             )
         }

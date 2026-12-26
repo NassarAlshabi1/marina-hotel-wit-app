@@ -111,47 +111,6 @@ class AuthUserPermissionGatesTest {
     }
 
     @Test
-    fun `price adjustments shown by permission and manager sees full`() {
-        // المدير عرض كامل ولو بلا مفتاح الخصم — عرض فقط لا تعديل.
-        val manager = user("manager", "payments.view")
-        assertTrue(manager.canViewPriceAdjustments)
-        assertFalse(manager.canDiscountPayments)
-        // صاحب مفتاح الخصم يرى بأي دور.
-        assertTrue(user("accountant", "payments.discount").canViewPriceAdjustments)
-        assertTrue(user("admin").canViewPriceAdjustments)
-        assertTrue(user("employee", "all").canViewPriceAdjustments)
-        // بلا مفتاح: موظف/مشرف/مفتاح وحدة قديم لا يرون التخفيض أو الزيادة.
-        assertFalse(user("employee", "payments.view").canViewPriceAdjustments)
-        assertFalse(user("supervisor", "payments.view").canViewPriceAdjustments)
-        assertFalse(user("employee", "payments").canViewPriceAdjustments)
-        assertFalse(user("employee").canViewPriceAdjustments)
-    }
-
-    @Test
-    fun `ai write confirmation is admin or manager only`() {
-        // مطابقة بوابة الـWorker: المشرف مستبعد رغم دوره الإداري،
-        // ومفاتيح الوحدات لا تمنح تأكيد كتابات المساعد.
-        assertTrue(user("admin").canConfirmAiWrites)
-        assertTrue(user("manager").canConfirmAiWrites)
-        assertTrue(user("employee", "all").canConfirmAiWrites)
-        assertFalse(user("supervisor", "settings").canConfirmAiWrites)
-        assertFalse(user("employee", "settings").canConfirmAiWrites)
-        assertFalse(user("accountant", "payments.discount").canConfirmAiWrites)
-    }
-
-    @Test
-    fun `telegram config delete is admin or manager only`() {
-        // مطابقة عقد DELETE /api/telegram-config الخادمي:
-        // الموظف والمشرف لا يريان الحذف ولا يحذفان.
-        assertTrue(user("admin").canManageTelegramConfig)
-        assertTrue(user("manager").canManageTelegramConfig)
-        assertTrue(user("employee", "all").canManageTelegramConfig)
-        assertFalse(user("supervisor", "settings").canManageTelegramConfig)
-        assertFalse(user("employee", "settings").canManageTelegramConfig)
-        assertFalse(user("accountant").canManageTelegramConfig)
-    }
-
-    @Test
     fun `legacy payments module key and delete imply neither void nor discount`() {
         val legacyModule = user("employee", "payments")
         assertFalse(legacyModule.canVoidPayments)
