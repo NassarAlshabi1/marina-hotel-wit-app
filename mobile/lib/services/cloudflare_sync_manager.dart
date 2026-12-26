@@ -1404,9 +1404,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
               '🔄 Full sync: cursor reset inside lock after push+gate',
             );
           }
-          recordsPulled = await _pullChanges(
-            deltaOnly: deltaOnly || !pull,
-          );
+          recordsPulled = await _pullChanges(deltaOnly: deltaOnly || !pull);
         } catch (e) {
           pullError = e.toString();
           // _pullChanges يسجّل أخطاءه بنفسه (شبكة/HTTP/JSON) —
@@ -1787,10 +1785,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       // لا دفن dead مهما تكرر انقطاع الشبكة/DNS.
       for (final item in pending) {
         try {
-          await outboxDao.setErrorIfUnchanged(
-            item,
-            'Push network error: $e',
-          );
+          await outboxDao.setErrorIfUnchanged(item, 'Push network error: $e');
         } catch (_) {
           // تجاهل — ستُلتقط لاحقاً
         }
@@ -1923,9 +1918,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       final item = r as Map<String, dynamic>;
       final key = item['idempotencyKey'] as String?;
       final success = item['success'] as bool? ?? false;
-      final opStatus =
-          item['status']
-              as String?; // ✅ P0-G: 'ok','not_found','conflict','validation_error'
+      final opStatus = item['status'] as String?; // ✅ P0-G: 'ok','not_found','conflict','validation_error'
       final errorMsg = item['error'] as String?;
 
       if (key == null) continue;
@@ -2177,10 +2170,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// يسجّل تعارض dead-letter مرئياً لرفض دائم — resolution موسومة
   /// dead_letter ليمسحها التنظيف التلقائي عند وصول الصف لاحقاً،
   /// دون مساس بالتعارضات الحقيقية.
-  Future<void> _recordDeadLetterConflict(
-    OutboxData item,
-    String error,
-  ) async {
+  Future<void> _recordDeadLetterConflict(OutboxData item, String error) async {
     await _upsertConflictRecord(
       entity: item.entity,
       localUuid: item.localUuid,
@@ -2551,9 +2541,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           }
         }
         if (healDirty) {
-          await _quarantine.persist(
-            await SharedPreferences.getInstance(),
-          );
+          await _quarantine.persist(await SharedPreferences.getInstance());
         }
       }
       while (hasMore) {
@@ -2942,10 +2930,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           // فشل تطبيق من سجل الانتظار يعزل فوراً كفشل الصفحة؛
           // المؤجل علاقياً وحده يبقى على سلّم الانتظار.
           failedRecords.addAll(ledgerErrored);
-          unresolvedAfterRetry = [
-            ...unresolvedAfterRetry,
-            ...ledgerRemaining,
-          ];
+          unresolvedAfterRetry = [...unresolvedAfterRetry, ...ledgerRemaining];
           final failedIds = <String>{
             for (final item in [...ledgerRemaining, ...ledgerErrored])
               PullQuarantine.identity(
@@ -5013,8 +4998,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           final report = await _applyPullPageInTransaction(
             batchRecords,
             deferredSink: <({String entity, Map<String, dynamic> record})>[],
-            conflictedSink:
-                <({String entity, Map<String, dynamic> record})>[],
+            conflictedSink: <({String entity, Map<String, dynamic> record})>[],
           );
           handled += report.appliedCount;
           if (report.errors.isNotEmpty) {
@@ -5558,9 +5542,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final db = _db;
     if (db != null) {
       try {
-        final pending = await OutboxDao(
-          db,
-        ).countUndeliveredToPrimary(sources: const ['local']);
+        final pending = await OutboxDao(db)
+            .countUndeliveredToPrimary(sources: const ['local']);
         stats['outboxCount'] = pending;
       } catch (e) {
         debugPrint('⚠️ getSyncStatistics outbox count failed: $e');
