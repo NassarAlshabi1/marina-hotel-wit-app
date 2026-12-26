@@ -336,21 +336,28 @@ void main() {
         clientTs: 200,
       );
 
-      // الحالة الآن 'pending' (أعيدت من قبل merge)
+      // ✅ دلالة الخليفة: الأصلي يبقى processing بيد worker-A،
+      // والتعديل صف خليفة pending بحمولة v2.
       final record = await (db.select(
         db.outbox,
       )..where((t) => t.id.equals(id))).getSingle();
-      expect(record.processingStatus, 'pending');
-      expect(record.processingWorker, isNull);
+      expect(record.processingStatus, 'processing');
+      expect(record.processingWorker, 'worker-A');
+      final successor =
+          await (db.select(db.outbox)..where(
+                (t) =>
+                    t.localUuid.equals('worker-test') & t.id.equals(id).not(),
+              ))
+              .getSingle();
+      expect(successor.processingStatus, 'pending');
+      expect(successor.payload, contains('v2'));
 
-      // محاولة worker-A تأكيد التسليم — يجب أن تُرفض
+      // ack worker-A يحذف صفه فقط ولا يمسّ الخليفة
       await outboxDao.markDeliveredToPrimary(id);
-
-      // السجل يجب أن يبقى موجوداً (لم يُحذف)
       final after = await (db.select(
         db.outbox,
-      )..where((t) => t.id.equals(id))).getSingleOrNull();
-      expect(after, isNotNull, reason: 'السجل يجب أن يبقى — لم يُؤكد تسليمه');
+      )..where((t) => t.id.equals(successor.id))).getSingleOrNull();
+      expect(after, isNotNull, reason: 'الخليفة يبقى — لم يُؤكد تسليمه');
       expect(
         after!.deliveredToPrimary,
         isFalse,

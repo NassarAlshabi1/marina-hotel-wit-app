@@ -220,22 +220,17 @@ void main() {
     },
   );
 
-  test('#1b tombstone لصف غير موجود محلياً = لا عملية بلا فشل', () async {
+  test('#1b tombstone لصف غير موجود = صف حذفيّة حارس ضد الإحياء', () async {
     final manager = await makeManager(_ReviewFakeClient());
 
     final report = await manager.applyPulledRecords([
       (entity: 'rooms', record: _roomTombstone('rm-ghost', serverId: 99)),
     ]);
 
-    expect(report.appliedCount, 1, reason: 'التخطي بعذر يُحسب تطبيقاً');
+    expect(report.appliedCount, 1);
     expect(report.errors, isEmpty);
-    final row = await db
-        .customSelect(
-          'SELECT 1 FROM rooms WHERE local_uuid = ?',
-          variables: [const Variable<String>('rm-ghost')],
-        )
-        .getSingleOrNull();
-    expect(row, isNull, reason: 'لا يُنشأ صف من tombstone لصف غير موجود');
+    // H2: صف حارس محذوف ناعماً يمنع إحياء صف حي أقدم لاحقاً.
+    expect(await _roomSoftDeleted('rm-ghost'), isTrue);
   });
 
   test(

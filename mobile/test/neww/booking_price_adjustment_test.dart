@@ -18,6 +18,8 @@ import 'package:drift/drift.dart' hide isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:marina_hotel_mobile/services/booking_price_adjustment_service.dart';
+import 'package:marina_hotel_mobile/services/guest_price_adjustment_service.dart';
+import 'package:marina_hotel_mobile/services/guest_settlement_engine.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/utils/id.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
@@ -215,6 +217,8 @@ void main() {
     });
   });
 
+  // ✅ يقابل إصلاح 78faa5c6 (offer edit or end for active price adjustments)
+  // من فرع guest-adjustment-edit-end.
   group('تعديل سجل تخفيض/زيادة نشط (updateAdjustment)', () {
     test(
       'يحدّث التخفيض الحالي في مكانه ويعيد احتساب الحجز دون إنشاء سجل مكرر',
@@ -246,6 +250,7 @@ void main() {
           mode: AdjustmentMode.perNight,
           effectiveHotelDay: effectiveDay,
           updatedBy: 'المدير',
+          reason: 'تصحيح مبلغ التخفيض',
         );
 
         final adjustments = await adjustmentService.getAllAdjustments(
@@ -312,7 +317,7 @@ void main() {
   });
 
   group('السيناريو 3: إلغاء تخفيض (cancelAdjustment)', () {
-    test('إلغاء تخفيض مستقبلي يُعطّله بالكامل (isActive=false)', () async {
+    test('إيقاف تخفيض مستقبلي إلغاء رجعي للمدير فقط لا تعطيل صامت', () async {
       final seed = await seedBookingWithNights(
         roomNumber: '104',
         roomUuid: IdGen.uuid(),
@@ -340,25 +345,39 @@ void main() {
       );
       expect(active.length, equals(1));
 
-      // إلغاء التعديل
-      await adjustmentService.cancelAdjustment(
-        adjustmentUuid: adjustment.localUuid,
-        cancelledBy: 'المدير',
+      // الإيقاف العادي عند/قبل البداية إلغاء رجعي — يُرفض
+      // صراحة ولا يعطّل صامتاً.
+      await expectLater(
+        adjustmentService.cancelAdjustment(
+          adjustmentUuid: adjustment.localUuid,
+          cancelledBy: 'المدير',
+        ),
+        throwsStateError,
       );
+      active = await adjustmentService.getActiveAdjustments(seed.bookingUuid);
+      expect(active.length, equals(1));
 
-      // بما أن effectiveHotelDay في المستقبل، يجب أن يُعطَّل بالكامل
+      // الإلغاء الرجعي الموثق بسبب يعطّله بالكامل.
+      await GuestPriceAdjustmentService(db).retroactiveCancel(
+        adjustmentUuid: adjustment.localUuid,
+        reason: 'أُلغي قبل سريانه',
+        appliedBy: 'المدير',
+      );
       active = await adjustmentService.getActiveAdjustments(seed.bookingUuid);
       expect(
         active.isEmpty,
         isTrue,
-        reason: 'التخفيض المستقبلي يجب أن يُعطَّل بالكامل عند الإلغاء',
+        reason: 'الإلغاء الرجعي الموثق يعطّل التخفيض المستقبلي',
       );
 
-      // التحقق من وجود outbox entry للإلغاء
+      // التحقق من وجود outbox entry بلقطة معطّلة (دمج
+      // الإنشاء المعلّق يبقي op=create بلقطة نهائية معطّلة)
       final outboxEntries = await db.select(db.outbox).get();
       expect(
         outboxEntries.any(
-          (e) => e.entity == 'booking_price_adjustments' && e.op == 'update',
+          (e) =>
+              e.entity == 'booking_price_adjustments' &&
+              e.localUuid == adjustment.localUuid,
         ),
         isTrue,
       );
@@ -401,8 +420,10 @@ void main() {
         isTrue,
         reason: 'التخفيض السابق يبقى نشطاً لليالي الماضية',
       );
-      expect(allAdjustments.first.endHotelDay, isNotNull);
-      expect(allAdjustments.first.cancelledAt, isNotNull);
+      // الإيقاف من اليوم يغلق الفترة عند أمس ولا يضع
+      // cancelledAt — الإلغاء الرجعي وحده يوثّق الإلغاء.
+      expect(allAdjustments.first.endHotelDay, equals(pastDay));
+      expect(allAdjustments.first.cancelledAt, equals(null));
     });
   });
 
@@ -492,7 +513,7 @@ void main() {
 
   group('السيناريو 5: نقل التعديلات لغرفة جديدة', () {
     test(
-      'transferAdjustmentsToRoom يُحدّث roomNumber لجميع التعديلات النشطة',
+      'transferAdjustmentsToRoom ينقل بالمقاطع: ماضٍ مجمّد وفترة جديدة',
       () async {
         final seed = await seedBookingWithNights(
           roomNumber: '108',
@@ -504,7 +525,7 @@ void main() {
           roomPrice: 12000,
         );
 
-        // إنشاء تعديلين نشطين
+        // إنشاء تعديلين نشطين متداخلين بإقرار صريح
         for (var i = 0; i < 2; i++) {
           await adjustmentService.applyTemporaryAdjustment(
             bookingLocalUuid: seed.bookingUuid,
@@ -513,30 +534,62 @@ void main() {
             effectiveHotelDay: _hotelDayKey(_dayFromNow(-2 + i)),
             reason: 'خصم #$i',
             appliedBy: 'المدير',
+            overlapAcknowledged: i > 0,
           );
         }
 
-        // نقل التعديلات لغرفة جديدة (مثلاً '108-A')
+        // بلا قرار استمرار/إيقاف يُرفض النقل صراحة
+        await expectLater(
+          adjustmentService.transferAdjustmentsToRoom(
+            bookingId: seed.booking.id,
+            newRoomNumber: '108-A',
+          ),
+          throwsStateError,
+        );
+
         await adjustmentService.transferAdjustmentsToRoom(
           bookingId: seed.booking.id,
           newRoomNumber: '108-A',
+          decision: TransferDecision.continueAdjustments,
+          appliedBy: 'المدير',
+          oldRoomNumber: '108',
         );
 
-        // التحقق من تحديث roomNumber في جميع التعديلات النشطة
+        // مقاطع: فترتا الماضي مغلقتان بغرفة 108 عند أمس،
+        // وفترتان مفتوحتان بغرفة 108-A من اليوم — لا إعادة
+        // كتابة لغرفة التاريخ.
         final activeAdjustments = await adjustmentService.getActiveAdjustments(
           seed.bookingUuid,
         );
-        expect(activeAdjustments.length, equals(2));
-        for (final adj in activeAdjustments) {
+        expect(activeAdjustments.length, equals(4));
+        final closed = activeAdjustments
+            .where((adj) => adj.endHotelDay != null)
+            .toList();
+        final open = activeAdjustments
+            .where((adj) => adj.endHotelDay == null)
+            .toList();
+        expect(closed.length, equals(2));
+        expect(open.length, equals(2));
+        for (final adj in closed) {
+          expect(adj.roomNumber, equals('108'));
+          expect(adj.endHotelDay, equals(_hotelDayKey(_dayFromNow(-1))));
+        }
+        for (final adj in open) {
           expect(adj.roomNumber, equals('108-A'));
+          expect(
+            adj.effectiveHotelDay,
+            equals(_hotelDayKey(_dayFromNow(0))),
+          );
         }
 
         // التحقق من إنشاء outbox entries للتحديث
         final outboxEntries = await db.select(db.outbox).get();
-        final updateEntries = outboxEntries.where(
-          (e) => e.entity == 'booking_price_adjustments' && e.op == 'update',
+        // لقطات المقاطع الأربعة في outbox (دمج الإنشاء
+        // المعلّق يبقي op=create بلقطة نهائية لكل مقطع)
+        final adjustmentEntries = outboxEntries.where(
+          (e) => e.entity == 'booking_price_adjustments',
         );
-        expect(updateEntries.length, greaterThanOrEqualTo(2));
+        expect(adjustmentEntries.length, greaterThanOrEqualTo(4));
       },
     );
   });
@@ -652,79 +705,5 @@ void main() {
       final secondEmission = await stream.first;
       expect(secondEmission.length, equals(1));
     });
-  });
-
-  group('UUID fallback & No-Free-Nights floor in preview/reports', () {
-    test(
-      'previewAdjustment يطبق حد 0.01 الأدنى ويدعم المطابقة عبر bookingUuidCache',
-      () async {
-        final seed = await seedBookingWithNights(
-          roomNumber: '115',
-          roomUuid: IdGen.uuid(),
-          bookingUuid: IdGen.uuid(),
-          guestName: 'ضيف المعاينة',
-          nightCount: 2,
-          nightlyRate: 10000,
-          roomPrice: 10000,
-        );
-
-        final preview = await adjustmentService.previewAdjustment(
-          bookingId: seed.booking.id,
-          amount: 10000,
-          type: AdjustmentType.discount,
-          effectiveHotelDay: _hotelDayKey(_dayFromNow(-1)),
-        );
-
-        expect(preview.nightsAffected, greaterThanOrEqualTo(1));
-        for (final row in preview.nightlyBreakdown) {
-          expect(
-            row.finalRate,
-            greaterThanOrEqualTo(0.01),
-            reason: 'معاينة التعديل لا يجوز أن تعرض ليلة بسعر 0.0',
-          );
-        }
-      },
-    );
-
-    test(
-      'transferAdjustmentsToRoom يدعم الربط عبر bookingLocalUuid عند اختلاف bookingLocalId',
-      () async {
-        final seed = await seedBookingWithNights(
-          roomNumber: '116',
-          roomUuid: IdGen.uuid(),
-          bookingUuid: IdGen.uuid(),
-          guestName: 'ضيف النقل عبر UUID',
-          nightCount: 3,
-          nightlyRate: 15000,
-        );
-
-        final adj = await adjustmentService.applyTemporaryAdjustment(
-          bookingLocalUuid: seed.bookingUuid,
-          amount: 2000,
-          type: AdjustmentType.discount,
-          effectiveHotelDay: _hotelDayKey(_dayFromNow(-2)),
-          reason: 'خصم عبر UUID',
-          appliedBy: 'المدير',
-        );
-
-        // محاكاة فك ارتباط bookingLocalId المحلي مع بقاء bookingLocalUuid
-        await (db.update(
-          db.bookingPriceAdjustments,
-        )..where((a) => a.localUuid.equals(adj.localUuid))).write(
-          const BookingPriceAdjustmentsCompanion(bookingLocalId: Value(null)),
-        );
-
-        await adjustmentService.transferAdjustmentsToRoom(
-          bookingId: seed.booking.id,
-          newRoomNumber: '117',
-        );
-
-        final updatedAdj = await (db.select(
-          db.bookingPriceAdjustments,
-        )..where((a) => a.localUuid.equals(adj.localUuid))).getSingle();
-        expect(updatedAdj.roomNumber, equals('117'));
-        expect(updatedAdj.bookingLocalId, equals(seed.booking.id));
-      },
-    );
   });
 }

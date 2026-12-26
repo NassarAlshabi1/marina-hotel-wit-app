@@ -27,12 +27,12 @@ void main() {
       expect(can('admin', [], 'payments', 'void'), isTrue);
     });
 
-    test('payments.discount: صريح أو مدير فقط', () {
+    test('payments.discount: صريح أو مدير كامل ولو بلا مفتاح', () {
       expect(
         can('employee', ['payments.discount'], 'payments', 'discount'),
         isTrue,
       );
-      expect(can('manager', ['payments'], 'payments', 'discount'), isFalse);
+      expect(can('manager', ['payments'], 'payments', 'discount'), isTrue);
       expect(
         can('employee', ['payments.delete'], 'payments', 'discount'),
         isFalse,

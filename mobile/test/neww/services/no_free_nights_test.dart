@@ -155,9 +155,10 @@ void main() {
             effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
               dateTime: day(2),
             ),
+            reason: 'خصم اختبار لا ليالٍ مجانية',
           ),
           throwsA(
-            isA<ArgumentError>().having(
+            isA<StateError>().having(
               (e) => e.message,
               'message',
               contains('لا ليالٍ مجانية'),
@@ -185,8 +186,9 @@ void main() {
             effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
               dateTime: day(1),
             ),
+            reason: 'خصم اختبار لا ليالٍ مجانية',
           ),
-          throwsA(isA<ArgumentError>()),
+          throwsA(isA<StateError>()),
         );
       },
     );
@@ -209,9 +211,10 @@ void main() {
           mode: AdjustmentMode.total,
           effectiveHotelDay: startDay,
           endHotelDay: Time.dateToString(endDay),
+          reason: 'خصم اختبار لا ليالٍ مجانية',
         ),
         throwsA(
-          isA<ArgumentError>().having(
+          isA<StateError>().having(
             (e) => e.message,
             'message',
             contains('لا ليالٍ مجانية'),
@@ -229,6 +232,7 @@ void main() {
         effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
           dateTime: day(1),
         ),
+        reason: 'خصم اختبار مقبول',
       );
       expect(accepted.amount, 60);
 
@@ -239,6 +243,7 @@ void main() {
         effectiveHotelDay: HotelTimeEngine.getHotelDayKey(
           dateTime: day(1),
         ),
+        reason: 'زيادة اختبار',
       );
       expect(surcharge.adjustmentType, 1);
     });
@@ -376,13 +381,17 @@ void main() {
         final booking = await fetchBooking(id);
 
         final checkinDay = HotelTimeEngine.getHotelDayKey(dateTime: day(10));
-        // خصم كلي 20,000 بلا نهاية — الكود القديم وزعه على 365 يوماً (≈55/يوم)
+        // خصم كلي 20,000 على نطاق الليالي العشر المعلن — بلا
+        // نهاية صار يُحمّل مرة واحدة في يوم سريانه لا موزعاً.
         await seedAdjustment(
           booking,
           amount: 20000,
           type: 0,
           mode: 'total',
           effectiveHotelDay: checkinDay,
+          endHotelDay: Time.dateToString(
+            DateTime.parse(checkinDay).add(const Duration(days: 9)),
+          ),
         );
 
         final adjustments = await activeAdjustments(booking);

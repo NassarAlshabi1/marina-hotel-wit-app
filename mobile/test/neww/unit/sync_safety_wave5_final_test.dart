@@ -384,36 +384,42 @@ void main() {
         clientTs: 2000,
       );
 
-      // تحقق أن payloadVersion زاد
+      // ✅ دلالة الخليفة (بند 3): الصف المُنطلق لا يُدمج فيه —
+      // يبقى processing بنسخته، والتعديل صف خليفة pending
+      // بحمولة v2 كاملة فلا يضيع ولا يؤكده ack السابق.
       var record = await (db.select(
         db.outbox,
       )..where((t) => t.id.equals(id))).getSingle();
-      expect(record.payloadVersion, 2);
-      // ✅ merge يُعيد processing_status لـ pending ويمسح processing_payload_version
-      expect(record.processingStatus, 'pending');
-      expect(record.processingPayloadVersion, isNull);
+      expect(record.payloadVersion, 1);
+      expect(record.processingStatus, 'processing');
+      expect(record.processingPayloadVersion, 1);
+      final successor =
+          await (db.select(
+                db.outbox,
+              )..where(
+                (t) => t.localUuid.equals('room-ack-3') & t.id.equals(id).not(),
+              ))
+              .getSingle();
+      expect(successor.processingStatus, 'pending');
+      expect(successor.payload, contains('v2'));
+      expect(successor.deliveredToPrimary, isFalse);
 
-      // 3. worker-A يحاول تأكيد التسليم
+      // 3. worker-A يؤكد تسليم نسخته هو فقط
       await outboxDao.markDeliveredToPrimary(id);
 
-      // 4. التأكيد يُرفض (status != 'processing')
-      record = await (db.select(
+      // 4. الأصلي حُذف بتسليمه، والخليفة باقٍ غير مُسلَّم
+      final gone = await (db.select(
         db.outbox,
-      )..where((t) => t.id.equals(id))).getSingle();
+      )..where((t) => t.id.equals(id))).getSingleOrNull();
+      expect(gone, isNull, reason: 'ack النسخة الملتقطة يحذف صفها فقط');
+      final remaining = await (db.select(
+        db.outbox,
+      )..where((t) => t.id.equals(successor.id))).getSingle();
+      expect(remaining.processingStatus, 'pending');
       expect(
-        record.processingStatus,
-        'pending',
-        reason: 'stale ack يجب أن يُرفض والسجل يبقى في pending',
-      );
-      expect(
-        record.deliveredToPrimary,
+        remaining.deliveredToPrimary,
         isFalse,
         reason: 'payload v2 لم تُسلّم بعد',
-      );
-      expect(
-        record.processingPayloadVersion,
-        isNull,
-        reason: 'processing_payload_version يجب أن يُمسح',
       );
     });
 

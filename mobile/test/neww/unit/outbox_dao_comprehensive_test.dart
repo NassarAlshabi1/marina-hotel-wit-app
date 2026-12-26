@@ -372,8 +372,9 @@ void main() {
           workerId: 'worker-B',
         )).single;
 
-        expect(workerB.id, id);
-        expect(workerA.processingPayloadVersion, isNot(workerB.processingPayloadVersion));
+        // ✅ دلالة الخليفة: B يلتقط الصف الخليفة لا الأصلي
+        // المُنطلق بيد A.
+        expect(workerB.id, isNot(id));
         expect(workerB.processingWorker, 'worker-B');
 
         await outboxDao.markDeliveredToPrimary(
@@ -389,9 +390,11 @@ void main() {
           processingPayloadVersion: workerA.processingPayloadVersion,
         );
 
+        // ack/فشل A على صفه هو: تسليمه يحذف الأصلي فقط،
+        // والخليفة بيد B يبقى processing غير مُسلَّم.
         final afterStaleWorker = await (db.select(
           db.outbox,
-        )..where((t) => t.id.equals(id))).getSingle();
+        )..where((t) => t.id.equals(workerB.id))).getSingle();
         expect(afterStaleWorker.processingStatus, 'processing');
         expect(afterStaleWorker.processingWorker, 'worker-B');
         expect(

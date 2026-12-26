@@ -171,7 +171,8 @@ void main() {
       final batch = await outboxDao.takeBatch(5, sources: const ['local']);
       expect(batch, hasLength(1));
       expect(batch.single.entity, 'guest_infos');
-      expect(batch.single.op, 'update');
+      // دمج الإنشاء المعلّق: create بلقطة نهائية ممسوحة الحقول.
+      expect(batch.single.op, 'create');
       expect(
         await manager.processGuestInfoEntryForTesting(batch.single),
         isTrue,

@@ -239,7 +239,8 @@ void main() {
           .where((e) => e.processingStatus == 'pending')
           .toList();
       expect(pending, hasLength(1));
-      expect(pending.single.op, 'update');
+      // دمج الإنشاء المعلّق: create بلقطة نهائية محدثة.
+      expect(pending.single.op, 'create');
       expect(outboxPayload(pending.single)['roomNumber'], '405');
       expect(outboxPayload(pending.single)['notes'], 'بعد التعديل');
       expect(outboxPayload(pending.single)['entryDate'], '2026-04-15');

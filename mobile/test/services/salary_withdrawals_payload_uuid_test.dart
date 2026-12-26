@@ -133,7 +133,8 @@ void main() {
       date: '2026-09-11',
     );
 
-    final payload = await lastPayloadFor('salary_withdrawals', 'update');
+    // دمج الإنشاء المعلّق: op=create بلقطة نهائية محدثة.
+    final payload = await lastPayloadFor('salary_withdrawals', 'create');
     expect(payload, isNotNull);
     expect(payload!['employeeId'], empId);
     expect(payload['employeeUuid'], emp.localUuid);
@@ -154,7 +155,8 @@ void main() {
     );
     await swRepo.deleteByExpenseId(404);
 
-    final payload = await lastPayloadFor('salary_withdrawals', 'update');
+    // دمج الإنشاء المعلّق: لقطة create نهائية بقبورة الحذف.
+    final payload = await lastPayloadFor('salary_withdrawals', 'create');
     expect(payload, isNotNull);
     expect(payload!['employeeUuid'], emp.localUuid);
     expect(payload['deletedAt'], isNotNull);

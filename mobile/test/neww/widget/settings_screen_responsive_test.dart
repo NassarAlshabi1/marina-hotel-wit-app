@@ -1,8 +1,25 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:marina_hotel_mobile/providers/auth_provider.dart';
 import 'package:marina_hotel_mobile/providers/repository_providers.dart';
 import 'package:marina_hotel_mobile/screens/settings/settings_screen.dart';
+
+class _FakeAuthNotifier extends AuthNotifier {
+  _FakeAuthNotifier(AuthState state) : super() {
+    this.state = state;
+  }
+  @override
+  Future<void> restoreSession() async {}
+  @override
+  Future<void> login(
+    String username,
+    String password, {
+    bool rememberMe = false,
+  }) async {}
+  @override
+  Future<void> logout() async {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -15,6 +32,21 @@ void main() {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
+          // بلاطات الإعدادات بوابات صلاحية: مدير لترى كل الأقسام.
+          authProvider.overrideWith(
+            (ref) => _FakeAuthNotifier(
+              const AuthState(
+                isAuthenticated: true,
+                currentUser: AuthUser(
+                  id: 1,
+                  username: 'admin',
+                  fullName: 'مدير',
+                  userType: 'admin',
+                  permissions: ['all'],
+                ),
+              ),
+            ),
+          ),
           roomsListProvider.overrideWith((ref) => Stream.value(const [])),
           bookingsListProvider.overrideWith((ref) => Stream.value(const [])),
           employeesListProvider.overrideWith((ref) => Stream.value(const [])),

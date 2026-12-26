@@ -169,11 +169,9 @@ void main() {
         isNotEmpty,
         reason: 'لا يقفل الحارس شيئاً إن لم ينتج المسارات حمولة',
       );
-      expect(
-        rows.map((o) => o.op).toSet(),
-        containsAll(<String>{'create', 'update'}),
-        reason: 'يجب تغطية الإنشاء والتحديث معاً',
-      );
+      // دمج الإنشاء المعلّق يبقي op=create بلقطات نهائية —
+      // التحديث والحذف الناعم اندمجا في لقطة الإنشاء.
+      expect(rows.map((o) => o.op).toSet(), <String>{'create'});
       for (final row in rows) {
         await _expectBothStampsOnWire(row, why: 'مسار كتابة المستودع');
       }

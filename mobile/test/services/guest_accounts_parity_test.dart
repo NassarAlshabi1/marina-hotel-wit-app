@@ -199,6 +199,8 @@ void main() {
       effectiveHotelDay: plan.effectiveHotelDay,
       endHotelDay: plan.endHotelDay,
       reason: 'خصم إداري كلي من شاشة الدفع',
+      // إقرار صريح بجمعه مع الخصم الليلي الإرثي القائم.
+      legacyAcknowledged: true,
     );
     final after = await (db.select(
       db.bookings,
@@ -222,7 +224,7 @@ void main() {
         endHotelDay: plan.endHotelDay,
         reason: 'خصم إداري كلي',
       ),
-      throwsArgumentError,
+      throwsStateError,
     );
   });
 
@@ -232,7 +234,9 @@ void main() {
       discountType: 'total',
     );
     final fin = await engine.calculateFinancials(booking, now: day(0));
-    expect(fin.totalDue, 6);
+    // توزيع تناسبي: أصغر ليلة 10,000 من 70,000 فالأرضية
+    // ceil(70,000/10,000)=7 حتى تبقى حصتها ريالاً.
+    expect(fin.totalDue, 7);
   });
 
   test('خصم كلي مجمّد عند التمديد: التمديد بالسعر الحدي الكامل', () async {

@@ -477,15 +477,24 @@ class EnhancedBookingCalculationService {
     // (الأساس المخزن + التعديلات السارية، فيصل تصحيح مدير رجعي).
     if (StatusUtils.isBookingCompleted(booking.status) &&
         storedBaseRates.isNotEmpty) {
-      final storedDays = storedBaseRates.keys.toList()..sort();
-      segments = [
-        for (final key in storedDays)
-          _NightSegment(
-            hotelDayKey: key,
-            start: DateTime.parse(key),
-            end: DateTime.parse(key).add(const Duration(days: 1)),
-          ),
-      ];
+      // الدفتر مجمّد داخل نطاق الإقامة فقط: ليالٍ مولّدة بعد
+      // المغادرة (أفق توليد تجاوزها) لا تمدّ الإقامة ولا مستحقها.
+      final rangeKeys = segments.map((s) => s.hotelDayKey).toSet();
+      final storedDays = storedBaseRates.keys.where(rangeKeys.contains).toList()
+        ..sort();
+      // دفتر ناقص عن نطاق الإقامة (ليلة جارية لم تُولّد بعد)
+      // لا يختصر الإقامة: النطاق يحكم والأساس المخزن يطبق
+      // على لياليه داخل التفصيل كالمعتاد.
+      if (storedDays.length == segments.length) {
+        segments = [
+          for (final key in storedDays)
+            _NightSegment(
+              hotelDayKey: key,
+              start: DateTime.parse(key),
+              end: DateTime.parse(key).add(const Duration(days: 1)),
+            ),
+        ];
+      }
     }
     final breakdown = <NightlyBreakdown>[];
     final adjustmentIndex = SettlementAdjustmentIndex(adjustments);

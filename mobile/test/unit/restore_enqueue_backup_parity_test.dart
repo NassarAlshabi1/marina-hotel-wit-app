@@ -384,6 +384,9 @@ void main() {
       ),
     );
     final room = await roomsDao.getByNumber('401');
+    // الإنشاء سُلّم سلفاً: التحديث صف مستقل بأساس دمج ثلاثي،
+    // لا مدمجاً في إنشاء معلّق.
+    await db.delete(db.outbox).go();
     await roomsDao.updateById(
       room!.id,
       const RoomsCompanion(price: Value(1200)),
@@ -396,6 +399,9 @@ void main() {
       initialQuantity: 5,
       minimumQuantity: 1,
     );
+    await (db.delete(
+      db.outbox,
+    )..where((t) => t.entity.equals('inventory_items'))).go();
     await inventory.recordMovement(
       itemId: itemId,
       movementType: 'out',

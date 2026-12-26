@@ -611,7 +611,7 @@ void main() {
     });
 
     test(
-      'idempotencyKey غائبة أو فارغة ⇒ احتياط entity_op_localUuid',
+      'idempotencyKey غائبة أو فارغة ⇒ بصمة legacy حتمية من الصف',
       () async {
         final nullKey = _outboxItem(
           payload: {},
@@ -623,7 +623,7 @@ void main() {
           nullKey,
           resolveRowVectorClock: (_, __) async => null,
         );
-        expect(opA['idempotencyKey'], 'bookings_update_k-1');
+        expect(opA['idempotencyKey'], startsWith('legacy:'));
 
         final blankKey = nullKey.copyWith(
           idempotencyKey: const Value<String?>('  '),
@@ -632,7 +632,8 @@ void main() {
           blankKey,
           resolveRowVectorClock: (_, __) async => null,
         );
-        expect(opB['idempotencyKey'], 'bookings_update_k-1');
+        // إعادة الإرسال نفسها بنفس البصمة — لا تصادم ثابت.
+        expect(opB['idempotencyKey'], opA['idempotencyKey']);
       },
     );
   });
