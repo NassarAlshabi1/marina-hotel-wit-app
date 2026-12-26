@@ -264,6 +264,17 @@ object HotelTimeEngine {
     }
 
     /**
+     * المدة بالميلي ثانية من [nowMillis] حتى حدّ اليوم الفندقي التالي
+     * (14:01:00 بتوقيت `Asia/Aden` حصراً): عند 14:00:59 تكون 1000ms،
+     * وعند 14:01:00 نفسها تكون يوماً كاملاً حتى حدّ الغد — لأن اللحظة
+     * عند الحدّ تنتمي أصلاً إلى اليوم الجديد. تُستخدم لجدولة تحديث
+     * حالة اليوم التفاعلية عند الحدّ بدل `delay(24.hours)` الأعمى،
+     * وتُعاد قراءتها عند كل استئناف للتطبيق.
+     */
+    fun millisUntilNextHotelDayBoundary(nowMillis: Long): Long =
+        hotelDayEnd(nowMillis) - nowMillis
+
+    /**
      * نطاق اليوم الفندقي الذي تقع فيه [time] — نظير Dart
      * `HotelTimeEngine.getHotelDayRange` (hotel_time_engine.dart:67-118):
      * البداية 14:01:00 والنهاية **شاملة** 14:00:59.999 من اليوم التالي

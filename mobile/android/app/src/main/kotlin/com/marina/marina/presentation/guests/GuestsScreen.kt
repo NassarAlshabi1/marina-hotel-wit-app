@@ -83,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.domain.model.Booking
@@ -114,6 +115,18 @@ fun GuestsScreen(
     syncViewModel: AppBarSyncViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // اليوم الفندقي التفاعلي: يتغير عند نبضة حدّ 14:01 من الـViewModel
+    // وعند كل عودة للشاشة إلى RESUMED (إن كان التطبيق في الخلفية
+    // لحظة الحدّ فلن تصل نبضة حيّة) — مصدر «اليوم» لقسم التسوية.
+    val hotelDayKey by viewModel.hotelDayKey.collectAsStateWithLifecycle()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    androidx.compose.runtime.LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(
+            androidx.lifecycle.Lifecycle.State.RESUMED
+        ) {
+            viewModel.refreshHotelDay()
+        }
+    }
     val currentUser = rememberCurrentUser()
     val canUpdate = currentUser?.canPerform("bookings", "update") == true
     val canDelete = currentUser?.canPerform("bookings", "delete") == true
@@ -191,6 +204,7 @@ fun GuestsScreen(
             currentSettlement = { bookingId ->
                 viewModel.currentSettlement(bookingId)
             },
+            hotelDayKey = hotelDayKey,
             lastTransferDecision = state.lastTransferDecision,
             snackbarHostState = snackbarHostState
         )

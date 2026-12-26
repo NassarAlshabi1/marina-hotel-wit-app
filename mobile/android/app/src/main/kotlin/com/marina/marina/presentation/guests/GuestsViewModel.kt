@@ -26,6 +26,7 @@ import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.HotelDayTicker
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.presentation.common.AppSnackbar
@@ -40,9 +41,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import com.marina.marina.presentation.common.UiEventQueue
 import com.marina.marina.presentation.common.consumeUiEvent
@@ -59,7 +64,14 @@ data class GuestsUiState(
     /** تعديلات السعر النشطة لكل حجز بمعرّفه المحلي. */
     val adjustmentsByBooking: Map<Long, List<BookingPriceAdjustment>> = emptyMap(),
     /** آخر اختيار نقل — تذكير معروض فقط، لا افتراضي صامت. */
-    val lastTransferDecision: GuestSettlementEngine.TransferDecision? = null
+    val lastTransferDecision: GuestSettlementEngine.TransferDecision? = null,
+    /**
+     * مفتاح اليوم الفندقي الحالي (`yyyy-MM-dd`، حدّ 14:01 Asia/Aden) —
+     * حالة تفاعلية تُحدّث عند نبضة الحدّ وعند استئناف الشاشة، لا لقطة
+     * `remember` ثابتة تبقى قديمة إن عبر التطبيقُ الحدَّ وهو مفتوح.
+     * القيمة الابتدائية من الساعة الحالية عند إنشاء الحالة.
+     */
+    val hotelDayKey: String = HotelTimeEngine.currentHotelDayKey()
 ) {
     /** أسعار الغرف برقمها — نظير `roomPrices` في Dart l.76. */
     val roomPrices: Map<String, Double>
@@ -137,11 +149,22 @@ class GuestsViewModel @Inject constructor(
     private val outboxRepository: OutboxRepository,
     private val syncRepository: SyncRepository,
     private val sessionManager: UserSessionManager,
-    private val transferReminder: TransferDecisionReminderStore
+    private val transferReminder: TransferDecisionReminderStore,
+    private val hotelDayTicker: HotelDayTicker
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(GuestsUiState())
     val state: StateFlow<GuestsUiState> = _state.asStateFlow()
+
+    /**
+     * مفتاح اليوم الفندقي التفاعلي وحده (بلا بقية الحالة) — مصدر
+     * `today` لقسم التسوية وحوار الزيادة/التخفيض، حتى لا يعتمد
+     * أحدهما على `remember { currentHotelDayKey() }` الثابت.
+     */
+    val hotelDayKey: StateFlow<String> = _state
+        .map { it.hotelDayKey }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, _state.value.hotelDayKey)
 
     private var observeJob: Job? = null
 
@@ -157,6 +180,29 @@ class GuestsViewModel @Inject constructor(
                     lastTransferDecision = last
                 )
             }
+        }
+        // نبضة حدّ اليوم الفندقي 14:01 (HotelDayTicker — نفس آلية
+        // شاشتي الدفع والمغادرة): عند العبور يُنشر اليوم الجديد في
+        // الحالة فيُعاد تركيب القسم والحوار ومعايناتهما تلقائياً.
+        // النبضة الفائتة (أول مستمع خلال ساعة بعد الحدّ) تغطي فتح
+        // الشاشة بعد الحدّ مباشرة.
+        hotelDayTicker.ticks().onEach { tick ->
+            if (_state.value.hotelDayKey != tick.hotelDayKey) {
+                _state.value = _state.value.copy(hotelDayKey = tick.hotelDayKey)
+            }
+        }.launchIn(viewModelScope)
+    }
+
+    /**
+     * إعادة قراءة اليوم الفندقي من الساعة الآن — تُستدعى عند عودة
+     * الشاشة إلى `RESUMED` (التطبيق كان في الخلفية عند لحظة 14:01
+     * فلا نبضة حيّة ستصل). التحديث مشروط بتغير القيمة حتى لا يُعاد
+     * تركيب الشاشة بلا سبب عند كل استئناف.
+     */
+    fun refreshHotelDay() {
+        val current = HotelTimeEngine.currentHotelDayKey()
+        if (_state.value.hotelDayKey != current) {
+            _state.value = _state.value.copy(hotelDayKey = current)
         }
     }
 

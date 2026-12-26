@@ -78,6 +78,13 @@ internal fun PriceAdjustmentSettlementSection(
     adjustments: List<BookingPriceAdjustment>,
     canDiscountPayments: Boolean,
     canRetroactive: Boolean,
+    /**
+     * مفتاح اليوم الفندقي التفاعلي الحالي (`yyyy-MM-dd`) من
+     * `GuestsViewModel.hotelDayKey` — يتغير عند حدّ 14:01 وعند
+     * استئناف الشاشة، فتُعاد المعاينة والتحقق بدل لقطة `remember`
+     * الثابتة التي تبقى قديمة طوال عمر التركيب.
+     */
+    hotelDayKey: String,
     previewProvider: suspend (Long, List<BookingPriceAdjustment>) ->
         GuestSettlementEngine.Preview,
     currentProvider: suspend (Long) -> GuestSettlementEngine.Settlement,
@@ -103,7 +110,12 @@ internal fun PriceAdjustmentSettlementSection(
         mutableStateOf<GuestSettlementEngine.Settlement?>(null)
     }
     var settlementError by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(booking.id, adjustments, booking.discount) {
+    // اليوم ضمن مفتاح التأثير: تغيّره عند 14:01 يُعيد حساب التسوية
+    // (الأفق والأساس المجهول يعتمدان على «اليوم»)، وتصفير الخطأ قبل
+    // المحاولة يمنع بقاء رسالة فشل قديمة بعد نجاح لاحق.
+    LaunchedEffect(booking.id, adjustments, booking.discount, hotelDayKey) {
+        settlement = null
+        settlementError = null
         settlement = runCatching { currentProvider(booking.id) }
             .onFailure { settlementError = it.message }
             .getOrNull()
@@ -113,9 +125,9 @@ internal fun PriceAdjustmentSettlementSection(
     val completed = StatusUtils.isBookingCompleted(booking.status) ||
         (checkoutMillis != null &&
             checkoutMillis <= System.currentTimeMillis())
-    val todayHotelDay = remember {
-        LocalDate.parse(HotelTimeEngine.currentHotelDayKey())
-    }
+    // مشتق من المفتاح التفاعلي في كل تركيب — لا `remember` ثابت:
+    // عند عبور 14:01 يتغير hotelDayKey فيتحدث هذا اليوم فوراً.
+    val todayHotelDay = LocalDate.parse(hotelDayKey)
     // فترة منتهية قبل اليوم: إيقافها/تخفيضها/تغييرها من اليوم
     // لا أثر له وترفضه الخدمة — لا تُعرض أزرار عادية لها، ويبقى
     // تصحيح/إلغاء المدير الرجعي وحده.
@@ -310,6 +322,7 @@ internal fun PriceAdjustmentSettlementSection(
             settlement = settlement,
             action = current,
             canRetroactive = canRetroactive,
+            hotelDayKey = hotelDayKey,
             previewProvider = previewProvider,
             onDismiss = { action = null },
             onConfirm = { draft, meaning, lumpTo, overlapAck, legacyAck ->
@@ -517,6 +530,8 @@ private fun SettlementActionDialog(
     settlement: GuestSettlementEngine.Settlement?,
     action: SettlementAction,
     canRetroactive: Boolean,
+    /** مفتاح اليوم الفندقي التفاعلي — مصدر `today` أدناه. */
+    hotelDayKey: String,
     previewProvider: suspend (Long, List<BookingPriceAdjustment>) ->
         GuestSettlementEngine.Preview,
     onDismiss: () -> Unit,
@@ -529,9 +544,10 @@ private fun SettlementActionDialog(
     ) -> Unit
 ) {
     val adj = action.adjustment
-    val today = remember {
-        LocalDate.parse(HotelTimeEngine.currentHotelDayKey())
-    }
+    // مشتق من المفتاح التفاعلي في كل تركيب — لا `remember` ثابت:
+    // إن بقي الحوار مفتوحاً عبر حدّ 14:01 يتحدث `today` فوراً
+    // فتُعاد تقييمات الرجعية والسبب والأساس المجهول والمعاينة.
+    val today = LocalDate.parse(hotelDayKey)
     var amountText by remember(action) {
         mutableStateOf(
             when (action.kind) {
@@ -556,6 +572,19 @@ private fun SettlementActionDialog(
                 else -> today
             }
         )
+    }
+    // هل اختار المستخدم يوم السريان يدوياً بالمنتقي؟ عند عبور حدّ
+    // 14:01 يُتبع الافتراضيُّ غيرُ اليدوي اليومَ الجديد، أما الاختيار
+    // اليدوي فلا يُستبدل بصمت — يُعاد فحصه فقط مقابل اليوم الجديد
+    // (needsReason/retroBlocked/unknownTouched أدناه).
+    var fromDayManual by remember(action) { mutableStateOf(false) }
+    LaunchedEffect(hotelDayKey) {
+        if (!fromDayManual &&
+            action.kind != SettlementActionKind.CORRECT &&
+            fromDay.isBefore(today)
+        ) {
+            fromDay = today
+        }
     }
     var toDay by remember(action) {
         mutableStateOf(
@@ -632,14 +661,16 @@ private fun SettlementActionDialog(
     )
     val after = remember(
         action, amount, type, mode, fromDay, toDay, reason, meaning,
-        lumpToDay, overlapAck, effectiveScopeRoom
+        lumpToDay, overlapAck, effectiveScopeRoom, hotelDayKey
     ) {
         buildAfterAdjustments(
             booking, adjustments, action, draft, meaning, lumpToDay,
             overlapAck
         )
     }
-    LaunchedEffect(after) {
+    // hotelDayKey ضمن المفتاح صراحة: تغيّر اليوم وحده (دون تغير
+    // المسودة) يعيد حساب المعاينة من الخدمة بأفق اليوم الجديد.
+    LaunchedEffect(after, hotelDayKey) {
         preview = null
         previewError = null
         if (after != null) {
@@ -1236,7 +1267,12 @@ private fun SettlementActionDialog(
                     when (target) {
                         "to" -> toDay = day
                         "lumpTo" -> lumpToDay = day
-                        else -> fromDay = day
+                        else -> {
+                            fromDay = day
+                            // اختيار يدوي صريح: عبور 14:01 لاحقاً
+                            // لا يستبدله بصمت (يُعاد فحصه فقط).
+                            fromDayManual = true
+                        }
                     }
                 }
                 dateTarget = null

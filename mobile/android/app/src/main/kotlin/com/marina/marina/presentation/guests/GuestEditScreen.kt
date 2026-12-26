@@ -148,6 +148,14 @@ fun GuestEditScreen(
     currentSettlement: suspend (Long) ->
         com.marina.marina.domain.util.GuestSettlementEngine.Settlement =
         { throw IllegalStateException("التسوية غير متاحة") },
+    /**
+     * مفتاح اليوم الفندقي التفاعلي الحالي (`yyyy-MM-dd`) من
+     * `GuestsViewModel.hotelDayKey` — يُمرر لقسم التسوية وحوار
+     * الزيادة/التخفيض حتى يتحدث «اليوم» عند حدّ 14:01 وعند الاستئناف.
+     * الافتراضي محسوب من الساعة عند التركيب الأول (للنداءات التجريبية).
+     */
+    hotelDayKey: String =
+        com.marina.marina.domain.util.HotelTimeEngine.currentHotelDayKey(),
     /** آخر اختيار نقل — تذكير معروض فقط، لا افتراضي صامت. */
     lastTransferDecision:
         com.marina.marina.domain.util.GuestSettlementEngine
@@ -572,7 +580,8 @@ fun GuestEditScreen(
                         onCorrectAdjustment = onCorrectAdjustment,
                         onRetroCancelAdjustment = onRetroCancelAdjustment,
                         previewSettlement = previewSettlement,
-                        currentSettlement = currentSettlement
+                        currentSettlement = currentSettlement,
+                        hotelDayKey = hotelDayKey
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -935,7 +944,13 @@ private fun BookingRoomCard(
         { _, _ -> throw IllegalStateException("المعاينة غير متاحة") },
     currentSettlement: suspend (Long) ->
         com.marina.marina.domain.util.GuestSettlementEngine.Settlement =
-        { throw IllegalStateException("التسوية غير متاحة") }
+        { throw IllegalStateException("التسوية غير متاحة") },
+    /**
+     * مفتاح اليوم الفندقي التفاعلي — يُمرر كما هو من
+     * `GuestEditScreen` إلى قسم التسوية دون حساب محلي جديد.
+     */
+    hotelDayKey: String =
+        com.marina.marina.domain.util.HotelTimeEngine.currentHotelDayKey()
 ) {
     val availableRooms = rooms
         .filter { StatusUtils.isRoomAvailable(it.status) }
@@ -1121,6 +1136,7 @@ private fun BookingRoomCard(
                         canDiscountPayments && priceAdjustmentEnabled,
                     canRetroactive =
                         canRetroactivePriceCorrection && priceAdjustmentEnabled,
+                    hotelDayKey = hotelDayKey,
                     previewProvider = previewSettlement,
                     currentProvider = currentSettlement,
                     onAdd = { draft, overlapAck, legacyAck ->
