@@ -242,6 +242,27 @@ class GuestSettlementRepositoryTest {
         assertTrue(activeAdjustments(bookingId, "b-settle").isEmpty())
     }
 
+    // زيادة قبل يوم الدخول الفندقي تُرفض قبل الحفظ.
+    @Test
+    fun increaseBeforeCheckinRejectedBeforeSave() = runBlocking {
+        val bookingId = seedBooking()
+        try {
+            service.add(
+                bookingId,
+                GuestPriceAdjustmentService.Draft(
+                    amount = 1_000, type = 1, mode = "per_night",
+                    fromDay = today.minusDays(3), toDay = null,
+                    reason = "قبل الدخول"
+                ),
+                user = admin
+            )
+            fail("كان يجب رفض زيادة قبل يوم الدخول")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message!!.contains("قبل يوم دخول"))
+        }
+        assertTrue(activeAdjustments(bookingId, "b-settle").isEmpty())
+    }
+
     // 12+15) مكتمل مجمّد عادياً، والرجعي للمدير الكامل ولو بلا مفتاح.
     @Test
     fun completedFrozenAndRetroactiveManagerOnly() = runBlocking {

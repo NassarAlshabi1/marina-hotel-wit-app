@@ -283,6 +283,9 @@ class GuestPriceAdjustmentService @Inject constructor(
         alreadyGuarded: Boolean
     ) {
         validateDraft(draft)
+        check(!draft.fromDay.isBefore(context.checkinDay)) {
+            "يوم سريان التعديل قبل يوم دخول النزيل الفندقي"
+        }
         if (!alreadyGuarded) {
             val retroactive = draft.fromDay.isBefore(context.today) &&
                 !(allowRetroactiveDiscount && draft.type == 0)
@@ -342,6 +345,9 @@ class GuestPriceAdjustmentService @Inject constructor(
         validateDraft(draft.copy(fromDay = changeDay))
         db.withTransaction {
             val (context, current) = loadAdjustmentContext(adjustmentUuid)
+            check(!changeDay.isBefore(context.checkinDay)) {
+                "يوم تغيير السعر قبل يوم دخول النزيل الفندقي"
+            }
             val retroactive = changeDay.isBefore(context.today)
             requireOrdinaryAllowed(context, retroactive, user, draft.reason)
             val (closed, opened) = GuestSettlementEngine.closeAndOpen(
@@ -612,6 +618,9 @@ class GuestPriceAdjustmentService @Inject constructor(
         require(!draft.reason.isNullOrBlank()) { "سبب التصحيح الرجعي إلزامي" }
         db.withTransaction {
             val (context, current) = loadAdjustmentContext(adjustmentUuid)
+            check(!draft.fromDay.isBefore(context.checkinDay)) {
+                "يوم سريان التصحيح قبل يوم دخول النزيل الفندقي"
+            }
             val corrected = current.copy(
                 amount = draft.amount.toDouble(),
                 effectiveHotelDay = draft.fromDay.toString(),
@@ -954,11 +963,8 @@ class GuestPriceAdjustmentService @Inject constructor(
         val (_, adjustments) = enhancedCalculation.settlementInputs(booking)
         val roomRate = roomsRepository.getByNumber(booking.roomNumber)?.price
             ?.let { BookingFinancials.wholeAmount(it).toLong() } ?: 0L
-        val checkinDay = HotelTimeEngine.parseDate(booking.checkinDate)
-            ?.let { LocalDate.parse(HotelTimeEngine.hotelDayKey(it)) }
-            ?: today
-        val plannedDay = HotelTimeEngine.parseDate(booking.checkoutDate)
-            ?.let { LocalDate.parse(HotelTimeEngine.hotelDayKey(it)) }
+        val checkinDay = hotelDayOfStored(booking.checkinDate) ?: today
+        val plannedDay = hotelDayOfStored(booking.checkoutDate)
         val proposedEnd = (adjustments + proposedAdjustments)
             .mapNotNull { GuestSettlementEngine.parseDay(it.endHotelDay) }
             .maxOrNull()
@@ -1058,6 +1064,20 @@ class GuestPriceAdjustmentService @Inject constructor(
             futureStartDay = (elapsedDays.lastOrNull() ?: today).plusDays(1),
             today = today
         )
+    }
+
+    /**
+     * تاريخ بلا وقت هو يوم فندقي بذاته؛ اشتقاقه من منتصف الليل
+     * كان يرجعه لليوم السابق قبل حد 14:01 فيضيف ليلة وهمية.
+     * الطابع بوقت يخضع لحد 14:01 Asia/Aden كما في Dart.
+     */
+    private fun hotelDayOfStored(raw: String?): LocalDate? {
+        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (trimmed.length == 10) {
+            GuestSettlementEngine.parseDay(trimmed)?.let { return it }
+        }
+        return HotelTimeEngine.parseDate(trimmed)
+            ?.let { LocalDate.parse(HotelTimeEngine.hotelDayKey(it)) }
     }
 
     companion object {

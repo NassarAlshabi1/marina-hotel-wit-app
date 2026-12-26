@@ -52,6 +52,7 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.ui.theme.AppColors
 import java.time.LocalDate
+import kotlinx.coroutines.CancellationException
 
 /**
  * قسم تعديلات السعر والتسوية في إدارة الضيوف (خطة التسوية مراحل
@@ -565,6 +566,24 @@ private fun SettlementActionDialog(
 
     val amount = CurrencyFormatter.parseWholeAmount(amountText)
         ?.toLong()?.takeIf { it > 0 }
+    val checkinDay = remember(booking.checkinDate) {
+        val raw = booking.checkinDate.trim()
+        if (raw.length == 10) {
+            GuestSettlementEngine.parseDay(raw)
+        } else {
+            HotelTimeEngine.parseDate(raw)?.let {
+                LocalDate.parse(HotelTimeEngine.hotelDayKey(it))
+            }
+        }
+    }
+    // غرفة مقطع سابق لا تُنسب لليلة اليوم/المستقبل: السريان
+    // الحالي أو القادم في غرفة الحجز الحالية حتماً، والماضي
+    // وحده يحتفظ بنطاق مقطعه التاريخي.
+    val effectiveScopeRoom = if (fromDay.isBefore(today)) {
+        scopeRoom
+    } else {
+        booking.roomNumber
+    }
     val draft = GuestPriceAdjustmentService.Draft(
         amount = amount ?: 0,
         type = type.toIntOrNull() ?: 1,
@@ -572,11 +591,11 @@ private fun SettlementActionDialog(
         fromDay = fromDay,
         toDay = toDay,
         reason = reason.trim().takeIf { it.isNotEmpty() },
-        roomNumber = scopeRoom
+        roomNumber = effectiveScopeRoom
     )
     val after = remember(
         action, amount, type, mode, fromDay, toDay, reason, meaning,
-        lumpToDay, overlapAck, scopeRoom
+        lumpToDay, overlapAck, effectiveScopeRoom
     ) {
         buildAfterAdjustments(
             booking, adjustments, action, draft, meaning, lumpToDay,
@@ -587,9 +606,13 @@ private fun SettlementActionDialog(
         preview = null
         previewError = null
         if (after != null) {
-            runCatching { previewProvider(booking.id, after) }
-                .onSuccess { preview = it }
-                .onFailure { previewError = it.message }
+            try {
+                preview = previewProvider(booking.id, after)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                previewError = e.message
+            }
         }
     }
 
@@ -614,15 +637,18 @@ private fun SettlementActionDialog(
         action.kind == SettlementActionKind.RETRO_CANCEL ||
         (draft.type == 0 && action.kind != SettlementActionKind.STOP) ||
         fromDay.isBefore(today)
-    val newOverlaps = preview?.after?.overlaps?.filter { overlap ->
-        preview?.before?.overlaps?.none {
+    // نفس أفق حارس الخدمة: تداخل/ليلة مجانية في فترة مستقبلية
+    // مقترحة يجب أن يظهرا هنا وإلا رفض الحفظ بعد معاينة سليمة.
+    val newOverlaps = preview?.projectedAfter?.overlaps?.filter { overlap ->
+        preview?.projectedBefore?.overlaps?.none {
             it.firstUuid == overlap.firstUuid &&
                 it.secondUuid == overlap.secondUuid
         } == true
     }.orEmpty()
-    val violations = preview?.after?.freeNightViolations
+    val violations = preview?.projectedAfter?.freeNightViolations
         ?.filter { !it.isBefore(fromDay) }.orEmpty()
     val valid = after != null && preview != null && violations.isEmpty() &&
+        (checkinDay == null || !fromDay.isBefore(checkinDay)) &&
         !(dialogCompleted && ordinaryKind) &&
         (action.kind == SettlementActionKind.STOP ||
             action.kind == SettlementActionKind.RETRO_CANCEL || amount != null) &&
@@ -704,22 +730,34 @@ private fun SettlementActionDialog(
                             "per_night" to "لكل ليلة",
                             "total" to "مبلغ مقطوع على فترة"
                         ),
-                        onSelect = { mode = it }
+                        onSelect = {
+                            mode = it
+                            // الحقل يعرض يوم السريان نهايةً افتراضية؛
+                            // اجعلها قيمة فعلية لا عرضاً بلا قيمة
+                            // يبقي التأكيد معطلاً حتى إعادة الاختيار.
+                            if (it == "total" && toDay == null) {
+                                toDay = fromDay
+                            }
+                        }
                     )
                     Spacer(Modifier.height(12.dp))
                 }
                 if (action.kind == SettlementActionKind.ADD ||
                     action.kind == SettlementActionKind.CHANGE_FROM
                 ) {
-                    val scopeOptions = (
-                        listOf(booking.roomNumber) +
-                            settlement?.periods?.map { it.roomNumber }
-                                .orEmpty() +
-                            adjustments.mapNotNull { it.roomNumber }
-                        ).filter { it.isNotBlank() }.distinct()
+                    val scopeOptions = if (fromDay.isBefore(today)) {
+                        (
+                            listOf(booking.roomNumber) +
+                                settlement?.periods?.map { it.roomNumber }
+                                    .orEmpty() +
+                                adjustments.mapNotNull { it.roomNumber }
+                            ).filter { it.isNotBlank() }.distinct()
+                    } else {
+                        listOf(booking.roomNumber)
+                    }
                     SettlementDropdown(
                         label = "نطاق الغرفة / مقطع الإقامة",
-                        value = scopeRoom,
+                        value = effectiveScopeRoom,
                         options = scopeOptions.map {
                             it to if (it == booking.roomNumber) {
                                 "غرفة $it (الحالية)"
@@ -736,6 +774,13 @@ private fun SettlementActionDialog(
                         "حجز مكتمل ومجمّد: هذا المسار العادي مرفوض. " +
                             "التصحيح بمسار المدير المنفصل فقط بمعاينة " +
                             "فرق وسبب وتدقيق."
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (checkinDay != null && fromDay.isBefore(checkinDay)) {
+                    SettlementWarning(
+                        "يوم السريان قبل يوم دخول النزيل الفندقي " +
+                            "($checkinDay) — اختر يوم الدخول أو بعده."
                     )
                     Spacer(Modifier.height(12.dp))
                 }

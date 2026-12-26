@@ -274,7 +274,7 @@ object BookingFinancials {
             } else {
                 0.0
             }
-            nightTotal = wholeMoney(storedTotal + missingTotal)
+            nightTotal = wholeMoney(storedTotal + missingTotal).coerceAtLeast(0.0)
             effectiveNightlyRate = if (maxOf(nightsCount, actualNights) > 0) {
                 wholeAverage(nightTotal, maxOf(nightsCount, actualNights))
             } else {
@@ -296,7 +296,7 @@ object BookingFinancials {
                         scheduledAdjustmentForDay(adjustments, day) -
                         legacyShare
                 }
-            )
+            ).coerceAtLeast(0.0)
             effectiveNightlyRate = if (actualNights > 0) {
                 wholeAverage(nightTotal, actualNights)
             } else {
@@ -412,13 +412,13 @@ object BookingFinancials {
             )
             // الخصم الفعلي لليلة مقيّد بسعرها: خصم 7000 على غرفة 5000
             // خصمه 5000/ليلة لا 7000.
-            totalDiscount = wholeMoney(discountedNights * discount)
+            totalDiscount = wholeMoney(discountedNights * minOf(discount, roomRateWhole))
         } else if (discount > 0 && discountType == "total") {
-            totalDiscount = discount
+            totalDiscount = (nightTotal - totalAmount).coerceAtLeast(0.0)
         }
         if (useLedger && discount > 0 && discountType == "total") {
             // الخصم الكلي الفعلي بعد حدّ ريال/ليلة، لا المخزّن الخام.
-            totalDiscount = discount
+            totalDiscount = (nightTotal - totalAmount).coerceAtLeast(0.0)
             discountedNights = maxOf(nightsCount, actualNights)
         }
         // Dart bases normalNights on nightsCount (stored count when clean),

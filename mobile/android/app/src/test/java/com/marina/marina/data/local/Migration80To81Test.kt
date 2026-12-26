@@ -130,7 +130,7 @@ class Migration80To81Test {
                 .allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
-                assertEquals(82, db.version)
+                assertEquals(83, db.version)
 
                 // لا فقد: 3 غرف، أول مكرر يحتفظ بهويته والباقي repair:* فريد.
                 val roomUuids = mutableListOf<String>()

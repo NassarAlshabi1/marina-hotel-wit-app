@@ -168,7 +168,7 @@ class FinancialMigrationTest {
                 .addMigrations(DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83).allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
-                assertEquals(82, db.version)
+                assertEquals(83, db.version)
                 // Parity unification: 76→77 adds idempotency_log TTL index + finance_snapshots table.
 
                 // الأعمدة الثمانية الجديدة موجودة، وبقيم افتراضية سليمة.
@@ -288,7 +288,7 @@ class FinancialMigrationTest {
                 // فتح القاعدة يشغّل تحقق Room الكامل للمخطط (كل عمود/فهرس/افتراضي)
                 // — أي انحراف عن تعريف الكيان يُفشل هذا السطر.
                 val db = room.openHelper.writableDatabase
-                assertEquals(82, db.version)
+                assertEquals(83, db.version)
 
                 // (أ) الصف القائم قبل الترقية لم يُمس.
                 db.query("SELECT reason FROM sync_quarantine WHERE recordKey = 'uuid:pre-77'").use {
@@ -467,7 +467,7 @@ class FinancialMigrationTest {
                 // فتح القاعدة يشغّل تحقق Room الكامل للمخطط — أي انحراف عن تعريف
                 // الكيان يُفشل هذا السطر.
                 val db = room.openHelper.writableDatabase
-                assertEquals(82, db.version)
+                assertEquals(83, db.version)
 
                 fun columnInfo(table: String, column: String): Triple<Boolean, String?, String>? =
                     db.query("PRAGMA table_info($table)").use { cursor ->
@@ -571,7 +571,7 @@ class FinancialMigrationTest {
             try {
                     // Opening invokes Room's generated full schema validation, not just column checks.
                     val db = room.openHelper.writableDatabase
-                    assertEquals(82, db.version)
+                    assertEquals(83, db.version)
                     // Parity unification: 76→77 adds idempotency_log TTL index + finance_snapshots table.
                     for (table in listOf("expenses", "salary_withdrawals")) {
                         db.query("SELECT amount FROM $table").use { cursor ->
@@ -618,7 +618,7 @@ class FinancialMigrationTest {
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
                 .addMigrations(DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83).allowMainThreadQueries().build()
-            try { assertEquals(82, room.openHelper.writableDatabase.version) }
+            try { assertEquals(83, room.openHelper.writableDatabase.version) }
             finally { room.close() }
         } finally { context.deleteDatabase(name) }
     }
@@ -644,7 +644,7 @@ class FinancialMigrationTest {
                 .addMigrations(DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83).allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
-                assertEquals(82, db.version)
+                assertEquals(83, db.version)
                 // Parity unification: 76→77 adds idempotency_log TTL index + finance_snapshots table.
                 db.query("SELECT localUuid FROM pending_sync_links").use {
                     assertTrue(it.moveToFirst())
