@@ -13,11 +13,10 @@ import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.remote.CloudflareConfig
 import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.CloudflareWorkerApi
+import com.marina.marina.data.remote.PushWireContract
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.di.DatabaseModule
 import com.marina.marina.di.EncryptedSharedPreferencesManager
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.GuestSettlementEngine
@@ -700,15 +699,19 @@ class GuestSettlementRepositoryTest {
                     )
                 }
             assertTrue(pending.isNotEmpty())
-            val mapType = object :
-                TypeToken<Map<String, Any?>>() {}.type
+            // حمولة outbox المخزنة تحمل مفاتيح camelCase؛ ما يصل
+            // الجهاز الثاني فعلياً هو صف السلك بعد PushWireContract
+            // (snake_case) ثم ختم الخادم last_modified. تغذية الحمولة
+            // الخام للمستوعب كانت تمحو حقول الحجز بالافتراضيات.
             val records = pending.map { row ->
-                val payload: Map<String, Any?> =
-                    Gson().fromJson(row.payload, mapType)
+                val operation = PushWireContract.buildOperation(
+                    row, "device-a"
+                )
                 @Suppress("UNCHECKED_CAST")
-                (payload + mapOf(
-                    "_entity" to row.entity,
-                    "_op" to row.op
+                (operation.data + mapOf(
+                    "_entity" to operation.entity,
+                    "_op" to operation.operation,
+                    "last_modified" to operation.updatedAt
                 )) as Map<String, Any>
             }
             val report = registry2.ingestPage(records)
