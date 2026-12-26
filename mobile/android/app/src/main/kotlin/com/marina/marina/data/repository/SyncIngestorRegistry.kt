@@ -1094,6 +1094,25 @@ class SyncIngestorRegistry @Inject constructor(
                 fetchExisting(entity, incomingUuid)?.let { existing ->
                     val merged = entityPayloadMap(existing).toMutableMap()
                     merged.remove("id")
+                    // قيم الصف القائم الفارغة غيابٌ لا null صريح:
+                    // إبقاؤها JsonNull كان يُقرأ في فروع FK قيمةً
+                    // حاضرة غير صالحة (expense_kind مثلاً) فيُحجر
+                    // صف سليم. null الصريح الوارد وحده قصد مسح.
+                    merged.entries.removeAll {
+                        it.value is com.google.gson.JsonNull
+                    }
+                    // فك ربط موظف صريح بلا ربط وارد: لا يُبعث الربط
+                    // القديم من الصف القائم فوق علم الفصل.
+                    if (entity == "expenses" &&
+                        !mapped.containsKey("employee_uuid") &&
+                        (mapped["clear_employee_link"] == true ||
+                            asLong(mapped["clear_employee_link"]) == 1L ||
+                            mapped["employee_link_cleared"] == true ||
+                            asLong(mapped["employee_link_cleared"]) == 1L)
+                    ) {
+                        merged.remove("employee_uuid")
+                        merged.remove("related_id")
+                    }
                     if (!mapped.containsKey("deleted_at")) {
                         merged.remove("deleted_at")
                     }
