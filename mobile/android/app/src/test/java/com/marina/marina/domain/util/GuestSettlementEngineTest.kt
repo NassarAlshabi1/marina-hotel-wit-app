@@ -600,6 +600,43 @@ class GuestSettlementEngineTest {
         }
     }
 
+    // ترتيب التداخل: الأسبق أولاً ولو ورد اللاحق أولاً في
+    // القائمة، فيطابق عرض الواجهة وإيقاف اللاحق المكبوح فعلاً.
+    @Test
+    fun overlapPairOrderedEarlierFirstRegardlessOfInputOrder() {
+        val earlier = adjustment(
+            "adj-earlier", 2_000, type = 1, from = "2026-02-01"
+        )
+        val later = adjustment(
+            "adj-later", 1_000, type = 1, from = "2026-03-01"
+        )
+        val overlap = GuestSettlementEngine
+            .overlaps(listOf(later, earlier)).single()
+        assertEquals("adj-earlier", overlap.firstUuid)
+        assertEquals("adj-later", overlap.secondUuid)
+        assertEquals(day("2026-03-01"), overlap.fromDay)
+    }
+
+    // نوع وارد null يُحسب زيادة في النصيب، فيُجمّع للتداخل مع
+    // الزيادات ويُكبح بلا إقرار — لا يُعامل تخفيضاً في التجميع.
+    // ونمط غير معروف يُحسب لكل ليلة فيُجمّع معها كذلك.
+    @Test
+    fun unknownTypeAndModeGroupByEffectiveSemantics() {
+        val surcharge = adjustment(
+            "adj-surcharge", 2_000, type = 1, from = "2026-02-01"
+        )
+        val nullType = adjustment(
+            "adj-null-type", 1_000, type = 1, from = "2026-02-01"
+        ).copy(adjustmentType = null, adjustmentMode = "weekly")
+        val tenNights = nights("2026-02-01", 10)
+        val result = settle(
+            listOf(surcharge, nullType), nightInputs = tenNights
+        )
+        assertEquals(1, result.overlaps.size)
+        // بلا إقرار جمع لا يتكدس المجهول فوق الزيادة.
+        assertEquals(170_000L, result.totalDue)
+    }
+
     // أداء/حجم: سنة ليالٍ × 60 تعديلاً متداخلاً — النتيجة تطابق
     // جمع النصيب الفعلي الساذج، وبلا انفجار تربيعي في التحليل.
     @Test

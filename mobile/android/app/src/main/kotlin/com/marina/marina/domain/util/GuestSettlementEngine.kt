@@ -283,7 +283,13 @@ object GuestSettlementEngine {
         val end: LocalDate?,
         val signedMagnitude: Long,
         val mode: String,
-        val acknowledged: Boolean
+        val acknowledged: Boolean,
+        /**
+         * النوع الفعلي كما يُحسب في [share]: 0 تخفيض، وأي قيمة
+         * أخرى (منها null الوارد) زيادة — تجميع التداخل به لا
+         * بالقيمة الخام حتى لا تُكبح زيادة بوصفها تخفيضاً.
+         */
+        val effectiveType: Int
     ) {
         /** متداخلات أسبق من نفس النوع والنمط قد تكبح الجمع. */
         var earlierOverlaps: List<PreparedAdjustment> = emptyList()
@@ -330,9 +336,15 @@ object GuestSettlementEngine {
                 end = parseDay(adj.endHotelDay),
                 signedMagnitude =
                     if (adj.adjustmentType == 0) -magnitude else magnitude,
-                mode = adj.adjustmentMode?.ifBlank { "per_night" }
-                    ?: "per_night",
-                acknowledged = isStackAcknowledged(adj)
+                // نمط غير معروف يُحسب لكل ليلة في shareForDay،
+                // فيُجمّع للتداخل كذلك لا نمطاً ثالثاً يمرّ صامتاً.
+                mode = if (adj.adjustmentMode == "total") {
+                    "total"
+                } else {
+                    "per_night"
+                },
+                acknowledged = isStackAcknowledged(adj),
+                effectiveType = if (adj.adjustmentType == 0) 0 else 1
             )
         }
         for (candidate in prepared) {
@@ -341,8 +353,7 @@ object GuestSettlementEngine {
                     other.source.localUuid != candidate.source.localUuid &&
                     other.source.isActive &&
                     other.source.reason != "legacy_discount" &&
-                    (other.source.adjustmentType ?: 0) ==
-                        (candidate.source.adjustmentType ?: 0) &&
+                    other.effectiveType == candidate.effectiveType &&
                     other.mode == candidate.mode &&
                     isEarlierOverlap(other.source, candidate.source)
             }
@@ -440,11 +451,7 @@ object GuestSettlementEngine {
                 ) {
                     continue
                 }
-                if ((a.source.adjustmentType ?: 0) !=
-                    (b.source.adjustmentType ?: 0)
-                ) {
-                    continue
-                }
+                if (a.effectiveType != b.effectiveType) continue
                 if (a.mode != b.mode) continue
                 val from = maxOf(a.start!!, b.start!!)
                 val to = when {
@@ -453,9 +460,20 @@ object GuestSettlementEngine {
                     else -> minOf(a.end, b.end)
                 }
                 if (to == null || !to.isBefore(from)) {
+                    // الأسبق أولاً دائماً بمعيار الكبح نفسه
+                    // (البداية ثم التطبيق ثم UUID) لا بترتيب
+                    // القائمة الواردة — الواجهة تعرض first أسبقَ
+                    // وتوقف second اللاحق المكبوح فعلاً.
+                    val (earlier, later) =
+                        if (isEarlierOverlap(a.source, b.source)) {
+                            a to b
+                        } else {
+                            b to a
+                        }
                     result.add(
                         Overlap(
-                            a.source.localUuid, b.source.localUuid, from, to
+                            earlier.source.localUuid,
+                            later.source.localUuid, from, to
                         )
                     )
                 }

@@ -777,4 +777,120 @@ class GuestSettlementRepositoryTest {
             db2.close()
         }
     }
+
+    // تصحيح رجعي ينقل بداية زيادة لاحقاً فيكشف تخفيضاً يجعل
+    // ليالٍ مضت مجانية: يُرفض ولو كانت الليالي قبل يوم السريان
+    // الجديد، ولا يتغير الصف.
+    @Test
+    fun retroCorrectionCreatingPastFreeNightRejected() = runBlocking {
+        val bookingId = seedBooking()
+        // أساس 15,000 − تخفيض 20,000 + زيادة 6,000 = 1,000 سليم.
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "b-settle", bookingLocalId = bookingId,
+                bookingUuid = "b-settle", roomNumber = "101",
+                amount = 20_000.0,
+                effectiveHotelDay = today.minusDays(2).toString(),
+                adjustmentType = 0, reason = "تخفيض موثق",
+                localUuid = "adj-big-discount"
+            )
+        )
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "b-settle", bookingLocalId = bookingId,
+                bookingUuid = "b-settle", roomNumber = "101",
+                amount = 6_000.0,
+                effectiveHotelDay = today.minusDays(2).toString(),
+                adjustmentType = 1, reason = "زيادة موثقة",
+                localUuid = "adj-covering-increase"
+            )
+        )
+        try {
+            service.correctInPlace(
+                "adj-covering-increase",
+                GuestPriceAdjustmentService.Draft(
+                    amount = 6_000, type = 1, mode = "per_night",
+                    fromDay = today, toDay = null,
+                    reason = "نقل بداية الزيادة"
+                ),
+                user = admin
+            )
+            fail("كان يجب رفض كشف ليالٍ ماضية مجانية")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message!!.contains("ريال واحد"))
+        }
+        val increase = activeAdjustments(bookingId, "b-settle")
+            .single { it.localUuid == "adj-covering-increase" }
+        assertEquals(
+            today.minusDays(2).toString(), increase.effectiveHotelDay
+        )
+    }
+
+    // تغيير مقطوع من تاريخ بلا نهاية مذكورة يرث نهاية الفترة
+    // الحالية كما تعاينه الواجهة، لا يرفضه تحقق المسودة.
+    @Test
+    fun changeFromTotalInheritsCurrentEndDay() = runBlocking {
+        val bookingId = seedBooking()
+        val endDay = today.plusDays(5)
+        service.add(
+            bookingId,
+            GuestPriceAdjustmentService.Draft(
+                amount = 7_000, type = 1, mode = "total",
+                fromDay = today.minusDays(1), toDay = endDay,
+                reason = "مقطوع موثق"
+            ),
+            user = admin
+        )
+        val lump = activeAdjustments(bookingId, "b-settle").single()
+        service.changeFrom(
+            lump.localUuid,
+            changeDay = today,
+            draft = GuestPriceAdjustmentService.Draft(
+                amount = 3_500, type = 1, mode = "total",
+                fromDay = today, toDay = null,
+                reason = "تغيير المقطوع"
+            ),
+            user = admin
+        )
+        val opened = activeAdjustments(bookingId, "b-settle")
+            .single { it.effectiveHotelDay == today.toString() }
+        assertEquals(endDay.toString(), opened.endHotelDay)
+        assertEquals(3_500.0, opened.amount, 0.0)
+    }
+
+    // إيقاف/تخفيض قبل يوم الدخول الفندقي مرفوضان كالإضافة.
+    @Test
+    fun stopAndReduceBeforeCheckinRejected() = runBlocking {
+        val bookingId = seedBooking()
+        db.bookingPriceAdjustmentsDao().insert(
+            BookingPriceAdjustmentEntity(
+                bookingLocalUuid = "b-settle", bookingLocalId = bookingId,
+                bookingUuid = "b-settle", roomNumber = "101",
+                amount = 2_000.0,
+                effectiveHotelDay = today.minusDays(5).toString(),
+                adjustmentType = 1, reason = "زيادة قديمة",
+                localUuid = "adj-pre-checkin"
+            )
+        )
+        try {
+            service.stopFrom(
+                "adj-pre-checkin", today.minusDays(3), "إيقاف", admin
+            )
+            fail("كان يجب رفض إيقاف قبل الدخول")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message!!.contains("قبل يوم دخول"))
+        }
+        try {
+            service.reduceFromSurcharge(
+                "adj-pre-checkin", amount = 2_000,
+                fromDay = today.minusDays(3),
+                meaning = GuestSettlementEngine.ReductionMeaning
+                    .STOP_INCREASE_TO_BASE,
+                lumpToDay = null, reason = "تخفيض", user = admin
+            )
+            fail("كان يجب رفض تخفيض قبل الدخول")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message!!.contains("قبل يوم دخول"))
+        }
+    }
 }

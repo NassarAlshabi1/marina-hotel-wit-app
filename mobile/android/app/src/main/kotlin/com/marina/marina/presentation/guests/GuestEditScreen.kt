@@ -110,6 +110,9 @@ fun GuestEditScreen(
         (Boolean) -> Unit
     ) -> Unit,
     onError: (String) -> Unit,
+    /** تعديل بيانات الضيف وحفظها بـbookings.update؛ بلا ها الحقول
+     * مقفلة ويبقى قسم تعديلات السعر وحده بصلاحيته. */
+    canEditGuestFields: Boolean = true,
     adjustmentsByBooking: Map<Long, List<BookingPriceAdjustment>> = emptyMap(),
     canDiscountPayments: Boolean = false,
     canViewPriceAdjustments: Boolean = false,
@@ -205,6 +208,7 @@ fun GuestEditScreen(
         }
     }
 
+    val fieldsEnabled = canEditGuestFields && !isSaving
     var hasUnsavedChanges by remember { mutableStateOf(false) }
     var showDiscardDialog by remember { mutableStateOf(false) }
     var showRoomChangeConfirm by remember { mutableStateOf(false) }
@@ -308,6 +312,13 @@ fun GuestEditScreen(
     }
 
     fun requestSave() {
+        if (!canEditGuestFields) {
+            onError(
+                "تعديل بيانات الضيف بصلاحية الحجوزات — قسم تعديلات " +
+                    "السعر متاح بصلاحية الخصم/الزيادة"
+            )
+            return
+        }
         if (isSaving) return
         val error = validate()
         if (error != null) {
@@ -341,7 +352,7 @@ fun GuestEditScreen(
                     actions = {
                         MarinaToolbarActionButton(
                             onClick = { requestSave() },
-                            enabled = !isSaving
+                            enabled = fieldsEnabled
                         ) {
                             if (isSaving) {
                                 CircularProgressIndicator(
@@ -403,7 +414,7 @@ fun GuestEditScreen(
                             value = name,
                             label = "اسم الضيف",
                             icon = Icons.Filled.Person,
-                            enabled = !isSaving,
+                            enabled = fieldsEnabled,
                             onValueChange = { name = it; markUnsaved() }
                         )
                         Spacer(Modifier.height(12.dp))
@@ -412,7 +423,7 @@ fun GuestEditScreen(
                             label = "رقم الهاتف (اختياري)",
                             icon = Icons.Filled.Phone,
                             keyboardType = KeyboardType.Phone,
-                            enabled = !isSaving,
+                            enabled = fieldsEnabled,
                             onValueChange = {
                                 phone = CurrencyFormatter.normalizeDigits(it)
                                 markUnsaved()
@@ -424,7 +435,7 @@ fun GuestEditScreen(
                             label = "البريد الإلكتروني (اختياري)",
                             icon = Icons.Filled.Email,
                             keyboardType = KeyboardType.Email,
-                            enabled = !isSaving,
+                            enabled = fieldsEnabled,
                             onValueChange = { email = it; markUnsaved() }
                         )
                         Spacer(Modifier.height(12.dp))
@@ -432,7 +443,7 @@ fun GuestEditScreen(
                             value = nationality,
                             label = "الجنسية",
                             icon = Icons.Filled.Flag,
-                            enabled = !isSaving,
+                            enabled = fieldsEnabled,
                             onValueChange = { nationality = it; markUnsaved() }
                         )
                     }
@@ -450,7 +461,7 @@ fun GuestEditScreen(
                             icon = Icons.Filled.Badge,
                             value = idType,
                             options = ID_TYPES.map { it to it },
-                            enabled = !isSaving,
+                            enabled = fieldsEnabled,
                             onSelect = { idType = it; markUnsaved() }
                         )
                         Spacer(Modifier.height(12.dp))
@@ -459,7 +470,7 @@ fun GuestEditScreen(
                             label = "رقم الهوية",
                             icon = Icons.Filled.Numbers,
                             keyboardType = KeyboardType.Number,
-                            enabled = !isSaving,
+                            enabled = fieldsEnabled,
                             onValueChange = {
                                 idNumber = CurrencyFormatter.normalizeDigits(it)
                                 markUnsaved()
@@ -471,7 +482,7 @@ fun GuestEditScreen(
                                 value = idIssueDate,
                                 onValueChange = {},
                                 readOnly = true,
-                                enabled = !isSaving,
+                                enabled = fieldsEnabled,
                                 label = { Text("تاريخ إصدار الهوية") },
                                 trailingIcon = {
                                     androidx.compose.material3.IconButton(
@@ -492,7 +503,7 @@ fun GuestEditScreen(
                                     idIssuePlace = it
                                     markUnsaved()
                                 },
-                                enabled = !isSaving,
+                                enabled = fieldsEnabled,
                                 label = { Text("جهة الإصدار") },
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
@@ -512,7 +523,7 @@ fun GuestEditScreen(
                             value = address,
                             label = "العنوان (اختياري)",
                             icon = Icons.Filled.LocationOn,
-                            enabled = !isSaving,
+                            enabled = fieldsEnabled,
                             onValueChange = { address = it; markUnsaved() }
                         )
                     }
@@ -530,7 +541,8 @@ fun GuestEditScreen(
                         discountText = discountTexts[booking.id].orEmpty(),
                         discountType = discountTypes[booking.id] ?: "per_night",
                         discountStart = discountStarts[booking.id].orEmpty(),
-                        enabled = !isSaving,
+                        enabled = fieldsEnabled,
+                        priceAdjustmentEnabled = !isSaving,
                         onRoomSelect = {
                             roomSelections[booking.id] = it
                             markUnsaved()
@@ -566,7 +578,7 @@ fun GuestEditScreen(
                 Spacer(Modifier.height(12.dp))
                 Button(
                     onClick = { requestSave() },
-                    enabled = !isSaving,
+                    enabled = fieldsEnabled,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(Icons.Filled.Save, contentDescription = null)
@@ -887,6 +899,8 @@ private fun BookingRoomCard(
     onDiscountChange: (String) -> Unit,
     onDiscountTypeSelect: (String) -> Unit,
     onPickDiscountStart: () -> Unit,
+    /** قسم تعديلات السعر لا يُقفل بقفل حقول الضيف؛ يُقفل أثناء الحفظ فقط. */
+    priceAdjustmentEnabled: Boolean = true,
     adjustments: List<BookingPriceAdjustment> = emptyList(),
     canDiscountPayments: Boolean = false,
     canViewPriceAdjustments: Boolean = false,
@@ -1103,8 +1117,10 @@ private fun BookingRoomCard(
                 PriceAdjustmentSettlementSection(
                     booking = booking,
                     adjustments = adjustments,
-                    canDiscountPayments = canDiscountPayments && enabled,
-                    canRetroactive = canRetroactivePriceCorrection && enabled,
+                    canDiscountPayments =
+                        canDiscountPayments && priceAdjustmentEnabled,
+                    canRetroactive =
+                        canRetroactivePriceCorrection && priceAdjustmentEnabled,
                     previewProvider = previewSettlement,
                     currentProvider = currentSettlement,
                     onAdd = { draft, overlapAck, legacyAck ->

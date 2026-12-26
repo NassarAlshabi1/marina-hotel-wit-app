@@ -161,6 +161,7 @@ private fun NavGraphBuilder.adminScreen(
     route: String,
     module: String? = null,
     adminOnly: Boolean = false,
+    allowPriceAdjustmentHolder: Boolean = false,
     deniedMessage: String = "هذه الشاشة غير متاحة لحسابك — راجع مدير النظام",
     content: @Composable () -> Unit
 ) {
@@ -180,7 +181,11 @@ private fun NavGraphBuilder.adminScreen(
             // بوابة المسار بوحدة الصلاحيات كما Dart: إخفاء المدخل
             // الجانبي وحده لا يكفي، فالمسار المباشر/المحفوظ يُحجب هنا،
             // وإلغاء الصلاحية أثناء الاستخدام يبدّل المحتوى فوراً.
-            if (routeAllowed(authState.currentUser, module, adminOnly)) {
+            if (routeAllowed(
+                    authState.currentUser, module, adminOnly,
+                    allowPriceAdjustmentHolder = allowPriceAdjustmentHolder
+                )
+            ) {
                 content()
             } else {
                 PermissionDenied(deniedMessage) {
@@ -196,12 +201,16 @@ private fun routeAllowed(
     user: AuthUser?,
     module: String?,
     adminOnly: Boolean,
-    managerialOnly: Boolean = false
+    managerialOnly: Boolean = false,
+    allowPriceAdjustmentHolder: Boolean = false
 ): Boolean = when {
     adminOnly -> user?.isAdmin == true
     // إعدادات المزامنة تحوّل الخادم وترسل اعتمادات: مدير/مشرف/مدير
     // نظام فقط — أي مفتاح settings.* وحده لا يكفي (بند 17).
     managerialOnly -> user?.canManageRecords == true
+    // إدارة الضيوف: صلاحية الخصم/الزيادة (مدير كامل/مفتاح صريح)
+    // تفتح المسار لقسم تعديلات السعر ولو بلا وحدة حجوزات.
+    allowPriceAdjustmentHolder -> user?.canReachGuestManagement == true
     module != null -> user?.canAccessModule(module) == true
     else -> user != null
 }
@@ -489,7 +498,10 @@ fun MarinaNavGraph(
         // إدارة الضيوف (settings_guests.dart): بيانات حجوزات، فوحدتها
         // bookings وأفعالها bookings.update/delete داخل الشاشة — لا
         // سجل المعلومية. تُفتح من بطاقة الإعدادات.
-        adminScreen(navController, authViewModel, Screen.Guests.route, module = "bookings") {
+        adminScreen(
+            navController, authViewModel, Screen.Guests.route,
+            module = "bookings", allowPriceAdjustmentHolder = true
+        ) {
             GuestsScreen(
                 onEditBooking = { bookingId ->
                     navController.navigate(Screen.BookingEdit.createRoute(bookingId))

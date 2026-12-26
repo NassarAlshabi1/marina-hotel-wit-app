@@ -1690,23 +1690,26 @@ class SyncIngestorRegistryTest {
             store.put("guests", report)
             report.setShowOnlyActive(false)
             withTimeout(10_000) { report.state.first { !it.isLoading && it.rows.size == 2 } }
-            for (discount in listOf(100.0, 150.0, 150.0)) {
-                bookings.update(bookings.getById(first)!!.copy(guestName = "اسم معدل", notes = "تعديل",
-                    discount = discount, discountType = "total"))
+            // الخصم الإرثي للعرض والحساب فقط: تغييره من مسار التعديل
+            // العادي يُرفض، وتعديل الاسم/الملاحظات يبقى مستقلاً لكل حجز.
+            try {
+                bookings.update(bookings.getById(first)!!.copy(discount = 100.0, discountType = "total"))
+                org.junit.Assert.fail("كان يجب رفض تغيير الخصم الإرثي")
+            } catch (expected: IllegalStateException) {
+            }
+            for (name in listOf("اسم معدل", "اسم معدل ثانٍ", "اسم معدل ثانٍ")) {
+                bookings.update(bookings.getById(first)!!.copy(guestName = name, notes = "تعديل"))
                 val state = withTimeout(10_000) { report.state.first {
-                    !it.isLoading && it.rows.any { row -> row.booking.id == first && row.booking.discount == discount }
+                    !it.isLoading && it.rows.any { row -> row.booking.id == first && row.booking.guestName == name }
                 } }
                 assertEquals(2, state.rows.size)
                 assertEquals(original.localUuid, state.rows.single { it.booking.id == first }.booking.localUuid)
                 assertEquals(independent, state.rows.single { it.booking.id == second }.booking)
                 report.recalcTotals(state.rows)
-                assertEquals(2000.0 - discount, report.state.value.totalDue, 0.0)
-                assertEquals(2000.0 - discount, report.state.value.totalRemaining, 0.0)
+                assertEquals(2000.0, report.state.value.totalDue, 0.0)
+                assertEquals(2000.0, report.state.value.totalRemaining, 0.0)
             }
-            // تغيّر الخصم الإداري يرفع إجماليات الحجز: الإنشاء المعلّم
-            // بالإجماليات، ثم تحديث معلّم، ثم تحديث بلا تغيّر خصم —
-            // ثلاث عمليات مرتبة لا يمحو التجميع أيًّا منها.
-            assertEditOutbox("bookings", original.localUuid, 3, totalsOps = 2)
+            assertEditOutbox("bookings", original.localUuid, 3, totalsOps = 0)
         } finally {
             store.clear()
             Dispatchers.resetMain()

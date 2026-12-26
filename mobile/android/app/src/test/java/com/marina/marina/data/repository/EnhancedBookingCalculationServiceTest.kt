@@ -421,8 +421,8 @@ class EnhancedBookingCalculationServiceTest {
             appliedAdjustments = emptyList()
         )
 
-        service.rebuildActiveNights(booking, listOf(initial), enqueueOutbox = true)
-        service.rebuildActiveNights(booking, listOf(initial.copy(finalRate = 110.0)), enqueueOutbox = true)
+        service.rebuildActiveNights(booking, listOf(initial), enqueueOutbox = true, allowBookingNights = true)
+        service.rebuildActiveNights(booking, listOf(initial.copy(finalRate = 110.0)), enqueueOutbox = true, allowBookingNights = true)
 
         val rows = db.outboxDao().getPendingPrimary().first()
         // ✅ فجوة #17: التحديث الثاني يُجمَّع في صف الإدراج المعلّق
@@ -564,11 +564,11 @@ class EnhancedBookingCalculationServiceTest {
         seedRoom(100.0)
         val bookingId = seedBooking()
         val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
-        service.rebuildActiveNights(booking, listOf(night("2026-01-01")), enqueueOutbox = true)
+        service.rebuildActiveNights(booking, listOf(night("2026-01-01")), enqueueOutbox = true, allowBookingNights = true)
         val first = db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-01")!!
         assertEquals(1, first.sequence)
         assertTrue(first.createdAtIso != null && first.createdAtEpoch > 0)
-        service.rebuildActiveNights(booking, listOf(night("2026-01-01")), enqueueOutbox = true)
+        service.rebuildActiveNights(booking, listOf(night("2026-01-01")), enqueueOutbox = true, allowBookingNights = true)
         val second = db.bookingNightsDao().getByNaturalKey(bookingId, "2026-01-01")!!
         assertEquals(first.version, second.version)
         assertEquals(first.updatedAt, second.updatedAt)

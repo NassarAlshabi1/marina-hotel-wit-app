@@ -522,7 +522,7 @@ class KotlinSyncDataClosureTest {
             outboxRepository = outboxWith(), db = db,
             priceAdjustmentsDao = db.priceAdjustmentsDao()
         )
-        val breakdown = enhanced.buildNightlyBreakdown(booking, now)
+        val breakdown = enhanced.buildNightlyBreakdown(booking, now + 4L * 24 * 60 * 60 * 1000)
         val todayNight = breakdown.firstOrNull { it.hotelDayKey == today }
         assertNotNull(breakdown.toString(), todayNight)
         assertEquals(10_000.0, todayNight!!.baseRate, 0.001)

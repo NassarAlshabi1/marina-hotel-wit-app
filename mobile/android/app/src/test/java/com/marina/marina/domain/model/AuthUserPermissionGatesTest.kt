@@ -87,6 +87,35 @@ class AuthUserPermissionGatesTest {
     }
 
     @Test
+    fun `guest price adjustments reachable by manager and key holder`() {
+        // المدير الكامل بلا أي مفتاح وحدة يصل إدارة الضيوف ويفتح
+        // المحرر لقسم تعديلات السعر — كان يُحجب بلا وحدة حجوزات.
+        val manager = user("manager")
+        assertTrue(manager.canReachGuestManagement)
+        assertTrue(manager.canOpenGuestEditor)
+        assertTrue(manager.canDiscountPayments)
+        // صاحب مفتاح الخصم وحده يصل ويفتح، بلا تعديل بيانات ضيف.
+        val keyHolder = user("accountant", "payments.discount")
+        assertTrue(keyHolder.canReachGuestManagement)
+        assertTrue(keyHolder.canOpenGuestEditor)
+        assertFalse(keyHolder.canPerform("bookings", "update"))
+        // المشرف لا يرث: بلا وحدة حجوزات وبلا مفتاح لا يصل أصلاً،
+        // وبوحدة الحجوزات يصل للقائمة بلا صلاحية تعديل سعر.
+        val supervisor = user("supervisor")
+        assertFalse(supervisor.canReachGuestManagement)
+        assertFalse(supervisor.canOpenGuestEditor)
+        val supervisorBookings = user("supervisor", "bookings.view")
+        assertTrue(supervisorBookings.canReachGuestManagement)
+        assertFalse(supervisorBookings.canDiscountPayments)
+        assertFalse(supervisorBookings.canViewPriceAdjustments)
+        // موظف عرض حجوزات فقط: قائمة بلا فتح محرر وبلا تعديل سعر.
+        val viewer = user("employee", "bookings.view")
+        assertTrue(viewer.canReachGuestManagement)
+        assertFalse(viewer.canOpenGuestEditor)
+        assertFalse(viewer.canDiscountPayments)
+    }
+
+    @Test
     fun `ai write confirmation is admin or manager only`() {
         // مطابقة بوابة الـWorker: المشرف مستبعد رغم دوره الإداري،
         // ومفاتيح الوحدات لا تمنح تأكيد كتابات المساعد.

@@ -154,6 +154,7 @@ fun GuestsScreen(
                 )
             },
             onError = { viewModel.showMessage(it, isError = true) },
+            canEditGuestFields = canUpdate,
             adjustmentsByBooking = state.adjustmentsByBooking,
             canDiscountPayments = canDiscount,
             canViewPriceAdjustments = currentUser?.canViewPriceAdjustments == true,
@@ -323,7 +324,13 @@ fun GuestsScreen(
                                                 }
                                             },
                                             onEdit = {
-                                                if (viewModel
+                                                // فتح المحرر لقسم
+                                                // تعديلات السعر بصلاحية
+                                                // الخصم/الزيادة ولو بلا
+                                                // bookings.update؛ حقول
+                                                // الضيف مقفلة عندها.
+                                                if (canDiscount ||
+                                                    viewModel
                                                         .canPerformBookingAction(
                                                             "update"
                                                         )

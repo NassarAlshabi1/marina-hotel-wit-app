@@ -300,8 +300,12 @@ class EnhancedBookingCalculationService @Inject constructor(
             (StatusUtils.isBookingCompleted(booking.status) ||
                 storedEntities.count { it.deletedAt == null } == nightsCount)
         ) {
-            // مكتمل ولو بلا actualCheckout: دفتره التاريخي مجمّد.
-            return stored.map { it.toBreakdown() }
+            // مكتمل ولو بلا actualCheckout: دفتره التاريخي مجمّد،
+            // لكن ليالٍ مولّدة بعد يوم الخروج الفعلي (توليد متأخر
+            // قبل تسجيل المغادرة) لا تدخل مستحق الإقامة المنتهية.
+            val checkoutDay = HotelTimeEngine.hotelDayKey(effectiveCheckout)
+            val frozen = stored.filter { it.hotelDayKey <= checkoutDay }
+            return (frozen.ifEmpty { stored }).map { it.toBreakdown() }
         }
         if (nightsCount <= 0) return emptyList()
 
@@ -371,8 +375,7 @@ class EnhancedBookingCalculationService @Inject constructor(
                 null
             }
             val baseRate = storedBase ?: if (
-                pendingPriceChange != null && key >= currentHotelDay &&
-                key < pendingPriceChange.first
+                pendingPriceChange != null && key < pendingPriceChange.first
             ) {
                 pendingPriceChange.second
             } else {

@@ -342,12 +342,19 @@ class GuestPriceAdjustmentService @Inject constructor(
         legacyAcknowledged: Boolean = false
     ) {
         requireEditor(user)
-        validateDraft(draft.copy(fromDay = changeDay))
         db.withTransaction {
             val (context, current) = loadAdjustmentContext(adjustmentUuid)
             check(!changeDay.isBefore(context.checkinDay)) {
                 "يوم تغيير السعر قبل يوم دخول النزيل الفندقي"
             }
+            // نهاية غير مذكورة ترث نهاية الفترة الحالية (مقطوع
+            // مغلق يبقى بفترته)؛ مقطوع بلا نهاية موروثة مرفوض
+            // حتى تُذكر فترة صريحة — كما تعاينه الواجهة.
+            val effectiveToDay = draft.toDay
+                ?: GuestSettlementEngine.parseDay(current.endHotelDay)
+            validateDraft(
+                draft.copy(fromDay = changeDay, toDay = effectiveToDay)
+            )
             val retroactive = changeDay.isBefore(context.today)
             requireOrdinaryAllowed(context, retroactive, user, draft.reason)
             val (closed, opened) = GuestSettlementEngine.closeAndOpen(
@@ -367,7 +374,8 @@ class GuestPriceAdjustmentService @Inject constructor(
                     "للمدير فقط من خيار تصحيح خطأ سابق"
             )
             val openedWithEnd = opened.copy(
-                endHotelDay = draft.toDay?.toString() ?: opened.endHotelDay,
+                endHotelDay = effectiveToDay?.toString()
+                    ?: opened.endHotelDay,
                 reason = if (overlapAcknowledged) {
                     GuestSettlementEngine.withStackAcknowledgement(
                         opened.reason
@@ -441,6 +449,9 @@ class GuestPriceAdjustmentService @Inject constructor(
                         "ريال لليلة — لتخفيض جزئي اختر النزول تحت " +
                         "الأساس أو الخصم المقطوع"
                 }
+            }
+            check(!fromDay.isBefore(context.checkinDay)) {
+                "يوم سريان التخفيض قبل يوم دخول النزيل الفندقي"
             }
             requireOrdinaryAllowed(
                 context, fromDay.isBefore(context.today), user, reason
@@ -538,6 +549,9 @@ class GuestPriceAdjustmentService @Inject constructor(
         requireEditor(user)
         db.withTransaction {
             val (context, current) = loadAdjustmentContext(adjustmentUuid)
+            check(!stopDay.isBefore(context.checkinDay)) {
+                "يوم إيقاف التعديل قبل يوم دخول النزيل الفندقي"
+            }
             requireOrdinaryAllowed(
                 context, stopDay.isBefore(context.today), user, reason
             )
@@ -781,8 +795,16 @@ class GuestPriceAdjustmentService @Inject constructor(
         preview: GuestSettlementEngine.Preview,
         fromDay: LocalDate
     ) {
+        // من يوم السريان فصاعداً كما كان، وأي ليلة مجانية جديدة
+        // قبل ذلك أيضاً: تصحيح رجعي ينقل بداية زيادة لاحقاً أو
+        // يقلّلها قد يكشف تخفيضاً يجعل ليالٍ مضت مجانية، ومرشّح
+        // fromDay وحده كان يمرّرها صامتاً.
+        val beforeViolations =
+            preview.projectedBefore.freeNightViolations.toSet()
         val violation = preview.projectedAfter.freeNightViolations
-            .firstOrNull { !it.isBefore(fromDay) }
+            .firstOrNull {
+                !it.isBefore(fromDay) || it !in beforeViolations
+            }
         check(violation == null) {
             "لا ليالٍ مجانية: صافي ليلة $violation أقل من ريال واحد بعد " +
                 "جمع كل التعديلات والخصم الإرثي — قلّل التخفيض قبل الحفظ"

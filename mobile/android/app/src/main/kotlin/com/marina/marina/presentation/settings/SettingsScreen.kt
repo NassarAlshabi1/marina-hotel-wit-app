@@ -232,7 +232,12 @@ fun SettingsScreen(
             (!item.telegramManagerOnly ||
                 currentUser?.canManageTelegramConfig == true) &&
             (!item.managerialOnly || currentUser?.canManageRecords == true) &&
-            (item.module == null || currentUser?.canAccessModule(item.module) == true)
+            (item.module == null ||
+                currentUser?.canAccessModule(item.module) == true ||
+                // إدارة الضيوف تصلها صلاحية الخصم/الزيادة نفسها
+                // (مدير كامل/صاحب مفتاح) ولو بلا وحدة حجوزات.
+                (item.route == "guests" &&
+                    currentUser?.canReachGuestManagement == true))
     }
     val visibleDataItems = visibleItems(dataItems)
     val visibleSyncItems = visibleItems(syncItems)

@@ -113,6 +113,15 @@ internal fun PriceAdjustmentSettlementSection(
     val completed = StatusUtils.isBookingCompleted(booking.status) ||
         (checkoutMillis != null &&
             checkoutMillis <= System.currentTimeMillis())
+    val todayHotelDay = remember {
+        LocalDate.parse(HotelTimeEngine.currentHotelDayKey())
+    }
+    // فترة منتهية قبل اليوم: إيقافها/تخفيضها/تغييرها من اليوم
+    // لا أثر له وترفضه الخدمة — لا تُعرض أزرار عادية لها، ويبقى
+    // تصحيح/إلغاء المدير الرجعي وحده.
+    fun isEnded(adj: BookingPriceAdjustment): Boolean =
+        GuestSettlementEngine.parseDay(adj.endHotelDay)
+            ?.isBefore(todayHotelDay) == true
     Text(
         "تعديلات السعر والتسوية",
         fontWeight = FontWeight.Bold,
@@ -163,11 +172,13 @@ internal fun PriceAdjustmentSettlementSection(
             )
             if (canDiscountPayments && second != null && !completed) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = {
-                        action = SettlementAction(
-                            SettlementActionKind.STOP, second
-                        )
-                    }) { Text("إيقاف اللاحق من اليوم") }
+                    if (!isEnded(second)) {
+                        TextButton(onClick = {
+                            action = SettlementAction(
+                                SettlementActionKind.STOP, second
+                            )
+                        }) { Text("إيقاف اللاحق من اليوم") }
+                    }
                     if (canRetroactive) {
                         TextButton(onClick = {
                             action = SettlementAction(
@@ -199,6 +210,7 @@ internal fun PriceAdjustmentSettlementSection(
     }
     for (adj in adjustments) {
         val isSurcharge = adj.adjustmentType == 1
+        val isDiscount = adj.adjustmentType == 0
         val range = if (adj.endHotelDay.isNullOrBlank()) {
             "من ${adj.effectiveHotelDay} (مفتوحة)"
         } else {
@@ -206,7 +218,12 @@ internal fun PriceAdjustmentSettlementSection(
         }
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
             Text(
-                (if (isSurcharge) "زيادة " else "تخفيض ") +
+                (when {
+                    isSurcharge -> "زيادة "
+                    isDiscount -> "تخفيض "
+                    // نوع وارد غير 0/1 لا يُسمّى تخفيضاً صامتاً.
+                    else -> "تعديل سعر "
+                }) +
                     "${fmt(adj.amount.toLong())} ريال • " +
                     if (adj.adjustmentMode == "total") {
                         "مبلغ مقطوع على الفترة"
@@ -227,13 +244,15 @@ internal fun PriceAdjustmentSettlementSection(
             )
             if (canDiscountPayments) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    if (!completed) {
+                    if (!completed && !isEnded(adj)) {
                         TextButton(onClick = {
                             action = SettlementAction(
                                 SettlementActionKind.CHANGE_FROM, adj
                             )
                         }) { Text("تغيير من تاريخ") }
-                        if (isSurcharge) {
+                        // التخفيض من الجاري لزيادة لكل ليلة فقط كما
+                        // في الخدمة؛ مقطوع الزيادة يُوقف/يُغيَّر.
+                        if (isSurcharge && adj.adjustmentMode != "total") {
                             TextButton(onClick = {
                                 action = SettlementAction(
                                     SettlementActionKind.REDUCE, adj
@@ -290,6 +309,7 @@ internal fun PriceAdjustmentSettlementSection(
             adjustments = adjustments,
             settlement = settlement,
             action = current,
+            canRetroactive = canRetroactive,
             previewProvider = previewProvider,
             onDismiss = { action = null },
             onConfirm = { draft, meaning, lumpTo, overlapAck, legacyAck ->
@@ -496,6 +516,7 @@ private fun SettlementActionDialog(
     adjustments: List<BookingPriceAdjustment>,
     settlement: GuestSettlementEngine.Settlement?,
     action: SettlementAction,
+    canRetroactive: Boolean,
     previewProvider: suspend (Long, List<BookingPriceAdjustment>) ->
         GuestSettlementEngine.Preview,
     onDismiss: () -> Unit,
@@ -515,7 +536,8 @@ private fun SettlementActionDialog(
         mutableStateOf(
             when (action.kind) {
                 SettlementActionKind.ADD -> ""
-                SettlementActionKind.REDUCE -> ""
+                // الافتراضي إيقاف الزيادة كاملة، فالمبلغ الافتراضي
+                // مبلغها كاملاً لا فارغاً يوحي بتخفيض جزئي.
                 else -> adj?.amount?.toLong()?.toString().orEmpty()
             }
         )
@@ -540,6 +562,21 @@ private fun SettlementActionDialog(
             when (action.kind) {
                 SettlementActionKind.CORRECT, SettlementActionKind.CHANGE_FROM ->
                     GuestSettlementEngine.parseDay(adj?.endHotelDay)
+                        // مقطوع وارد بلا نهاية: الحقل يعرض يوم
+                        // السريان، فاجعله قيمة فعلية صريحة لا
+                        // عرضاً بلا قيمة ترفضه الخدمة عند الحفظ.
+                        ?: if (adj?.adjustmentMode == "total") {
+                            if (action.kind ==
+                                SettlementActionKind.CORRECT
+                            ) {
+                                GuestSettlementEngine
+                                    .parseDay(adj?.effectiveHotelDay) ?: today
+                            } else {
+                                today
+                            }
+                        } else {
+                            null
+                        }
                 else -> null
             }
         )
@@ -645,16 +682,53 @@ private fun SettlementActionDialog(
                 it.secondUuid == overlap.secondUuid
         } == true
     }.orEmpty()
+    // نفس مرشّح حارس الخدمة: من يوم السريان (وللإلغاء الرجعي من
+    // بداية الفترة) فصاعداً، وأي ليلة مجانية جديدة قبل ذلك.
+    val guardFromDay = if (action.kind ==
+        SettlementActionKind.RETRO_CANCEL
+    ) {
+        GuestSettlementEngine.parseDay(adj?.effectiveHotelDay) ?: fromDay
+    } else {
+        fromDay
+    }
+    val beforeViolations = preview?.projectedBefore
+        ?.freeNightViolations?.toSet().orEmpty()
     val violations = preview?.projectedAfter?.freeNightViolations
-        ?.filter { !it.isBefore(fromDay) }.orEmpty()
+        ?.filter {
+            !it.isBefore(guardFromDay) || it !in beforeViolations
+        }.orEmpty()
+    // أساس ماضٍ مجهول يمسّه التغيير ترفضه الخدمة — لا تأكيد
+    // بعد معاينة تحذّر فقط.
+    val unknownTouched = preview?.after?.unknownBaseDays?.any {
+        it.isBefore(today) && !it.isBefore(guardFromDay)
+    } == true
+    val periodOrdered = (toDay == null || !toDay!!.isBefore(fromDay)) &&
+        (lumpToDay == null || !lumpToDay!!.isBefore(fromDay))
+    // سريان عادي قبل اليوم الفندقي أثر رجعي للمدير فقط كما في
+    // الخدمة؛ صاحب مفتاح الخصم وحده من اليوم/المستقبل.
+    val retroBlocked = ordinaryKind && fromDay.isBefore(today) &&
+        !canRetroactive
+    // إيقاف الزيادة بمعناه الافتراضي بمبلغها الكامل فقط؛ الجزئي
+    // نزولٌ تحت الأساس أو مقطوع باختيار صريح.
+    val stopAmountMismatch = action.kind ==
+        SettlementActionKind.REDUCE &&
+        meaning == GuestSettlementEngine.ReductionMeaning
+            .STOP_INCREASE_TO_BASE &&
+        amount != adj?.let {
+            GuestSettlementEngine.wholeAmount(it.amount)
+        }
     val valid = after != null && preview != null && violations.isEmpty() &&
+        !unknownTouched && periodOrdered && !retroBlocked &&
+        !stopAmountMismatch &&
         (checkinDay == null || !fromDay.isBefore(checkinDay)) &&
         !(dialogCompleted && ordinaryKind) &&
         (action.kind == SettlementActionKind.STOP ||
             action.kind == SettlementActionKind.RETRO_CANCEL || amount != null) &&
         (!needsReason || reason.isNotBlank()) &&
-        (mode != "total" || action.kind != SettlementActionKind.ADD &&
-            action.kind != SettlementActionKind.CORRECT || toDay != null) &&
+        (mode != "total" || toDay != null ||
+            action.kind == SettlementActionKind.REDUCE ||
+            action.kind == SettlementActionKind.STOP ||
+            action.kind == SettlementActionKind.RETRO_CANCEL) &&
         (newOverlaps.isEmpty() || overlapAck) &&
         (booking.discount <= 0 || legacyAck ||
             action.kind == SettlementActionKind.STOP ||
@@ -738,6 +812,16 @@ private fun SettlementActionDialog(
                             if (it == "total" && toDay == null) {
                                 toDay = fromDay
                             }
+                            // رجوعٌ لكل ليلة بعد تجربة مقطوع: نهاية
+                            // المقطوع المؤقتة لا تبقى مخفية فتغلق
+                            // الفترة الجديدة بعد يوم واحد صامتاً،
+                            // ما لم تكن نهاية الفترة الأصلية نفسها.
+                            if (it == "per_night" &&
+                                action.kind != SettlementActionKind.ADD &&
+                                adj?.endHotelDay.isNullOrBlank()
+                            ) {
+                                toDay = null
+                            }
                         }
                     )
                     Spacer(Modifier.height(12.dp))
@@ -781,6 +865,30 @@ private fun SettlementActionDialog(
                     SettlementWarning(
                         "يوم السريان قبل يوم دخول النزيل الفندقي " +
                             "($checkinDay) — اختر يوم الدخول أو بعده."
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (retroBlocked) {
+                    SettlementWarning(
+                        "سريان قبل اليوم الفندقي الحالي أثر رجعي " +
+                            "للمدير فقط — اختر اليوم أو المستقبل، أو " +
+                            "اطلب المدير."
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (!periodOrdered) {
+                    SettlementWarning(
+                        "يوم نهاية الفترة قبل يوم بدايتها — صحّح " +
+                            "الفترة قبل الحفظ."
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
+                if (stopAmountMismatch) {
+                    SettlementWarning(
+                        "إيقاف الزيادة يكون بمبلغها الكامل " +
+                            "${fmt(adj?.amount?.toLong() ?: 0)} ريال " +
+                            "لليلة — لتخفيض جزئي اختر النزول تحت " +
+                            "الأساس أو الخصم المقطوع."
                     )
                     Spacer(Modifier.height(12.dp))
                 }
@@ -916,6 +1024,14 @@ private fun SettlementActionDialog(
                 Spacer(Modifier.height(12.dp))
                 // معاينة قبل الحفظ: لا حفظ قبل تأكيدها.
                 when {
+                    after == null && amount == null &&
+                        action.kind != SettlementActionKind.STOP &&
+                        action.kind != SettlementActionKind.RETRO_CANCEL ->
+                        Text(
+                            "أدخل مبلغاً صحيحاً أكبر من صفر لتظهر معاينة " +
+                                "التسوية قبل الحفظ.",
+                            color = AppColors.TextSecondary
+                        )
                     after == null -> SettlementWarning(
                         "هذا المسار لا يصلح هنا: تغيير/إيقاف عند أو قبل " +
                             "بداية الفترة أثر رجعي بمسار المدير فقط."
@@ -1160,7 +1276,7 @@ private fun SettlementDropdown(
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(
         expanded = expanded,
-        onExpandedChange = { expanded = !expanded }
+        onExpandedChange = { expanded = it }
     ) {
         OutlinedTextField(
             value = options.firstOrNull { it.first == value }?.second ?: value,
@@ -1262,17 +1378,21 @@ private fun buildAfterAdjustments(
             val opened = when (meaning) {
                 GuestSettlementEngine.ReductionMeaning
                     .STOP_INCREASE_TO_BASE -> null
+                // غرفة التخفيض المفتوح غرفة الحجز الحالية كما
+                // تكتبه الخدمة، لا نطاق مقطع الزيادة الماضي.
                 GuestSettlementEngine.ReductionMeaning.BELOW_BASE ->
                     draftAdjustment("preview-reduce").copy(
                         adjustmentType = 0,
                         adjustmentMode = "per_night",
-                        endHotelDay = adj.endHotelDay
+                        endHotelDay = adj.endHotelDay,
+                        roomNumber = booking.roomNumber
                     )
                 GuestSettlementEngine.ReductionMeaning.LUMP_SUM ->
                     draftAdjustment("preview-reduce").copy(
                         adjustmentType = 0,
                         adjustmentMode = "total",
-                        endHotelDay = (lumpToDay ?: draft.fromDay).toString()
+                        endHotelDay = (lumpToDay ?: draft.fromDay).toString(),
+                        roomNumber = booking.roomNumber
                     )
             }
             adjustments.map {
@@ -1283,7 +1403,9 @@ private fun buildAfterAdjustments(
             if (adj == null || draft.amount <= 0) return null
             adjustments.map {
                 if (it.localUuid == adj.localUuid) {
+                    // التصحيح لا يغيّر غرفة الفترة في الخدمة.
                     draftAdjustment(adj.localUuid)
+                        .copy(roomNumber = adj.roomNumber)
                 } else {
                     it
                 }
