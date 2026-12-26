@@ -156,6 +156,5 @@ data class InventoryTransactionEntity(
     vectorClock = vectorClock,
     deviceId = deviceId,
     syncTimestamp = syncTimestamp,
-    syncOrigin = syncOrigin,
     idempotencyKey = idempotencyKey
 )

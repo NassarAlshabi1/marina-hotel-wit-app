@@ -217,6 +217,7 @@ fun SettingsUsersScreen(
                             busy = false,
                             onEdit = {},
                             onTogglePermission = { _, _ -> },
+                            onSelectAllPermissions = {},
                             onClearPermissions = {},
                             onSetActive = {}
                         )

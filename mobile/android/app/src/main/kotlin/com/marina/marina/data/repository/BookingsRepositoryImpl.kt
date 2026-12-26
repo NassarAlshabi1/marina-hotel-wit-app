@@ -135,7 +135,7 @@ class BookingsRepositoryImpl @Inject constructor(
             val actualCheckoutMillis =
                 HotelTimeEngine.parseDate(existing?.actualCheckout)
             val completedStay = StatusUtils.isBookingCompleted(
-                existing?.status
+                existing?.status.orEmpty()
             ) || (actualCheckoutMillis != null &&
                 actualCheckoutMillis <= System.currentTimeMillis())
             val activeAdjustments = if (roomChanging && existing != null) {

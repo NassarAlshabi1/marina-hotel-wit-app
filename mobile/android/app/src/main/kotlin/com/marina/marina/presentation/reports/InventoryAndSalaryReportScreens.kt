@@ -314,7 +314,7 @@ fun SalaryWithdrawalsReportScreen(
                                             modifier = Modifier.heightIn(min = 48.dp)
                                         )
                                     }
-                                    items(visibleOptions, key = { it.uuid }) { option ->
+                                    items(visibleOptions, key = { it.uuid ?: "employee-${it.id}" }) { option ->
                                         DropdownMenuItem(
                                             text = { Text(option.name) },
                                             onClick = {

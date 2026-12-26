@@ -134,6 +134,5 @@ data class CustomListItemEntity(
     vectorClock = vectorClock,
     deviceId = deviceId,
     syncTimestamp = syncTimestamp,
-    syncOrigin = syncOrigin,
     idempotencyKey = idempotencyKey
 )

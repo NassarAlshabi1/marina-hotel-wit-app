@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.marina.marina.data.local.dao.BookingsDao
 import com.marina.marina.data.local.dao.ExpensesDao
 import com.marina.marina.data.local.dao.PaymentsDao
+import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.domain.model.CountedPaymentPredicate
 import com.marina.marina.domain.model.SyncUiState
 import com.marina.marina.domain.repository.DebtsRepository
@@ -142,7 +143,7 @@ class ReportsHubViewModel @Inject constructor(
                     .map { it.id }
                     .toSet()
             )
-            val dayIncome = payments.filter {
+            val dayIncome = payments.map { it.toDomain() }.filter {
                 countedPredicate(it) &&
                     HotelTimeEngine.resolvePaymentHotelDayKey(
                         it.hotelDayKey, it.paymentDate
@@ -246,7 +247,7 @@ class ReportsHubViewModel @Inject constructor(
                     roomNumber = null,
                     excludeVoided = true,
                     excludePendingBalance = true
-                ).filter { payment ->
+                ).map { it.toDomain() }.filter { payment ->
                     val key = HotelTimeEngine.resolvePaymentHotelDayKey(payment.hotelDayKey, payment.paymentDate)
                     monthCountedPredicate(payment) &&
                         key != null && key >= monthStartHotelDay && key <= todayHotelDay
