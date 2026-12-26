@@ -174,8 +174,7 @@ class EnhancedBookingCalculationServiceTest {
     fun bookingPriceAdjustmentPerNightAppliesToItsRange() = runBlocking {
         seedRoom(100.0)
         val bookingId = seedBooking(actualCheckout = "2026-01-02T14:01:00", calculatedNights = 2)
-        // نظير حمايات Dart `_fetchActiveAdjustments`: التعديل يحمل رقم الغرفة
-        // المطابق للحجز (تعديل بلا غرفة يُرفض كيتيم).
+        // الربط بالحجز والفترة لا برقم الغرفة (النقل مقاطع).
         db.bookingPriceAdjustmentsDao().insert(
             BookingPriceAdjustmentEntity(
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 20.0,
@@ -195,10 +194,11 @@ class EnhancedBookingCalculationServiceTest {
     }
 
     @Test
-    fun adjustmentWithoutRoomNumberIsRejectedAsOrphan() = runBlocking {
+    fun adjustmentWithoutRoomNumberStillAppliesByBookingLink() = runBlocking {
         seedRoom(100.0)
         val bookingId = seedBooking(actualCheckout = "2026-01-02T14:01:00", calculatedNights = 2)
-        // حماية ② في Dart: تعديل بلا رقم غرفة لا يُطبَّق أبداً.
+        // خطة التسوية: لا فلتر غرفة ولا إسقاط صامت — تعديل مرتبط
+        // بالحجز بلا غرفة (أو بغرفة مقطع قديم بعد نقل) يُحسب بفترته.
         db.bookingPriceAdjustmentsDao().insert(
             BookingPriceAdjustmentEntity(
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 20.0,
@@ -208,8 +208,8 @@ class EnhancedBookingCalculationServiceTest {
             )
         )
         val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
-        assertTrue(result.breakdown.all { it.adjustmentAmount == 0.0 })
-        assertEquals(200.0, result.financialSummary.totalDue, 0.001)
+        assertTrue(result.breakdown.all { it.adjustmentAmount == -20.0 })
+        assertEquals(160.0, result.financialSummary.totalDue, 0.001)
     }
 
     @Test

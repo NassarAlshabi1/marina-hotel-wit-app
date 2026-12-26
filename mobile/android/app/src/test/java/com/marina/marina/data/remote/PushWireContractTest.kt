@@ -255,15 +255,23 @@ class PushWireContractTest {
     }
 
     @Test
-    fun `vector_clock carried from payload when present`() {
+    fun `vector_clock carried literally from payload without second bump`() {
         val op = PushWireContract.buildOperation(
             outboxRow(
                 payload = mapOf("vector_clock" to "{\"dev1\":5}", "local_uuid" to "uuid-1")
             ),
             deviceId = "cf_dev_1"
         )
-        assertEquals("{\"dev1\":5,\"cf_dev_1\":1}", op.vectorClock)
-        assertEquals("{\"dev1\":5,\"cf_dev_1\":1}", op.data["vector_clock"])
+        // الرفع عند الإدراج وحده؛ البناء لا يضيف درجة وهمية.
+        assertEquals("{\"dev1\":5}", op.vectorClock)
+        assertEquals("{\"dev1\":5}", op.data["vector_clock"])
+        val rebuilt = PushWireContract.buildOperation(
+            outboxRow(
+                payload = mapOf("vector_clock" to "{\"dev1\":5}", "local_uuid" to "uuid-1")
+            ),
+            deviceId = "cf_dev_1"
+        )
+        assertEquals(op.vectorClock, rebuilt.vectorClock)
     }
 
     @Test
@@ -274,6 +282,14 @@ class PushWireContractTest {
         )
         assertEquals("{\"cf_dev_1\":1}", op.vectorClock)
         assertEquals("{\"cf_dev_1\":1}", op.data["vector_clock"])
+    }
+
+    @Test
+    @Test
+    fun `unknown origin never bumps a shared vector clock counter`() {
+        val op = PushWireContract.buildOperation(outboxRow(), deviceId = "unknown-origin")
+        assertEquals("{}", op.vectorClock)
+        assertEquals("{}", op.data["vector_clock"])
     }
 
     @Test

@@ -16,6 +16,7 @@ import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
@@ -85,10 +86,22 @@ class EmployeesViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(EmployeesUiState(isLoading = true))
+    private var observeJob: Job? = null
     val state: StateFlow<EmployeesUiState> = _state.asStateFlow()
 
     init {
-        combine(employeesRepository.getAll(), salaryWithdrawalsRepository.getAll()) { employees, withdrawals ->
+        observe()
+    }
+
+    /** سحب-للتحديث: إعادة اشتراك مصادر القائمة الحية. */
+    fun refresh() {
+        _state.value = _state.value.copy(isLoading = true)
+        observe()
+    }
+
+    private fun observe() {
+        observeJob?.cancel()
+        observeJob =         combine(employeesRepository.getAll(), salaryWithdrawalsRepository.getAll()) { employees, withdrawals ->
             employees.map { employee ->
                 // الربط بالـUUID أولًا (مبدأ المالك): سحب متزامن من
                 // جهاز آخر يحمل employeeId محليًا مختلفًا فكان يختفي

@@ -31,13 +31,13 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.outlined.Hotel
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
+import com.marina.marina.ui.components.MarinaFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -157,12 +157,12 @@ fun BookingsListScreen(
             )
         },
         floatingActionButton = {
-            if (canCreateBooking) FloatingActionButton(
+            MarinaFab(
                 onClick = onAddBooking,
-                containerColor = AppColors.PrimaryActionColor,
-                contentColor = Color.White
+                contentDescription = "حجز جديد",
+                enabled = canCreateBooking
             ) {
-                Icon(Icons.Filled.Add, contentDescription = "حجز جديد")
+                Icon(Icons.Filled.Add, contentDescription = null)
             }
         }
     ) { padding ->

@@ -6,11 +6,15 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.repository.BookingsRepository
+import com.marina.marina.data.repository.RoomPriceAdjustmentService
+import com.marina.marina.data.repository.RoomPriceChangePreview
 import com.marina.marina.domain.repository.RoomsRepository
+import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +40,8 @@ data class RoomsUiState(
     val activeBookingByRoom: Map<String, Booking> = emptyMap(),
     val searchQuery: String = "",
     val error: String? = null,
+    /** تأكيد تطبيق سعر جديد على الحجوزات النشطة (نظير Dart). */
+    val pendingPriceChange: PendingRoomPriceChange? = null,
     val events: UiEventQueue<UiMessage> = UiEventQueue()
 ) {
     val filtered: List<Room>
@@ -58,17 +64,39 @@ data class RoomsUiState(
         !StatusUtils.isRoomUnderMaintenance(room.status) && room.roomNumber !in activeBookingRooms
 }
 
+/** سعر غرفة تغيّر وله حجوزات نشطة متأثرة بانتظار تأكيد المستخدم. */
+data class PendingRoomPriceChange(
+    val roomNumber: String,
+    val oldPrice: Double,
+    val newPrice: Double,
+    val preview: RoomPriceChangePreview
+)
+
 @HiltViewModel
 class RoomsViewModel @Inject constructor(
     private val roomsRepository: RoomsRepository,
-    private val bookingsRepository: BookingsRepository
+    private val bookingsRepository: BookingsRepository,
+    private val priceAdjustmentService: RoomPriceAdjustmentService,
+    private val sessionManager: UserSessionManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(RoomsUiState(isLoading = true))
+    private var observeJob: Job? = null
     val state: StateFlow<RoomsUiState> = _state.asStateFlow()
 
     init {
-        combine(roomsRepository.getAll(), bookingsRepository.getAll()) { rooms, bookings ->
+        observe()
+    }
+
+    /** سحب-للتحديث: إعادة اشتراك مصادر القائمة الحية. */
+    fun refresh() {
+        _state.value = _state.value.copy(isLoading = true)
+        observe()
+    }
+
+    private fun observe() {
+        observeJob?.cancel()
+        observeJob =         combine(roomsRepository.getAll(), bookingsRepository.getAll()) { rooms, bookings ->
             // Latest active booking per room (latest check-in wins).
             val activeByRoom = bookings
                 .filter { StatusUtils.isBookingActive(it.status) }
@@ -111,13 +139,79 @@ class RoomsViewModel @Inject constructor(
                     // Dart rooms_list l.643-659.
                     _state.update { it.copy(events = it.events.enqueue(UiMessage("تمت إضافة الغرفة ${room.roomNumber}"))) }
                 } else {
+                    val existing = _state.value.rooms.firstOrNull { it.id == room.id }
+                    val oldPrice = existing?.price ?: room.price
                     roomsRepository.update(room)
                     _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تحديث الغرفة ${room.roomNumber}"))) }
+                    // تغيير سعر له حجوزات نشطة: معاينة ثم تأكيد تطبيق
+                    // على الحجوزات (نظير Dart) — بلا متأثرين لا سجل
+                    // price_adjustments ولا حوار.
+                    if (CurrencyFormatter.truncate(oldPrice) !=
+                        CurrencyFormatter.truncate(room.price)
+                    ) {
+                        val preview = priceAdjustmentService.previewPriceChange(
+                            room.roomNumber, room.price
+                        )
+                        if (preview.bookingsAffected > 0) {
+                            _state.update {
+                                it.copy(
+                                    pendingPriceChange = PendingRoomPriceChange(
+                                        roomNumber = room.roomNumber,
+                                        oldPrice = oldPrice,
+                                        newPrice = room.price,
+                                        preview = preview
+                                    )
+                                )
+                            }
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل حفظ الغرفة: ${e.message}", isError = true))) }
             }
         }
+    }
+
+    /** تأكيد تطبيق السعر الجديد على الحجوزات: سجل متزامن + إعادة حساب. */
+    fun confirmPriceChange() {
+        val pending = _state.value.pendingPriceChange ?: return
+        _state.update { it.copy(pendingPriceChange = null) }
+        viewModelScope.launch {
+            try {
+                val appliedBy = sessionManager.currentUser.value?.name
+                    ?.takeIf { it.isNotBlank() } ?: "موظف"
+                val result = priceAdjustmentService.applyRoomPriceChange(
+                    roomNumber = pending.roomNumber,
+                    oldPrice = pending.oldPrice,
+                    newPrice = pending.newPrice,
+                    appliedBy = appliedBy
+                )
+                _state.update {
+                    it.copy(
+                        events = it.events.enqueue(
+                            if (result.success) {
+                                UiMessage("تم تحديث أسعار الحجوزات بنجاح")
+                            } else {
+                                UiMessage(result.error ?: "تعذر تطبيق السعر", isError = true)
+                            }
+                        )
+                    )
+                }
+            } catch (e: Exception) {
+                _state.update {
+                    it.copy(
+                        events = it.events.enqueue(
+                            UiMessage("تعذر تطبيق السعر على الحجوزات: ${e.message}", isError = true)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    /** إلغاء التطبيق على الحجوزات: سعر الغرفة المحفوظ يبقى كما في Dart. */
+    fun dismissPriceChange() {
+        _state.update { it.copy(pendingPriceChange = null) }
     }
 
     /**

@@ -6,7 +6,9 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.height
 import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.theme.MarinaTheme
@@ -39,5 +41,26 @@ class MarinaSearchTextFieldTest {
             .getBoundsInRoot()
             .height
         assertTrue("search field height was $height, expected at least 56dp", height.value >= 56f)
+        // أيقونة البحث دلالية، وزر المسح لا يظهر بلا نص.
+        composeRule.onNodeWithContentDescription("بحث").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("مسح البحث").assertDoesNotExist()
+    }
+
+    @Test
+    fun clearButtonAppearsWithTextAndClears() {
+        var value = "ديزل"
+        composeRule.setContent {
+            MarinaTheme {
+                MarinaSearchTextField(
+                    value = value,
+                    onValueChange = { value = it },
+                    placeholder = "ابحث..."
+                )
+            }
+        }
+        composeRule.onNodeWithContentDescription("مسح البحث")
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue("clear should empty the query, was '$value'", value.isEmpty())
     }
 }

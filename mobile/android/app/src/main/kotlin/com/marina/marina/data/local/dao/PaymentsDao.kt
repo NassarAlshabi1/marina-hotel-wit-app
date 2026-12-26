@@ -111,6 +111,18 @@ interface PaymentsDao {
     )
     suspend fun getByBookingOrUuidOnce(bookingId: Long, bookingUuid: String?): List<PaymentEntity>
 
+    /** دفعة واحدة لدفعات حجوزات كثيرة (تقارير/Telegram) بدل استعلام لكل حجز. */
+    @Query(
+        "SELECT * FROM payments WHERE deleted_at IS NULL AND " +
+            "(booking_local_id IN (:bookingIds) OR " +
+            "booking_uuid_cache IN (:bookingUuids)) " +
+            "ORDER BY payment_date DESC"
+    )
+    suspend fun getByBookingsOrUuidsOnce(
+        bookingIds: List<Long>,
+        bookingUuids: List<String>
+    ): List<PaymentEntity>
+
     @Query("SELECT * FROM payments WHERE room_number = :roomNumber AND deleted_at IS NULL ORDER BY payment_date DESC")
     fun getByRoom(roomNumber: String): Flow<List<PaymentEntity>>
 

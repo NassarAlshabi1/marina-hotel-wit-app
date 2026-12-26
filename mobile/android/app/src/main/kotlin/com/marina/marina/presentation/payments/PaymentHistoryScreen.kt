@@ -25,6 +25,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.ui.components.MarinaPullToRefresh
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaStatusChip
@@ -121,7 +122,13 @@ fun PaymentHistoryScreen(
                     )
                 }
 
+                MarinaPullToRefresh(
+                    isRefreshing = state.isLoading && state.payments.isNotEmpty(),
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier.weight(1f)
+                ) {
                 LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -179,6 +186,7 @@ fun PaymentHistoryScreen(
                             HistoryPaymentRow(payment) { detailsPayment = payment }
                         }
                     }
+                }
                 }
             }
         }

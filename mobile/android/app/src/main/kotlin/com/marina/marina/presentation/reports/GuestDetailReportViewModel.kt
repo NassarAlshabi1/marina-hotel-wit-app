@@ -43,7 +43,12 @@ data class GuestDetailRow(
     /** نظير `nightsUntilPlanned`: ليالٍ متبقية حتى المغادرة المخططة. */
     val nightsUntilPlanned: Int = 0,
     /** تكلفة التمديد = الأيام الإضافية × سعر الليلة (نظير l.1171-1196). */
-    val overdueCost: Double = 0.0
+    val overdueCost: Double = 0.0,
+    /** إجماليات موحدة من BookingFinancials بالتعديلات — الشاشة وPDF
+     * والكشف منها لا من كاش الحجز. */
+    val totalDue: Double = 0.0,
+    val totalPaid: Double = 0.0,
+    val remaining: Double = 0.0
 )
 
 data class GuestDetailUiState(
@@ -123,21 +128,30 @@ class GuestDetailReportViewModel @Inject constructor(
                                 == true)
                     }
                     val roomRate = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
-                    val summary = BookingFinancials.calculate(booking, roomRate, bookingPayments)
-                    val balance = BookingFinancials.stayBalance(booking, roomRate, summary.paidAmount)
-                    // نظير Dart: consumedCost من دفتر الليالي الفعلي بالتعديلات
-                    // (`coverage.consumedCost`) — بسعر الغرفة كأساس، والتعديلات
-                    // النشطة تدخل عبر محرك التفكيك الليلي.
-                    val consumedCost = try {
-                        enhancedCalculation.buildNightlyBreakdown(booking).sumOf { it.finalRate }
+                    // ليالٍ وتعديلات موحدة الجلب: التقرير لا يتجاهل
+                    // زيادة/تخفيض إدارة الضيوف ولا دفتر الليالي.
+                    val (bookingNights, bookingAdjustments) = try {
+                        enhancedCalculation.settlementInputs(booking)
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        Log.w("GuestDetailReport", "فشل التفكيك الليلي للحجز ${booking.id}؛ يُستخدم التقدير الاحتياطي", e)
-                        if (summary.nightsCount > 0 && roomRate > 0) {
-                            summary.nightsCount * roomRate
-                        } else summary.totalAmount
+                        Log.w("GuestDetailReport", "فشل جلب ليالي/تعديلات الحجز ${booking.id}", e)
+                        emptyList<com.marina.marina.domain.model.BookingNight>() to
+                            emptyList<com.marina.marina.domain.model.BookingPriceAdjustment>()
                     }
+                    val summary = BookingFinancials.calculate(
+                        booking, roomRate, bookingPayments,
+                        nights = bookingNights, adjustments = bookingAdjustments
+                    )
+                    val balance = BookingFinancials.stayBalance(
+                        booking, roomRate, summary.paidAmount,
+                        nights = bookingNights, adjustments = bookingAdjustments
+                    )
+                    // التكلفة المستهلكة هي مستحق الأفق المنقضي
+                    // الموحد نفسه، لا جمع finalRate المقصوص عند صفر
+                    // الذي يخفي فائض خصم قائماً.
+                    @Suppress("UNUSED_VARIABLE")
+                    val consumedCost = summary.totalAmount
                     // نظير `_buildDaysSection` (Dart l.1044-1053): إما ليالٍ
                     // إضافية (تجاوز المغادرة المخططة مع دفعات) أو ليالٍ متبقية.
                     val now = System.currentTimeMillis()
@@ -153,7 +167,7 @@ class GuestDetailReportViewModel @Inject constructor(
                         BookingFinancials.wholeAmount(roomRate)
                     } else {
                         BookingFinancials.wholeAverage(
-                            booking.totalDueCached, booking.calculatedNights
+                            summary.totalAmount, summary.nightsCount
                         )
                     }
                     GuestDetailRow(
@@ -166,7 +180,10 @@ class GuestDetailReportViewModel @Inject constructor(
                         paidPercent = summary.paidPercentage,
                         autoOverdueDays = autoOverdueDays,
                         nightsUntilPlanned = nightsUntilPlanned,
-                        overdueCost = BookingFinancials.wholeAmount(autoOverdueDays * effectiveNightly)
+                        overdueCost = BookingFinancials.wholeAmount(autoOverdueDays * effectiveNightly),
+                        totalDue = summary.totalAmount,
+                        totalPaid = summary.paidAmount,
+                        remaining = summary.remainingAmount
                     )
                 }
             }
@@ -208,13 +225,13 @@ class GuestDetailReportViewModel @Inject constructor(
             }
         }
         list = when (state.filterStatus) {
-            "partial" -> list.filter { it.booking.totalPaidCached > 0 && it.booking.remainingBalanceCached > 0 }
-            "unpaid" -> list.filter { it.booking.totalPaidCached <= 0 }
-            "overpaid" -> list.filter { it.booking.remainingBalanceCached < 0 }
+            "partial" -> list.filter { it.totalPaid > 0 && it.remaining > 0 }
+            "unpaid" -> list.filter { it.totalPaid <= 0 }
+            "overpaid" -> list.filter { it.remaining < 0 }
             else -> list
         }
         return when (state.sortBy) {
-            "remaining" -> list.sortedByDescending { it.booking.remainingBalanceCached }
+            "remaining" -> list.sortedByDescending { it.remaining }
             "name" -> list.sortedBy { it.booking.guestName }
             else -> list.sortedBy { it.booking.roomNumber }
         }
@@ -222,14 +239,14 @@ class GuestDetailReportViewModel @Inject constructor(
 
     fun recalcTotals(rows: List<GuestDetailRow>) {
         _state.value = _state.value.copy(
-            totalDue = rows.sumOf { BookingFinancials.wholeAmount(it.booking.totalDueCached) },
-            totalPaid = rows.sumOf { BookingFinancials.wholeAmount(it.booking.totalPaidCached) },
+            totalDue = rows.sumOf { BookingFinancials.wholeAmount(it.totalDue) },
+            totalPaid = rows.sumOf { BookingFinancials.wholeAmount(it.totalPaid) },
             totalRemaining = rows.sumOf {
-                BookingFinancials.wholeAmount(it.booking.remainingBalanceCached)
+                BookingFinancials.wholeAmount(it.remaining)
                     .coerceAtLeast(0.0)
             },
             totalSurplus = rows.sumOf {
-                (-BookingFinancials.wholeAmount(it.booking.remainingBalanceCached))
+                (-BookingFinancials.wholeAmount(it.remaining))
                     .coerceAtLeast(0.0)
             }
         )
@@ -245,12 +262,12 @@ class GuestDetailReportViewModel @Inject constructor(
         sb.append("الوصول: ${checkin?.let { HotelTimeEngine.formatDisplayDateOnly(it) } ?: "—"}\n")
         sb.append("الأيام المقضية: ${row.actualDays} يوم\n")
         sb.append("سعر الليلة: ${CurrencyFormatter.formatAmount(row.nightlyRate)} ريال\n")
-        sb.append("إجمالي العقد: ${CurrencyFormatter.formatAmount(b.totalDueCached)} ريال\n")
-        sb.append("إجمالي المدفوع: ${CurrencyFormatter.formatAmount(b.totalPaidCached)} ريال\n")
-        if (b.remainingBalanceCached >= 0) {
-            sb.append("المتبقي (عليه): ${CurrencyFormatter.formatAmount(b.remainingBalanceCached)} ريال\n")
+        sb.append("إجمالي العقد: ${CurrencyFormatter.formatAmount(row.totalDue)} ريال\n")
+        sb.append("إجمالي المدفوع: ${CurrencyFormatter.formatAmount(row.totalPaid)} ريال\n")
+        if (row.remaining >= 0) {
+            sb.append("المتبقي (عليه): ${CurrencyFormatter.formatAmount(row.remaining)} ريال\n")
         } else {
-            sb.append("المتبقي (له): ${CurrencyFormatter.formatAmount(-b.remainingBalanceCached)} ريال\n")
+            sb.append("المتبقي (له): ${CurrencyFormatter.formatAmount(-row.remaining)} ريال\n")
         }
         row.autoCheckoutMillis?.let {
             sb.append("المغادرة التلقائية: ${HotelTimeEngine.formatDisplayDateOnly(it)} (${row.paidNights} ليلة مدفوعة)\n")

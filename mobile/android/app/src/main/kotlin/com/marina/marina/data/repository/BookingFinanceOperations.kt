@@ -2,18 +2,18 @@ package com.marina.marina.data.repository
 
 import androidx.room.withTransaction
 import com.marina.marina.data.local.AppDatabase
+import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.model.Booking
+import com.marina.marina.domain.model.CountedPaymentPredicate
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.util.BookingFinancials
-import com.marina.marina.domain.util.BookingPriceAdjustmentService
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.IdGen
 import com.marina.marina.domain.util.StatusUtils
-import java.nio.charset.StandardCharsets
-import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -38,7 +38,9 @@ class BookingFinanceOperations @Inject constructor(
     private val bookingsRepository: BookingsRepository,
     private val paymentsRepository: PaymentsRepository,
     private val roomsRepository: RoomsRepository,
-    private val priceAdjustmentService: BookingPriceAdjustmentService
+    // إنتاجياً يحقنهما Hilt؛ اختياريان أخيران لاختبارات قائمة.
+    private val guestPriceAdjustmentService: GuestPriceAdjustmentService? = null,
+    private val enhancedCalculation: EnhancedBookingCalculationService? = null
 ) {
 
     /** تمديد إقامة + تسجيل الدفعة ذرياً. */
@@ -48,17 +50,42 @@ class BookingFinanceOperations @Inject constructor(
             paymentsRepository.insert(payment)
         }
 
-    /** زيادة تفاوضية + تسجيل الدفعة ذرياً. */
+    /**
+     * زيادة تفاوضية + دفعة ذرياً، عبر خدمة التسوية نفسها:
+     * صلاحية/مدير، سبب، معاينة/تدقيق، ورفض رجعي لغير المدير.
+     * لا مسار تفاوض خاص خارج العقد.
+     */
     suspend fun negotiateAndPay(
         bookingId: Long,
         increasePerNight: Int,
-        appliedBy: String?,
-        payment: Payment
+        user: AuthUser?,
+        reason: String?,
+        payment: Payment,
+        effectiveHotelDay: String? = null,
+        overlapAcknowledged: Boolean = false,
+        legacyAcknowledged: Boolean = false
     ): Long = db.withTransaction {
-        priceAdjustmentService.applyNegotiatedRateIncrease(
+        val service = guestPriceAdjustmentService
+            ?: throw IllegalStateException(
+                "خدمة التسوية غير متاحة — لا تفاوض خارج عقدها"
+            )
+        val fromDay = effectiveHotelDay?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let {
+                com.marina.marina.domain.util.GuestSettlementEngine
+                    .parseDay(it)
+                    ?: throw IllegalArgumentException(
+                        "يوم سريان التفاوض غير صالح"
+                    )
+            }
+            ?: java.time.LocalDate.parse(HotelTimeEngine.currentHotelDayKey())
+        service.negotiate(
             bookingId = bookingId,
-            amount = increasePerNight,
-            appliedBy = appliedBy
+            increasePerNight = increasePerNight.toLong(),
+            fromDay = fromDay,
+            reason = reason,
+            user = user,
+            overlapAcknowledged = overlapAcknowledged,
+            legacyAcknowledged = legacyAcknowledged
         )
         paymentsRepository.insert(payment)
     }
@@ -76,10 +103,12 @@ class BookingFinanceOperations @Inject constructor(
      *    دفعات قاعدة البيانات الحالية (غير الملغاة/المعلقة، باتحاد
      *    id/UUID) ويجب أن يساوي مبلغ الرد تماماً بريالات صحيحة، وإلا
      *    تُلغى العملية كلها ليعيد المستخدم التأكيد بالمبلغ الطازج.
-     *  - هوية حركة الرد حتمية من UUID الحجز وعدد ردوده السابقة:
-     *    جهازان يردّان الرصيد نفسه دون اتصال يولّدان الهوية نفسها
-     *    فتُدمج عند المزامنة بدل ردّين، وإلغاء (void) ردٍّ سابق يفتح
-     *    رقماً تالياً لرد جديد مشروع. مرجعها `CHECKOUT_REFUND` يميّزها
+     *  - هوية حركة الرد الجديدة حتمية بصيغة Dart
+     *    (`IdGen.checkoutRefundUuid`، جيل يبدأ من 0): جهازان يردّان
+     *    الرصيد نفسه دون اتصال يولّدان الهوية نفسها فتُدمج عند
+     *    المزامنة بدل ردّين، ووجود هوية جيل ملغاة/محذوفة يفتح الجيل
+     *    التالي لرد جديد مشروع. هوية أي رد قائم (حتى بصيغة Kotlin
+     *    القديمة) لا تُعاد كتابتها. مرجعها `CHECKOUT_REFUND` يميّزها
      *    في السجل والتقارير، وإلغاؤها بنمط void القائم يعيد الرصيد
      *    الدائن كما كان (عكس الرد).
      */
@@ -121,12 +150,28 @@ class BookingFinanceOperations @Inject constructor(
                 "سُجّل رد نقدي لهذا الحجز مسبقاً — لا رد ثانٍ"
             }
             if (totalDueAtCheckout != null) {
+                // مسند محسوب موحّد نفسه في الدفع/التقارير: ملغاة
+                // بأي علامة ورد مغادرة حجز نشط خارج المدفوع.
+                val counted = CountedPaymentPredicate(
+                    listOf(fresh.toDomain())
+                )
                 val paid = BookingFinancials.wholeAmount(
-                    payments.filter { !it.isVoided && !it.isPendingBalance && it.deletedAt == null }
+                    payments.map { it.toDomain() }
+                        .filter { counted(it) }
                         .sumOf { BookingFinancials.wholeAmount(it.amount) }
                 )
+                // المستحق يُعاد حسابه هنا من الليالي/التعديلات، لا
+                // يُوثق برقم واجهة قد يتقادم قبل التأكيد.
+                val recomputedDue = enhancedCalculation
+                    ?.calculateForBooking(
+                        fresh.toDomain().copy(
+                            status = updatedBooking.status,
+                            actualCheckout = updatedBooking.actualCheckout
+                        )
+                    )?.financialSummary?.totalDue
+                val due = recomputedDue ?: totalDueAtCheckout
                 val credit = BookingFinancials.wholeAmount(
-                    paid - BookingFinancials.wholeAmount(totalDueAtCheckout)
+                    paid - BookingFinancials.wholeAmount(due)
                 )
                 check(credit == refundAmount) {
                     "تغيّر رصيد النزيل قبل التأكيد (الدائن الآن " +
@@ -141,11 +186,21 @@ class BookingFinanceOperations @Inject constructor(
                 paymentMethod = "نقدي",
                 revenueType = refundPayment.revenueType.ifBlank { "room" },
                 referenceNumber = CHECKOUT_REFUND_REFERENCE,
+                // الجديد فقط بصيغة Dart: أول جيل هويته غير موجودة
+                // بين دفعات الحجز (بمقارنة مطبعة بلا شرطات/حالة).
+                // رد قديم ملغى بهوية Kotlin السابقة لا يحجز جيل Dart
+                // 0 ولا يُمسّ؛ ورد Dart ملغى/محذوف يفتح الجيل التالي.
                 localUuid = refundPayment.localUuid.ifBlank {
-                    UUID.nameUUIDFromBytes(
-                        "checkout-refund:$bookingUuid:${priorRefunds.size + 1}"
-                            .toByteArray(StandardCharsets.UTF_8)
-                    ).toString()
+                    val existingUuids = payments
+                        .map { IdGen.normalizeUuid(it.localUuid) }
+                        .toSet()
+                    var generation = 0
+                    var candidate = IdGen.checkoutRefundUuid(bookingUuid, generation)
+                    while (IdGen.normalizeUuid(candidate) in existingUuids) {
+                        generation++
+                        candidate = IdGen.checkoutRefundUuid(bookingUuid, generation)
+                    }
+                    candidate
                 }
             )
         }
@@ -192,10 +247,12 @@ class BookingFinanceOperations @Inject constructor(
     /** تعديل حجز + دفعة مقدمة اختيارية ذرياً. */
     suspend fun updateBookingWithAdvance(
         booking: Booking,
-        advancePayment: Payment?
+        advancePayment: Payment?,
+        transferDecision: com.marina.marina.domain.util.GuestSettlementEngine.TransferDecision? = null,
+        actorName: String? = null
     ) {
         db.withTransaction {
-            bookingsRepository.update(booking)
+            bookingsRepository.update(booking, transferDecision, actorName)
             if (advancePayment != null) {
                 paymentsRepository.insert(advancePayment.copy(bookingLocalId = booking.id))
             }

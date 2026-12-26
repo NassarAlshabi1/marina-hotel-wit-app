@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PowerSettingsNew
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -79,6 +78,7 @@ import com.marina.marina.ui.components.MarinaSnackbarType
 import com.marina.marina.ui.components.MarinaSnackbarVisuals
 import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.MarinaTheme
 import com.marina.marina.presentation.common.CollectUiEvents
@@ -189,15 +189,10 @@ fun SettingsUsersScreen(
                     }
                     item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedTextField(
+                            MarinaSearchTextField(
                                 value = query,
                                 onValueChange = { query = CurrencyFormatter.normalizeDigits(it) },
-                                label = { Text("بحث بالاسم أو اسم المستخدم أو النوع") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.Search, contentDescription = null)
-                                },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
+                                placeholder = "بحث بالاسم أو اسم المستخدم أو النوع..."
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 listOf(
@@ -269,6 +264,7 @@ fun SettingsUsersScreen(
                                 viewModel.togglePermission(account, key, value)
                             },
                             onClearPermissions = { viewModel.clearPermissions(account) },
+                            onSelectAllPermissions = { viewModel.selectAllPermissions(account) },
                             onSetActive = { active ->
                                 if (active) viewModel.setActive(account, true)
                                 else deactivatingAccount = account
@@ -407,6 +403,7 @@ private fun UserAccountCard(
     onEdit: () -> Unit,
     onTogglePermission: (String, Boolean) -> Unit,
     onClearPermissions: () -> Unit,
+    onSelectAllPermissions: () -> Unit,
     onSetActive: (Boolean) -> Unit
 ) {
     val isAdminUser = account.isAdminAccount
@@ -473,7 +470,8 @@ private fun UserAccountCard(
                 selected = if (isAdminUser) PermissionCatalog.editorKeys.toSet()
                     else account.permissions,
                 enabled = !isAdminUser && !account.isFixed && !busy,
-                onToggle = onTogglePermission
+                onToggle = onTogglePermission,
+                onSelectAll = onSelectAllPermissions
             )
 
             if (!account.isFixed) {
@@ -575,6 +573,9 @@ private fun AddUserDialog(
                             selectedPerms.size > 1 -> selectedPerms - key
                             else -> selectedPerms
                         }
+                    },
+                    onSelectAll = {
+                        selectedPerms = PermissionCatalog.editorKeys.toSet()
                     }
                 )
                 localError?.let {
@@ -701,6 +702,9 @@ private fun EditUserDialog(
                                 selectedPerms.size > 1 -> selectedPerms - key
                                 else -> selectedPerms
                             }
+                        },
+                        onSelectAll = {
+                            selectedPerms = PermissionCatalog.editorKeys.toSet()
                         }
                     )
                 }

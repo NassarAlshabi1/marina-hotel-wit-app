@@ -7,7 +7,17 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.graphics.Bitmap
 import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
+import android.os.Bundle
+import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
 import android.net.Uri
 import android.text.Layout
 import android.text.StaticLayout
@@ -18,6 +28,7 @@ import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.a.a.R
 import java.io.File
+import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.max
@@ -1912,6 +1923,178 @@ object PdfExporter {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
         context.startActivity(Intent.createChooser(intent, title))
+    }
+
+    /**
+     * طباعة فعلية عبر Android PrintManager — لا مشاركة متنكرة باسم
+     * طباعة. تُرسم صفحات PDF القائم بـPdfRenderer داخل محول الطباعة،
+     * مع احترام نطاقات الصفحات التي يختارها المستخدم في حوار النظام.
+     */
+    fun printPdf(context: Context, file: File, title: String) {
+        require(file.isFile && file.length() > 0) { "ملف PDF غير موجود للطباعة" }
+        val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager
+            ?: error("خدمة الطباعة غير متاحة على هذا الجهاز")
+        val attributes = PrintAttributes.Builder()
+            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+            .setResolution(PrintAttributes.Resolution("marina-pdf", "marina-pdf", 300, 300))
+            .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
+            .build()
+        printManager.print(title, PdfFilePrintAdapter(file, title), attributes)
+    }
+
+    private class PdfFilePrintAdapter(
+        private val file: File,
+        private val title: String
+    ) : PrintDocumentAdapter() {
+        private var descriptor: ParcelFileDescriptor? = null
+        private var renderer: PdfRenderer? = null
+
+        override fun onLayout(
+            oldAttributes: PrintAttributes?,
+            newAttributes: PrintAttributes,
+            cancellationSignal: CancellationSignal?,
+            callback: LayoutResultCallback,
+            extras: Bundle?
+        ) {
+            if (cancellationSignal?.isCanceled == true) {
+                callback.onLayoutCancelled()
+                return
+            }
+            try {
+                closeRenderer()
+                descriptor = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+                renderer = PdfRenderer(descriptor!!)
+                val info = PrintDocumentInfo.Builder(file.name)
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .setPageCount(renderer!!.pageCount)
+                    .build()
+                callback.onLayoutFinished(info, oldAttributes != newAttributes)
+            } catch (e: Exception) {
+                callback.onLayoutFailed(e.message ?: "تعذر تجهيز PDF للطباعة")
+            }
+        }
+
+        override fun onWrite(
+            pages: Array<out PageRange>,
+            destination: ParcelFileDescriptor,
+            cancellationSignal: CancellationSignal?,
+            callback: WriteResultCallback
+        ) {
+            val activeRenderer = renderer
+            if (activeRenderer == null) {
+                callback.onWriteFailed("لم يُجهز PDF للطباعة")
+                return
+            }
+            val written = mutableListOf<PageRange>()
+            try {
+                val document = PdfDocument()
+                try {
+                    for (pageIndex in 0 until activeRenderer.pageCount) {
+                        if (cancellationSignal?.isCanceled == true) {
+                            callback.onWriteCancelled()
+                            return
+                        }
+                        if (!pages.any { pageIndex in it.start..it.end }) continue
+                        activeRenderer.openPage(pageIndex).use { page ->
+                            // 2x من نقاط PDF توازن وضوح الطباعة والذاكرة.
+                            val bitmap = Bitmap.createBitmap(
+                                (page.width * 2).coerceAtLeast(1),
+                                (page.height * 2).coerceAtLeast(1),
+                                Bitmap.Config.ARGB_8888
+                            )
+                            try {
+                                bitmap.eraseColor(Color.WHITE)
+                                page.render(
+                                    bitmap,
+                                    null,
+                                    null,
+                                    PdfRenderer.Page.RENDER_MODE_FOR_PRINT
+                                )
+                                val info = PdfDocument.PageInfo.Builder(
+                                    page.width,
+                                    page.height,
+                                    pageIndex + 1
+                                ).create()
+                                val printedPage = document.startPage(info)
+                                printedPage.canvas.drawBitmap(
+                                    bitmap,
+                                    null,
+                                    RectF(
+                                        0f,
+                                        0f,
+                                        page.width.toFloat(),
+                                        page.height.toFloat()
+                                    ),
+                                    Paint(Paint.FILTER_BITMAP_FLAG)
+                                )
+                                document.finishPage(printedPage)
+                            } finally {
+                                bitmap.recycle()
+                            }
+                        }
+                        written += PageRange(pageIndex, pageIndex)
+                    }
+                    FileOutputStream(destination.fileDescriptor).use { output ->
+                        document.writeTo(output)
+                    }
+                } finally {
+                    document.close()
+                }
+                if (written.isEmpty()) {
+                    callback.onWriteFailed("لم تُختر صفحات للطباعة")
+                } else {
+                    callback.onWriteFinished(written.toTypedArray())
+                }
+            } catch (e: Exception) {
+                callback.onWriteFailed(e.message ?: "فشلت طباعة $title")
+            }
+        }
+
+        override fun onFinish() {
+            closeRenderer()
+        }
+
+        private fun closeRenderer() {
+            runCatching { renderer?.close() }
+            renderer = null
+            runCatching { descriptor?.close() }
+            descriptor = null
+        }
+    }
+
+    /** مشاركة أي ملف مولد (PDF/CSV) كمرفق فعلي لا كنص داخل الرسالة. */
+    fun shareFile(context: Context, file: File, title: String, mime: String) {
+        val uri: Uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(intent, title))
+    }
+
+    /** كتابة CSV في cache كمرفق ملف قابل للمشاركة/الحفظ. */
+    fun writeTextFile(context: Context, fileName: String, text: String): File {
+        val file = resolveWithinDirectory(context.cacheDir, fileName)
+        file.writeText(text, Charsets.UTF_8)
+        return file
+    }
+
+    /** نسخ ملف مولد إلى وجهة اختارها المستخدم بـCreateDocument. */
+    fun copyFileToUri(context: Context, source: File, destination: Uri) {
+        val output = context.contentResolver.openOutputStream(destination, "wt")
+            ?: error("تعذر فتح وجهة الحفظ")
+        output.use { out ->
+            source.inputStream().use { input -> input.copyTo(out) }
+        }
+    }
+
+    /** كتابة نص (CSV) مباشرة إلى وجهة CreateDocument. */
+    fun writeTextToUri(context: Context, destination: Uri, text: String) {
+        val output = context.contentResolver.openOutputStream(destination, "wt")
+            ?: error("تعذر فتح وجهة الحفظ")
+        output.use { it.write(text.toByteArray(Charsets.UTF_8)) }
     }
 
     /** Shares plain text (CSV / WhatsApp) through the OS share sheet. */

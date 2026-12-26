@@ -9,6 +9,7 @@ import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.repository.BlacklistRepository
+import com.marina.marina.domain.repository.BookingNightsRepository
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
@@ -20,6 +21,7 @@ import com.marina.marina.presentation.blacklist.BlacklistAlertService
 import com.marina.marina.presentation.common.UiEventQueue
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.data.repository.BookingFinanceOperations
+import com.marina.marina.data.repository.TransferDecisionReminderStore
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.domain.util.StatusUtils
@@ -93,6 +95,12 @@ data class BookingEditUiState(
         emptyList(),
     /** كشف هوية/هاتف/سبب السجل كاملًا للمدير/المشرف فقط (فحص #7). */
     val canViewBlacklistSensitive: Boolean = false,
+    /** نقل غرفة بتعديلات نشطة بانتظار قرار استمرار/إيقاف صريح. */
+    val transferDecisionRequired: Boolean = false,
+    /** آخر اختيار نقل — تذكير معروض فقط، لا افتراضي صامت. */
+    val lastTransferDecision:
+        com.marina.marina.domain.util.GuestSettlementEngine
+            .TransferDecision? = null,
     /** مؤشر حالة المزامنة في AppBar — Dart _buildSyncIndicator (l.875-931). */
     val isSyncing: Boolean = false,
     val pendingSyncCount: Int = 0,
@@ -103,12 +111,14 @@ data class BookingEditUiState(
 class BookingEditViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val bookingsRepository: BookingsRepository,
+    private val nightsRepository: BookingNightsRepository,
     private val roomsRepository: RoomsRepository,
     private val blacklistRepository: BlacklistRepository,
     private val syncRepository: SyncRepository,
     private val financeOperations: BookingFinanceOperations,
     private val sessionManager: UserSessionManager,
-    private val blacklistAlertService: BlacklistAlertService
+    private val blacklistAlertService: BlacklistAlertService,
+    private val transferReminder: TransferDecisionReminderStore
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
@@ -129,10 +139,17 @@ class BookingEditViewModel @Inject constructor(
 
     /** النموذج المعلّق بانتظار تأكيد Blacklist، وتطابقاته المعروضة. */
     private var pendingBlacklistForm: BookingEditForm? = null
+    private var pendingTransferForm: BookingEditForm? = null
+    private var pendingTransferBlacklistConfirmed: Boolean = false
     private var confirmedBlacklistMatches:
         List<Pair<BlacklistEntry, BlacklistNameMatcher.Result>> = emptyList()
 
     init {
+        transferReminder.lastDecision
+            .onEach { last ->
+                _state.update { it.copy(lastTransferDecision = last) }
+            }
+            .launchIn(viewModelScope)
         combine(bookingsRepository.getAll(), roomsRepository.getAll()) { bookings, rooms ->
             val editing = bookings.find { it.id == bookingId }
             // Dart l.1104-1110 — availableRooms: الغرف الشاغرة فقط مرتبة
@@ -193,6 +210,25 @@ class BookingEditViewModel @Inject constructor(
      */
     fun save(form: BookingEditForm) = saveInternal(form, blacklistConfirmed = false)
 
+    /** قرار نقل صريح: استمرار التعديل على الغرفة الجديدة أو إيقافه. */
+    fun confirmTransferDecision(
+        decision: com.marina.marina.domain.util.GuestSettlementEngine.TransferDecision
+    ) {
+        val form = pendingTransferForm ?: return
+        pendingTransferForm = null
+        // تذكير للمرة القادمة فقط؛ القرار الحالي صريح بضغطته.
+        viewModelScope.launch { transferReminder.remember(decision) }
+        _state.value = _state.value.copy(transferDecisionRequired = false)
+        saveInternal(form, pendingTransferBlacklistConfirmed, decision)
+    }
+
+    fun cancelTransferDecision() {
+        pendingTransferForm = null
+        _state.value = _state.value.copy(
+            transferDecisionRequired = false, isSaving = false
+        )
+    }
+
     /**
      * «متابعة الحجز» في حوار Blacklist = إقرار موثّق: يُستأنف الحفظ
      * ويُسجَّل الإقرار بعد نجاحه بمفتاح bookingUuid × blacklistUuid.
@@ -215,7 +251,13 @@ class BookingEditViewModel @Inject constructor(
         )
     }
 
-    private fun saveInternal(form: BookingEditForm, blacklistConfirmed: Boolean) {
+    private fun saveInternal(
+        form: BookingEditForm,
+        blacklistConfirmed: Boolean,
+        transferDecision:
+            com.marina.marina.domain.util.GuestSettlementEngine.TransferDecision? =
+            null
+    ) {
         if (_state.value.isSaving || _state.value.saved) return // Dart _isSaving double-tap guard.
         if (!saveGuard.tryAcquire()) return
         viewModelScope.launch {
@@ -273,6 +315,32 @@ class BookingEditViewModel @Inject constructor(
                     else -> HotelTimeEngine.nightsWithCutoff(checkinMillis, checkoutMillis)
                 }
                 val notes = form.notes.trim().ifEmpty { null }
+
+                // نقل غرفة بتعديلات سعر سارية: سؤال استمرار/إيقاف
+                // صريح قبل أي كتابة — لا افتراضي صامت (خطة التسوية).
+                if (existing != null && transferDecision == null &&
+                    roomNumber != existing.roomNumber.trim() &&
+                    existing.localUuid.isNotBlank()
+                ) {
+                    val adjustments = nightsRepository
+                        .getActiveAdjustments(existing.localUuid)
+                    val needsDecision = com.marina.marina.domain.util
+                        .GuestSettlementEngine.transferNeedsDecision(
+                            adjustments,
+                            java.time.LocalDate.parse(
+                                HotelTimeEngine.currentHotelDayKey()
+                            )
+                        )
+                    if (needsDecision) {
+                        pendingTransferForm = form
+                        pendingTransferBlacklistConfirmed = blacklistConfirmed
+                        _state.value = _state.value.copy(
+                            isSaving = false,
+                            transferDecisionRequired = true
+                        )
+                        return@launch
+                    }
+                }
 
                 // فحص Blacklist قبل الحفظ (فحص #1): كل التطابقات
                 // المنبِّهة غير المُقرّ بها تُعرض في حوار تأكيد ويتوقف
@@ -378,13 +446,13 @@ class BookingEditViewModel @Inject constructor(
                         )
                     }
 
-                    // تغيير رقم الغرفة هنا نقلٌ كامل (قرار المالك): مستودع
-                    // الحجوزات يحدّث ذرياً room_number في التعديلات النشطة
-                    // والمدفوعات المرتبطة مع outbox لكل صف، فلا يسقط
-                    // التخفيض/الزيادة ولا تبقى الإيرادات على الغرفة القديمة.
-                    // الدفعة المقدمة أعلاه مبنية برقم الغرفة الجديد أصلاً.
+                    // تغيير رقم الغرفة نقلٌ بالمقاطع: الماضي بسعر غرفته
+                    // وتعديلاته، وقرار استمرار/إيقاف التعديل صريح أعلاه،
+                    // والمدفوعات تبقى منسوبة لغرفتها التاريخية.
                     financeOperations.updateBookingWithAdvance(
                         advancePayment = advancePayment,
+                        transferDecision = transferDecision,
+                        actorName = sessionManager.currentUser.value?.name,
                         booking = existing.copy(
                             roomNumber = roomNumber,
                             guestName = name,

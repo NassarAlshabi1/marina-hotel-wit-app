@@ -154,10 +154,19 @@ object PushWireContract {
             data["clear_employee_link"] = 1
         }
 
-        val vectorClock = com.marina.marina.data.sync.VectorClock.bump(
-            data["vector_clock"] as? String,
-            deviceId
-        )
+        // الساعة تُرفع مرة واحدة عند الإدراج وتُحفظ في الكيان؛
+        // البناء يحملها حرفياً فلا درجة وهمية ولا اختلاف جهاز/خادم.
+        // الرفع هنا لصف إرثي بلا ساعة فقط، وبهوية جهاز حقيقية لا
+        // مفتاح unknown-origin المشترك بين كل فاقدي الهوية.
+        val storedClock = data["vector_clock"] as? String
+        val vectorClock = if (
+            com.marina.marina.data.sync.VectorClock.isEmpty(storedClock) &&
+            deviceId.isNotBlank() && deviceId != "unknown-origin"
+        ) {
+            com.marina.marina.data.sync.VectorClock.bump(storedClock, deviceId)
+        } else {
+            storedClock?.takeIf { it.isNotBlank() } ?: "{}"
+        }
         data["vector_clock"] = vectorClock
         return WorkerPushOperation(
             idempotencyKey = idempotencyKeyFor(row),

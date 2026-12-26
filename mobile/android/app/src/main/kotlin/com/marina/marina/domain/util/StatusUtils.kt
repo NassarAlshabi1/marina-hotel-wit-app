@@ -65,6 +65,10 @@ object StatusUtils {
 
     fun isRoomUnderMaintenance(status: String): Boolean = maintenanceRoomStatuses.contains(normalize(status))
     fun isBookingActive(status: String): Boolean = activeBookingStatuses.contains(normalize(status))
+
+    /** حالة مكتملة صريحة — تجميد التسوية ولو غاب `actual_checkout`. */
+    fun isBookingCompleted(status: String): Boolean =
+        normalize(status) in completedRoomStatuses
     fun isEmployeeActive(status: String): Boolean = activeEmployeeStatuses.contains(normalize(status))
     fun isEmployeeTerminated(status: String): Boolean = terminatedEmployeeStatuses.contains(normalize(status))
 

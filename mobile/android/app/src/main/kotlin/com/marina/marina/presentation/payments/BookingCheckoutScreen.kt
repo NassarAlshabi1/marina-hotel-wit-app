@@ -181,6 +181,17 @@ fun BookingCheckoutScreen(
                                 if (canViewPriceAdjustments && booking.discount > 0) {
                                     CheckoutDetailRow("التخفيض", CurrencyFormatter.formatAmount(booking.discount), AppColors.PrimaryColor)
                                 }
+                                if (state.unknownBaseDays.isNotEmpty()) {
+                                    Text(
+                                        com.marina.marina.domain.util
+                                            .GuestSettlementEngine
+                                            .unknownBaseMessage(
+                                                state.unknownBaseDays
+                                            ),
+                                        color = AppColors.WarningColor,
+                                        fontSize = 11.sp
+                                    )
+                                }
                                 CheckoutDetailRow("المبلغ المستحق", CurrencyFormatter.formatAmount(state.totalDue), AppColors.PrimaryColor)
                                 CheckoutDetailRow("الحالة", booking.status)
                             }

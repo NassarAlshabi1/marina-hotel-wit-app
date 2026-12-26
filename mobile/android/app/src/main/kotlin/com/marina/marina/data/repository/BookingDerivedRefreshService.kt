@@ -276,11 +276,16 @@ class BookingDerivedRefreshService @Inject constructor(
                 uploadBookingTotals = uploadBookingTotals
             )
         }
+        // uploadBookingTotals وحده يسمح برفع الليالي (بوابة outbox)
         return true
     }
 
-    /** نظير `isFrozenCompletedStay` في Dart: خروج فعلي مضى ⇒ إقامة مجمدة. */
+    /**
+     * إقامة مجمدة: خروج فعلي مضى أو حالة مكتملة صريحة ولو بلا
+     * `actual_checkout` — لا إعادة تسعير بسعر الغرفة الحالي.
+     */
     private fun isFrozenCompletedStay(booking: Booking, moment: Long): Boolean {
+        if (StatusUtils.isBookingCompleted(booking.status)) return true
         val checkout = HotelTimeEngine.parseDate(booking.actualCheckout)
         return checkout != null && checkout <= moment
     }
@@ -313,9 +318,10 @@ class BookingDerivedRefreshService @Inject constructor(
         // **بلا كتابة ليالٍ جديدة** (المسحوبات السحابية تستبدل التقدير لاحقاً).
         if (frozen && nights.isEmpty()) {
             if (booking.totalDueCached > 0) {
-                val paid = payments
-                    .filter { !it.isVoided && !it.isPendingBalance }
-                    .sumOf { it.amount }
+                val counted = com.marina.marina.domain.model
+                    .CountedPaymentPredicate(listOf(booking))
+                val paid = payments.filter { counted(it) }
+                    .sumOf { BookingFinancials.wholeAmount(it.amount) }
                 bookingsDao.updateFinancialCache(
                     id = booking.id,
                     // Dart: totalNights absent here — stored counts stay.
@@ -355,7 +361,10 @@ class BookingDerivedRefreshService @Inject constructor(
         // مجمدة ولا تُعاد تسعيرها بسعر الغرفة الحالي (نظير
         // `_refreshCompletedStay` في Dart)، وعدد الليالي يبقى المخزن.
         if (frozen && nights.isNotEmpty() &&
-            enhancedCalculation.refreshCompletedStay(booking, enqueueOutbox)
+            enhancedCalculation.refreshCompletedStay(
+                booking, enqueueOutbox || uploadBookingTotals,
+                allowBookingNights = uploadBookingTotals
+            )
         ) {
             // Dart يكتب بعدها needsCheckoutReview = remaining > 0؛ المحرك
             // كتب الإجماليات للتوّ فتُقرأ كما هي ويُختم العلم وحده.
@@ -394,7 +403,8 @@ class BookingDerivedRefreshService @Inject constructor(
         enhancedCalculation.rebuildActiveNights(
             booking = booking,
             breakdown = calculation.breakdown,
-            enqueueOutbox = enqueueOutbox
+            enqueueOutbox = enqueueOutbox || uploadBookingTotals,
+            allowBookingNights = uploadBookingTotals
         )
         for (before in liveSyncedBefore) {
             val after = nightsDao.getByLocalUuid(before.localUuid)

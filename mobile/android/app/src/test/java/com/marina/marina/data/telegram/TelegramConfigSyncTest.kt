@@ -118,9 +118,9 @@ class TelegramConfigSyncTest {
 
         override fun shouldPromptOnFirstRun(
             accountId: String,
-            isAdmin: Boolean
+            canManageTelegram: Boolean
         ): Boolean = !pendingDelete && TelegramPromptPolicy.shouldPrompt(
-            isAdmin = isAdmin,
+            canManageTelegram = canManageTelegram,
             fetchedForAccount = hasFetchedConfig(accountId),
             serverAbsent = isServerConfigAbsent(accountId),
             dismissed = dismissed,
@@ -176,7 +176,7 @@ class TelegramConfigSyncTest {
             coordinator.ensureFetchedOnce(employee, canManageConfig = false)
         )
         assertTrue(store.isConfigured())
-        assertFalse(store.shouldPromptOnFirstRun(employee, isAdmin = false))
+        assertFalse(store.shouldPromptOnFirstRun(employee, canManageTelegram = false))
 
         // مرة واحدة لهذا الحساب: لا GET ثانٍ.
         assertEquals(
@@ -213,16 +213,16 @@ class TelegramConfigSyncTest {
                 TelegramConfigFetchOutcome.SERVER_ABSENT,
                 coordinator.ensureFetchedOnce(employee, canManageConfig = false)
             )
-            assertFalse(store.shouldPromptOnFirstRun(employee, isAdmin = false))
+            assertFalse(store.shouldPromptOnFirstRun(employee, canManageTelegram = false))
             // المدير حساب مختلف: لا حوار قبل جلبه هو مرة واحدة.
-            assertFalse(store.shouldPromptOnFirstRun(admin, isAdmin = true))
+            assertFalse(store.shouldPromptOnFirstRun(admin, canManageTelegram = true))
 
             assertEquals(
                 TelegramConfigFetchOutcome.SERVER_ABSENT,
                 coordinator.ensureFetchedOnce(admin, canManageConfig = true)
             )
-            assertTrue(store.shouldPromptOnFirstRun(admin, isAdmin = true))
-            assertFalse(store.shouldPromptOnFirstRun(admin, isAdmin = false))
+            assertTrue(store.shouldPromptOnFirstRun(admin, canManageTelegram = true))
+            assertFalse(store.shouldPromptOnFirstRun(admin, canManageTelegram = false))
 
             // لا جلب متكرر بعد إتمام أي حساب.
             assertEquals(
@@ -251,7 +251,7 @@ class TelegramConfigSyncTest {
                 coordinator.ensureFetchedOnce(employee, canManageConfig = false)
             )
             assertFalse(store.hasFetchedConfig(employee))
-            assertFalse(store.shouldPromptOnFirstRun(employee, isAdmin = true))
+            assertFalse(store.shouldPromptOnFirstRun(employee, canManageTelegram = true))
 
             assertEquals(
                 TelegramConfigFetchOutcome.UNAVAILABLE,
@@ -387,7 +387,7 @@ class TelegramConfigSyncTest {
             assertFalse(store.isConfigured())
             assertFalse(store.hasPendingDelete())
             assertTrue(store.isServerConfigAbsent(manager))
-            assertFalse(store.shouldPromptOnFirstRun(manager, isAdmin = true))
+            assertFalse(store.shouldPromptOnFirstRun(manager, canManageTelegram = true))
         }
 
     @Test
@@ -444,7 +444,7 @@ class TelegramConfigSyncTest {
             assertTrue(store.isServerConfigAbsent(manager))
             assertEquals(0, gateway.fetchCount)
             assertFalse(store.isConfigured())
-            assertFalse(store.shouldPromptOnFirstRun(manager, isAdmin = true))
+            assertFalse(store.shouldPromptOnFirstRun(manager, canManageTelegram = true))
         }
 
     @Test

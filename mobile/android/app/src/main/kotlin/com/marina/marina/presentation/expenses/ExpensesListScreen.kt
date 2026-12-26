@@ -9,12 +9,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.marina.marina.ui.components.marinaTouchTarget
+import com.marina.marina.ui.components.MarinaPullToRefresh
+import com.marina.marina.ui.components.MarinaFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,7 +51,8 @@ import com.marina.marina.ui.components.MarinaTone
  *  - hotel-day range query (14:01 → 14:00) through the repository
  *  - type dropdown minus سلفة with custom-type display protection
  *  - رواتب branch: employee dropdown (dedup + مؤرشف marker) + action
- *    dropdown (سلفة / سحب من الراتب / خصم من الراتب)
+ *    dropdown (سلفة / سحب من الراتب / خصم من الراتب / تسديد سلفة
+ *    بطريقة تسديد نقدي أو من استحقاق الراتب)
  *  - in-dialog validation before closing (employee required, amount > 0)
  *  - delete = mirror first, then the expense (repository transaction)
  *  - permission gates expenses.create/update/delete
@@ -101,10 +106,10 @@ fun ExpensesListScreen(
             },
             floatingActionButton = {
                 // Dart l.121-126: the add action is permission-gated.
-                FloatingActionButton(
-                    onClick = { if (state.canCreate) showAddDialog = true },
-                    containerColor = if (state.canCreate) AppColors.PrimaryActionColor else AppColors.TextSecondary,
-                    contentColor = Color.White
+                MarinaFab(
+                    onClick = { showAddDialog = true },
+                    contentDescription = "إضافة مصروف جديد",
+                    enabled = state.canCreate
                 ) {
                     Text("+", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
@@ -163,20 +168,29 @@ fun ExpensesListScreen(
 
                 Spacer(modifier = Modifier.height(6.dp))
 
+                MarinaPullToRefresh(
+                    isRefreshing = state.isLoading && state.expenses.isNotEmpty(),
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier.weight(1f)
+                ) {
                 when {
-                    state.isLoading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    state.isLoading && state.expenses.isEmpty() -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     state.loadError != null -> Text(
                         state.loadError!!,
                         style = AppTypography.bodyMedium,
                         color = AppColors.DangerColor,
                         modifier = Modifier.padding(16.dp)
                     )
-                    state.expenses.isEmpty() -> Box(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        // Dart l.188-190.
-                        Text("لا توجد مصروفات ضمن الفترة", style = AppTypography.bodyLarge, color = AppColors.TextSecondary)
+                    state.expenses.isEmpty() -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item {
+                            Box(
+                                modifier = Modifier.fillParentMaxSize().padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                // Dart l.188-190.
+                                Text("لا توجد مصروفات ضمن الفترة", style = AppTypography.bodyLarge, color = AppColors.TextSecondary)
+                            }
+                        }
                     }
                     else -> LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -194,6 +208,7 @@ fun ExpensesListScreen(
                         }
                     }
                 }
+                }
             }
         }
     }
@@ -208,8 +223,8 @@ fun ExpensesListScreen(
             availableEmployees = state.availableEmployees,
             archivedEmployee = null,
             onDismiss = { showAddDialog = false },
-            onSave = { type, action, employee, amount, description, dateKey ->
-                viewModel.saveExpense(null, type, action, employee, amount, description, dateKey)
+            onSave = { type, action, employee, amount, description, dateKey, repayMode ->
+                viewModel.saveExpense(null, type, action, employee, amount, description, dateKey, repayMode)
                 showAddDialog = false
             }
         )
@@ -225,8 +240,8 @@ fun ExpensesListScreen(
             availableEmployees = state.availableEmployees,
             archivedEmployee = archivedEmployee,
             onDismiss = { editingExpense = null },
-            onSave = { type, action, employee, amount, description, dateKey ->
-                viewModel.saveExpense(expense, type, action, employee, amount, description, dateKey)
+            onSave = { type, action, employee, amount, description, dateKey, repayMode ->
+                viewModel.saveExpense(expense, type, action, employee, amount, description, dateKey, repayMode)
                 editingExpense = null
             }
         )
@@ -308,7 +323,7 @@ private fun ExpenseTypeFilterRow(
                 }
             }
             if (selected != null) {
-                TextButton(onClick = { onSelect(null) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
+                TextButton(onClick = { onSelect(null) }, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(32.dp).marinaTouchTarget().semantics { contentDescription = "مسح فلتر نوع المصروف" }) {
                     Text("✕", style = MaterialTheme.typography.bodySmall, color = AppColors.DangerColor)
                 }
             }
@@ -407,7 +422,7 @@ private fun DateRangeFilterRow(
             )
             Spacer(modifier = Modifier.weight(1f))
             if (filterActive) {
-                TextButton(onClick = onClear, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(32.dp)) {
+                TextButton(onClick = onClear, contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp), modifier = Modifier.height(32.dp).marinaTouchTarget().semantics { contentDescription = "مسح فلتر تاريخ المصروفات" }) {
                     Text("✕", style = MaterialTheme.typography.bodySmall, color = AppColors.DangerColor)
                 }
             }
@@ -434,6 +449,9 @@ private fun ExpenseCard(
         setOf("سحب راتب", SALARY_WITHDRAW_ACTION)
     MarinaCard(
         modifier = Modifier.fillMaxWidth(),
+        // نقر البطاقة يفتح التعديل بصلاحية التحديث فقط؛ أزرار
+        // التعديل/الحذف الداخلية تستقبل نقرها أولًا ولا تبتلعها البطاقة.
+        onClick = if (canUpdate) onEdit else null,
         containerColor = if (isSalaryWithdrawal) {
             AppColors.WarningContainerColor.copy(alpha = 0.55f)
         } else {
@@ -478,12 +496,12 @@ private fun ExpenseCard(
                     color = AppColors.DangerColor
                 )
                 if (canUpdate) {
-                    TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)) {
+                    TextButton(onClick = onEdit, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp), modifier = Modifier.height(30.dp).marinaTouchTarget()) {
                         Text("تعديل", fontSize = 11.sp, color = AppColors.InfoColor)
                     }
                 }
                 if (canDelete) {
-                    TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp), modifier = Modifier.height(30.dp)) {
+                    TextButton(onClick = onDelete, contentPadding = PaddingValues(horizontal = 5.dp, vertical = 0.dp), modifier = Modifier.height(30.dp).marinaTouchTarget()) {
                         Text("حذف", fontSize = 11.sp, color = AppColors.DangerColor)
                     }
                 }
@@ -536,7 +554,7 @@ private fun ExpenseDialog(
     availableEmployees: List<Employee>,
     archivedEmployee: Employee?,
     onDismiss: () -> Unit,
-    onSave: (selectedType: String, salaryAction: String?, employee: Employee?, amount: Double, description: String, pickedDateKey: String) -> Unit
+    onSave: (selectedType: String, salaryAction: String?, employee: Employee?, amount: Double, description: String, pickedDateKey: String, repayMode: String?) -> Unit
 ) {
     // Dart l.928-937: a salary-typed expense opens as نوع=رواتب + mapped action.
     val initialIsSalary = isSalaryAction(expense?.expenseType)
@@ -548,6 +566,9 @@ private fun ExpenseDialog(
             if (initialIsSalary) mapExpenseTypeToSalaryAction(expense!!.expenseType) else SALARY_WITHDRAW_ACTION
         )
     }
+    // طريقة التسديد — تُسأل فقط لمعاملة «تسديد سلفة» (نظير Dart):
+    // نقدي افتراضياً (مرآة سالبة بلا مصروف) أو من استحقاق الراتب.
+    var repayMode by remember { mutableStateOf(REPAY_MODE_CASH) }
     var selectedEmployeeId by remember { mutableStateOf(expense?.relatedId) }
     var amount by remember {
         mutableStateOf(if ((expense?.amount ?: 0.0) > 0) CurrencyFormatter.formatAmount(expense!!.amount) else "")
@@ -642,6 +663,14 @@ private fun ExpenseDialog(
                             selected = salaryAction,
                             onSelect = { salaryAction = it }
                         )
+                        if (salaryAction == SALARY_REPAY_ACTION) {
+                            TypeDropdown(
+                                label = "طريقة التسديد",
+                                options = REPAY_MODES,
+                                selected = repayMode,
+                                onSelect = { repayMode = it }
+                            )
+                        }
                     }
                 }
 
@@ -695,7 +724,10 @@ private fun ExpenseDialog(
                     resolveEmployee(),
                     parsedAmount,
                     description.trim(),
-                    pickedDateKey
+                    pickedDateKey,
+                    if (selectedType == SALARY_TYPE &&
+                        salaryAction == SALARY_REPAY_ACTION
+                    ) repayMode else null
                 )
             }) { Text("حفظ", color = AppColors.PrimaryColor, fontWeight = FontWeight.Bold) }
         },

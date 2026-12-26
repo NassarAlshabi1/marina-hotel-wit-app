@@ -23,6 +23,21 @@ class PermissionCatalogTest {
         )
         assertEquals(listOf("view", "create", "update", "delete"), PermissionCatalog.actionKeys)
         assertEquals(13 + 13 * 4 + 6, PermissionCatalog.editorKeys.size)
+        // «تحديد كل الصلاحيات» = مفاتيح المحرر كلها بلا تكرار وبلا
+        // مفتاح all الضمني الذي يجعل الحساب مديرًا فعليًا.
+        assertEquals(
+            PermissionCatalog.editorKeys.size,
+            PermissionCatalog.editorKeys.toSet().size
+        )
+        assertTrue("all" !in PermissionCatalog.editorKeys)
+        assertTrue(
+            PermissionCatalog.editorKeys.containsAll(
+                listOf(
+                    "payments.void", "payments.discount", "debts.settle",
+                    "employees.withdraw", "notes.complete", "bookings.checkout"
+                )
+            )
+        )
         assertEquals(
             listOf("rooms.view", "rooms.create", "rooms.update", "rooms.delete"),
             PermissionCatalog.keysForModule("rooms")

@@ -283,11 +283,25 @@ class OutboxRepository @Inject constructor(
         op: String,
         localUuid: String,
         payload: Map<String, Any>,
-        base: Map<String, Any?>? = null
+        base: Map<String, Any?>? = null,
+        allowBookingNights: Boolean = false
     ): Long {
         // تطبيع blacklist باتجاهين: اسم السلك القانوني في صف outbox نفسه
         // كي تطابق بوابات/تعارضات hasPendingLocalEdit الاسم المستوعب.
         val canonicalEntity = com.marina.marina.data.sync.SyncWireFields.canonicalEntity(entity)
+        // بوابة الإدراج (تكافؤ Dart): devices لا تُرفع أبداً (تسجيل
+        // REST وحده وقد تحمل fcm_token)، وليالي الحجز العادية مشتقة
+        // محلياً على كل جهاز فلا تُرفع إلا بسماح صريح من مسار تعديل
+        // سعر/تفاوض/حذف حجز. الرفض قبل أي أثر جانبي (actor/ساعة).
+        if (canonicalEntity == "devices" ||
+            (canonicalEntity == "booking_nights" && !allowBookingNights)
+        ) {
+            Log.d(
+                "OutboxRepository",
+                "بوابة outbox: رُفض إدراج $canonicalEntity/$localUuid (لا رفع)"
+            )
+            return -1L
+        }
         // ✅ (2026-10-06) أسماء السلك: بعض الأعمدة الخادمية تختلف تسميتها عن
         // المحلية (مثال: `inventory_items.quantity` ↔ `current_quantity`)،
         // والخادم يفلتر الأعمدة غير المعروفة — فكان الرفع يفقد قيمة الكمية
@@ -315,11 +329,18 @@ class OutboxRepository @Inject constructor(
         // بمفتاح محجوز ويستخرجها PushWireContract عند الدفع إلى حقل
         // `base` في العملية (للتحديث فقط). بلا لقطة يبقى LWW الحالي.
         wirePayload.remove(PushWireContract.BASE_PAYLOAD_KEY)
-        if (op == "update" && !base.isNullOrEmpty()) {
+        // أساس احتياطي من ancestor آخر نسخة معروفة خادمياً عند غياب
+        // لقطة المنتج الصريحة — الصريحة تغلب دائماً.
+        val effectiveBase = if (op == "update" && base.isNullOrEmpty()) {
+            syncIngestorRegistry.ancestorBase(canonicalEntity, localUuid)
+        } else {
+            base
+        }
+        if (op == "update" && !effectiveBase.isNullOrEmpty()) {
             @Suppress("UNCHECKED_CAST")
             val wireBase = com.marina.marina.data.sync.SyncWireFields.toWire(
                 canonicalEntity,
-                base.filterValues { it != null } as Map<String, Any>
+                effectiveBase.filterValues { it != null } as Map<String, Any>
             ).toMutableMap()
             wireBase.remove("id")
             wireBase.remove("server_id")
@@ -329,6 +350,11 @@ class OutboxRepository @Inject constructor(
             }
         }
         if (localUuid.isNotBlank()) wirePayload["local_uuid"] = localUuid
+        // ليلة مسموحة صراحة تحمل علامة تعديل السعر في حمولتها نفسها
+        // فلا يخفيها مسح الإرثي قبل الدفع ولا تُدمج بلا علامة.
+        if (canonicalEntity == "booking_nights" && allowBookingNights) {
+            wirePayload[PushWireContract.UPLOAD_BOOKING_TOTALS_KEY] = 1
+        }
         // ✅ (فجوة #14) رفقاء UUID للروابط الرقمية تُملأ في الحمولة هنا —
         // نقطة واحدة لكل المستودعات — من الصف المحلي المرتبط (تحميل
         // داخلي بالرقم المحلي؛ الرابط العابر للأجهزة هو الرفيق وحده).
@@ -483,7 +509,8 @@ class OutboxRepository @Inject constructor(
         op: String,
         localUuid: String,
         payloadObject: Any,
-        baseObject: Any? = null
+        baseObject: Any? = null,
+        allowBookingNights: Boolean = false
     ): Long {
         val payload = com.marina.marina.data.sync.SyncEntityGson.toMap(payloadObject)
         // ✅ (فجوة #10) إعادة حقول null المحذوفة من تسلسل Gson مفاتيحَ
@@ -494,7 +521,7 @@ class OutboxRepository @Inject constructor(
         // المستودع قبل كتابته المحلية — مصدر base الوحيد الصادق،
         // فالصف المحلي بعد الكتابة يحمل القيم الجديدة نفسها.
         val base = baseObject?.let { com.marina.marina.data.sync.SyncEntityGson.toMap(it) }
-        return enqueue(entity, op, localUuid, withExplicitNulls, base)
+        return enqueue(entity, op, localUuid, withExplicitNulls, base, allowBookingNights)
     }
 
     /**
@@ -523,6 +550,9 @@ class OutboxRepository @Inject constructor(
         // يبدو فيها الرفع ناجحاً بصفر.
         runCatchingCancellable { outboxDao.recoverStaleProcessing() }
             .onFailure { Log.w("OutboxRepository", "تعذر استرداد processing العالق", it) }
+        // إخفاء إرثي devices/ليالٍ عادية قبل قراءة المعلّق (لا حذف).
+        runCatchingCancellable { outboxDao.hideLegacyDevicesAndNights() }
+            .onFailure { Log.w("OutboxRepository", "تعذر إخفاء صفوف outbox الإرثية", it) }
         // استعادة مدفون خطأ عقد base تلقائياً بترتيب الإنشاء وبنفس
         // مفاتيح idempotency (لا ازدواج): إدراج الدفعة ثم تحديث
         // إلغائها ثم payment_voids ثم المصروف — كل الكيانات.
@@ -538,6 +568,10 @@ class OutboxRepository @Inject constructor(
             // عائد للمحاولة، والتعارضات الحقيقية لا تُمس.
             syncConflictsDao.deleteOrphanedDeadLetterConflicts()
         }.onFailure { Log.w("OutboxRepository", "تعذرت استعادة مدفون خطأ العقد", it) }
+        // استعادة مدفون خطأ العقد قد تعيد صفاً إرثياً محظوراً:
+        // إخفاء ثانٍ قبل قراءة المعلّق يغلق الباب.
+        runCatchingCancellable { outboxDao.hideLegacyDevicesAndNights() }
+            .onFailure { Log.w("OutboxRepository", "تعذر إخفاء صفوف outbox الإرثية", it) }
         val pending = outboxDao.getPendingPrimary().first()
         if (pending.isEmpty()) return DrainOutcome()
 
@@ -618,10 +652,18 @@ class OutboxRepository @Inject constructor(
 
             response.fold(
                 onSuccess = { body ->
-                    val byKey = body.results.orEmpty().associateBy { it.idempotencyKey.orEmpty() }
+                    // مطابقة بالمفتاح حصراً: fallback بالفهرس كان
+                    // يسلّم/يدفن صفاً بنتيجة غيره عند خرق العقد
+                    // (نتيجة مفقودة/مجهولة المفتاح) فيضيع تعديله
+                    // صامتاً. مفتاح مكرر متضارب = لا نتيجة موثوقة.
+                    val resultsByKey = body.results.orEmpty()
+                        .filter { !it.idempotencyKey.isNullOrBlank() }
+                        .groupBy { it.idempotencyKey.orEmpty() }
+                    val byKey = resultsByKey
+                        .filterValues { it.size == 1 }
+                        .mapValues { it.value.single() }
                     batchRows.forEachIndexed { index, row ->
                         val opResult = byKey[operations[index].idempotencyKey]
-                            ?: body.results.orEmpty().getOrNull(index)
                         when {
                             opResult == null -> {
                                 // الخادم لم يُرجع نتيجة للعملية: عطل
@@ -728,6 +770,35 @@ class OutboxRepository @Inject constructor(
                                             row, "adoption_failed",
                                             "server winner adoption failed for status=${opResult.status}; local row may diverge until full pull",
                                             resolution = "adoption_failed:${opResult.status ?: "merged"}"
+                                        )
+                                    }
+                                }
+                                // ancestor بعد رفع مطبَّق نظيف: الحمولة
+                                // المرسلة هي آخر نسخة معروفة خادمياً.
+                                // المتجاوز/المدموج بصراع اعتمد نسخة
+                                // الخادم عبر ingestServerWinner فحفظها
+                                // مسار السحب؛ والحذف المؤكد يزيله.
+                                if (!isSupersededOutcome(opResult) &&
+                                    opResult.mergeConflicts.isNullOrEmpty() &&
+                                    opResult.droppedFields.isNullOrEmpty()
+                                ) {
+                                    runCatchingCancellable {
+                                        if (PushWireContract.mapOperation(row.op) == "delete") {
+                                            syncIngestorRegistry.deleteAncestor(
+                                                row.entity, row.localUuid
+                                            )
+                                        } else {
+                                            syncIngestorRegistry.saveAncestor(
+                                                row.entity, row.localUuid,
+                                                PushWireContract.decodePayload(row.payload),
+                                                mergeExisting = true
+                                            )
+                                        }
+                                    }.onFailure {
+                                        Log.w(
+                                            "OutboxRepository",
+                                            "تعذر حفظ ancestor بعد رفع ${row.entity}/${row.localUuid}",
+                                            it
                                         )
                                     }
                                 }
@@ -953,6 +1024,16 @@ class OutboxRepository @Inject constructor(
      * حمولة تالفة لا تُمس (دفنها الموثّق يبقى كما هو).
      */
     suspend fun retryDeadLetter(id: Long): Int {
+        // مدفون إرثي محظور (devices/ليلة عادية بلا علامة) لا يعود
+        // للطابور بإعادة محاولة يدوية — يُخفى ويبقى محفوظاً.
+        val buried = outboxDao.getById(id)
+        if (buried != null && (buried.entity == "devices" ||
+                (buried.entity == "booking_nights" &&
+                    !buried.payload.contains("\"${PushWireContract.UPLOAD_BOOKING_TOTALS_KEY}\"")))
+        ) {
+            outboxDao.hideById(id)
+            return 0
+        }
         val sessionUser = sessionManager.currentUser.value
         if (sessionUser != null) {
             val row = outboxDao.getById(id)
@@ -1146,11 +1227,16 @@ class OutboxRepository @Inject constructor(
                 )
                 // العملية الأصلية كما هي: حذف مرفوض يبقى حذفاً، لا
                 // يتحول update فيحيي الصف على الخادم.
-                enqueue(
+                val requeued = enqueue(
                     entity = row.entity, op = row.op,
                     localUuid = row.localUuid, payload = payload,
                     base = originalBase
                 )
+                if (requeued == -1L) {
+                    // بوابة outbox رفضت (devices/ليلة عادية): لا
+                    // تسوية وهمية — تعارض مرئي وdead-letter كالمعتاد.
+                    return false
+                }
                 Log.i(
                     "OutboxRepository",
                     "تسوية LOCAL_ADOPT: أُعيد إرسال ${row.entity}/${row.localUuid} بعد رفض دائم ($errorText)"

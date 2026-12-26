@@ -80,7 +80,9 @@ object MarinaPalette {
     val SidebarHeader = Color(0xFF16213C)
     val SidebarCardOverlay = Color(0x14FFFFFF)
     val SidebarDivider = Color(0x1FFFFFFF)
-    val SidebarInactive = Color(0xB8FFFFFF)
+    // نص القائمة الجانبية غير النشط أبيض ناصع (لا 72%): خلفيتها
+    // داكنة في الوضعين، وتمييز النشط بخلفية التحديد والخط العريض.
+    val SidebarInactive = Color.White
     val SidebarSelected = Color.White.copy(alpha = 0.12f)
     val SidebarLogout = Color(0xFFE4AAA5)
     val SidebarAvatarOverlay = Color(0x33FFFFFF)

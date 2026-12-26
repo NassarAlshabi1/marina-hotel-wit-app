@@ -37,6 +37,7 @@ import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.outlined.CloudUpload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
@@ -682,6 +683,63 @@ fun BookingEditScreen(
                 }
             }
         }
+    }
+
+    // ─── سؤال نقل الغرفة: استمرار/إيقاف التعديل صراحة ─────────────
+    if (state.transferDecisionRequired) {
+        AlertDialog(
+            onDismissRequest = { viewModel.cancelTransferDecision() },
+            title = { Text("نقل الغرفة وتعديلات السعر") },
+            text = {
+                Column {
+                    Text(
+                        "توجد تعديلات سعر نشطة. الماضي يبقى بسعر الغرفة " +
+                            "القديمة وتعديلاتها، وليلة النقل بالغرفة الجديدة. " +
+                            "هل يستمر التعديل على الغرفة الجديدة أم يتوقف " +
+                            "عند النقل؟ لا افتراضي صامت."
+                    )
+                    state.lastTransferDecision?.let { last ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            "تذكير: آخر مرة اخترت " +
+                                if (last ==
+                                    com.marina.marina.domain.util
+                                        .GuestSettlementEngine
+                                        .TransferDecision.CONTINUE
+                                ) {
+                                    "استمرار التعديل"
+                                } else {
+                                    "إيقاف التعديل عند النقل"
+                                } +
+                                " — اختر صراحة لهذا النقل أيضاً.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppColors.TextSecondary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Column {
+                    Button(onClick = {
+                        viewModel.confirmTransferDecision(
+                            com.marina.marina.domain.util.GuestSettlementEngine
+                                .TransferDecision.CONTINUE
+                        )
+                    }) { Text("استمرار التعديل على الغرفة الجديدة") }
+                    OutlinedButton(onClick = {
+                        viewModel.confirmTransferDecision(
+                            com.marina.marina.domain.util.GuestSettlementEngine
+                                .TransferDecision.STOP
+                        )
+                    }) { Text("إيقاف التعديل عند النقل") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.cancelTransferDecision() }) {
+                    Text("إلغاء النقل")
+                }
+            }
+        )
     }
 
     // ─── حوار تأكيد Blacklist قبل الحفظ (فحصا #1 و#15) ─────────────────

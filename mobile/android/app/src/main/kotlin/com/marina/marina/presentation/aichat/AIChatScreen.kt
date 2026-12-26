@@ -16,11 +16,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.foundation.text.selection.SelectionContainer
+import kotlinx.coroutines.launch
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.model.ChatMessage
+import com.marina.marina.ui.components.marinaTouchTarget
+import com.marina.marina.ui.components.MarinaFab
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -39,6 +45,9 @@ fun AIChatScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var input by remember { mutableStateOf("") }
     val listState = rememberLazyListState()
+    val clipboard = LocalClipboardManager.current
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
 
     // Auto-scroll to the latest message.
     LaunchedEffect(state.messages.size, state.isThinking) {
@@ -50,6 +59,7 @@ fun AIChatScreen(
     MarinaTheme {
         Scaffold(
             containerColor = AppColors.BackgroundColor,
+            snackbarHost = { SnackbarHost(snackbarHostState) },
             topBar = {
                 MarinaTopAppBar(
                     title = { Text("مساعد Cloudflare AI", style = AppTypography.titleLarge) },
@@ -113,14 +123,13 @@ fun AIChatScreen(
                                 focusedBorderColor = Color.Transparent
                             )
                         )
-                        FloatingActionButton(
+                        MarinaFab(
                             onClick = {
                                 viewModel.send(input)
                                 input = ""
                             },
-                            containerColor = AppColors.PrimaryActionColor,
-                            contentColor = Color.White,
-                            modifier = Modifier.size(44.dp)
+                            contentDescription = "إرسال الرسالة",
+                            enabled = input.isNotBlank() && !state.isThinking
                         ) {
                             Text("➤", style = MaterialTheme.typography.bodyLarge)
                         }
@@ -143,7 +152,15 @@ fun AIChatScreen(
                         canConfirmWrites = state.canConfirmWrites,
                         actionsEnabled = !state.isThinking,
                         onConfirm = { viewModel.confirmPlan(message.id) },
-                        onCancel = { viewModel.cancelPlan(message.id) }
+                        onCancel = { viewModel.cancelPlan(message.id) },
+                        onCopy = {
+                            clipboard.setText(AnnotatedString(message.text))
+                            scope.launch {
+                                snackbarHostState.showSnackbar(
+                                    if (message.isFromUser) "تم نسخ الرسالة" else "تم نسخ الرد"
+                                )
+                            }
+                        }
                     )
                 }
                 if (state.isThinking) {
@@ -162,7 +179,8 @@ private fun ChatBubble(
     canConfirmWrites: Boolean,
     actionsEnabled: Boolean,
     onConfirm: () -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    onCopy: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -186,11 +204,13 @@ private fun ChatBubble(
                     .padding(12.dp)
             ) {
                 Column {
-                    Text(
-                        message.text,
-                        style = AppTypography.bodyMedium,
-                        color = if (message.isFromUser) Color.White else AppColors.TextPrimary
-                    )
+                    SelectionContainer {
+                        Text(
+                            message.text,
+                            style = AppTypography.bodyMedium,
+                            color = if (message.isFromUser) Color.White else AppColors.TextPrimary
+                        )
+                    }
                     if (message.planJson != null) {
                         Spacer(modifier = Modifier.height(10.dp))
                         if (canConfirmWrites) {
@@ -232,12 +252,20 @@ private fun ChatBubble(
                     }
                 }
             }
-            Text(
-                chatTimeFormat.format(Date(message.timestamp)),
-                style = AppTypography.labelSmall,
-                color = AppColors.TextSecondary,
-                modifier = Modifier.padding(horizontal = 4.dp)
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    chatTimeFormat.format(Date(message.timestamp)),
+                    style = AppTypography.labelSmall,
+                    color = AppColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+                TextButton(
+                    onClick = onCopy,
+                    modifier = Modifier.marinaTouchTarget()
+                ) {
+                    Text(if (message.isFromUser) "نسخ الرسالة" else "نسخ الرد")
+                }
+            }
         }
     }
 }

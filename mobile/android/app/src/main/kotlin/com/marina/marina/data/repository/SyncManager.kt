@@ -626,11 +626,31 @@ class SyncManager @Inject constructor(
         allowEpochRestart: Boolean = true,
         deltaOnly: Boolean = false
     ): Int {
+        // توسّع الدور وسط الدورة يؤجَّل بعلم دائم ويُستهلك عند
+        // نهايتها/بداية التالية، فلا تطمس نهاية الدورة تصفيره.
+        preferences.beginPullCycle()
+        try {
+            return pullDeltaInternal(batchSize, isFullPull, allowEpochRestart, deltaOnly)
+        } finally {
+            preferences.endPullCycle()
+        }
+    }
+
+    private suspend fun pullDeltaInternal(
+        batchSize: Int,
+        isFullPull: Boolean,
+        allowEpochRestart: Boolean,
+        deltaOnly: Boolean
+    ): Int {
         // حارس الإقلاع (Dart l.553) ثم مسح التقارب لمرة واحدة (Dart l.1794)
         // قبل أي صفحة — كلاهما لا يمسّ تدفق المؤشر الرئيسي عند الفشل.
         // متأثرو المسح يدخلون مجموعة الدورة: حذفيات مطبَّقة هناك تمسّ
         // إجماليات حجوزاتها ولو جاءت صفحات الدلتا فارغة بعدها.
         sanitizeStoredCursorIfNeeded()
+        // لقطة روابط مؤجلة قبل مسح/شفاء الدورة: عند تبنّي epoch جديد
+        // من الصفر تُحذف روابط الجيل القديم كما كانت عند البدء فقط،
+        // وتبقى ما أنشأه مسح/شفاء هذه الدورة أو صفحات الجيل الجديد.
+        val pendingLinksAtCycleStart = ingestorRegistry.snapshotPendingLinks()
         val affectedBookingUuids = performTombstoneSweepIfDue().toMutableSet()
 
         val deviceId = preferences.getDeviceId()
@@ -653,7 +673,6 @@ class SyncManager @Inject constructor(
         // تطبيق الصفحة كان يجعل إعادة المحاولة بعد فشل تعامل الجيل
         // الجديد مقبولاً بمؤشر الجيل القديم.
         var pendingEpochToPersist: String? = null
-        var pendingEpochClearsPendingLinks = false
         // UUIDs الحجوزات المتأثرة اشتقاقياً بصفوف هذه الدورة المطبَّقة
         // فعلاً (بند 9: إعادة حساب المتأثرين فقط بعد السحب) — تُجمع من
         // المسح والشفاء والصفحات والمؤجَّلين وتُستهلك بعد اكتمال الدورة.
@@ -718,10 +737,16 @@ class SyncManager @Inject constructor(
             }
 
             epochDecision.epochToPersist?.let { epoch ->
-                if (preferences.getSyncEpoch() != null &&
-                    preferences.getSyncEpoch() != epoch
-                ) {
-                    pendingEpochClearsPendingLinks = true
+                val storedEpoch = preferences.getSyncEpoch()
+                if (storedEpoch != null && storedEpoch != epoch) {
+                    // تبنّي جيل جديد من الصفر: روابط الجيل القديم
+                    // تُمسح الآن قبل تطبيق أول صفحة، لا في نهاية
+                    // الدورة حيث كان المسح الشامل يحذف روابط الجيل
+                    // الجديد المؤجلة أيضاً ويتقدم المؤشر فوقها.
+                    // المؤشر المحفوظ صفر وepoch الجديد لا يُحفظ إلا
+                    // نهاية الدورة، ففشل لاحق يعيد الجلب من الصفر
+                    // ويعيد تأجيل ما يخص الجيل الجديد.
+                    ingestorRegistry.clearPendingLinksSnapshot(pendingLinksAtCycleStart)
                 }
                 pendingEpochToPersist = epoch
             }
@@ -844,14 +869,10 @@ class SyncManager @Inject constructor(
 
         // Every unresolved payload is already durable before advancing the checkpoint.
         // Retry on every cycle, including an empty delta after the parent arrived earlier.
-        // روابط مؤجلة من جيل سابق لا تُطبَّق في جيل جديد قبل تثبيته.
-        val retry = if (pendingEpochClearsPendingLinks) {
-            com.marina.marina.data.repository.PullApplyReport(
-                0, 0, 0, null, emptyList(), emptySet()
-            )
-        } else {
-            ingestorRegistry.retryPendingLinks()
-        }
+        // روابط الجيل الجديد المؤجلة تُعاد محاولتها في الدورة نفسها
+        // (الأب قد وصل في صفحة لاحقة) — روابط الجيل القديم مُسحت
+        // عند كشف epoch قبل أول صفحة.
+        val retry = ingestorRegistry.retryPendingLinks()
         ingested += retry.applied
         affectedBookingUuids += retry.affectedBookingUuids
         // المؤجَّل الفاشل محفوظ بحمولته في pending_sync_links ويُعاد كل دورة
@@ -898,9 +919,6 @@ class SyncManager @Inject constructor(
         }
         // epoch والمؤشر يُثبَّتان معاً بعد نجاح الصفحات كلها.
         pendingEpochToPersist?.let { epoch ->
-            if (pendingEpochClearsPendingLinks) {
-                ingestorRegistry.clearPendingLinksForEpochReset()
-            }
             preferences.saveSyncEpoch(epoch)
         }
         preferences.saveLastPullCursor(cursor)

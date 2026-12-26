@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Error
@@ -45,7 +44,6 @@ import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.PeopleOutline
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Info
@@ -58,7 +56,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -96,6 +93,7 @@ import com.marina.marina.presentation.common.AppBarSyncViewModel
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.presentation.common.showAppSnackbar
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -150,17 +148,49 @@ fun GuestsScreen(
             rooms = state.rooms,
             isSaving = state.isBusy,
             onBack = { editGuest = null },
-            onSave = { fields, edits, onDone ->
-                viewModel.saveGuestEdit(guest, fields, edits, onDone)
+            onSave = { fields, edits, transferDecision, onDone ->
+                viewModel.saveGuestEdit(
+                    guest, fields, edits, transferDecision, onDone
+                )
             },
             onError = { viewModel.showMessage(it, isError = true) },
             adjustmentsByBooking = state.adjustmentsByBooking,
             canDiscountPayments = canDiscount,
             canViewPriceAdjustments = currentUser?.canViewPriceAdjustments == true,
-            onEditAdjustment = { adj, edit ->
-                viewModel.editAdjustment(adj, edit)
+            canRetroactivePriceCorrection =
+                currentUser?.canRetroactivePriceCorrection == true,
+            onAddAdjustment = { booking, draft, overlapAck, legacyAck ->
+                viewModel.addAdjustment(booking, draft, overlapAck, legacyAck)
             },
-            onCancelAdjustment = { adj -> viewModel.cancelAdjustment(adj) },
+            onChangeAdjustmentFrom = { adj, day, draft, overlapAck, legacyAck ->
+                viewModel.changeAdjustmentFrom(
+                    adj, day, draft, overlapAck, legacyAck
+                )
+            },
+            onStopAdjustment = { adj, day, reason ->
+                viewModel.stopAdjustment(adj, day, reason)
+            },
+            onReduceAdjustment = {
+                    adj, amount, day, meaning, lumpTo, reason,
+                    overlapAck, legacyAck ->
+                viewModel.reduceAdjustment(
+                    adj, amount, day, meaning, lumpTo, reason,
+                    overlapAck, legacyAck
+                )
+            },
+            onCorrectAdjustment = { adj, draft, overlapAck, legacyAck ->
+                viewModel.correctAdjustment(adj, draft, overlapAck, legacyAck)
+            },
+            onRetroCancelAdjustment = { adj, reason ->
+                viewModel.retroactiveCancelAdjustment(adj, reason)
+            },
+            previewSettlement = { bookingId, after ->
+                viewModel.previewSettlement(bookingId, after)
+            },
+            currentSettlement = { bookingId ->
+                viewModel.currentSettlement(bookingId)
+            },
+            lastTransferDecision = state.lastTransferDecision,
             snackbarHostState = snackbarHostState
         )
         return
@@ -251,40 +281,15 @@ fun GuestsScreen(
                             searchQuery
                         )
                         Column(modifier = Modifier.fillMaxSize()) {
-                            OutlinedTextField(
+                            MarinaSearchTextField(
                                 value = searchQuery,
                                 onValueChange = {
                                     // أرقام إنجليزية فقط (قرار المالك).
                                     searchQuery =
                                         CurrencyFormatter.normalizeDigits(it)
                                 },
-                                placeholder = {
-                                    Text(
-                                        "البحث في الضيوف (الاسم، الهاتف، البريد، الجنسية)"
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(Icons.Filled.Search, contentDescription = null)
-                                },
-                                trailingIcon = if (searchQuery.isNotEmpty()) {
-                                    {
-                                        IconButton(
-                                            onClick = { searchQuery = "" }
-                                        ) {
-                                            Icon(
-                                                Icons.Filled.Clear,
-                                                contentDescription = "مسح البحث"
-                                            )
-                                        }
-                                    }
-                                } else {
-                                    null
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp)
+                                placeholder = "البحث في الضيوف (الاسم، الهاتف، البريد، الجنسية)",
+                                modifier = Modifier.padding(16.dp)
                             )
                             PullToRefreshBox(
                                 isRefreshing = state.isLoading,

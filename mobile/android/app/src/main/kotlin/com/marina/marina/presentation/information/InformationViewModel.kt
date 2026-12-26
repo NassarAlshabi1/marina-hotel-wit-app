@@ -6,6 +6,7 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.GuestInfo
 import com.marina.marina.domain.repository.GuestInfosRepository
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.ArabicQuery
 import com.marina.marina.presentation.common.AppSnackbar
 import com.marina.marina.ui.theme.AppColors
@@ -35,13 +36,16 @@ data class InformationUiState(
     val entries: List<GuestInfo> = emptyList(),
     val loadError: String? = null,
     val hasUnsyncedChanges: Boolean = false,
+    /** إضافة سجل معلومية بصلاحية information.create الفعلية. */
+    val canCreate: Boolean = false,
     val events: UiEventQueue<AppSnackbar> = UiEventQueue()
 )
 
 @HiltViewModel
 class InformationViewModel @Inject constructor(
     private val guestInfosRepository: GuestInfosRepository,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val userSessionManager: UserSessionManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(InformationUiState())
@@ -51,6 +55,13 @@ class InformationViewModel @Inject constructor(
 
     init {
         observe()
+        userSessionManager.currentUser
+            .onEach { user ->
+                _state.value = _state.value.copy(
+                    canCreate = user?.canPerform("information", "create") == true
+                )
+            }
+            .launchIn(viewModelScope)
     }
 
     private fun observe() {
@@ -65,6 +76,9 @@ class InformationViewModel @Inject constructor(
             }
             .launchIn(viewModelScope)
     }
+
+    /** سحب-للتحديث. */
+    fun refresh() = retry()
 
     fun retry() {
         _state.value = _state.value.copy(isLoading = true, loadError = null)

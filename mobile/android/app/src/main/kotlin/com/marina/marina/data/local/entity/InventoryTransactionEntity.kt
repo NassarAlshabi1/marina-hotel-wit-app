@@ -131,7 +131,11 @@ data class InventoryTransactionEntity(
     @ColumnInfo(name = "sync_timestamp")
     override val syncTimestamp: Long = 0,
 
-    @SerializedName("idempotency_key")
+        @SerializedName("sync_origin")
+    @ColumnInfo(name = "sync_origin")
+    val syncOrigin: String? = null,
+
+@SerializedName("idempotency_key")
     @ColumnInfo(name = "idempotency_key")
     override val idempotencyKey: String? = null
 ) : BaseSyncEntity(
@@ -152,5 +156,6 @@ data class InventoryTransactionEntity(
     vectorClock = vectorClock,
     deviceId = deviceId,
     syncTimestamp = syncTimestamp,
+    syncOrigin = syncOrigin,
     idempotencyKey = idempotencyKey
 )

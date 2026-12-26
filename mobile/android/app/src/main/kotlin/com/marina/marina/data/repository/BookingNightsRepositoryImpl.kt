@@ -83,7 +83,9 @@ class BookingNightsRepositoryImpl @Inject constructor(
                     "delete",
                     deleted.localUuid,
                     deleted,
-                    baseObject = current
+                    baseObject = current,
+                    // استبدال التفاوض: لياليه تُرفع مع إجمالياته.
+                    allowBookingNights = true
                 )
             }
 
@@ -161,7 +163,8 @@ class BookingNightsRepositoryImpl @Inject constructor(
                     if (existing == null) "insert" else "update",
                     saved.localUuid,
                     saved,
-                    baseObject = existing
+                    baseObject = existing,
+                    allowBookingNights = true
                 )
             }
         }
@@ -170,8 +173,16 @@ class BookingNightsRepositoryImpl @Inject constructor(
     private fun nextVersion(version: Int): Int =
         if (version < Int.MAX_VALUE) version + 1 else Int.MAX_VALUE
 
-    override suspend fun getActiveAdjustments(bookingUuid: String): List<BookingPriceAdjustment> =
-        adjustmentsDao.getActiveByBooking(bookingUuid).map { it.toDomain() }
+    override suspend fun getActiveAdjustments(bookingUuid: String): List<BookingPriceAdjustment> {
+        // جلب موحّد باتحاد الروابط (رقمي/booking_local_uuid/
+        // booking_uuid) كما المحرك وإدارة الضيوف: صف مرتبط بالرقمي
+        // فقط أو بـlocal_uuid فقط لا يسقط من الدفع/المغادرة/التفاوض.
+        val uuid = bookingUuid.trim().ifBlank { return emptyList() }
+        val bookingId = bookingsDao.getByLocalUuid(uuid)?.id ?: 0L
+        return adjustmentsDao.getActiveByBookingOrId(bookingId, uuid)
+            .filter { it.reason != "legacy_discount" }
+            .map { it.toDomain() }
+    }
 
     override suspend fun upsertAdjustment(adjustment: BookingPriceAdjustment): Long {
         return db.withTransaction {
@@ -417,7 +428,9 @@ class BookingNightsRepositoryImpl @Inject constructor(
                 // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
                 outboxRepository.enqueueObject(
                     "booking_nights", "delete", rowUuid,
-                    deleted, baseObject = current
+                    deleted, baseObject = current,
+                    // حذف الحجز: قبور لياليه تُرفع حتى لا تبقى حية خادمياً.
+                    allowBookingNights = true
                 )
             }
         }
@@ -471,6 +484,7 @@ class BookingNightsRepositoryImpl @Inject constructor(
                 vectorClock = existing?.vectorClock ?: "{}",
                 deviceId = existing?.deviceId ?: "",
                 syncTimestamp = existing?.syncTimestamp ?: 0L,
+                syncOrigin = existing?.syncOrigin,
                 idempotencyKey = existing?.idempotencyKey
             )
 

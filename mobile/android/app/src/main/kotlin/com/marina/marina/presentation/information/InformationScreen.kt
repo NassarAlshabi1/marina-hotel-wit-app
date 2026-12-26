@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -42,7 +43,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MenuAnchorType
@@ -77,9 +77,12 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.GuestInfo
 import com.marina.marina.presentation.common.AppSnackbar
+import com.marina.marina.ui.components.MarinaPullToRefresh
+import com.marina.marina.ui.components.MarinaExtendedFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.presentation.common.AppBarSyncIconButton
 import com.marina.marina.presentation.common.AppBarSyncViewModel
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.presentation.common.showAppSnackbar
 import com.marina.marina.ui.theme.AppTypography
@@ -266,20 +269,22 @@ fun InformationScreen(
                 )
             },
             floatingActionButton = {
-                ExtendedFloatingActionButton(
+                MarinaExtendedFab(
                     onClick = { openEditor(null) },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
-                    text = { Text("إضافة سجل") }
+                    text = "إضافة سجل",
+                    contentDescription = "إضافة سجل معلومية جديد",
+                    enabled = state.canCreate,
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) }
                 )
             }
         ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
+            MarinaPullToRefresh(
+                isRefreshing = state.isLoading && state.entries.isNotEmpty(),
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.fillMaxSize().padding(padding)
             ) {
                 when {
-                    state.isLoading -> Box(
+                    state.isLoading && state.entries.isEmpty() -> Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) { CircularProgressIndicator() }
@@ -295,7 +300,9 @@ fun InformationScreen(
                         )
                     }
 
-                    state.entries.isEmpty() -> InformationEmptyState()
+                    state.entries.isEmpty() -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item { InformationEmptyState() }
+                    }
 
                     else -> Column(
                         modifier = Modifier
@@ -304,28 +311,11 @@ fun InformationScreen(
                             .verticalScroll(rememberScrollState())
                     ) {
                         if (searchVisible) {
-                            OutlinedTextField(
+                            MarinaSearchTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = CurrencyFormatter.normalizeDigits(it) },
-                                label = { Text("بحث عن اسم النزيل") },
-                                placeholder = { Text("اكتب جزءًا من الاسم") },
-                                leadingIcon = {
-                                    Icon(Icons.Filled.Search, contentDescription = null)
-                                },
-                                trailingIcon = {
-                                    if (searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { searchQuery = "" }) {
-                                            Icon(
-                                                Icons.Filled.Close,
-                                                contentDescription = "مسح البحث"
-                                            )
-                                        }
-                                    }
-                                },
-                                singleLine = true,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .focusRequester(searchFocusRequester)
+                                placeholder = "بحث عن اسم النزيل — اكتب جزءًا من الاسم",
+                                focusRequester = searchFocusRequester
                             )
                             Spacer(modifier = Modifier.height(12.dp))
                         }

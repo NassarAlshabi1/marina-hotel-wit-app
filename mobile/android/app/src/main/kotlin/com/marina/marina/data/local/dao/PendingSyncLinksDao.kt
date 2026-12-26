@@ -18,6 +18,13 @@ interface PendingSyncLinksDao {
     @Query("DELETE FROM pending_sync_links WHERE entity = :entity AND localUuid = :localUuid")
     suspend fun remove(entity: String, localUuid: String)
 
+    /** حذف مشروط ببقاء الحمولة كما لُقطت — نسخة أحدث لا تُمس. */
+    @Query(
+        "DELETE FROM pending_sync_links WHERE entity = :entity " +
+            "AND localUuid = :localUuid AND payload = :payload"
+    )
+    suspend fun removeIfPayload(entity: String, localUuid: String, payload: String): Int
+
     @Query("DELETE FROM pending_sync_links")
     suspend fun clear()
 }

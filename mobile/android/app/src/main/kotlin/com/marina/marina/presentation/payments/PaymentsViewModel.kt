@@ -16,6 +16,7 @@ import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +91,7 @@ class PaymentsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PaymentsUiState(isLoading = true))
+    private var observeJob: Job? = null
     val state: StateFlow<PaymentsUiState> = _state.asStateFlow()
 
     /** مفتاح اليوم الفندقي الآن ثم عند كل انقلاب 14:01 — يعيد حساب بطاقة اليوم. */
@@ -107,7 +109,18 @@ class PaymentsViewModel @Inject constructor(
     }
 
     init {
-        // Dart payments_main: watchAll() (voided included) + watchList() filtered to active.
+        observe()
+    }
+
+    /** سحب-للتحديث: إعادة اشتراك مصادر القائمة الحية. */
+    fun refresh() {
+        _state.value = _state.value.copy(isLoading = true)
+        observe()
+    }
+
+    private fun observe() {
+        observeJob?.cancel()
+        observeJob =         // Dart payments_main: watchAll() (voided included) + watchList() filtered to active.
         // التجميع كله (نشطة + مدفوعات اليوم ومجاميعها) على Default.
         combine(
             paymentsRepository.getAllIncludingVoided(),

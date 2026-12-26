@@ -8,12 +8,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
+import com.marina.marina.ui.components.MarinaPullToRefresh
+import com.marina.marina.ui.components.MarinaFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
@@ -74,10 +75,10 @@ fun NotesScreen(
                 )
             },
             floatingActionButton = {
-                if (canCreateNote) FloatingActionButton(
+                MarinaFab(
                     onClick = { showAddDialog = true },
-                    containerColor = AppColors.PrimaryActionColor,
-                    contentColor = Color.White
+                    contentDescription = "إضافة ملاحظة وردية جديدة",
+                    enabled = canCreateNote
                 ) {
                     Text("+", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
@@ -109,18 +110,27 @@ fun NotesScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                MarinaPullToRefresh(
+                    isRefreshing = state.isLoading && state.notes.isNotEmpty(),
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier.weight(1f)
+                ) {
                 when {
-                    state.isLoading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    state.isLoading && state.notes.isEmpty() -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     state.error != null -> Text(
                         "تعذر تحميل الملاحظات: ${state.error}",
                         style = AppTypography.bodyMedium,
                         color = AppColors.DangerColor,
                         modifier = Modifier.padding(16.dp)
                     )
-                    state.filtered.isEmpty() -> Box(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text("لا توجد ملاحظات", style = AppTypography.bodyLarge, color = AppColors.TextSecondary) }
+                    state.filtered.isEmpty() -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item {
+                            Box(
+                                modifier = Modifier.fillParentMaxSize().padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) { Text("لا توجد ملاحظات", style = AppTypography.bodyLarge, color = AppColors.TextSecondary) }
+                        }
+                    }
                     else -> LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         contentPadding = PaddingValues(bottom = 88.dp)
@@ -137,6 +147,7 @@ fun NotesScreen(
                             )
                         }
                     }
+                }
                 }
             }
         }

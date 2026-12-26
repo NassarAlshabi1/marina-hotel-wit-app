@@ -3,6 +3,7 @@ package com.marina.marina.presentation.reports
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.domain.model.CountedPaymentPredicate
 import com.marina.marina.domain.model.Expense
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.repository.BookingsRepository
@@ -107,6 +108,108 @@ private val arabicDayNames = mapOf(
     Calendar.WEDNESDAY to "الأربعاء", Calendar.THURSDAY to "الخميس",
     Calendar.FRIDAY to "الجمعة", Calendar.SATURDAY to "السبت"
 )
+
+/** تجميع قيود الدخل/الخرج يومياً/شهرياً/سنوياً من مفتاح اليوم الفندقي. */
+internal fun buildIncomeExpenseGroups(
+    entries: List<IncomeExpenseEntry>,
+    groupBy: String
+): List<ReportGroup> {
+    val normalizedGroupBy = when (groupBy) {
+        "monthly", "yearly" -> groupBy
+        else -> "daily"
+    }
+    return entries.groupBy { entry ->
+        when (normalizedGroupBy) {
+            "monthly" -> entry.dateKey.take(7)
+            "yearly" -> entry.dateKey.take(4)
+            else -> entry.dateKey.take(10)
+        }
+    }.map { (key, list) ->
+        ReportGroup(
+            key = key,
+            label = incomeExpenseGroupLabel(key, normalizedGroupBy),
+            entries = list.sortedByDescending { it.date },
+            incomeTotal = list.filter { it.isIncome }.sumOf { it.amount },
+            expenseTotal = list.filter { !it.isIncome }.sumOf { it.amount },
+            salaryTotal = list.filter { !it.isIncome && it.isSalary }.sumOf { it.amount }
+        )
+    }.sortedByDescending { it.key }
+}
+
+internal fun incomeExpenseGroupLabel(key: String, groupBy: String): String = when (groupBy) {
+    "monthly" -> {
+        val parts = key.split("-")
+        val month = parts.getOrNull(1)?.toIntOrNull()
+        if (parts.size == 2 && month != null && month in 1..12) "${arabicMonths[month]} ${parts[0]}" else key
+    }
+    "yearly" -> "$key م"
+    else -> {
+        val cal = Calendar.getInstance(
+            java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID),
+            java.util.Locale.US
+        )
+        val parsed = HotelTimeEngine.parseDate(key + " 12:00:00")
+        if (parsed == null) {
+            key
+        } else {
+            cal.timeInMillis = parsed
+            "${cal.get(Calendar.DAY_OF_MONTH)} ${arabicMonths[cal.get(Calendar.MONTH) + 1]} " +
+                "${cal.get(Calendar.YEAR)} (${arabicDayNames[cal.get(Calendar.DAY_OF_WEEK)]})"
+        }
+    }
+}
+
+internal fun incomeExpenseGroupByLabel(groupBy: String): String = when (groupBy) {
+    "monthly" -> "شهري"
+    "yearly" -> "سنوي"
+    else -> "يومي"
+}
+
+/**
+ * CSV ملف كامل: ملخص مجمع بحسب الاختيار أولاً ثم القيود التفصيلية،
+ * بريالات صحيحة وحقول مقتبسة وتاريخ اليوم الفندقي.
+ */
+internal fun buildIncomeExpenseCsv(state: IncomeExpenseReportUiState): String {
+    fun field(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
+    fun money(value: Double): String =
+        BookingFinancials.wholeAmount(value).toLong().toString()
+    val sb = StringBuilder("\uFEFF")
+    sb.append("ملخص مجمع ${incomeExpenseGroupByLabel(state.groupBy)}\n")
+    sb.append("الفترة,المفتاح,الدخل,المصروفات,الرواتب,الصافي,عدد القيود\n")
+    buildIncomeExpenseGroups(state.entries, state.groupBy)
+        .sortedBy { it.key }
+        .forEach { group ->
+            sb.append(
+                listOf(
+                    field(group.label), field(group.key), money(group.incomeTotal),
+                    money(group.expenseTotal), money(group.salaryTotal),
+                    money(group.net), group.count.toString()
+                ).joinToString(",") + "\n"
+            )
+        }
+    sb.append("\nالقيود التفصيلية\n")
+    sb.append("النوع,التاريخ,الوصف,المبلغ,التصنيف\n")
+    state.entries.sortedBy { it.date }.forEach { e ->
+        val type = if (e.isIncome) "دخل" else "مصروف"
+        val classification = when {
+            e.isIncome -> "دفعة"
+            e.isSalary -> "راتب"
+            else -> e.revenueType
+        }
+        sb.append(
+            listOf(
+                field(type), field(e.dateKey.take(10)), field(e.description),
+                money(e.amount), field(classification)
+            ).joinToString(",") + "\n"
+        )
+    }
+    sb.append("\nالملخص\n")
+    sb.append("${field("إجمالي الدخل")},${money(state.incomeTotal)}\n")
+    sb.append("${field("إجمالي المصروفات")},${money(state.expenseTotal)}\n")
+    sb.append("${field("مصروفات الرواتب")},${money(state.salaryTotal)}\n")
+    sb.append("${field("صافي الربح")},${money(state.net)}\n")
+    return sb.toString()
+}
 
 @HiltViewModel
 class IncomeExpenseReportViewModel @Inject constructor(
@@ -245,7 +348,11 @@ class IncomeExpenseReportViewModel @Inject constructor(
                 // Income entries: مفتاح اليوم الفندقي المحلول للدفعات — نظير
                 // Dart l.148-186 (`resolvePaymentHotelDayKey`) فتُجمَّع دفعة
                 // الصباح تحت يومها الفندقي لا تحت تاريخها التقويمي.
-                val income = payments.mapNotNull { p ->
+                // مسند محسوب موحّد فوق فلتر DAO: ملغاة بعلامة
+                // voided_at/void_reason ورد مغادرة حجز نشط خارج الدخل.
+                val countedPredicate = CountedPaymentPredicate(allBookings)
+                val income = payments.filter { countedPredicate(it) }
+                    .mapNotNull { p ->
                     val date = HotelTimeEngine.parseDate(p.paymentDate)
                         ?: HotelTimeEngine.parseDate(
                             (HotelTimeEngine.resolvePaymentHotelDayKey(p.hotelDayKey, p.paymentDate)
@@ -340,23 +447,7 @@ class IncomeExpenseReportViewModel @Inject constructor(
 
     private fun regroup() {
         val current = _state.value
-        // التجميع من مفتاح اليوم الفندقي للقيد نفسه — لا مناطق أجهزة.
-        val groups = when (current.groupBy) {
-            "monthly" -> current.entries.groupBy { entry -> entry.dateKey.take(7) }
-            "yearly" -> current.entries.groupBy { entry -> entry.dateKey.take(4) }
-            else -> current.entries.groupBy { entry -> entry.dateKey.take(10) }
-        }.map { (key, list) ->
-            val label = groupLabel(key, current.groupBy)
-            ReportGroup(
-                key = key,
-                label = label,
-                entries = list.sortedByDescending { it.date },
-                incomeTotal = list.filter { it.isIncome }.sumOf { it.amount },
-                expenseTotal = list.filter { !it.isIncome }.sumOf { it.amount },
-                salaryTotal = list.filter { !it.isIncome && it.isSalary }.sumOf { it.amount }
-            )
-        }.sortedByDescending { it.key }
-
+        val groups = buildIncomeExpenseGroups(current.entries, current.groupBy)
         // لا تكتب تجميع لقطة قديمة فوق قيود/تجميع أحدث وصل أثناء الحساب.
         _state.update { latest ->
             if (latest.entries === current.entries && latest.groupBy == current.groupBy) {
@@ -367,50 +458,10 @@ class IncomeExpenseReportViewModel @Inject constructor(
         }
     }
 
-    private fun groupLabel(key: String, groupBy: String): String = when (groupBy) {
-        "monthly" -> {
-            val parts = key.split("-")
-            "${arabicMonths[parts[1].toInt()]} ${parts[0]}"
-        }
-        "yearly" -> "$key م"
-        else -> {
-            val cal = Calendar.getInstance(
-                java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID),
-                java.util.Locale.US
-            )
-            HotelTimeEngine.parseDate(key + " 12:00:00")?.let { cal.timeInMillis = it }
-            "${cal.get(Calendar.DAY_OF_MONTH)} ${arabicMonths[cal.get(Calendar.MONTH) + 1]} ${cal.get(Calendar.YEAR)} (${arabicDayNames[cal.get(Calendar.DAY_OF_WEEK)]})"
-        }
-    }
+    /** تجميع متزامن للتصدير حتى لا يسبق PDF/CSV إعادة التجميع الخلفية. */
+    fun groupsForExport(): List<ReportGroup> =
+        buildIncomeExpenseGroups(_state.value.entries, _state.value.groupBy)
 
-    /** CSV بريالات صحيحة، حقول مقتبسة كلها، وتاريخ اليوم الفندقي. */
-    fun buildCsv(): String {
-        val state = _state.value
-        fun field(value: String): String = "\"" + value.replace("\"", "\"\"") + "\""
-        fun money(value: Double): String =
-            BookingFinancials.wholeAmount(value).toLong().toString()
-        val sb = StringBuilder("\uFEFF")
-        sb.append("النوع,التاريخ,الوصف,المبلغ,التصنيف\n")
-        state.entries.sortedBy { it.date }.forEach { e ->
-            val type = if (e.isIncome) "دخل" else "مصروف"
-            val classification = when {
-                e.isIncome -> "دفعة"
-                e.isSalary -> "راتب"
-                else -> e.revenueType
-            }
-            // التاريخ مفتاح اليوم الفندقي نفسه لا تاريخ جهاز/تقويم.
-            sb.append(
-                listOf(
-                    field(type), field(e.dateKey.take(10)), field(e.description),
-                    money(e.amount), field(classification)
-                ).joinToString(",") + "\n"
-            )
-        }
-        sb.append("\nالملخص\n")
-        sb.append("${field("إجمالي الدخل")},${money(state.incomeTotal)}\n")
-        sb.append("${field("إجمالي المصروفات")},${money(state.expenseTotal)}\n")
-        sb.append("${field("مصروفات الرواتب")},${money(state.salaryTotal)}\n")
-        sb.append("${field("صافي الربح")},${money(state.net)}\n")
-        return sb.toString()
-    }
+    fun buildCsv(): String = buildIncomeExpenseCsv(_state.value)
+
 }

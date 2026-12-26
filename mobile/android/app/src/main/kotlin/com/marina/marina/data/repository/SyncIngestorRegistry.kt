@@ -8,6 +8,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonPrimitive
 import com.google.gson.JsonSerializer
 import com.google.gson.annotations.SerializedName
+import com.marina.marina.data.local.entity.AncestorCacheEntity
 import com.marina.marina.data.local.entity.PendingSyncLinkEntity
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.AppUsersDao
@@ -40,6 +41,7 @@ import com.marina.marina.data.local.entity.BaseSyncEntity
 import com.marina.marina.data.local.entity.BookingEntity
 import com.marina.marina.data.local.entity.BookingNightEntity
 import com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
+import com.marina.marina.data.mapper.toDomain as adjustmentToDomain
 import com.marina.marina.data.local.entity.DebtEntity
 import com.marina.marina.data.local.entity.EmployeeEntity
 import com.marina.marina.data.local.entity.ExpenseEntity
@@ -110,7 +112,13 @@ private sealed interface ApplyOutcome {
      * (بند النقل 9: إعادة حساب المتأثرين فقط بعد السحب، لا كل النشطين).
      * تُحسب من الصفين قبل/بعد التطبيق فتشمل طرفَي إعادة الربط.
      */
-    data class Applied(val affectedBookingUuids: Set<String> = emptySet()) : ApplyOutcome
+    data class Applied(
+        val affectedBookingUuids: Set<String> = emptySet(),
+        /** هويات ancestor: الواردة والباقية محلياً عند الدمج الطبيعي. */
+        val ancestorUuids: Set<String> = emptySet(),
+        /** حذفيّة مطبَّقة: يُحذف ancestor بدل حفظه. */
+        val ancestorTombstone: Boolean = false
+    ) : ApplyOutcome
     data object Skipped : ApplyOutcome
     data object Deferred : ApplyOutcome
     data class Failed(val error: String) : ApplyOutcome
@@ -540,6 +548,21 @@ class SyncIngestorRegistry @Inject constructor(
                 syncConflictsDao.deleteResolvedDeadLetterConflicts(entity, uuid)
             }
         }
+        // ancestor الدمج الثلاثي: صف طُبّق فعلاً من الخادم هو الأساس
+        // الصادق لتعديل محلي لاحق بلا لقطة صريحة من المنتج. الحفظ
+        // داخل معاملة الصفحة نفسها فلا ancestor يتيم عند تراجعها،
+        // والحذفيّة المطبَّقة تحذفه. المتخطّى/المؤجَّل/الفاشل لا يحفظ.
+        if (outcome is ApplyOutcome.Applied && outcome.ancestorUuids.isNotEmpty()) {
+            if (outcome.ancestorTombstone) {
+                outcome.ancestorUuids.forEach { ancestorUuid ->
+                    db.ancestorCacheDao().deleteByIdentity(entity, ancestorUuid)
+                }
+            } else {
+                outcome.ancestorUuids.forEach { ancestorUuid ->
+                    saveAncestor(entity, ancestorUuid, record)
+                }
+            }
+        }
         // تسوية إلغاء الدفعات (Dart `_applyVoidToLocalPayment`
         // l.11910 + `_reconcilePaymentWithLocalVoids` l.11969):
         // سجل إلغاء مسحوب يعلّم دفعته الأصلية ملغاة محلياً حتى
@@ -716,6 +739,82 @@ class SyncIngestorRegistry @Inject constructor(
     }
 
     suspend fun clearPendingLinksForEpochReset() = db.pendingSyncLinksDao().clear()
+
+    /** لقطة روابط مؤجلة عند بدء دورة سحب (قبل مسح/شفاء الدورة). */
+    suspend fun snapshotPendingLinks(): List<PendingSyncLinkEntity> =
+        db.pendingSyncLinksDao().getAll()
+
+    /**
+     * حذف روابط لقطة بدء الدورة بشرط بقاء حمولتها كما هي: ما أنشأه
+     * مسح/شفاء الدورة الحالية أو حدّثه لا يُمس، فلا يضيع مؤجَّل
+     * الجيل الجديد مع روابط الجيل القديم عند تبنّي epoch من الصفر.
+     */
+    suspend fun clearPendingLinksSnapshot(snapshot: List<PendingSyncLinkEntity>) {
+        snapshot.forEach { row ->
+            db.pendingSyncLinksDao().removeIfPayload(row.entity, row.localUuid, row.payload)
+        }
+    }
+
+    /**
+     * حفظ ancestor (أساس الدمج الثلاثي) لصف معروف خادمياً: حمولة
+     * السلك مجرّدة من المفاتيح المحجوزة والهوية الرقمية، بهوية
+     * [localUuid] نفسها. حذف-ثم-إدراج داخل معاملة المستدعي يطهّر
+     * أي مكرر مستورَد ويغني عن قيد فريد (لا ترحيل مخطط).
+     */
+    suspend fun saveAncestor(
+        entity: String,
+        localUuid: String,
+        record: Map<String, Any>,
+        mergeExisting: Boolean = false
+    ) {
+        if (localUuid.isBlank()) return
+        // حمولة رفع جزئية تُدمج فوق ancestor القائم فلا تمحو حقولاً
+        // لم تحملها؛ سجل سحب كامل يستبدل كما هو.
+        val payload = if (mergeExisting) {
+            (ancestorBase(entity, localUuid)?.toMutableMap() ?: mutableMapOf())
+                .apply { putAll(record) }
+        } else {
+            record.toMutableMap()
+        }
+        payload.remove("_entity")
+        payload.remove("id")
+        payload.remove("server_id")
+        payload.remove("serverId")
+        payload.remove("__base")
+        payload.remove("__actor")
+        payload.remove("__upload_booking_totals")
+        if (asLong(payload["deleted_at"]) == 0L) payload.remove("deleted_at")
+        payload["local_uuid"] = localUuid
+        val dao = db.ancestorCacheDao()
+        dao.deleteByIdentity(entity, localUuid)
+        dao.insert(
+            AncestorCacheEntity(
+                entity = entity,
+                localUuid = localUuid,
+                dataJson = pendingGson.toJson(payload),
+                capturedAt = System.currentTimeMillis()
+            )
+        )
+    }
+
+    /** حذف ancestor عند حذف خادمي مطبَّق/مؤكد. */
+    suspend fun deleteAncestor(entity: String, localUuid: String) {
+        if (localUuid.isNotBlank()) db.ancestorCacheDao().deleteByIdentity(entity, localUuid)
+    }
+
+    /**
+     * ancestor المحفوظ أساساً احتياطياً لتحديث بلا لقطة صريحة.
+     * حمولة تالفة = لا أساس (LWW) مع سجل، لا إفشال إدراج التعديل.
+     */
+    suspend fun ancestorBase(entity: String, localUuid: String): Map<String, Any>? {
+        if (localUuid.isBlank()) return null
+        val row = db.ancestorCacheDao().getByIdentity(entity, localUuid) ?: return null
+        return runCatching {
+            com.marina.marina.data.sync.SyncJsonValues.parseObjectStrict(row.dataJson)
+        }.onFailure {
+            Log.w("SyncIngestorRegistry", "ancestor تالف لـ$entity/$localUuid — بلا أساس احتياطي", it)
+        }.getOrNull()
+    }
 
     /** سجل استيعاب واحد (توافق الاستدعاءات القديمة) — بلا معاملة صفحة. */
     suspend fun ingest(record: Map<String, Any>): Boolean =
@@ -1031,7 +1130,11 @@ class SyncIngestorRegistry @Inject constructor(
                 val affected = affectedBookingUuids(entity, existing, null)
                 applyRemoteTombstone(entity, existing.id, deletionStamp,
                     asLong(mapped["updated_at"]) ?: deletionStamp)
-                return ApplyOutcome.Applied(affected)
+                return ApplyOutcome.Applied(
+                    affected,
+                    ancestorUuids = setOf(deletionUuid, existing.localUuid),
+                    ancestorTombstone = true
+                )
             }
         }
         val existingForLink = if (
@@ -1480,11 +1583,11 @@ class SyncIngestorRegistry @Inject constructor(
                 }
             }
 
-            when {
+            val outcome = when {
                 existing == null -> {
                     val affected = affectedBookingUuids(entity, null, remote)
                     store(entity, remote)
-                    ApplyOutcome.Applied(affected)
+                    ApplyOutcome.Applied(affected, ancestorUuids = setOf(remote.localUuid))
                 }
                 remote.deletedAt != null -> {
                     // A tombstone is terminal only when it is not older than
@@ -1511,7 +1614,11 @@ class SyncIngestorRegistry @Inject constructor(
                             // the deletion timestamp is still authoritative.
                             updatedAt = maxOf(remote.updatedAt, remoteDeletedAtStamp)
                         )
-                        ApplyOutcome.Applied(affected)
+                        ApplyOutcome.Applied(
+                            affected,
+                            ancestorUuids = setOf(remote.localUuid, existing.localUuid),
+                            ancestorTombstone = true
+                        )
                     }
                 }
                 // ساعة مصفّرة: التاريخ الحقيقي عند الخادم — اعتماد نسخته
@@ -1529,7 +1636,7 @@ class SyncIngestorRegistry @Inject constructor(
                             VectorClock.merge(existing.vectorClock, remote.vectorClock)
                         )
                     )
-                    ApplyOutcome.Applied(affected)
+                    ApplyOutcome.Applied(affected, ancestorUuids = setOf(remote.localUuid, existing.localUuid))
                 }
                 // ✅ مقارنة بوحدة موحّدة: صف محلي قديم الطابع (ميلي ثانية من
                 // بناء سابق) لا يجوز أن يفوز على تحديث خادمي أحدث زمنياً.
@@ -1548,7 +1655,7 @@ class SyncIngestorRegistry @Inject constructor(
                             VectorClock.merge(concurrentLocal.vectorClock, remote.vectorClock)
                         )
                     )
-                    ApplyOutcome.Applied(affected)
+                    ApplyOutcome.Applied(affected, ancestorUuids = setOf(remote.localUuid, existing.localUuid))
                 }
                 // ✅ (فجوة #19) تعادل last_modified (بدقة ثانية) لا يذهب
                 // للوارد تلقائياً: تعديلان في الثانية نفسها على جهازين كان
@@ -1568,7 +1675,7 @@ class SyncIngestorRegistry @Inject constructor(
                                 VectorClock.merge(concurrentLocal.vectorClock, remote.vectorClock)
                             )
                         )
-                        ApplyOutcome.Applied(affected)
+                        ApplyOutcome.Applied(affected, ancestorUuids = setOf(remote.localUuid, existing.localUuid))
                     } else {
                         ApplyOutcome.Skipped
                     }
@@ -1593,15 +1700,79 @@ class SyncIngestorRegistry @Inject constructor(
                             VectorClock.merge(concurrentLocal.vectorClock, remote.vectorClock)
                         )
                     )
-                    ApplyOutcome.Applied(affected)
+                    ApplyOutcome.Applied(affected, ancestorUuids = setOf(remote.localUuid, existing.localUuid))
                 }
                 // المحلي أحدث (تعديل محلي لم يُرفع بعد) — نحتفظ به.
                 else -> ApplyOutcome.Skipped
             }
+            // فترتا تعديل متداخلتان من جهازين (UUIDان مختلفان) تُجمعان
+            // حسابياً — لا دمج صامت: تعارض مرئي قابل للمراجعة في شاشة
+            // المزامنة، بلا كسر مؤشر السحب وبلا تكرار عند الإعادة.
+            if (outcome is ApplyOutcome.Applied &&
+                entity == "booking_price_adjustments"
+            ) {
+                (remote as? BookingPriceAdjustmentEntity)?.let {
+                    recordOverlappingPricePeriods(it)
+                }
+            }
+            outcome
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (e: Exception) {
             ApplyOutcome.Failed("${entity}: ${e.javaClass.simpleName}")
+        }
+    }
+
+    /**
+     * تداخل فترات تعديل سعر من نفس النوع والنمط بعد سحب صف: الصفان
+     * يبقيان ويُجمعان في التسوية (لا فقدان)، ويُسجَّل تعارض مرئي
+     * واحد لكل زوج متداخل حتى يراجعه المدير ويوقف/يصحح أحدهما.
+     */
+    private suspend fun recordOverlappingPricePeriods(
+        remote: BookingPriceAdjustmentEntity
+    ) {
+        if (!remote.isActive || remote.deletedAt != null) return
+        val bookingUuid = remote.bookingUuid?.takeIf { it.isNotBlank() }
+            ?: remote.bookingLocalUuid.takeIf { it.isNotBlank() }
+        val bookingId = remote.bookingLocalId
+            ?: bookingUuid?.let { bookingsDao.getByLocalUuid(it)?.id }
+            ?: -1L
+        val active = bookingPriceAdjustmentsDao
+            .getActiveByBookingOrId(bookingId, bookingUuid)
+            .map { it.adjustmentToDomain() }
+        val overlaps = com.marina.marina.domain.util.GuestSettlementEngine
+            .overlaps(active)
+            .filter {
+                it.firstUuid == remote.localUuid ||
+                    it.secondUuid == remote.localUuid
+            }
+        for (overlap in overlaps) {
+            val pair = listOf(overlap.firstUuid, overlap.secondUuid)
+                .sorted().joinToString(",")
+            val range = "${overlap.fromDay}..${overlap.toDay ?: "مفتوحة"}"
+            val conflictsDao = db.syncConflictsDao()
+            if (!conflictsDao.hasConflict(
+                    targetTable = "booking_price_adjustments",
+                    uuid = remote.localUuid,
+                    resolution = "overlapping_price_periods",
+                    localPayload = pair,
+                    remotePayload = range
+                )
+            ) {
+                conflictsDao.insert(
+                    SyncConflictEntity(
+                        logId = 0L,
+                        targetTable = "booking_price_adjustments",
+                        uuid = remote.localUuid,
+                        resolution = "overlapping_price_periods",
+                        localPayload = pair,
+                        remotePayload = range,
+                        createdAt = HotelTimeEngine.formatIso(
+                            System.currentTimeMillis()
+                        )
+                    )
+                )
+            }
         }
     }
 

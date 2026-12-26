@@ -2,6 +2,9 @@ package com.marina.marina.presentation.debts
 
 import android.util.Log
 
+import com.marina.marina.ui.components.marinaTouchTarget
+import com.marina.marina.ui.components.MarinaPullToRefresh
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.theme.AppTypography
 
 import androidx.compose.material.icons.automirrored.filled.Chat
@@ -40,7 +43,6 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Payments
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.outlined.AccountBalance
 import androidx.compose.material.icons.outlined.AddCircle
@@ -285,8 +287,13 @@ fun DebtsListScreen(
 
             QuickStats(state)
 
+            MarinaPullToRefresh(
+                isRefreshing = state.isLoading && state.debts.isNotEmpty(),
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.weight(1f)
+            ) {
             when {
-                state.isLoading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                state.isLoading && state.debts.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }
                 state.error != null -> Column(
@@ -303,7 +310,9 @@ fun DebtsListScreen(
                 else -> {
                     val debts = state.filtered
                     if (debts.isEmpty()) {
-                        EmptyState(state.searchQuery, state.statusFilter)
+                        LazyColumn(modifier = Modifier.fillMaxSize()) {
+                            item { EmptyState(state.searchQuery, state.statusFilter) }
+                        }
                     } else {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
@@ -328,6 +337,7 @@ fun DebtsListScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -459,17 +469,10 @@ private fun SearchAndFilters(
             .background(Grey50)
             .padding(16.dp)
     ) {
-        OutlinedTextField(
+        MarinaSearchTextField(
             value = searchText,
             onValueChange = onSearchText,
-            modifier = Modifier.fillMaxWidth(),
-            placeholder = {
-                Text("ابحث باسم النزيل أو رقم الغرفة...", color = Grey500, fontWeight = FontWeight.Normal)
-            },
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
-            shape = RoundedCornerShape(25.dp),
-            textStyle = TextStyle(fontWeight = FontWeight.Bold),
-            singleLine = true
+            placeholder = "ابحث باسم النزيل أو رقم الغرفة..."
         )
         Spacer(Modifier.height(12.dp))
         Row(modifier = Modifier.fillMaxWidth()) {
@@ -656,7 +659,7 @@ private fun DebtCard(
                 if (!isSettled && canSettle) {
                     ElevatedButton(
                         onClick = onSettle,
-                        modifier = Modifier.weight(1f).height(28.dp),
+                        modifier = Modifier.weight(1f).height(28.dp).marinaTouchTarget(),
                         contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp),
                         colors = ButtonDefaults.elevatedButtonColors(containerColor = AppColors.SuccessActionColor, contentColor = Color.White)
                     ) {
@@ -667,7 +670,7 @@ private fun DebtCard(
                     Spacer(Modifier.width(4.dp))
                     ElevatedButton(
                         onClick = onPartialPayment,
-                        modifier = Modifier.weight(1f).height(28.dp),
+                        modifier = Modifier.weight(1f).height(28.dp).marinaTouchTarget(),
                         contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp),
                         colors = ButtonDefaults.elevatedButtonColors(containerColor = Blue600, contentColor = Color.White)
                     ) {
@@ -679,7 +682,7 @@ private fun DebtCard(
                 }
                 OutlinedButton(
                     onClick = onWhatsApp,
-                    modifier = Modifier.weight(1f).height(28.dp),
+                    modifier = Modifier.weight(1f).height(28.dp).marinaTouchTarget(),
                     contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp),
                     border = BorderStroke(1.dp, FlutterGreen),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = FlutterGreen)
@@ -692,7 +695,7 @@ private fun DebtCard(
                     Spacer(Modifier.width(4.dp))
                     OutlinedButton(
                         onClick = onEdit,
-                        modifier = Modifier.weight(1f).height(28.dp),
+                        modifier = Modifier.weight(1f).height(28.dp).marinaTouchTarget(),
                         contentPadding = PaddingValues(vertical = 4.dp, horizontal = 4.dp)
                     ) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(12.dp))
@@ -704,12 +707,12 @@ private fun DebtCard(
                     Spacer(Modifier.width(4.dp))
                     OutlinedButton(
                         onClick = onDelete,
-                        modifier = Modifier.height(28.dp),
+                        modifier = Modifier.height(28.dp).marinaTouchTarget(),
                         contentPadding = PaddingValues(4.dp),
                         border = BorderStroke(1.dp, FlutterRed),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = FlutterRed)
                     ) {
-                        Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(12.dp))
+                        Icon(Icons.Filled.Delete, contentDescription = "حذف الدين", modifier = Modifier.size(12.dp))
                     }
                 }
             }

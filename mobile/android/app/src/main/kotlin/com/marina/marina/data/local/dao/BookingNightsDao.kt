@@ -51,6 +51,17 @@ suspend fun getByBooking(bookingId: Long): List<BookingNightEntity>
 )
 suspend fun getByBookingOrUuid(bookingId: Long, bookingUuid: String?): List<BookingNightEntity>
 
+/** دفعة واحدة لليالي حجوزات كثيرة (تقارير/Telegram) بدل استعلام لكل حجز. */
+@Query(
+    "SELECT * FROM booking_nights WHERE deleted_at IS NULL AND " +
+        "(booking_local_id IN (:bookingIds) OR " +
+        "booking_uuid_cache IN (:bookingUuids)) ORDER BY sequence ASC"
+)
+suspend fun getByBookingsOrUuids(
+    bookingIds: List<Long>,
+    bookingUuids: List<String>
+): List<BookingNightEntity>
+
 /** نفس الاتحاد شاملاً المدفونة — لتفادي إدراج نسخة ثانية ليوم محذوف. */
 @Query(
     "SELECT * FROM booking_nights WHERE " +

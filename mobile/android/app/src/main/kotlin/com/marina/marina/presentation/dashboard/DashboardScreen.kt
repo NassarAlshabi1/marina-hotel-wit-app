@@ -9,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -98,7 +99,7 @@ internal val DashboardTodayPaymentsRoute: String = Screen.Finance.route
  *    APK version chip, live sync indicator and sync button.
  * 2. Three financial stat cards: المتبقي/عجز, مدفوعات اليوم, المصروفات
  *    (hotel-day scoped; payments card opens Finance, expenses card opens
- *    the expenses report).
+ *    the expenses list).
  * 3. Room status board: the fixed 20-room grid (101..504) colored by
  *    status with no status text, long-press maintenance dialog and tap
  *    navigation (vacant → new booking,
@@ -115,6 +116,9 @@ fun DashboardScreen(
 ) {
     val financialStats by viewModel.financialStats.collectAsStateWithLifecycle()
     val roomsWithStatus by viewModel.roomsWithStatus.collectAsStateWithLifecycle()
+    val roomsLoaded by viewModel.roomsLoaded.collectAsStateWithLifecycle()
+    val roomsError by viewModel.roomsError.collectAsStateWithLifecycle()
+    val latestRoomReceipt by viewModel.latestRoomReceipt.collectAsStateWithLifecycle()
     val userReceiptSummaries by viewModel.userReceiptSummaries.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val activeBookingByRoom by viewModel.activeBookingByRoom.collectAsStateWithLifecycle()
@@ -205,6 +209,13 @@ fun DashboardScreen(
 
                 RoomsSection(
                     roomsWithStatus = roomsWithStatus,
+                    isLoading = !roomsLoaded,
+                    loadError = roomsError,
+                    latestRoomReceipt = latestRoomReceipt,
+                    canViewLatestRoomReceipt = currentUser?.let {
+                        it.isAdmin || it.userType == "manager" ||
+                            it.userType == "supervisor"
+                    } == true,
                     onRoomTap = { roomNumber, room ->
                         handleRoomTap(
                             roomNumber = roomNumber,
@@ -682,6 +693,10 @@ private val DashboardRoomNumbers: List<String> = listOf(
 @Composable
 private fun RoomsSection(
     roomsWithStatus: List<RoomWithPaymentStatus>,
+    isLoading: Boolean = false,
+    loadError: String? = null,
+    latestRoomReceipt: LatestRoomReceiptState = LatestRoomReceiptState.Loading,
+    canViewLatestRoomReceipt: Boolean = false,
     onRoomTap: (String, Room?) -> Unit,
     onRoomLongPress: (Room) -> Unit
 ) {
@@ -692,9 +707,55 @@ private fun RoomsSection(
         Column(modifier = Modifier.padding(16.dp)) {
             // No status heading/legend text (owner request): status is
             // carried by the tile colors and corner icons alone.
-            // 4-column fixed grid, aspect ratio 1.2 — same as the Dart layout.
+            // أعمدة متكيفة كـDart adaptiveColumns: الهاتف 4 حرفياً،
+            // والأعرض يتسع بحد أدنى 170dp للعمود حتى 8 — بلا تغيير
+            // ألوان حالة الغرف أو نسبة البلاطة 1.2.
+            // التحميل/الخطأ حالة صريحة لا بلاطات رمادية توحي بأن كل
+            // الغرف «غير مسجلة» قبل وصول البيانات أو عند فشلها.
+            if (loadError != null && roomsWithStatus.isEmpty()) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.ErrorOutline,
+                        contentDescription = null,
+                        tint = AppColors.DangerColor,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Text(
+                        text = "تعذر تحميل الغرف",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = AppColors.DangerColor
+                    )
+                    Text(
+                        text = loadError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = AppColors.TextSecondary
+                    )
+                }
+            } else if (isLoading && roomsWithStatus.isEmpty()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.semantics {
+                            contentDescription = "جارٍ تحميل الغرف"
+                        }
+                    )
+                }
+            } else {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val columns = if (maxWidth < 600.dp) {
+                    4
+                } else {
+                    (maxWidth.value / 170f).toInt().coerceIn(4, 8)
+                }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                DashboardRoomNumbers.chunked(4).forEach { rowRooms ->
+                DashboardRoomNumbers.chunked(columns).forEach { rowRooms ->
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         rowRooms.forEach { roomNumber ->
                             val rws = roomsWithStatus.firstOrNull { it.room.roomNumber == roomNumber }
@@ -707,11 +768,99 @@ private fun RoomsSection(
                             )
                         }
                         // Pad incomplete rows (grid stays visually aligned).
-                        repeat(4 - rowRooms.size) {
+                        repeat(columns - rowRooms.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
+            }
+            }
+            }
+            if (canViewLatestRoomReceipt) {
+                Spacer(modifier = Modifier.height(12.dp))
+                LatestRoomReceiptCard(latestRoomReceipt)
+            }
+        }
+    }
+}
+
+/**
+ * بطاقة «آخر استلام من الغرف» داخل بطاقة الغرف كـDart — للمدير/المشرف
+ * فقط (الحارس في المستدعي). التحميل والخطأ لا يعرضان فراغاً مضللاً:
+ * التحميل صامت كـDart، والخطأ نص صريح، والفراغ الحقيقي وحده يقول
+ * «لا توجد استلامات».
+ */
+@Composable
+private fun LatestRoomReceiptCard(state: LatestRoomReceiptState) {
+    when (state) {
+        LatestRoomReceiptState.Loading -> Unit
+        LatestRoomReceiptState.Error -> Text(
+            text = "تعذر تحميل آخر استلام من الغرف",
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.DangerColor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(AppColors.DangerColor.copy(alpha = 0.10f))
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        )
+        LatestRoomReceiptState.Empty -> Text(
+            text = "لا توجد استلامات مسجلة من الغرف حتى الآن",
+            style = MaterialTheme.typography.bodySmall,
+            color = AppColors.TextSecondary,
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(AppColors.LightGray)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
+        )
+        is LatestRoomReceiptState.Data -> {
+            val receipt = state.receipt
+            val millis = com.marina.marina.domain.util.HotelTimeEngine
+                .parseDate(receipt.paymentDate)
+            val timeLabel = if (millis == null) {
+                "الوقت غير متاح"
+            } else {
+                val cal = java.util.Calendar.getInstance(
+                    java.util.TimeZone.getTimeZone(
+                        com.marina.marina.domain.util.HotelTimeEngine.HOTEL_TIME_ZONE_ID
+                    )
+                ).apply { timeInMillis = millis }
+                val hour24 = cal.get(java.util.Calendar.HOUR_OF_DAY)
+                val hour = if (hour24 % 12 == 0) 12 else hour24 % 12
+                val minute = cal.get(java.util.Calendar.MINUTE)
+                    .toString().padStart(2, '0')
+                val period = if (hour24 < 12) "صباحًا" else "مساءً"
+                "الساعة $hour:$minute $period"
+            }
+            val dateLabel = receipt.hotelDayKey?.replace('-', '/').orEmpty()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(AppColors.InfoContainerColor)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "آخر استلام من الغرف",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.PrimaryColor
+                )
+                Text(
+                    text = "استلم مبلغ ${formatCurrency(receipt.amount)} ريال " +
+                        "من غرفة ${receipt.roomNumber}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = AppColors.TextPrimary
+                )
+                Text(
+                    text = timeLabel +
+                        if (dateLabel.isEmpty()) "" else " • $dateLabel",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AppColors.TextSecondary
+                )
             }
         }
     }

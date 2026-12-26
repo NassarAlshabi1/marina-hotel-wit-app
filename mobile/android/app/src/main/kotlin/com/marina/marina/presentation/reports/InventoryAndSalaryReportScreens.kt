@@ -7,6 +7,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -32,6 +33,7 @@ import java.util.Locale
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaTone
+import com.marina.marina.ui.components.MarinaSearchTextField
 
 // ---------------------------------------------------------------------------
 // التقرير المخزني — UI port of `inventory_report_screen.dart`
@@ -225,6 +227,8 @@ fun SalaryWithdrawalsReportScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var employeePickerExpanded by remember { mutableStateOf(false) }
+    var employeeQuery by remember { mutableStateOf("") }
 
     MarinaTheme {
         Scaffold(
@@ -262,22 +266,77 @@ fun SalaryWithdrawalsReportScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text("الموظف:", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
-                        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FilterChip(
-                                selected = state.selectedEmployeeUuid == null,
-                                onClick = { viewModel.setEmployee(null) },
-                                label = { Text("الكل", style = MaterialTheme.typography.bodySmall) }
-                            )
-                            // النشطون فقط في القائمة (نظير `activeEmployeesForPicker`).
-                            state.employeeOptions.take(12).forEach { option ->
-                                FilterChip(
-                                    selected = state.selectedEmployeeUuid == option.uuid,
-                                    onClick = { viewModel.setEmployee(option.uuid) },
-                                    label = { Text(option.name, style = MaterialTheme.typography.bodySmall) }
+                        // منتقي بحثي بكل النشطين — لا قطع عند 12 موظفاً
+                        // يخفي الباقين بلا أي مؤشر.
+                        Box(modifier = Modifier.weight(1f)) {
+                            OutlinedButton(
+                                onClick = { employeePickerExpanded = true },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                            ) {
+                                Text(
+                                    state.selectedEmployeeName
+                                        ?: "الكل (${state.employeeOptions.size} موظف)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    maxLines = 1
                                 )
                             }
+                            DropdownMenu(
+                                expanded = employeePickerExpanded,
+                                onDismissRequest = { employeePickerExpanded = false },
+                                modifier = Modifier.width(320.dp)
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                                    MarinaSearchTextField(
+                                        value = employeeQuery,
+                                        onValueChange = {
+                                            employeeQuery = CurrencyFormatter.normalizeDigits(it)
+                                        },
+                                        placeholder = "ابحث باسم الموظف..."
+                                    )
+                                }
+                                val query = employeeQuery.trim()
+                                val visibleOptions = if (query.isBlank()) {
+                                    state.employeeOptions
+                                } else {
+                                    state.employeeOptions.filter {
+                                        it.name.contains(query, ignoreCase = true)
+                                    }
+                                }
+                                LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                                    item(key = "all-employees") {
+                                        DropdownMenuItem(
+                                            text = { Text("الكل (${state.employeeOptions.size})") },
+                                            onClick = {
+                                                viewModel.setEmployee(null)
+                                                employeePickerExpanded = false
+                                                employeeQuery = ""
+                                            },
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        )
+                                    }
+                                    items(visibleOptions, key = { it.uuid }) { option ->
+                                        DropdownMenuItem(
+                                            text = { Text(option.name) },
+                                            onClick = {
+                                                viewModel.setEmployee(option.uuid)
+                                                employeePickerExpanded = false
+                                                employeeQuery = ""
+                                            },
+                                            modifier = Modifier.heightIn(min = 48.dp)
+                                        )
+                                    }
+                                    if (visibleOptions.isEmpty()) {
+                                        item(key = "no-employee-match") {
+                                            Text(
+                                                "لا موظف مطابق للبحث",
+                                                modifier = Modifier.padding(16.dp),
+                                                color = AppColors.TextSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        Spacer(modifier = Modifier.weight(1f))
                         ReportSearchButton(onClick = { viewModel.fetch() }, loading = state.isLoading)
                     }
                 }

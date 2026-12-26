@@ -8,6 +8,7 @@ import com.marina.marina.domain.session.UserSessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
@@ -46,10 +47,22 @@ class NotesViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(NotesUiState(isLoading = true))
+    private var observeJob: Job? = null
     val state: StateFlow<NotesUiState> = _state.asStateFlow()
 
     init {
-        shiftNotesRepository.getAll().flowOn(Dispatchers.Default).onEach { notes ->
+        observe()
+    }
+
+    /** سحب-للتحديث: إعادة اشتراك مصادر القائمة الحية. */
+    fun refresh() {
+        _state.value = _state.value.copy(isLoading = true)
+        observe()
+    }
+
+    private fun observe() {
+        observeJob?.cancel()
+        observeJob =         shiftNotesRepository.getAll().flowOn(Dispatchers.Default).onEach { notes ->
             _state.value = _state.value.copy(isLoading = false, notes = notes, error = null)
         }.catch { e ->
             _state.value = _state.value.copy(

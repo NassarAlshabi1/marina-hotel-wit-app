@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.marina.marina.data.local.dao.BookingsDao
 import com.marina.marina.data.local.dao.ExpensesDao
 import com.marina.marina.data.local.dao.PaymentsDao
+import com.marina.marina.domain.model.CountedPaymentPredicate
 import com.marina.marina.domain.model.SyncUiState
 import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.repository.ExpensesRepository
@@ -120,14 +121,29 @@ class ReportsHubViewModel @Inject constructor(
             paymentsDao.getAll(),
             expensesRepository.getAll(),
             debtsRepository.getAll(),
-            roomsRepository.getAll()
-        ) { payments, expenses, debts, rooms ->
+            roomsRepository.getAll(),
+            bookingsDao.getAll()
+        ) { payments, expenses, debts, rooms, bookingEntities ->
             val hotelDay = HotelTimeEngine.currentHotelDayKey()
             // اليوم الفندقي بالمفتاح المحلول (المخزّن يغلب، والغائب/
             // الفارغ يُشتق من وقت التسجيل بحدّ 14:01) — لا بادئة
             // التاريخ التقويمي. الملغاة والمعلّقة خارج الاحتساب.
+            // مسند محسوب موحّد: DAO يستبعد is_voided فقط، فعلامتا
+            // voided_at/void_reason ورد مغادرة حجز نشط تُصفّى هنا.
+            val countedPredicate = CountedPaymentPredicate(
+                activeBookingUuids = bookingEntities
+                    .filter { it.deletedAt == null && it.actualCheckout.isNullOrBlank() }
+                    .mapNotNull {
+                        it.localUuid.trim().takeIf { uuid -> uuid.isNotEmpty() }
+                    }
+                    .toSet(),
+                activeBookingIds = bookingEntities
+                    .filter { it.deletedAt == null && it.actualCheckout.isNullOrBlank() }
+                    .map { it.id }
+                    .toSet()
+            )
             val dayIncome = payments.filter {
-                !it.isVoided && !it.isPendingBalance &&
+                countedPredicate(it) &&
                     HotelTimeEngine.resolvePaymentHotelDayKey(
                         it.hotelDayKey, it.paymentDate
                     ) == hotelDay
@@ -193,7 +209,8 @@ class ReportsHubViewModel @Inject constructor(
                 val total = if (rooms.isEmpty()) 1 else rooms.size
 
                 // الحجوزات غير الملغاة (المغادِرة تُحتسب تاريخياً) — Dart l.140-147
-                val occupancyBookings = bookingsDao.listAllIncludingDeleted()
+                val allBookingEntities = bookingsDao.listAllIncludingDeleted()
+                val occupancyBookings = allBookingEntities
                     .filter { it.deletedAt == null && it.status !in listOf("ملغي", "cancelled") }
 
                 // 1) الإشغال اليومي — آخر 7 أيام فندقية (الأقدم إلى الأحدث)
@@ -208,6 +225,20 @@ class ReportsHubViewModel @Inject constructor(
                 val monthStartHotelDay = firstOfMonthHotelDay()
                 val todayHotelDay = HotelTimeEngine.currentHotelDayKey()
                 val monthEndExclusive = HotelTimeEngine.shiftCalendarDateKey(todayHotelDay, 2)
+                // مسند محسوب موحّد لإيرادات الشهر (ملغاة بعلامة
+                // ورد مغادرة حجز نشط خارجة ولو مرّت من DAO).
+                val activeEntities = allBookingEntities.filter {
+                    it.deletedAt == null && it.actualCheckout.isNullOrBlank()
+                }
+                val monthCountedPredicate = CountedPaymentPredicate(
+                    activeBookingUuids = activeEntities
+                        .mapNotNull {
+                            it.localUuid.trim()
+                                .takeIf { uuid -> uuid.isNotEmpty() }
+                        }
+                        .toSet(),
+                    activeBookingIds = activeEntities.map { it.id }.toSet()
+                )
                 val monthPayments = paymentsDao.listFilteredByHotelDay(
                     fromHotelDay = monthStartHotelDay,
                     toHotelDay = todayHotelDay,
@@ -217,7 +248,8 @@ class ReportsHubViewModel @Inject constructor(
                     excludePendingBalance = true
                 ).filter { payment ->
                     val key = HotelTimeEngine.resolvePaymentHotelDayKey(payment.hotelDayKey, payment.paymentDate)
-                    key != null && key >= monthStartHotelDay && key <= todayHotelDay
+                    monthCountedPredicate(payment) &&
+                        key != null && key >= monthStartHotelDay && key <= todayHotelDay
                 }
                 val monthExpenses = expensesDao.listFilteredByHotelDay(
                     fromHotelDay = monthStartHotelDay,

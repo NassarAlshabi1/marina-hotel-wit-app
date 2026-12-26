@@ -6,6 +6,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.data.repository.BookingFinanceOperations
+import com.marina.marina.data.repository.GuestPriceAdjustmentService
 import com.marina.marina.domain.model.AuthUser
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
@@ -90,7 +91,15 @@ data class NegotiatedRatePrompt(
     val stayTotal: Double,
     val nightsCount: Int,
     /** السعر الفعلي الصافي لليلة (الإجمالي بعد الخصم/الزيادة ÷ الليالي، صحيح). */
-    val effectiveNightlyRate: Double
+    val effectiveNightlyRate: Double,
+    /** يوم دخول النزيل الفندقي — حدّ أدنى ليوم سريان التفاوض. */
+    val checkinHotelDay: String = "",
+    /** اليوم الفندقي الحالي — افتراضي سريان التفاوض. */
+    val todayHotelDay: String = "",
+    /** خصم إرثي قائم يُعرض في الحوار قبل إقرار جمعه. */
+    val hasLegacyDiscount: Boolean = false,
+    /** فترات زيادة متداخلة قائمة تُعرض قبل إقرار جمعها. */
+    val hasOverlappingSurcharge: Boolean = false
 )
 
 /** إيصال نجاح الدفعة — Dart `_showReceiptDialog` (l.1832-1864). */
@@ -147,6 +156,34 @@ data class BookingPaymentUiState(
     val summary: BookingFinancials.Summary?
         get() = booking?.let { BookingFinancials.calculate(it, roomPrice, payments, nights, debtRemaining, adjustments = adjustments) }
 
+    /** ليالٍ ماضية بلا أساس مخزن — رسالة تشغيل لا تسعير صامت. */
+    val unknownBaseDays: List<java.time.LocalDate>
+        get() {
+            val b = booking ?: return emptyList()
+            val checkin = HotelTimeEngine.parseDate(b.checkinDate)
+                ?.let {
+                    com.marina.marina.domain.util.GuestSettlementEngine
+                        .parseDay(HotelTimeEngine.hotelDayKey(it))
+                }
+            val today = java.time.LocalDate.parse(
+                HotelTimeEngine.currentHotelDayKey()
+            )
+            val horizon = HotelTimeEngine.parseDate(b.actualCheckout)
+                ?.let {
+                    com.marina.marina.domain.util.GuestSettlementEngine
+                        .parseDay(HotelTimeEngine.hotelDayKey(it))
+                } ?: today
+            return com.marina.marina.domain.util.GuestSettlementEngine
+                .unknownPastDays(
+                    checkin, horizon,
+                    nights.mapNotNull {
+                        com.marina.marina.domain.util
+                            .GuestSettlementEngine.parseDay(it.hotelDayKey)
+                    },
+                    today
+                )
+        }
+
     val stayBalance: BookingFinancials.StayBalance?
         get() = booking?.let {
             // الليالي المدفوعة بسعر كل ليلة الفعلي من الدفتر ثم الحدي
@@ -189,6 +226,7 @@ class BookingPaymentViewModel @Inject constructor(
     private val userSessionManager: UserSessionManager,
     private val derivedRefresh: BookingDerivedRefreshService,
     private val financeOperations: BookingFinanceOperations,
+    private val guestPriceAdjustmentService: GuestPriceAdjustmentService,
     private val hotelDayTicker: HotelDayTicker
 ) : ViewModel() {
 
@@ -557,6 +595,14 @@ class BookingPaymentViewModel @Inject constructor(
      */
     fun chooseNegotiateRate() {
         if (_state.value.finished) return
+        if (userSessionManager.currentUser.value?.canDiscountPayments != true) {
+            enqueueMessage(
+                "ليست لديك صلاحية التفاوض على السعر — " +
+                    "صلاحية الخصم أو المدير فقط",
+                MsgTone.ERROR_DARK
+            )
+            return
+        }
         val choice = _state.value.surplusChoice ?: return
         val booking = _state.value.booking ?: return
         val summary = _state.value.summary
@@ -589,7 +635,15 @@ class BookingPaymentViewModel @Inject constructor(
                     // فعلي صافي صحيح: إجمالي 15000/ليلتين = 7500 لا 10000 خام.
                     effectiveNightlyRate = BookingFinancials.wholeAverage(
                         summary.totalAmount, nightsCount
-                    )
+                    ),
+                    checkinHotelDay = HotelTimeEngine.parseDate(booking.checkinDate)
+                        ?.let { HotelTimeEngine.hotelDayKey(it) }.orEmpty(),
+                    todayHotelDay = HotelTimeEngine.currentHotelDayKey(),
+                    hasLegacyDiscount = booking.discount > 0,
+                    hasOverlappingSurcharge =
+                        com.marina.marina.domain.util.GuestSettlementEngine
+                            .overlaps(_state.value.adjustments)
+                            .isNotEmpty()
                 )
             )
         }
@@ -597,10 +651,16 @@ class BookingPaymentViewModel @Inject constructor(
 
     /**
      * تأكيد «اعتماد السعر الجديد والدفع» — يطبّق الزيادة التفاوضية ثم يسجّل
-     * الدفعة بالمبلغ الأصلي (Dart l.1832-1847 → `applyNegotiatedRateIncrease`
+     * الدفعة بالمبلغ الأصلي (Dart l.1832-1847 → `GuestPriceAdjustmentService.negotiate`
      * قبل إنشاء الدفعة، كلاهما في معاملة واحدة منطقياً هنا أيضاً).
      */
-    fun confirmNegotiatedRateAndPay(increasePerNight: Int) {
+    fun confirmNegotiatedRateAndPay(
+        increasePerNight: Int,
+        effectiveHotelDay: String? = null,
+        reason: String? = null,
+        overlapAcknowledged: Boolean = false,
+        legacyAcknowledged: Boolean = false
+    ) {
         if (_state.value.finished) return
         val prompt = _state.value.negotiatedRatePrompt ?: return
         val booking = _state.value.booking ?: return
@@ -613,8 +673,12 @@ class BookingPaymentViewModel @Inject constructor(
                 financeOperations.negotiateAndPay(
                     bookingId = booking.id,
                     increasePerNight = increasePerNight,
-                    appliedBy = userSessionManager.currentUser.value?.name ?: "admin",
-                    payment = paymentFor(booking, prompt.amount, prompt.method, prompt.notes.ifBlank { null }, "room", false)
+                    user = userSessionManager.currentUser.value,
+                    reason = reason,
+                    payment = paymentFor(booking, prompt.amount, prompt.method, prompt.notes.ifBlank { null }, "room", false),
+                    effectiveHotelDay = effectiveHotelDay,
+                    overlapAcknowledged = overlapAcknowledged,
+                    legacyAcknowledged = legacyAcknowledged
                 )
                 emitPaymentSuccess(booking, prompt.amount, prompt.method, notes = prompt.notes)
             } catch (e: Exception) {
@@ -900,18 +964,28 @@ class BookingPaymentViewModel @Inject constructor(
     }
 
     /**
-     * Dart `_showDiscountAmountDialog` (l.2521-2695): كان للمدير فقط،
-     * والآن ببوابة [AuthUser.canDiscountPayments] (مفتاح
-     * payments.discount الصريح أو المدير/all) — حارس منطق لا واجهة فقط،
-     * يُضاف إلى الخصم الحالي مع discountType='total'.
+     * خصم مبلغ من شاشة الدفع كتعديل مؤرخ عبر خدمة التسوية نفسها
+     * لا خصم إرثي جديد ولا تحويل صامت لقائم: صلاحية خصم أو مدير
+     * كامل، سبب إلزامي، معاينة في الحوار، تدقيق قبل/بعد وحارس
+     * لا ليلة مجانية داخل الخدمة.
      */
-    fun applyAdminDiscount(amount: Double) {
+    fun applyAdminDiscount(
+        amount: Double,
+        reason: String? = null,
+        overlapAcknowledged: Boolean = false,
+        legacyAcknowledged: Boolean = false
+    ) {
         if (_state.value.finished) return
-        if (userSessionManager.currentUser.value?.canDiscountPayments != true) {
+        val user = userSessionManager.currentUser.value
+        if (user?.canDiscountPayments != true) {
             enqueueMessage(
                 "ليست لديك صلاحية الخصم — راجع مدير النظام",
                 MsgTone.ERROR_DARK
             )
+            return
+        }
+        if (reason.isNullOrBlank()) {
+            enqueueMessage("⚠️ سبب الخصم إلزامي", MsgTone.ERROR)
             return
         }
         val booking = _state.value.booking ?: return
@@ -931,9 +1005,6 @@ class BookingPaymentViewModel @Inject constructor(
             )
             return
         }
-        // قاعدة الفندق «لا ليالٍ مجانية» (قرار المالك): الخصم
-        // الإداري الكلي لا يُصفّر أي ليلة — يبقى ريال واحد على
-        // الأقل لكل ليلة، فيُرفض ما فوق السقف برسالة صريحة.
         val maxDiscount = BookingFinancials.maxAdditionalAdminDiscount(
             summary, _state.value.nights
         )
@@ -949,13 +1020,18 @@ class BookingPaymentViewModel @Inject constructor(
         if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
-                // الخصم الليلي القائم يُحوَّل بقيمته الكاملة لا بقيمة
-                // ليلة واحدة (1000×5 + 500 = 5500).
-                val newDiscount = BookingFinancials.adminDiscountTotal(booking, amount)
-                bookingsRepository.update(booking.copy(discount = newDiscount, discountType = "total"))
+                guestPriceAdjustmentService.addSettlementDiscount(
+                    bookingId = booking.id,
+                    amount = amount.toLong(),
+                    reason = reason,
+                    user = user,
+                    overlapAcknowledged = overlapAcknowledged,
+                    legacyAcknowledged = legacyAcknowledged
+                )
                 enqueueMessage(
-                    "✅ تم خصم ${CurrencyFormatter.formatAmount(amount)} من الليالي الفعلية. " +
-                        "المتبقي الجديد: ${CurrencyFormatter.formatAmount(BookingFinancials.remainingAfterPayment(summary.remainingAmount, amount).coerceAtLeast(0.0))}",
+                    "✅ تم خصم ${CurrencyFormatter.formatAmount(amount)} " +
+                        "كتعديل مؤرخ على الليالي المنقضية. المتبقي " +
+                        "الجديد: ${CurrencyFormatter.formatAmount(BookingFinancials.remainingAfterPayment(summary.remainingAmount, amount).coerceAtLeast(0.0))}",
                     MsgTone.SUCCESS
                 )
             } catch (e: Exception) {

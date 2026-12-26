@@ -65,6 +65,7 @@ import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.ui.components.MarinaPullToRefresh
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaStatCard
@@ -170,10 +171,22 @@ fun PaymentsMainScreen(
                 }
 
                 when (selectedTab) {
-                    0 -> OverviewTab(state = state, onShowAll = { selectedTab = 1 })
+                    0 -> MarinaPullToRefresh(
+                        isRefreshing = state.isLoading && state.payments.isNotEmpty(),
+                        onRefresh = viewModel::refresh,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        OverviewTab(state = state, onShowAll = { selectedTab = 1 })
+                    }
                     // Dart l.389: `_buildTransactionsTab()` = PaymentHistoryScreen().
                     1 -> PaymentHistoryScreen(showBack = false)
-                    2 -> ActiveBookingsTab(state = state, onPay = { onOpenBookingCheckout(it.id) })
+                    2 -> MarinaPullToRefresh(
+                        isRefreshing = state.isLoading && state.allBookings.isNotEmpty(),
+                        onRefresh = viewModel::refresh,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        ActiveBookingsTab(state = state, onPay = { onOpenBookingCheckout(it.id) })
+                    }
                 }
             }
         }
@@ -187,7 +200,7 @@ fun PaymentsMainScreen(
 
 @Composable
 private fun OverviewTab(state: PaymentsUiState, onShowAll: () -> Unit) {
-    if (state.isLoading) {
+    if (state.isLoading && state.payments.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             CircularProgressIndicator()
         }
@@ -195,11 +208,15 @@ private fun OverviewTab(state: PaymentsUiState, onShowAll: () -> Unit) {
     }
     if (state.payments.isEmpty()) {
         // Dart l.119-131: payment_outlined 64 grey + نص 18 رمادي.
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.Payment, null, modifier = Modifier.size(64.dp), tint = Grey)
-                Spacer(Modifier.height(16.dp))
-                Text("لا توجد مدفوعات مسجلة", fontSize = 18.sp, color = Grey)
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item {
+                Box(modifier = Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.Payment, null, modifier = Modifier.size(64.dp), tint = Grey)
+                        Spacer(Modifier.height(16.dp))
+                        Text("لا توجد مدفوعات مسجلة", fontSize = 18.sp, color = Grey)
+                    }
+                }
             }
         }
         return
@@ -284,22 +301,30 @@ private fun TodayPaymentRow(payment: Payment) {
 private fun ActiveBookingsTab(state: PaymentsUiState, onPay: (Booking) -> Unit) {
     if (state.allBookings.isEmpty()) {
         // Dart l.415-428: لا حجوزات إطلاقاً.
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.Hotel, null, modifier = Modifier.size(64.dp), tint = Grey)
-                Spacer(Modifier.height(16.dp))
-                Text("لا توجد حجوزات نشطة", fontSize = 18.sp, color = Grey)
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item {
+                Box(modifier = Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.Hotel, null, modifier = Modifier.size(64.dp), tint = Grey)
+                        Spacer(Modifier.height(16.dp))
+                        Text("لا توجد حجوزات نشطة", fontSize = 18.sp, color = Grey)
+                    }
+                }
             }
         }
         return
     }
     if (state.activeBookings.isEmpty()) {
         // Dart l.432-445: كل الحجوزات مكتملة.
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(Icons.Outlined.CheckCircle, null, modifier = Modifier.size(64.dp), tint = GreenPrimary)
-                Spacer(Modifier.height(16.dp))
-                Text("جميع الحجوزات مكتملة!", fontSize = 18.sp, color = GreenPrimary)
+        LazyColumn(modifier = Modifier.fillMaxSize()) {
+            item {
+                Box(modifier = Modifier.fillParentMaxSize(), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.CheckCircle, null, modifier = Modifier.size(64.dp), tint = GreenPrimary)
+                        Spacer(Modifier.height(16.dp))
+                        Text("جميع الحجوزات مكتملة!", fontSize = 18.sp, color = GreenPrimary)
+                    }
+                }
             }
         }
         return

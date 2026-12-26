@@ -35,7 +35,9 @@ data class BlacklistUiState(
         emptyList(),
     val checkPerformed: Boolean = false,
     /** كشف الحساس كاملًا للمدير/المشرف فقط (فحص #7). */
-    val canViewSensitive: Boolean = false
+    val canViewSensitive: Boolean = false,
+    /** إضافة للقائمة بصلاحية settings.create الفعلية. */
+    val canCreate: Boolean = false
 )
 
 @HiltViewModel
@@ -59,10 +61,17 @@ class BlacklistViewModel @Inject constructor(
         sessionManager.currentUser
             .onEach { user ->
                 _state.value = _state.value.copy(
-                    canViewSensitive = user?.canManageRecords == true
+                    canViewSensitive = user?.canManageRecords == true,
+                    canCreate = user?.canPerform("settings", "create") == true
                 )
             }
             .launchIn(viewModelScope)
+    }
+
+    /** سحب-للتحديث: إعادة اشتراك القائمة بالبحث الحالي. */
+    fun refresh() {
+        _state.value = _state.value.copy(isLoading = true)
+        observe(_state.value.query.trim())
     }
 
     fun setQuery(rawQuery: String) {

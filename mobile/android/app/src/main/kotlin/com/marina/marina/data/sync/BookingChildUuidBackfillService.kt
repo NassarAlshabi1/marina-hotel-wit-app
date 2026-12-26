@@ -110,13 +110,15 @@ class BookingChildUuidBackfillService @Inject constructor(
                 // قيمة booking_uuid_cache — وهي علة وجود الـbackfill —
                 // إلى D1 أبداً من هذا المسار. الكيان الكامل بعد الترقيع.
                 val night = nightsDao.getById(row.id) ?: continue
-                outboxRepository.enqueueObject(
+                // بوابة outbox ترفض الليالي العادية (مشتقة محلياً):
+                // الذاكرة تُصلح محلياً ولا يُحسب رفع لم يحدث.
+                val queuedId = outboxRepository.enqueueObject(
                     entity = "booking_nights",
                     op = "update",
                     localUuid = row.localUuid,
                     payloadObject = night
                 )
-                queued++
+                if (queuedId != -1L) queued++
             }
         }
         return queued

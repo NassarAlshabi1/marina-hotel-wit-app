@@ -2,6 +2,7 @@ package com.marina.marina.presentation.settings
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.domain.model.PermissionCatalog
 import com.marina.marina.domain.model.AppUserAccount
 import com.marina.marina.domain.model.AppUserException
 import com.marina.marina.domain.model.AuthUser
@@ -184,6 +185,10 @@ class SettingsUsersViewModel @Inject constructor(
         }
         savePermissions(account, next)
     }
+
+    /** تحديد كل صلاحيات المحرر بحفظ حي واحد، لا 71 تبديلًا. */
+    fun selectAllPermissions(account: AppUserAccount) =
+        savePermissions(account, PermissionCatalog.editorKeys.toSet())
 
     /** «إزالة جميع الصلاحيات» لغير المدير (Dart). */
     fun clearPermissions(account: AppUserAccount) = savePermissions(account, emptySet())

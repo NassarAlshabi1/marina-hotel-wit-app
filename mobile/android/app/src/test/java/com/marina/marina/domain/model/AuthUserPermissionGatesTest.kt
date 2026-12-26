@@ -58,14 +58,56 @@ class AuthUserPermissionGatesTest {
     }
 
     @Test
-    fun `managerial role keeps void for compatibility but never discount`() {
-        listOf("manager", "supervisor").forEach { type ->
-            val managerial = user(type, "payments.view")
-            assertTrue("$type void", managerial.canVoidPayments)
-            assertFalse("$type discount", managerial.canDiscountPayments)
-            // حتى بلا أي مفتاح مدفوعات: قيد الدور القديم كما كان.
-            assertTrue(user(type).canVoidPayments)
-        }
+    fun `manager full without key supervisor never discount`() {
+        // خطة التسوية 4.1/7: المدير كامل ولو بلا payments.discount.
+        assertTrue(user("manager").canDiscountPayments)
+        assertTrue(user("manager").canRetroactivePriceCorrection)
+        assertTrue(user("manager").canVoidPayments)
+        // المشرف وحده لا يرث الخصم ولا الرجعي.
+        assertFalse(user("supervisor").canDiscountPayments)
+        assertFalse(user("supervisor").canRetroactivePriceCorrection)
+        assertTrue(user("supervisor").canVoidPayments)
+    }
+
+    @Test
+    fun `price adjustments shown by permission and manager sees full`() {
+        // المدير كامل عرضاً وتعديلاً ولو بلا مفتاح الخصم.
+        val manager = user("manager", "payments.view")
+        assertTrue(manager.canViewPriceAdjustments)
+        assertTrue(manager.canDiscountPayments)
+        // صاحب مفتاح الخصم يرى بأي دور.
+        assertTrue(user("accountant", "payments.discount").canViewPriceAdjustments)
+        assertTrue(user("admin").canViewPriceAdjustments)
+        assertTrue(user("employee", "all").canViewPriceAdjustments)
+        // بلا مفتاح: موظف/مشرف/مفتاح وحدة قديم لا يرون التخفيض أو الزيادة.
+        assertFalse(user("employee", "payments.view").canViewPriceAdjustments)
+        assertFalse(user("supervisor", "payments.view").canViewPriceAdjustments)
+        assertFalse(user("employee", "payments").canViewPriceAdjustments)
+        assertFalse(user("employee").canViewPriceAdjustments)
+    }
+
+    @Test
+    fun `ai write confirmation is admin or manager only`() {
+        // مطابقة بوابة الـWorker: المشرف مستبعد رغم دوره الإداري،
+        // ومفاتيح الوحدات لا تمنح تأكيد كتابات المساعد.
+        assertTrue(user("admin").canConfirmAiWrites)
+        assertTrue(user("manager").canConfirmAiWrites)
+        assertTrue(user("employee", "all").canConfirmAiWrites)
+        assertFalse(user("supervisor", "settings").canConfirmAiWrites)
+        assertFalse(user("employee", "settings").canConfirmAiWrites)
+        assertFalse(user("accountant", "payments.discount").canConfirmAiWrites)
+    }
+
+    @Test
+    fun `telegram config delete is admin or manager only`() {
+        // مطابقة عقد DELETE /api/telegram-config الخادمي:
+        // الموظف والمشرف لا يريان الحذف ولا يحذفان.
+        assertTrue(user("admin").canManageTelegramConfig)
+        assertTrue(user("manager").canManageTelegramConfig)
+        assertTrue(user("employee", "all").canManageTelegramConfig)
+        assertFalse(user("supervisor", "settings").canManageTelegramConfig)
+        assertFalse(user("employee", "settings").canManageTelegramConfig)
+        assertFalse(user("accountant").canManageTelegramConfig)
     }
 
     @Test

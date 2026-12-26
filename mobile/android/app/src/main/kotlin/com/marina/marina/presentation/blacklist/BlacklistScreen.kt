@@ -19,11 +19,12 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import com.marina.marina.ui.components.MarinaPullToRefresh
+import com.marina.marina.ui.components.MarinaFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -41,6 +42,7 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.util.BlacklistPrivacy
 
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.SidebarMenuButton
@@ -80,8 +82,12 @@ fun BlacklistScreen(
         },
         snackbarHost = { MarinaSnackbarHost(snackbar) },
         floatingActionButton = {
-            FloatingActionButton(onClick = { editing = null; showEditor = true }) {
-                Icon(Icons.Default.Add, contentDescription = "إضافة")
+            MarinaFab(
+                onClick = { editing = null; showEditor = true },
+                contentDescription = "إضافة اسم إلى القائمة السوداء",
+                enabled = state.canCreate
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null)
             }
         }
     ) { padding ->
@@ -119,11 +125,20 @@ fun BlacklistScreen(
                                         color = AppColors.TextPrimary
                                     )
                                 }
+                                alert.blacklistEntry.nationality
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { Text("الجنسية: $it", color = AppColors.TextSecondary) }
                                 BlacklistPrivacy.maskReason(
                                     alert.blacklistEntry.reason,
                                     state.canViewSensitive
                                 )?.let {
                                     Text(it, color = AppColors.DangerColor)
+                                }
+                                BlacklistPrivacy.maskNotes(
+                                    alert.blacklistEntry.notes,
+                                    state.canViewSensitive
+                                )?.let {
+                                    Text("ملاحظات: $it", color = AppColors.TextSecondary)
                                 }
                             }
                             TextButton(onClick = { viewModel.dismissAlert(alert) }) {
@@ -186,18 +201,26 @@ fun BlacklistScreen(
                 }
             }
             Spacer(modifier = Modifier.padding(top = 12.dp))
-            OutlinedTextField(
+            MarinaSearchTextField(
                 value = state.query,
                 onValueChange = viewModel::setQuery,
-                label = { Text("بحث بالاسم أو الهوية أو الهاتف") },
-                modifier = Modifier.fillMaxWidth()
+                placeholder = "بحث بالاسم أو الهوية أو الهاتف..."
             )
-            if (state.isLoading) {
+            MarinaPullToRefresh(
+                isRefreshing = state.isLoading && state.entries.isNotEmpty(),
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.weight(1f)
+            ) {
+            if (state.isLoading && state.entries.isEmpty()) {
                 CircularProgressIndicator(modifier = Modifier.padding(32.dp))
             } else if (state.entries.isEmpty()) {
-                Text("لا توجد أسماء في القائمة السوداء", modifier = Modifier.padding(24.dp))
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    item {
+                        Text("لا توجد أسماء في القائمة السوداء", modifier = Modifier.padding(24.dp))
+                    }
+                }
             } else {
-                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 12.dp)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxSize().padding(top = 12.dp)) {
                     items(state.entries, key = { it.id }) { entry ->
                         MarinaCard(
                             modifier = Modifier.fillMaxWidth(),
@@ -220,9 +243,15 @@ fun BlacklistScreen(
                                         ).joinToString(" • "),
                                         color = AppColors.TextSecondary
                                     )
+                                    entry.nationality?.takeIf { it.isNotBlank() }?.let {
+                                        Text("الجنسية: $it", color = AppColors.TextSecondary)
+                                    }
                                     BlacklistPrivacy.maskReason(
                                         entry.reason, state.canViewSensitive
                                     )?.let { Text(it, color = AppColors.DangerColor) }
+                                    BlacklistPrivacy.maskNotes(
+                                        entry.notes, state.canViewSensitive
+                                    )?.let { Text("ملاحظات: $it", color = AppColors.TextSecondary) }
                                 }
                                 Row {
                                     IconButton(onClick = { viewModel.toggleActive(entry) }) {
@@ -242,6 +271,7 @@ fun BlacklistScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -265,6 +295,8 @@ private fun BlacklistEditorDialog(
     var nationalId by remember { mutableStateOf(initial?.nationalId.orEmpty()) }
     var phone by remember { mutableStateOf(initial?.phone.orEmpty()) }
     var reason by remember { mutableStateOf(initial?.reason.orEmpty()) }
+    var nationality by remember { mutableStateOf(initial?.nationality.orEmpty()) }
+    var notes by remember { mutableStateOf(initial?.notes.orEmpty()) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -274,7 +306,9 @@ private fun BlacklistEditorDialog(
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم *") })
                 OutlinedTextField(value = nationalId, onValueChange = { nationalId = CurrencyFormatter.normalizeAmountInput(it) }, label = { Text("رقم الهوية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
                 OutlinedTextField(value = phone, onValueChange = { phone = CurrencyFormatter.normalizeDigits(it) }, label = { Text("الهاتف") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
+                OutlinedTextField(value = nationality, onValueChange = { nationality = it }, label = { Text("الجنسية") }, singleLine = true)
                 OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("السبب") })
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("ملاحظات") })
             }
         },
         confirmButton = {
@@ -286,7 +320,9 @@ private fun BlacklistEditorDialog(
                             name = name.trim(),
                             nationalId = nationalId.trim().ifBlank { null },
                             phone = phone.trim().ifBlank { null },
-                            reason = reason.trim().ifBlank { null }
+                            reason = reason.trim().ifBlank { null },
+                            nationality = nationality.trim().ifBlank { null },
+                            notes = notes.trim().ifBlank { null }
                         )
                     )
                 }

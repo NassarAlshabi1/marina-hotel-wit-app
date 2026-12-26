@@ -73,3 +73,43 @@ val Payment.isVoidedOrMarked: Boolean
 /** رد رصيد دائن عند مغادرة؛ الصحيح منه يبقى محسوبًا ما دام الحجز مغادرًا. */
 val Payment.isCheckoutRefund: Boolean
     get() = referenceNumber?.trim()?.startsWith("CHECKOUT_REFUND") == true
+
+/**
+ * مسند «الدفعة المحسوبة» الموحّد لكل سطح مالي (Telegram/NightAudit،
+ * مركز التقارير والشهر، تقريرا الدفعات والدخل، مدفوع الحجز) — نظير
+ * Dart `CountedPaymentPredicate` حرفيًا:
+ *  • محذوفة ناعميًا أو معلّقة الرصيد: خارجة.
+ *  • ملغاة بأي علامة ([isVoidedOrMarked]: `is_voided` أو
+ *    `voided_at` أو `void_reason`): خارجة ولو لم يصل العلم بعد.
+ *  • رد `CHECKOUT_REFUND` لحجز ما زال بلا `actual_checkout`
+ *    (مغادرة أُلغيت وبقي الرد، كحالة ‎-134,000): خارج حتى يغادر
+ *    الحجز فعلًا؛ الرد الصحيح بعد مغادرة فعلية يبقى محسوبًا.
+ * الربط بالUUID أولًا، وبالمعرّف المحلي فقط عند غياب UUID الدفعة —
+ * نفس عقد SQL في PaymentsDao. حجز غير قابل للحل لا يُثبت نشاطًا
+ * فلا يُستبعد رده بهذا المسند وحده.
+ */
+class CountedPaymentPredicate(
+    private val activeBookingUuids: Set<String>,
+    private val activeBookingIds: Set<Long>
+) {
+    constructor(bookings: Collection<Booking>) : this(
+        bookings
+            .filter { it.deletedAt == null && it.actualCheckout.isNullOrBlank() }
+            .mapNotNull { it.localUuid.trim().takeIf { uuid -> uuid.isNotEmpty() } }
+            .toSet(),
+        bookings
+            .filter { it.deletedAt == null && it.actualCheckout.isNullOrBlank() }
+            .map { it.id }
+            .toSet()
+    )
+
+    operator fun invoke(payment: Payment): Boolean =
+        payment.deletedAt == null &&
+            !payment.isVoidedOrMarked &&
+            !payment.isPendingBalance &&
+            !(payment.isCheckoutRefund && (
+                payment.bookingUuidCache?.trim() in activeBookingUuids ||
+                    (payment.bookingUuidCache.isNullOrBlank() &&
+                        payment.bookingLocalId in activeBookingIds)
+                ))
+}

@@ -7,16 +7,17 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.marina.marina.ui.components.MarinaPullToRefresh
+import com.marina.marina.ui.components.MarinaFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,6 +26,7 @@ import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.model.RoomWithPaymentStatus
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.StatusUtils
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -76,10 +78,10 @@ fun RoomsListScreen(
                 )
             },
             floatingActionButton = {
-                if (canCreateRoom) FloatingActionButton(
+                MarinaFab(
                     onClick = { showAddDialog = true },
-                    containerColor = AppColors.PrimaryActionColor,
-                    contentColor = Color.White
+                    contentDescription = "إضافة غرفة جديدة",
+                    enabled = canCreateRoom
                 ) {
                     Text("+", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
@@ -91,13 +93,10 @@ fun RoomsListScreen(
                     .padding(padding)
                     .padding(horizontal = 16.dp)
             ) {
-                OutlinedTextField(
+                MarinaSearchTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::setSearchQuery,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("بحث برقم الغرفة أو النوع...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
+                    placeholder = "بحث برقم الغرفة أو النوع..."
                 )
 
                 Spacer(modifier = Modifier.height(12.dp))
@@ -114,19 +113,28 @@ fun RoomsListScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                MarinaPullToRefresh(
+                    isRefreshing = state.isLoading && state.rooms.isNotEmpty(),
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier.weight(1f)
+                ) {
                 when {
-                    state.isLoading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    state.isLoading && state.rooms.isEmpty() -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     state.error != null -> Text(
                         "تعذر تحميل الغرف: ${state.error}",
                         style = AppTypography.bodyMedium,
                         color = AppColors.DangerColor,
                         modifier = Modifier.padding(16.dp)
                     )
-                    state.filtered.isEmpty() -> Box(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("لا توجد غرف", style = AppTypography.bodyLarge, color = AppColors.TextSecondary)
+                    state.filtered.isEmpty() -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item {
+                            Box(
+                                modifier = Modifier.fillParentMaxSize().padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("لا توجد غرف", style = AppTypography.bodyLarge, color = AppColors.TextSecondary)
+                            }
+                        }
                     }
                     else -> RoomFloorsView(
                         state = state,
@@ -152,6 +160,7 @@ fun RoomsListScreen(
                         }
                     )
                 }
+                }
             }
         }
     }
@@ -161,6 +170,42 @@ fun RoomsListScreen(
             room = null,
             onDismiss = { showAddDialog = false },
             onSave = { viewModel.saveRoom(it); showAddDialog = false }
+        )
+    }
+
+    state.pendingPriceChange?.let { pending ->
+        AlertDialog(
+            onDismissRequest = { viewModel.dismissPriceChange() },
+            title = { Text("تطبيق السعر الجديد؟", style = AppTypography.titleLarge) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DetailRow(
+                        "السعر القديم",
+                        "${CurrencyFormatter.formatAmount(pending.oldPrice)} ريال"
+                    )
+                    DetailRow(
+                        "السعر الجديد",
+                        "${CurrencyFormatter.formatAmount(pending.newPrice)} ريال"
+                    )
+                    DetailRow("الحجوزات المتأثرة", pending.preview.bookingsAffected.toString())
+                    DetailRow("الليالي المتأثرة", pending.preview.totalNightsAffected.toString())
+                    DetailRow(
+                        "الفرق الإجمالي",
+                        "${if (pending.preview.totalDifference >= 0) "+" else ""}" +
+                            "${CurrencyFormatter.formatAmount(pending.preview.totalDifference.toDouble())} ريال"
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { viewModel.confirmPriceChange() }) {
+                    Text("تطبيق على الحجوزات", color = AppColors.PrimaryColor)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { viewModel.dismissPriceChange() }) {
+                    Text("إلغاء")
+                }
+            }
         )
     }
 

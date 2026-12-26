@@ -5,7 +5,9 @@ import com.marina.marina.domain.model.CashTransaction
 import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.model.Expense
 import com.marina.marina.domain.model.ExpenseKind
+import com.marina.marina.domain.model.CountedPaymentPredicate
 import com.marina.marina.domain.model.Payment
+import com.marina.marina.domain.model.isVoidedOrMarked
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.model.SalaryWithdrawal
 
@@ -117,15 +119,20 @@ object NightAuditReportBuilder {
         val activeBookings = liveBookings.filter { StatusUtils.isBookingActive(it.status) }
 
         val livePayments = payments.filter { it.deletedAt == null }
+        // مسند محسوب موحّد: ملغاة بأي علامة ورد مغادرة لحجز نشط
+        // بلا مغادرة فعلية خارج الإيرادات (حالة الرد الملغي).
+        val countedPredicate = CountedPaymentPredicate(liveBookings)
         val countedPayments = livePayments.filter { payment ->
-            !payment.isVoided && !payment.isPendingBalance &&
+            countedPredicate(payment) &&
                 HotelTimeEngine.resolvePaymentHotelDayKey(
                     payment.hotelDayKey, payment.paymentDate
                 ) == hotelDayKey
         }
-        val pendingPayments = livePayments.filter { it.isPendingBalance && !it.isVoided }
+        val pendingPayments = livePayments.filter {
+            it.isPendingBalance && !it.isVoidedOrMarked
+        }
         val voidedToday = livePayments.filter { payment ->
-            payment.isVoided && HotelTimeEngine.resolvePaymentHotelDayKey(
+            payment.isVoidedOrMarked && HotelTimeEngine.resolvePaymentHotelDayKey(
                 payment.hotelDayKey, payment.paymentDate
             ) == hotelDayKey
         }

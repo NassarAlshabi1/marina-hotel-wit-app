@@ -15,7 +15,9 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -107,6 +109,7 @@ class PaymentHistoryViewModel @Inject constructor(
 
     private val initialBookingId = savedStateHandle.get<Long>("bookingId")?.takeIf { it > 0L }
     private val bookingFilter = MutableStateFlow(initialBookingId)
+    private val refreshTick = MutableStateFlow(0L)
     private val _state = MutableStateFlow(
         PaymentHistoryUiState(
             bookingFilter = initialBookingId,
@@ -116,7 +119,7 @@ class PaymentHistoryViewModel @Inject constructor(
     val state: StateFlow<PaymentHistoryUiState> = _state.asStateFlow()
 
     init {
-        bookingFilter
+        combine(bookingFilter, refreshTick) { bookingId, _ -> bookingId }
             .flatMapLatest { bookingId ->
                 if (bookingId == null) {
                     // Dart watchAll يجلب الكل ثم تستبعد الشاشة الملغاة (l.152).
@@ -180,6 +183,12 @@ class PaymentHistoryViewModel @Inject constructor(
                 _state.value = _state.value.copy(error = e.message ?: "فشل إلغاء الدفعة")
             }
         }
+    }
+
+    /** سحب-للتحديث: إعادة اشتراك مصدر المدفوعات مع بقاء الفلاتر. */
+    fun refresh() {
+        _state.value = _state.value.copy(isLoading = true)
+        refreshTick.update { it + 1 }
     }
 
     fun consumeMessage() {

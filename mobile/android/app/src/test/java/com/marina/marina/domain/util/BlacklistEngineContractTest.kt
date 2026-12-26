@@ -357,5 +357,12 @@ class BlacklistEngineContractTest {
             BlacklistPrivacy.maskReason("سبب سري", false)
         )
         assertEquals("سبب سري", BlacklistPrivacy.maskReason("سبب سري", true))
+        // الملاحظات حساسة كالسبب.
+        assertEquals(
+            "ملاحظات محجوبة — تظهر للمدير/المشرف",
+            BlacklistPrivacy.maskNotes("ملاحظة سرية", false)
+        )
+        assertEquals("ملاحظة سرية", BlacklistPrivacy.maskNotes("ملاحظة سرية", true))
+        assertEquals(null, BlacklistPrivacy.maskNotes("  ", true))
     }
 }

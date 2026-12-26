@@ -19,19 +19,39 @@ object IdGen {
     /** RFC 4122 «URL» namespace — نفس قيمة `Namespace.url.value` في Dart. */
     private val URL_NAMESPACE: UUID = UUID.fromString("6ba7b811-9dad-11d1-80b4-00c04fd430c8")
 
+    /** تطبيع UUID كما في Dart: قصّ، حروف صغيرة، وبلا شرطات. */
+    fun normalizeUuid(value: String?): String =
+        (value ?: "").trim().lowercase(Locale.US).replace("-", "")
+
     /**
-     * UUID v5 لليلة الحجز: SHA-1 على (بايتات الـnamespace + الاسم)،
-     * الاسم `marina:booking_night:<uuid-بلا-شرطات-صغير>:<مفتاح اليوم>`.
+     * UUID v5 لليلة **جديدة** بصيغة Dart حرفياً
+     * (`IdGen.bookingNightUuid` في `lib/utils/id.dart`):
+     * `marina-hotel:booking-night:v1:<uuid-بلا-شرطات-صغير>:<مفتاح اليوم>`.
+     *
+     * لا تُعاد كتابة هوية ليلة قائمة بهذه الدالة: مسارات إعادة البناء
+     * والإحياء تحتفظ بـ`localUuid` الصف الموجود وتستدعيها فقط عند
+     * غياب صف/هوية، فلا تتغير هوية تاريخية ولا تُستبدل.
      */
     fun bookingNightUuid(bookingLocalUuid: String, hotelDayKey: String): String {
-        val normalizedBookingUuid = bookingLocalUuid
-            .trim()
-            .lowercase(Locale.US)
-            .replace("-", "")
+        val normalizedBookingUuid = normalizeUuid(bookingLocalUuid)
         val normalizedDayKey = hotelDayKey.trim()
         return uuidV5(
             URL_NAMESPACE,
-            "marina:booking_night:$normalizedBookingUuid:$normalizedDayKey"
+            "marina-hotel:booking-night:v1:$normalizedBookingUuid:$normalizedDayKey"
+        )
+    }
+
+    /**
+     * UUID v5 لردّ مغادرة **جديد** بصيغة Dart حرفياً
+     * (`IdGen.checkoutRefundUuid`): الجيل يبدأ من 0، ولا يتقدم إلا
+     * إذا كانت هوية الجيل الحالي موجودة أصلاً (ملغاة/محذوفة)؛ الرد
+     * القائم بهوية قديمة لا يُمسّ ولا يُعاد توليده.
+     */
+    fun checkoutRefundUuid(bookingLocalUuid: String, generation: Int = 0): String {
+        require(generation >= 0) { "جيل رد المغادرة لا يكون سالباً" }
+        return uuidV5(
+            URL_NAMESPACE,
+            "marina:checkout_refund:${normalizeUuid(bookingLocalUuid)}:$generation"
         )
     }
 

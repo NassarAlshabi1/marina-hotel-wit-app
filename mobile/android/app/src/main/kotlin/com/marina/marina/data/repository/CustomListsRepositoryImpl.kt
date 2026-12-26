@@ -115,7 +115,8 @@ class CustomListsRepositoryImpl @Inject constructor(
             updatedAt = now,
             lastModified = now,
             lastModifiedEpoch = now,
-            version = if (revived) 1 else (existing?.version ?: item.version) + 1
+            version = if (revived) 1 else (existing?.version ?: item.version) + 1,
+            syncOrigin = if (revived) null else existing?.syncOrigin ?: item.syncOrigin
         )
         val rows = dao.update(prepared)
         if (rows == 0) {
@@ -203,6 +204,7 @@ class CustomListsRepositoryImpl @Inject constructor(
                     vectorClock = text("vector_clock") ?: "{}",
                     deviceId = text("device_id").orEmpty(),
                     syncTimestamp = long("sync_timestamp"),
+                    syncOrigin = text("sync_origin"),
                     idempotencyKey = text("idempotency_key")
                 )
             }

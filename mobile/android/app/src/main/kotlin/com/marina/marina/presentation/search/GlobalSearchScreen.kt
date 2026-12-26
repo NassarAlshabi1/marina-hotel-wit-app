@@ -18,9 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.outlined.AccountBalanceWallet
 import androidx.compose.material.icons.automirrored.outlined.Assignment
 import androidx.compose.material.icons.outlined.Badge
@@ -44,10 +42,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -94,6 +90,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
 
@@ -272,26 +269,18 @@ private fun SearchField(
     onClear: () -> Unit,
     onSubmit: () -> Unit
 ) {
-    OutlinedTextField(
+    // تركيز تلقائي عند فتح البحث الشامل + مسح يلغي النتائج والبحث
+    // الجاري عبر ViewModel، لا النص وحده.
+    MarinaSearchTextField(
         value = state.text,
         onValueChange = onChanged,
-        modifier = Modifier.fillMaxWidth().padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
-        placeholder = {
-            Text("ابحث في كل البيانات: اسم، غرفة، رقم هوية، مبلغ…", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        },
-        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null) },
-        trailingIcon = {
-            when {
-                state.searching -> CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                state.text.isNotEmpty() -> IconButton(onClick = onClear) {
-                    Icon(Icons.Filled.Clear, contentDescription = "مسح")
-                }
-            }
-        },
-        singleLine = true,
+        placeholder = "ابحث في كل البيانات: اسم، غرفة، رقم هوية، مبلغ…",
+        modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 4.dp),
+        isLoading = state.searching,
+        autoFocus = true,
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { onSubmit() }),
-        shape = RoundedCornerShape(12.dp)
+        onClear = onClear
     )
 }
 

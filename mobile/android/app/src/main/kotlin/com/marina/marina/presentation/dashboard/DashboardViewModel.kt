@@ -138,7 +138,65 @@ class DashboardViewModel @Inject constructor(
     ) { rooms, bookings, _ -> deriveRoomsWithStatus(rooms, bookings) }
         .flowOn(Dispatchers.Default)
         .distinctUntilChanged()
+        // الخطأ يُعرض عبر roomsError؛ القائمة الفارغة هنا لا تُرسم
+        // بلاطات رمادية مضللة (الشاشة تفرّق التحميل/الخطأ/البيانات).
+        .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** هل وصلت أول دفعة غرف+حجوزات؟ قبلها حالة تحميل لا «غير مسجلة». */
+    val roomsLoaded: StateFlow<Boolean> = combine(
+        roomsRepository.getAll(),
+        bookingsFlow
+    ) { _, _ -> true }
+        .catch { emit(true) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /**
+     * بطاقة «آخر استلام من الغرف» (نظير Dart latestRoomReceiptsProvider):
+     * أحدث دفعة غرفة فعلية في اليوم الفندقي الجاري من بيانات المدفوعات
+     * الموجودة — غير ملغاة/غير معلّقة عبر watchByHotelDay، ونوع إيرادها
+     * room ورقم غرفتها حاضر، وردّ رصيد المغادرة ليس استلاماً فيُستبعد.
+     * العرض للمدير/المشرف فقط في الشاشة كما Dart.
+     */
+    val latestRoomReceipt: StateFlow<LatestRoomReceiptState> = hotelDayKeyFlow
+        .flatMapLatest { hotelDay ->
+            paymentsRepository.watchByHotelDay(hotelDay)
+                .map { payments ->
+                    val latest = payments
+                        .filter {
+                            it.revenueType.trim() == "room" &&
+                                !it.roomNumber.isNullOrBlank() &&
+                                !(it.referenceNumber?.trim()
+                                    ?.startsWith("CHECKOUT_REFUND") == true)
+                        }
+                        .maxWithOrNull(
+                            compareBy(
+                                { HotelTimeEngine.parseDate(it.paymentDate) ?: Long.MIN_VALUE },
+                                { it.id }
+                            )
+                        )
+                    if (latest == null) {
+                        LatestRoomReceiptState.Empty
+                    } else {
+                        LatestRoomReceiptState.Data(
+                            LatestRoomReceipt(
+                                roomNumber = latest.roomNumber!!.trim(),
+                                amount = latest.amount,
+                                paymentDate = latest.paymentDate,
+                                hotelDayKey = HotelTimeEngine
+                                    .resolvePaymentHotelDayKey(
+                                        latest.hotelDayKey, latest.paymentDate
+                                    )
+                            )
+                        )
+                    }
+                }
+                .catch { emit(LatestRoomReceiptState.Error) }
+        }
+        .stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5_000),
+            LatestRoomReceiptState.Loading
+        )
 
     /** Whether the rooms section failed to load (parity with the Dart error UI). */
     val roomsError: StateFlow<String?> = combine(
@@ -345,6 +403,22 @@ class DashboardViewModel @Inject constructor(
         private const val ALERT_WINDOW_START_HOUR = 22
         private const val ALERT_WINDOW_END_HOUR = 5
     }
+}
+
+/** أحدث استلام من غرفة في اليوم الفندقي الجاري (بطاقة Dashboard). */
+data class LatestRoomReceipt(
+    val roomNumber: String,
+    val amount: Double,
+    val paymentDate: String,
+    val hotelDayKey: String?
+)
+
+/** حالة بطاقة آخر استلام: تحميل/فراغ/بيانات/خطأ مميزة لا تخلط. */
+sealed interface LatestRoomReceiptState {
+    data object Loading : LatestRoomReceiptState
+    data object Empty : LatestRoomReceiptState
+    data object Error : LatestRoomReceiptState
+    data class Data(val receipt: LatestRoomReceipt) : LatestRoomReceiptState
 }
 
 /** Today's hotel-day financial aggregates. */

@@ -85,4 +85,10 @@ object BlacklistPrivacy {
         if (raw.isNullOrBlank()) return null
         return if (canViewSensitive) raw else "سبب محجوب — يظهر للمدير/المشرف"
     }
+
+    /** الملاحظات حساسة كالسبب: لا تظهر خامًا لغير المدير/المشرف. */
+    fun maskNotes(raw: String?, canViewSensitive: Boolean): String? {
+        if (raw.isNullOrBlank()) return null
+        return if (canViewSensitive) raw else "ملاحظات محجوبة — تظهر للمدير/المشرف"
+    }
 }

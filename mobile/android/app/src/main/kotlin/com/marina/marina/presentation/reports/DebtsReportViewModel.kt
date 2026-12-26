@@ -2,6 +2,7 @@ package com.marina.marina.presentation.reports
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.data.repository.EnhancedBookingCalculationService
 import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.DebtsRepository
@@ -55,7 +56,8 @@ data class DebtGuestSummary(
 @HiltViewModel
 class DebtsReportViewModel @Inject constructor(
     private val debtsRepository: DebtsRepository,
-    private val bookingsRepository: BookingsRepository
+    private val bookingsRepository: BookingsRepository,
+    private val enhancedCalculation: EnhancedBookingCalculationService? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DebtsReportUiState())
@@ -113,7 +115,13 @@ class DebtsReportViewModel @Inject constructor(
                 }.sortedByDescending { it.remaining }
 
                 // نظير Dart l.127-136: خريطة سعر الغرفة من كل الحجوزات.
-                val roomPrices = (bookingsRepository.getAll().firstOrNull() ?: emptyList())
+                val roomPrices = (enhancedCalculation
+                    ?.withRecomputedBalances(
+                        bookingsRepository.getAll().firstOrNull()
+                            ?: emptyList()
+                    )
+                    ?: (bookingsRepository.getAll().firstOrNull()
+                        ?: emptyList()))
                     .filter { it.totalNightsCached > 0 }
                     .associate { it.id to BookingFinancials.wholeAverage(it.totalDueCached, it.totalNightsCached) }
 

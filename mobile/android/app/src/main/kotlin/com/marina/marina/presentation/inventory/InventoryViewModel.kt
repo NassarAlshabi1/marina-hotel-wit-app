@@ -69,6 +69,9 @@ class InventoryViewModel @Inject constructor(
     }
 
     /** نظير ref.invalidate(inventoryItemsProvider) — إعادة تحميل القائمة. */
+    /** سحب-للتحديث. */
+    fun refresh() = retry()
+
     fun retry() {
         _state.value = _state.value.copy(isLoading = true, loadError = null)
         observe()

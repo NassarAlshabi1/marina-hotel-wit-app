@@ -56,7 +56,8 @@ class InventoryRepositoryImpl @Inject constructor(
                 createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
                 lastModified = now,
                 lastModifiedEpoch = now,
-                version = (existing?.version ?: prepared.version) + 1
+                version = (existing?.version ?: prepared.version) + 1,
+                syncOrigin = existing?.syncOrigin
             )
             inventoryDao.updateItem(saved)
             // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.

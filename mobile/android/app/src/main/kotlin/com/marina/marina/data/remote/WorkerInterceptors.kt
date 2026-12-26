@@ -86,8 +86,29 @@ class WorkerFailoverInterceptor(
          * تكرر دفعة/مصروفاً. النقطة الفعّالة sticky من نجاح
          * المزامنة، فلا خسارة عملية.
          */
-        internal fun attemptCandidates(path: String, candidates: List<URI>): List<URI> =
-            if (path == "/api/ai/query") candidates.take(1) else candidates
+        internal fun attemptCandidates(
+            method: String,
+            path: String,
+            candidates: List<URI>
+        ): List<URI> = if (isFailoverSafe(method, path)) candidates else candidates.take(1)
+
+        /**
+         * إعادة الإرسال على مضيف بديل بعد فشل غامض آمنة فقط لطلبات
+         * idempotent معلومة: قراءات، دفع بمفاتيح idempotency، دخول
+         * عديم الحالة، وتسجيل جهاز upsert. ما عداها (AI، إعداد
+         * Telegram PUT/DELETE، وأي كتابة مجهولة) محاولة واحدة —
+         * إعادة بائتة قد تكرر أثراً أو تطمس إعداداً أحدث.
+         */
+        internal fun isFailoverSafe(method: String, path: String): Boolean =
+            when (method.uppercase()) {
+                "GET", "HEAD" -> true
+                "POST" -> path in setOf(
+                    "/api/sync/push",
+                    "/api/auth/login",
+                    "/api/devices/register"
+                )
+                else -> false
+            }
     }
 
     override fun intercept(chain: Interceptor.Chain): Response {
@@ -114,6 +135,7 @@ class WorkerFailoverInterceptor(
         val contentType: MediaType? = request.body?.contentType()
 
         val candidates = attemptCandidates(
+            request.method,
             request.url.encodedPath,
             endpoints.candidatesFor(activeUri)
         )

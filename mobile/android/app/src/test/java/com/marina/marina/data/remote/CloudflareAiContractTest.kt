@@ -83,11 +83,36 @@ class CloudflareAiContractTest {
         )
         assertEquals(
             candidates.take(1),
-            WorkerFailoverInterceptor.attemptCandidates("/api/ai/query", candidates)
+            WorkerFailoverInterceptor.attemptCandidates("POST", "/api/ai/query", candidates)
         )
         assertEquals(
             candidates,
-            WorkerFailoverInterceptor.attemptCandidates("/api/sync/push", candidates)
+            WorkerFailoverInterceptor.attemptCandidates("POST", "/api/sync/push", candidates)
+        )
+        // كتابات غير idempotent أخرى محاولة واحدة، والآمنة تدور.
+        assertEquals(
+            candidates.take(1),
+            WorkerFailoverInterceptor.attemptCandidates("PUT", "/api/telegram-config", candidates)
+        )
+        assertEquals(
+            candidates.take(1),
+            WorkerFailoverInterceptor.attemptCandidates("DELETE", "/api/telegram-config", candidates)
+        )
+        assertEquals(
+            candidates.take(1),
+            WorkerFailoverInterceptor.attemptCandidates("POST", "/api/unknown-write", candidates)
+        )
+        assertEquals(
+            candidates,
+            WorkerFailoverInterceptor.attemptCandidates("GET", "/api/sync/pull", candidates)
+        )
+        assertEquals(
+            candidates,
+            WorkerFailoverInterceptor.attemptCandidates("POST", "/api/auth/login", candidates)
+        )
+        assertEquals(
+            candidates,
+            WorkerFailoverInterceptor.attemptCandidates("POST", "/api/devices/register", candidates)
         )
     }
 

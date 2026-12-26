@@ -36,7 +36,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -69,6 +68,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.InventoryItem
 import com.marina.marina.presentation.common.AppSnackbar
+import com.marina.marina.ui.components.MarinaPullToRefresh
+import com.marina.marina.ui.components.MarinaExtendedFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import com.marina.marina.presentation.common.AppBarSyncIconButton
 import com.marina.marina.presentation.common.AppBarSyncViewModel
@@ -171,20 +172,22 @@ fun InventoryScreen(
                 )
             },
             floatingActionButton = {
-                ExtendedFloatingActionButton(
+                MarinaExtendedFab(
                     onClick = { openAddItemDialog() },
-                    icon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
-                    text = { Text("إضافة صنف") }
+                    text = "إضافة صنف",
+                    contentDescription = "إضافة صنف مخزون جديد",
+                    enabled = state.canCreate,
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) }
                 )
             }
         ) { padding ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(padding)
+            MarinaPullToRefresh(
+                isRefreshing = state.isLoading && state.items.isNotEmpty(),
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.fillMaxSize().padding(padding)
             ) {
                 when {
-                    state.isLoading -> Box(
+                    state.isLoading && state.items.isEmpty() -> Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) { CircularProgressIndicator() }
@@ -202,14 +205,18 @@ fun InventoryScreen(
                         onRetry = { viewModel.retry() }
                     )
 
-                    state.items.isEmpty() -> Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            "لا توجد أصناف. أضف أول صنف للمخزون.",
-                            style = AppTypography.bodyLarge
-                        )
+                    state.items.isEmpty() -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item {
+                            Box(
+                                modifier = Modifier.fillParentMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "لا توجد أصناف. أضف أول صنف للمخزون.",
+                                    style = AppTypography.bodyLarge
+                                )
+                            }
+                        }
                     }
 
                     else -> LazyColumn(

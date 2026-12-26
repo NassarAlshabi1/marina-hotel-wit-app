@@ -207,11 +207,11 @@ class Migration81To82Test {
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name)
                 .addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                .addMigrations(DatabaseModule.MIGRATION_81_82)
+                .addMigrations(DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83)
                 .allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
-                assertEquals(82, db.version)
+                assertEquals(83, db.version)
 
                 // الفهرس جزئي فريد فعلاً.
                 db.query(

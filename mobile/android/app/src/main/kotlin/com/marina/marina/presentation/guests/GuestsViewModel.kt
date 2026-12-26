@@ -9,11 +9,12 @@ import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.AuditLogsDao
 import com.marina.marina.data.local.dao.BookingNotesDao
 import com.marina.marina.data.local.dao.BookingPriceAdjustmentsDao
-import com.marina.marina.data.local.entity.AuditLogEntity
 import com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
 import com.marina.marina.data.mapper.toDomain
-import com.marina.marina.data.repository.BookingDerivedRefreshService
+import com.marina.marina.data.repository.GuestPriceAdjustmentService
+import com.marina.marina.domain.util.GuestSettlementEngine
 import com.marina.marina.data.repository.OutboxRepository
+import com.marina.marina.data.repository.TransferDecisionReminderStore
 import com.marina.marina.data.sync.SyncEpochs
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingPriceAdjustment
@@ -56,7 +57,9 @@ data class GuestsUiState(
     val isBusy: Boolean = false,
     val events: UiEventQueue<AppSnackbar> = UiEventQueue(),
     /** تعديلات السعر النشطة لكل حجز بمعرّفه المحلي. */
-    val adjustmentsByBooking: Map<Long, List<BookingPriceAdjustment>> = emptyMap()
+    val adjustmentsByBooking: Map<Long, List<BookingPriceAdjustment>> = emptyMap(),
+    /** آخر اختيار نقل — تذكير معروض فقط، لا افتراضي صامت. */
+    val lastTransferDecision: GuestSettlementEngine.TransferDecision? = null
 ) {
     /** أسعار الغرف برقمها — نظير `roomPrices` في Dart l.76. */
     val roomPrices: Map<String, Double>
@@ -130,10 +133,11 @@ class GuestsViewModel @Inject constructor(
     private val auditLogsDao: AuditLogsDao,
     private val adjustmentsDao: BookingPriceAdjustmentsDao,
     private val nightsRepository: BookingNightsRepository,
-    private val derivedRefresh: BookingDerivedRefreshService,
+    private val priceAdjustmentService: GuestPriceAdjustmentService,
     private val outboxRepository: OutboxRepository,
     private val syncRepository: SyncRepository,
-    private val sessionManager: UserSessionManager
+    private val sessionManager: UserSessionManager,
+    private val transferReminder: TransferDecisionReminderStore
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(GuestsUiState())
@@ -147,6 +151,13 @@ class GuestsViewModel @Inject constructor(
 
     init {
         observe()
+        viewModelScope.launch {
+            transferReminder.lastDecision.collect { last ->
+                _state.value = _state.value.copy(
+                    lastTransferDecision = last
+                )
+            }
+        }
     }
 
     private fun observe() {
@@ -159,7 +170,11 @@ class GuestsViewModel @Inject constructor(
             // فهرسة التعديلات النشطة مرة واحدة بدل مسحها لكل حجز
             // O(حجوزات×تعديلات): بالمعرّف المحلي وبروابط UUID معاً،
             // مع حفظ ترتيب المصدر وإزالة التكرار عند مطابقة الرابطين.
-            val active = adjustments.filter { it.isActive && it.deletedAt == null }
+            // سجلات legacy_discount مسارها خصم الحجز نفسه: لا تظهر
+            // تعديلاً ثانياً في القائمة فتُحسب مرتين بصرياً.
+            val active = adjustments.filter {
+                it.isActive && it.deletedAt == null && it.reason != "legacy_discount"
+            }
             val indexed = active.withIndex().toList()
             val byLocalId = indexed.groupBy { it.value.bookingLocalId }
             val byUuid = HashMap<String, MutableList<IndexedValue<BookingPriceAdjustmentEntity>>>()
@@ -225,142 +240,173 @@ class GuestsViewModel @Inject constructor(
         return allowed
     }
 
-    /** تعديل كامل لتعديل سعر نشط — بصلاحية payments.discount حصراً. */
-    fun editAdjustment(adjustment: BookingPriceAdjustment, edit: PriceAdjustmentEdit) {
-        if (sessionManager.currentUser.value?.canDiscountPayments != true) {
+    /**
+     * تصحيح خطأ سابق في الصف نفسه بأثر رجعي — للمدير فقط بمعاينة
+     * وتدقيق داخل الخدمة. تغيير السعر المستقبلي بمسار
+     * [changeAdjustmentFrom] (إغلاق + فتح) لا تعديل الصف في مكانه.
+     */
+    fun correctAdjustment(
+        adjustment: BookingPriceAdjustment,
+        draft: GuestPriceAdjustmentService.Draft,
+        overlapAcknowledged: Boolean,
+        legacyAcknowledged: Boolean
+    ) {
+        val user = sessionManager.currentUser.value
+        if (user?.canRetroactivePriceCorrection != true) {
+            showMessage(
+                "تصحيح تعديل السعر بأثر رجعي للمدير فقط وبصلاحية الخصم",
+                isError = true
+            )
+            return
+        }
+        runBusy(
+            success = "تم تصحيح تعديل السعر وإعادة حساب الحجز",
+            successColor = AppColors.SuccessActionColor,
+            failurePrefix = "فشل تصحيح تعديل السعر"
+        ) {
+            priceAdjustmentService.correctInPlace(
+                adjustmentUuid = adjustment.localUuid,
+                draft = draft,
+                user = user,
+                overlapAcknowledged = overlapAcknowledged,
+                legacyAcknowledged = legacyAcknowledged
+            )
+        }
+    }
+
+    /** إضافة زيادة/تخفيض مؤرخة من إدارة الضيوف بمعاينة مؤكدة. */
+    fun addAdjustment(
+        booking: Booking,
+        draft: GuestPriceAdjustmentService.Draft,
+        overlapAcknowledged: Boolean,
+        legacyAcknowledged: Boolean
+    ) {
+        val user = sessionManager.currentUser.value
+        if (user?.canDiscountPayments != true) {
             showMessage("ليست لديك صلاحية تعديل الخصم أو الزيادة", isError = true)
             return
         }
         runBusy(
-            success = "تم تعديل تعديل السعر وإعادة حساب الحجز",
+            success = "تمت إضافة تعديل السعر وإعادة حساب التسوية",
             successColor = AppColors.SuccessActionColor,
-            failurePrefix = "فشل تعديل تعديل السعر"
+            failurePrefix = "فشل إضافة تعديل السعر"
         ) {
-            db.withTransaction {
-                val bookingId = nightsRepository.updateAdjustment(
-                    localUuid = adjustment.localUuid,
-                    amount = edit.amount,
-                    effectiveHotelDay = edit.effectiveHotelDay,
-                    endHotelDay = edit.endHotelDay,
-                    adjustmentType = edit.adjustmentType,
-                    adjustmentMode = edit.adjustmentMode,
-                    reason = edit.reason
-                )
-                // قرار المالك: عند تعديل السعر تُرفع الليالي المعاد
-                // بناؤها وإجماليات الحجز مع التعديل؛ المزامنة العادية
-                // والتوليد التلقائي بلا رفع ليالٍ.
-                derivedRefresh.refreshForBookingId(
-                    bookingId, enqueueOutbox = true, uploadBookingTotals = true
-                )
-                writeAdjustmentAudit(
-                    operationType = "price_adjustment_edit",
-                    adjustment = adjustment,
-                    previous = adjustmentAuditState(adjustment),
-                    newState = adjustmentAuditState(
-                        adjustment.copy(
-                            amount = edit.amount,
-                            effectiveHotelDay = edit.effectiveHotelDay,
-                            endHotelDay = edit.endHotelDay,
-                            adjustmentType = edit.adjustmentType,
-                            adjustmentMode = edit.adjustmentMode,
-                            reason = edit.reason
-                        )
-                    ),
-                    amountImpact = signedAdjustmentAmount(
-                        edit.adjustmentType, edit.amount
-                    ) - signedAdjustmentAmount(
-                        adjustment.adjustmentType ?: 0, adjustment.amount
-                    )
-                )
-            }
+            priceAdjustmentService.add(
+                booking.id, draft, user, overlapAcknowledged, legacyAcknowledged
+            )
         }
     }
 
-    /** إلغاء تعديل سعر نشط بتعطيله — بصلاحية payments.discount حصراً. */
-    fun cancelAdjustment(adjustment: BookingPriceAdjustment) {
-        if (sessionManager.currentUser.value?.canDiscountPayments != true) {
-            showMessage("ليست لديك صلاحية إلغاء الخصم أو الزيادة", isError = true)
+    /** تغيير سعر اعتباراً من يوم فندقي: إغلاق الفترة وفتح جديدة. */
+    fun changeAdjustmentFrom(
+        adjustment: BookingPriceAdjustment,
+        changeDay: java.time.LocalDate,
+        draft: GuestPriceAdjustmentService.Draft,
+        overlapAcknowledged: Boolean,
+        legacyAcknowledged: Boolean
+    ) {
+        val user = sessionManager.currentUser.value
+        if (user?.canDiscountPayments != true) {
+            showMessage("ليست لديك صلاحية تعديل الخصم أو الزيادة", isError = true)
             return
         }
         runBusy(
-            success = "تم إلغاء تعديل السعر وإعادة حساب الحجز",
+            success = "تم تغيير السعر من التاريخ المحدد دون مسّ الماضي",
             successColor = AppColors.SuccessActionColor,
-            failurePrefix = "فشل إلغاء تعديل السعر"
+            failurePrefix = "فشل تغيير السعر"
         ) {
-            db.withTransaction {
-                val bookingId = nightsRepository.deactivateAdjustmentByUuid(
-                    adjustment.localUuid,
-                    sessionManager.currentUser.value?.name
-                )
-                derivedRefresh.refreshForBookingId(
-                    bookingId, enqueueOutbox = true, uploadBookingTotals = true
-                )
-                writeAdjustmentAudit(
-                    operationType = "price_adjustment_cancel",
-                    adjustment = adjustment,
-                    previous = adjustmentAuditState(adjustment),
-                    newState = adjustmentAuditState(adjustment.copy(isActive = false)),
-                    amountImpact = -signedAdjustmentAmount(
-                        adjustment.adjustmentType ?: 0, adjustment.amount
-                    )
-                )
-            }
+            priceAdjustmentService.changeFrom(
+                adjustment.localUuid, changeDay, draft, user,
+                overlapAcknowledged, legacyAcknowledged
+            )
         }
     }
 
-    private fun signedAdjustmentAmount(type: Int, amount: Double): Long =
-        (if (type == 1) amount else -amount).toLong()
-
-    private fun adjustmentAuditState(adj: BookingPriceAdjustment): Map<String, Any?> =
-        mapOf(
-            "amount" to adj.amount,
-            "effective_hotel_day" to adj.effectiveHotelDay,
-            "end_hotel_day" to adj.endHotelDay,
-            "adjustment_type" to adj.adjustmentType,
-            "adjustment_mode" to adj.adjustmentMode,
-            "reason" to adj.reason,
-            "is_active" to adj.isActive,
-            "booking_uuid" to (adj.bookingUuid ?: adj.bookingLocalUuid)
-        )
-
-    /** سجل تدقيق مزامَن داخل معاملة التعديل نفسها: من عدّل ومتى وقبل/بعد. */
-    private suspend fun writeAdjustmentAudit(
-        operationType: String,
+    /** تخفيض من السعر الجاري بتفسير صريح مختار في الواجهة. */
+    fun reduceAdjustment(
         adjustment: BookingPriceAdjustment,
-        previous: Map<String, Any?>,
-        newState: Map<String, Any?>,
-        amountImpact: Long
+        amount: Long,
+        fromDay: java.time.LocalDate,
+        meaning: GuestSettlementEngine.ReductionMeaning,
+        lumpToDay: java.time.LocalDate?,
+        reason: String,
+        overlapAcknowledged: Boolean,
+        legacyAcknowledged: Boolean
     ) {
-        val nowMillis = System.currentTimeMillis()
-        val now = SyncEpochs.nowSeconds()
-        val uuid = UUID.randomUUID().toString()
-        val entity = AuditLogEntity(
-            operationType = operationType,
-            action = operationType,
-            entityType = "booking_price_adjustments",
-            entityUuid = adjustment.localUuid,
-            entityId = null,
-            previousState = Gson().toJson(previous),
-            newState = Gson().toJson(newState),
-            changedFields = Gson().toJson(
-                previous.keys.filter { previous[it] != newState[it] }
-            ),
-            performedBy = sessionManager.currentUser.value?.name
-                ?.takeIf { it.isNotBlank() } ?: "unknown",
-            hotelDayKey = HotelTimeEngine.currentHotelDayKey(),
-            timestamp = now,
-            timestampIso = HotelTimeEngine.formatIso(nowMillis),
-            isFinancial = true,
-            amountImpact = amountImpact,
-            localUuid = uuid,
-            createdAt = now,
-            updatedAt = now,
-            lastModified = now,
-            lastModifiedEpoch = now
-        )
-        auditLogsDao.insert(entity)
-        outboxRepository.enqueueObject("audit_logs", "insert", uuid, entity)
+        val user = sessionManager.currentUser.value
+        if (user?.canDiscountPayments != true) {
+            showMessage("ليست لديك صلاحية تعديل الخصم أو الزيادة", isError = true)
+            return
+        }
+        runBusy(
+            success = "تم تنفيذ التخفيض بالتفسير المختار وإعادة حساب التسوية",
+            successColor = AppColors.SuccessActionColor,
+            failurePrefix = "فشل تنفيذ التخفيض"
+        ) {
+            priceAdjustmentService.reduceFromSurcharge(
+                adjustment.localUuid, amount, fromDay, meaning, lumpToDay,
+                reason, user, overlapAcknowledged, legacyAcknowledged
+            )
+        }
     }
+
+    /** إيقاف تعديل اعتباراً من يوم فندقي (الافتراضي اليوم الحالي). */
+    fun stopAdjustment(
+        adjustment: BookingPriceAdjustment,
+        stopDay: java.time.LocalDate,
+        reason: String?
+    ) {
+        val user = sessionManager.currentUser.value
+        if (user?.canDiscountPayments != true) {
+            showMessage("ليست لديك صلاحية إيقاف الخصم أو الزيادة", isError = true)
+            return
+        }
+        runBusy(
+            success = "تم إيقاف تعديل السعر وإعادة حساب التسوية",
+            successColor = AppColors.SuccessActionColor,
+            failurePrefix = "فشل إيقاف تعديل السعر"
+        ) {
+            priceAdjustmentService.stopFrom(
+                adjustment.localUuid, stopDay, reason, user
+            )
+        }
+    }
+
+    /** إلغاء كامل بأثر رجعي — مدير فقط وسبب إلزامي. */
+    fun retroactiveCancelAdjustment(
+        adjustment: BookingPriceAdjustment,
+        reason: String
+    ) {
+        val user = sessionManager.currentUser.value
+        if (user?.canRetroactivePriceCorrection != true) {
+            showMessage(
+                "الإلغاء بأثر رجعي للمدير فقط وبصلاحية الخصم", isError = true
+            )
+            return
+        }
+        runBusy(
+            success = "تم الإلغاء الرجعي الموثّق وإعادة حساب التسوية",
+            successColor = AppColors.SuccessActionColor,
+            failurePrefix = "فشل الإلغاء الرجعي"
+        ) {
+            priceAdjustmentService.retroactiveCancel(
+                adjustment.localUuid, reason, user
+            )
+        }
+    }
+
+    /** معاينة تسوية نقية قبل الحفظ — نفس أرقام الخدمة عند التنفيذ. */
+    suspend fun previewSettlement(
+        bookingId: Long,
+        afterAdjustments: List<BookingPriceAdjustment>
+    ): GuestSettlementEngine.Preview =
+        priceAdjustmentService.preview(bookingId, afterAdjustments)
+
+    /** تسوية الحجز الحالية لبطاقة التسوية بالفترات. */
+    suspend fun currentSettlement(
+        bookingId: Long
+    ): GuestSettlementEngine.Settlement =
+        priceAdjustmentService.currentSettlement(bookingId)
 
     /** حذف حجز فردي من السجل — نظير `_deleteBooking` (l.714-808). */
     fun deleteBooking(booking: Booking) {
@@ -565,6 +611,7 @@ class GuestsViewModel @Inject constructor(
         guest: GuestGroup,
         fields: GuestEditFields,
         bookingEdits: List<GuestBookingEdit>,
+        transferDecision: GuestSettlementEngine.TransferDecision? = null,
         onDone: (Boolean) -> Unit
     ) {
         if (!canPerformBookingAction("update")) {
@@ -576,6 +623,8 @@ class GuestsViewModel @Inject constructor(
                 onDone(false)
                 return@launch
             }
+            // قرار صريح بضغطة المستخدم؛ يُحفظ تذكيراً فقط.
+            transferDecision?.let { transferReminder.remember(it) }
             _state.value = _state.value.copy(isBusy = true)
             try {
                 val editsById = bookingEdits.associateBy { it.bookingId }
@@ -602,6 +651,15 @@ class GuestsViewModel @Inject constructor(
                             if (oldTime.isEmpty()) dateOnly else "${dateOnly}T$oldTime"
                         }
                         val legacy = edit?.legacyDiscount
+                        // إنشاء/تعديل الخصم الإرثي مباشرة مغلق: القائم
+                        // يبقى محسوباً، والجديد تعديل مؤرخ بمعاينة
+                        // وتدقيق من قسم التسوية.
+                        if (legacy != null) {
+                            throw IllegalStateException(
+                                "الخصم الإرثي للعرض والحساب فقط — " +
+                                    "استخدم تعديلاً مؤرخاً بمعاينة وتدقيق"
+                            )
+                        }
                         bookingsRepository.update(
                             current.copy(
                                 guestName = fields.name.trim(),
@@ -626,7 +684,9 @@ class GuestsViewModel @Inject constructor(
                                 } else {
                                     current.discountStartDate
                                 }
-                            )
+                            ),
+                            transferDecision = transferDecision,
+                            actorName = sessionManager.currentUser.value?.name
                         )
                     }
                     // Dart l.299-308: تحرير القديمة وإشغال الجديدة

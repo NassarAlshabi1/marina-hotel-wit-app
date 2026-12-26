@@ -750,6 +750,23 @@ object DatabaseModule {
     }
 
     /**
+     * sync_origin للجداول الستة التي كانت تسقطه عند السحب
+     * (app_users/custom_list_items/devices/hotel_day_ledger/
+     * inventory_items/inventory_transactions) — بقية الكيانات
+     * تحمله منذ ترحيل سابق. إضافي بحت، بلا إعادة كتابة صف.
+     */
+    val MIGRATION_82_83 = object : Migration(82, 83) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            listOf(
+                "app_users", "custom_list_items", "devices",
+                "hotel_day_ledger", "inventory_items", "inventory_transactions"
+            ).forEach { table ->
+                addColumnIfMissing(db, table, "sync_origin", "TEXT")
+            }
+        }
+    }
+
+    /**
      * يستبدل فهرس الليالي غير الجزئي الذي ينشئه Room من `@Index`
      * (لا دعم WHERE في Room 2.6.1) بالجزئي المطابق لـD1/MIGRATION_81_82.
      *
@@ -798,7 +815,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80, MIGRATION_80_81, MIGRATION_81_82)
+            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80, MIGRATION_80_81, MIGRATION_81_82, MIGRATION_82_83)
             .addCallback(BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             // Unknown historical versions fail closed; never erase financial data/Outbox.
             .build()

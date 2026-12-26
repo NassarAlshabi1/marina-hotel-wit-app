@@ -1,6 +1,7 @@
 package com.marina.marina.domain.repository
 
 import com.marina.marina.domain.model.Booking
+import com.marina.marina.domain.util.GuestSettlementEngine
 import com.marina.marina.domain.util.StatusUtils
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -19,6 +20,19 @@ interface BookingsRepository {
     suspend fun getById(id: Long): Booking?
     suspend fun insert(booking: Booking): Long
     suspend fun update(booking: Booking)
+
+    /**
+     * تحديث قد يكون نقل غرفة: [transferDecision] قرار صريح
+     * استمرار/إيقاف تعديلات السعر عند النقل — لا افتراضي صامت.
+     * نقل نشط بتعديلات سارية وبلا قرار يُرفض في التنفيذ الحقيقي.
+     */
+    suspend fun update(
+        booking: Booking,
+        transferDecision: GuestSettlementEngine.TransferDecision?,
+        actorName: String? = null
+    ) {
+        update(booking)
+    }
 
     /**
      * Dart derived-fields refresh with `enqueueOutbox:false` — updates the

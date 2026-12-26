@@ -563,6 +563,21 @@ fun BookingPaymentScreen(
                         val file = withContext(Dispatchers.IO) {
                             buildReceiptFile(context, state, receipt)
                         }
+                        PdfExporter.printPdf(context, file, "إيصال استلام")
+                    } catch (e: Exception) {
+                        snackbarHostState.showSnackbar(
+                            "خطأ في طباعة الإيصال: ${e.message ?: "تعذر توليد PDF"}"
+                        )
+                    }
+                }
+            },
+            onShare = {
+                viewModel.consumeReceipt()
+                scope.launch {
+                    try {
+                        val file = withContext(Dispatchers.IO) {
+                            buildReceiptFile(context, state, receipt)
+                        }
                         PdfExporter.sharePdf(context, file, "إيصال استلام")
                     } catch (e: Exception) {
                         snackbarHostState.showSnackbar(
@@ -680,7 +695,11 @@ fun BookingPaymentScreen(
         NegotiatedRateDialog(
             prompt = prompt,
             onDismiss = { viewModel.dismissNegotiatedRatePrompt() },
-            onConfirm = { increase -> viewModel.confirmNegotiatedRateAndPay(increase) }
+            onConfirm = { increase, day, reason, overlapAck, legacyAck ->
+                viewModel.confirmNegotiatedRateAndPay(
+                    increase, day, reason, overlapAck, legacyAck
+                )
+            }
         )
     }
 
@@ -782,8 +801,10 @@ fun BookingPaymentScreen(
         DiscountDialog(
             state = state,
             onDismiss = { showDiscount = false },
-            onApply = {
-                viewModel.applyAdminDiscount(it)
+            onApply = { amount, reason, overlapAck, legacyAck ->
+                viewModel.applyAdminDiscount(
+                    amount, reason, overlapAck, legacyAck
+                )
                 showDiscount = false
             }
         )
@@ -963,6 +984,16 @@ private fun PaymentSummaryCard(
                         TealPrimary
                     )
                 }
+            }
+
+            if (state.unknownBaseDays.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    com.marina.marina.domain.util.GuestSettlementEngine
+                        .unknownBaseMessage(state.unknownBaseDays),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.WarningColor
+                )
             }
 
             Spacer(Modifier.height(8.dp))

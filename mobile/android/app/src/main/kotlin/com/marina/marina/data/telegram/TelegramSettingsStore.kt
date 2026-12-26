@@ -69,16 +69,16 @@ fun telegramAccountId(cloudUserId: String?, username: String): String {
     }
 }
 
-/** سياسة حوار الإدخال الأول نقية: مدير + غياب خادمي مؤكد فقط. */
+/** سياسة حوار الإدخال الأول نقية: admin/manager + غياب خادمي مؤكد فقط. */
 object TelegramPromptPolicy {
     fun shouldPrompt(
-        isAdmin: Boolean,
+        canManageTelegram: Boolean,
         fetchedForAccount: Boolean,
         serverAbsent: Boolean,
         dismissed: Boolean,
         configured: Boolean
     ): Boolean =
-        isAdmin && fetchedForAccount && serverAbsent && !dismissed && !configured
+        canManageTelegram && fetchedForAccount && serverAbsent && !dismissed && !configured
 }
 
 /** سطح التخزين المحلي الذي يحتاجه منسّق الجلب/الرفع/الحذف — قابل للاستبدال في الاختبارات. */
@@ -102,7 +102,7 @@ interface TelegramConfigLocalStore {
         accountId: String,
         uploaded: TelegramCredentials
     ): Boolean
-    fun shouldPromptOnFirstRun(accountId: String, isAdmin: Boolean): Boolean
+    fun shouldPromptOnFirstRun(accountId: String, canManageTelegram: Boolean): Boolean
 
     /** حذف خادمي معلّق: مُسح المحلي وبقي DELETE يُعاد لاحقًا. */
     fun hasPendingDelete(): Boolean
@@ -172,9 +172,9 @@ class TelegramSettingsStore @Inject constructor(
      */
     override fun shouldPromptOnFirstRun(
         accountId: String,
-        isAdmin: Boolean
+        canManageTelegram: Boolean
     ): Boolean = !hasPendingDelete() && TelegramPromptPolicy.shouldPrompt(
-        isAdmin = isAdmin,
+        canManageTelegram = canManageTelegram,
         fetchedForAccount = hasFetchedConfig(accountId),
         serverAbsent = isServerConfigAbsent(accountId),
         dismissed = preferences.getBoolean(KEY_SETUP_DISMISSED, false),

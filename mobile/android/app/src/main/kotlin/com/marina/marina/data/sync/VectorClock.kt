@@ -22,6 +22,9 @@ object VectorClock {
     /** Empty clock. */
     const val EMPTY = "{}"
 
+    /** True when [raw] carries no counters (absent/blank/`{}`/malformed). */
+    fun isEmpty(raw: String?): Boolean = parse(raw).size() == 0
+
     /** Increments [deviceId]'s counter in [raw] and returns the new clock. */
     fun bump(raw: String?, deviceId: String): String {
         val id = deviceId.trim()

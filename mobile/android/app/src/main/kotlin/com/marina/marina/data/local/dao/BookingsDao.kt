@@ -111,7 +111,11 @@ interface BookingsDao {
      * فعلي فقط)؛ إضافته هنا مقصودة لمسار السحب في Kotlin حتى لا تبقى
      * إجماليات إقامة منتهية مسحوبة بلا ليالٍ على صفر.
      */
-    @Query("SELECT * FROM bookings WHERE deleted_at IS NULL AND actual_checkout IS NOT NULL AND actual_checkout != ''")
+    @Query(
+        "SELECT * FROM bookings WHERE deleted_at IS NULL AND (" +
+            "(actual_checkout IS NOT NULL AND actual_checkout != '') OR " +
+            "LOWER(TRIM(status)) IN ('مكتمل','مكتملة','completed','checked_out','checked out'))"
+    )
     suspend fun listFrozenCompletedCandidates(): List<BookingEntity>
 
     /**

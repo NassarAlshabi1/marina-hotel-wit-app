@@ -2,7 +2,9 @@ package com.marina.marina.presentation.reports
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.data.repository.EnhancedBookingCalculationService
 import com.marina.marina.domain.model.Booking
+import com.marina.marina.domain.model.CountedPaymentPredicate
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
@@ -67,7 +69,8 @@ data class PaymentsReportUiState(
 class PaymentsReportViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val bookingsRepository: BookingsRepository,
-    private val roomsRepository: RoomsRepository
+    private val roomsRepository: RoomsRepository,
+    private val enhancedCalculation: EnhancedBookingCalculationService? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PaymentsReportUiState())
@@ -104,6 +107,11 @@ class PaymentsReportViewModel @Inject constructor(
                     excludePendingBalance = true
                 )
                 val bookings = bookingsRepository.getAll().firstOrNull() ?: emptyList()
+                // مسند محسوب موحّد فوق فلتر DAO: ملغاة بعلامة
+                // voided_at/void_reason ورد مغادرة حجز نشط لا تظهر
+                // في الصفوف ولا الإجماليات ولا سجل الاستثناء.
+                val countedPredicate = CountedPaymentPredicate(bookings)
+                val countedPayments = payments.filter { countedPredicate(it) }
                 // نظير Dart l.85-99: القائمة المنسدلة من جدول الغرف مرتبة.
                 val rooms = (roomsRepository.getAllOnce().map { it.roomNumber }
                     .filter { it.isNotBlank() }.distinct() + bookings.map { it.roomNumber }
@@ -127,7 +135,7 @@ class PaymentsReportViewModel @Inject constructor(
 
                 var unattributedCount = 0
                 var unattributedTotal = 0.0
-                val rows = payments.mapNotNull { p ->
+                val rows = countedPayments.mapNotNull { p ->
                     val booking = resolveBooking(p)
                     // دفعة بمفتاح فندقي مخزّن صالح لا تسقط من التقرير
                     // لتعذر تحليل تاريخ تسجيلها؛ تسقط فقط بلا يوم محسوم.
@@ -160,7 +168,12 @@ class PaymentsReportViewModel @Inject constructor(
                     if (isRoom) totalRoomPaid += wholeAmount else totalOtherPaid += wholeAmount
                     row.booking?.let { bookingsWithPayments.add(it.id) }
                 }
-                val reportBookings = bookings.filter { it.id in bookingsWithPayments }
+                // مستحق/متبقٍ/فائض معاد حسابها لا كاش: أفق منقضٍ واحد.
+                val reportBookings = enhancedCalculation
+                    ?.withRecomputedBalances(
+                        bookings.filter { it.id in bookingsWithPayments }
+                    )
+                    ?: bookings.filter { it.id in bookingsWithPayments }
                 val totalDue = reportBookings.sumOf { CurrencyFormatter.truncate(it.totalDueCached) }
                 val (totalRemaining, totalSurplus) = paymentsReportBalanceTotals(reportBookings)
 

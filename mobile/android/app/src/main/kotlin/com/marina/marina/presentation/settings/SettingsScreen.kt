@@ -212,7 +212,8 @@ fun SettingsScreen(
             Icons.Default.Notifications,
             dartTeal,
             action = { showTelegramSetup = true },
-            adminOnly = true
+            // بوابة Telegram الموحّدة: admin أو manager فقط.
+            telegramManagerOnly = true
         ),
         HubItem("تذكير المتبقي", "تذكير واتساب بالمتأخر للحجوزات النشطة", Icons.Default.Payment, dartBlue, route = "bookings_reminder")
     ) }
@@ -228,6 +229,8 @@ fun SettingsScreen(
     val currentUser = rememberCurrentUser()
     fun visibleItems(items: List<HubItem>): List<HubItem> = items.filter { item ->
         (!item.adminOnly || currentUser?.isAdmin == true) &&
+            (!item.telegramManagerOnly ||
+                currentUser?.canManageTelegramConfig == true) &&
             (!item.managerialOnly || currentUser?.canManageRecords == true) &&
             (item.module == null || currentUser?.canAccessModule(item.module) == true)
     }
@@ -415,7 +418,7 @@ fun SettingsScreen(
                     // فتح حقول الإعداد فللمدير فقط؛ غير المدير لا
                     // يرى زر إعداد ولا حوارًا عند غياب الإعداد.
                     if (state.telegramConfigured ||
-                        currentUser?.isAdmin == true
+                        currentUser?.canManageTelegramConfig == true
                     ) {
                         Button(
                             onClick = {
@@ -496,7 +499,9 @@ fun SettingsScreen(
         }
     }
 
-    if (showTelegramSetup && currentUser?.isAdmin == true) {
+    if (showTelegramSetup &&
+        currentUser?.canManageTelegramConfig == true
+    ) {
         TelegramSetupDialog(
             title = "إعدادات Telegram",
             description = "أدخل Bot Token وChat ID لإرسال تقرير إقفال اليوم. " +
@@ -616,7 +621,9 @@ private data class HubItem(
     /** بطاقة مدير فقط (نسخ شامل/محلي/صيانة/مستخدمون) — لا تظهر لغيره. */
     val adminOnly: Boolean = false,
     /** بطاقة أدوار إدارية فقط (تقرير مالي) — لا تظهر لموظف عادي. */
-    val managerialOnly: Boolean = false
+    val managerialOnly: Boolean = false,
+    /** بطاقة إعداد Telegram: admin/manager فقط (بوابة موحّدة). */
+    val telegramManagerOnly: Boolean = false
 )
 
 /**

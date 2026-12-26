@@ -29,6 +29,13 @@ interface RoomsDao {
     @Query("SELECT * FROM rooms WHERE room_number = :roomNumber AND deleted_at IS NULL")
     suspend fun getByNumber(roomNumber: String): RoomEntity?
 
+    /** دفعة واحدة لغرف بأرقامها (تقارير/Telegram) بدل استعلام لكل حجز. */
+    @Query(
+        "SELECT * FROM rooms WHERE deleted_at IS NULL " +
+            "AND room_number IN (:roomNumbers)"
+    )
+    suspend fun getByNumbers(roomNumbers: List<String>): List<RoomEntity>
+
     @Query("SELECT * FROM rooms WHERE room_number = :roomNumber")
     suspend fun getByNumberIncludingDeleted(roomNumber: String): RoomEntity?
 

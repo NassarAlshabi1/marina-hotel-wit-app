@@ -7,14 +7,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.marina.marina.ui.components.MarinaPullToRefresh
+import com.marina.marina.ui.components.MarinaFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -25,6 +25,7 @@ import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
 import com.marina.marina.ui.theme.MarinaTheme
@@ -80,10 +81,10 @@ fun EmployeesListScreen(
                 )
             },
             floatingActionButton = {
-                if (canCreateEmployee) FloatingActionButton(
+                MarinaFab(
                     onClick = { showAddDialog = true },
-                    containerColor = AppColors.PrimaryActionColor,
-                    contentColor = Color.White
+                    contentDescription = "إضافة موظف جديد",
+                    enabled = canCreateEmployee
                 ) {
                     Text("+", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                 }
@@ -95,13 +96,10 @@ fun EmployeesListScreen(
                     .padding(padding)
                     .padding(horizontal = 16.dp)
             ) {
-                OutlinedTextField(
+                MarinaSearchTextField(
                     value = state.searchQuery,
                     onValueChange = viewModel::setSearchQuery,
-                    modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("بحث بالاسم أو المنصب أو الهاتف...") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp)
+                    placeholder = "بحث بالاسم أو المنصب أو الهاتف..."
                 )
 
                 Spacer(modifier = Modifier.height(10.dp))
@@ -135,8 +133,13 @@ fun EmployeesListScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
+                MarinaPullToRefresh(
+                    isRefreshing = state.isLoading && state.employees.isNotEmpty(),
+                    onRefresh = viewModel::refresh,
+                    modifier = Modifier.weight(1f)
+                ) {
                 when {
-                    state.isLoading -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    state.isLoading && state.employees.isEmpty() -> LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     // خطأ عملية (حفظ/حذف) يظهر Snackbar ولا يُخفي
                     // القائمة؛ نص الخطأ الكامل لفشل التحميل فقط.
                     state.error != null && state.employees.isEmpty() -> Text(
@@ -145,10 +148,14 @@ fun EmployeesListScreen(
                         color = AppColors.DangerColor,
                         modifier = Modifier.padding(16.dp)
                     )
-                    state.filtered.isEmpty() -> Box(
-                        modifier = Modifier.fillMaxSize().padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) { Text("لا يوجد موظفون", style = AppTypography.bodyLarge, color = AppColors.TextSecondary) }
+                    state.filtered.isEmpty() -> LazyColumn(modifier = Modifier.fillMaxSize()) {
+                        item {
+                            Box(
+                                modifier = Modifier.fillParentMaxSize().padding(32.dp),
+                                contentAlignment = Alignment.Center
+                            ) { Text("لا يوجد موظفون", style = AppTypography.bodyLarge, color = AppColors.TextSecondary) }
+                        }
+                    }
                     else -> LazyColumn(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         contentPadding = PaddingValues(bottom = 88.dp)
@@ -167,6 +174,7 @@ fun EmployeesListScreen(
                             )
                         }
                     }
+                }
                 }
             }
         }

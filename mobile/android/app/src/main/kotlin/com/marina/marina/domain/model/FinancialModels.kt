@@ -24,7 +24,9 @@ data class FinancialSummary(
     /** عدد الليالي في التفكيك. */
     val totalNights: Int = 0,
     /** مسدد بالكامل (المتبقي ≤ 0 — الدفع الزائد يعد مسدداً). */
-    val isFullyPaid: Boolean = false
+    val isFullyPaid: Boolean = false,
+    /** فائض خصم قائم مرئي محفوظ، لا مقصوص صامتاً ولا نقدي بلا مدفوع. */
+    val excessDiscount: Double = 0.0
 )
 
 /** نتيجة الحساب الموحدة — نظير `BookingCalculationResult` في المرجع. */

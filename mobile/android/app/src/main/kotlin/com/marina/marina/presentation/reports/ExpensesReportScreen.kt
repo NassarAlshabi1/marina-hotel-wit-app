@@ -28,6 +28,7 @@ import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.ui.components.MarinaCard
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.components.MarinaStatusChip

@@ -25,13 +25,13 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.compose.rememberNavController
-import com.marina.marina.components.initialRouteFor
 import com.marina.marina.data.telegram.TelegramConfigFetchOutcome
 import com.marina.marina.data.telegram.TelegramConfigSyncCoordinator
 import com.marina.marina.data.telegram.TelegramSettingsStore
 import com.marina.marina.data.telegram.telegramAccountId
 import com.marina.marina.data.telegram.userMessage
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.components.initialRouteFor
 import com.marina.marina.navigation.MarinaNavGraph
 import com.marina.marina.navigation.Screen
 import com.marina.marina.presentation.auth.AuthViewModel
@@ -124,7 +124,8 @@ class MainActivity : ComponentActivity() {
                                 showTelegramFirstRun =
                                     telegramSettingsStore.shouldPromptOnFirstRun(
                                         accountId = telegramAccountKey,
-                                        isAdmin = currentUser.isAdmin
+                                        canManageTelegram =
+                                            currentUser.canManageTelegramConfig
                                     )
                                 if (outcome !=
                                     TelegramConfigFetchOutcome.UNAVAILABLE &&
@@ -180,7 +181,8 @@ class MainActivity : ComponentActivity() {
                             )
                             if (showTelegramFirstRun &&
                                 authState.isAuthenticated &&
-                                authState.currentUser?.isAdmin == true &&
+                                authState.currentUser
+                                    ?.canManageTelegramConfig == true &&
                                 telegramAccountKey != null
                             ) {
                                 TelegramSetupDialog(
@@ -199,7 +201,8 @@ class MainActivity : ComponentActivity() {
                                         val saveResult = admin?.let {
                                             telegramConfigSync.saveLocalAsManager(
                                                 accountId = telegramAccountKey,
-                                                canManageConfig = it.isAdmin,
+                                                canManageConfig =
+                                                    it.canManageTelegramConfig,
                                                 botToken = token,
                                                 chatId = chatId
                                             )

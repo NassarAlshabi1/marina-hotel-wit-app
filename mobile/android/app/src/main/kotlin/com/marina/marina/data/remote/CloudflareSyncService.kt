@@ -709,6 +709,7 @@ class SyncPreferences @Inject constructor(
         private const val KEY_FULL_REPLAY_PENDING = "cf_full_replay_pending"
         private const val KEY_SYNC_EPOCH = "cf_sync_epoch"
         private const val KEY_PULL_ROLE_SCOPE = "cf_pull_role_scope"
+        private const val KEY_PULL_ROLE_REPLAY_PENDING = "cf_pull_role_replay_pending"
         private const val KEY_SYNC_ERROR_HISTORY = "cf_sync_error_history"
         private const val MAX_SYNC_ERROR_MESSAGE_LENGTH = 2_500
 
@@ -742,6 +743,9 @@ class SyncPreferences @Inject constructor(
         private const val KEY_TOMBSTONE_SWEEP_DONE = "cf_tombstone_sweep_done"
         private const val KEY_TOMBSTONE_SWEEP_CURSOR = "cf_tombstone_sweep_cursor"
     }
+
+    /** عمق دورات السحب الجارية؛ يحميه قفل [SyncPreferences] نفسه. */
+    private var pullCycleDepth = 0
 
     private val syncErrorHistoryGson = Gson()
     private val syncErrorHistoryType = object : TypeToken<List<SyncErrorRecord>>() {}.type
@@ -941,15 +945,50 @@ class SyncPreferences @Inject constructor(
      * طلب إعادة لعب كاملة في الدورة القادمة. الكتابة commit متزامن لأن
      * القرار حارس سلامة بيانات لا تحسين.
      */
+    @Synchronized
     fun resetPullCursorForFreshReplay() {
         preferencesManager.commitValues(
             mapOf(
                 KEY_LAST_PULL_CURSOR to 0L,
                 KEY_FULL_SYNC_COMPLETE to false,
-                KEY_FULL_REPLAY_PENDING to true
+                KEY_FULL_REPLAY_PENDING to true,
+                KEY_PULL_ROLE_REPLAY_PENDING to false
             )
         )
     }
+
+    /**
+     * بداية دورة سحب: توسّع دور مؤجل من دورة ماتت/فشلت يُستهلك هنا
+     * قبل قراءة المؤشر، فلا تبدأ الدورة من نقطة تجاوزت صفوفاً حساسة
+     * لم تكن مرئية للدور المقيّد. الدورات المتداخلة (إعادة لعب epoch)
+     * تستهلكه أيضاً قبل قراءة مؤشرها.
+     */
+    @Synchronized
+    fun beginPullCycle() {
+        pullCycleDepth++
+        if (preferencesManager.getBoolean(KEY_PULL_ROLE_REPLAY_PENDING, false)) {
+            resetPullCursorForFreshReplay()
+        }
+    }
+
+    /**
+     * نهاية دورة سحب: إن توسّع الدور أثناءها (401 ثم دخول مميّز مثلاً)
+     * فالمؤشر الذي ثبّتته الدورة تجاوز صفوفاً لم ترها صفحاتها الأولى؛
+     * يُصفَّر الآن ويُطلب replay كامل بدل أن تطمسه نهاية الدورة.
+     * الفشل أيضاً يستهلك العلم: إعادة اللعب من الصفر هي الاسترداد.
+     */
+    @Synchronized
+    fun endPullCycle() {
+        if (pullCycleDepth > 0) pullCycleDepth--
+        if (pullCycleDepth == 0 &&
+            preferencesManager.getBoolean(KEY_PULL_ROLE_REPLAY_PENDING, false)
+        ) {
+            resetPullCursorForFreshReplay()
+        }
+    }
+
+    fun isPullRoleReplayPending(): Boolean =
+        preferencesManager.getBoolean(KEY_PULL_ROLE_REPLAY_PENDING, false)
 
     fun isFullReplayPending(): Boolean = preferencesManager.getBoolean(KEY_FULL_REPLAY_PENDING, false)
 
@@ -974,16 +1013,29 @@ class SyncPreferences @Inject constructor(
      *
      * @return true إن صُفّر المؤشر لتوسّع النطاق.
      */
+    @Synchronized
     fun notePullRoleScope(privileged: Boolean?): Boolean {
         if (privileged == null) return false
         val scope = if (privileged) "privileged" else "restricted"
         val previous = preferencesManager.getString(KEY_PULL_ROLE_SCOPE)
         if (previous == scope) return false
-        preferencesManager.saveString(KEY_PULL_ROLE_SCOPE, scope)
         if (previous == "restricted" && privileged) {
-            resetPullCursorForFreshReplay()
+            if (pullCycleDepth > 0) {
+                // أثناء سحب جارٍ: التصفير الفوري تطمسه نهاية الدورة
+                // بمؤشرها المحلي المتقدم. علم دائم يُكتب قبل حفظ
+                // النطاق (موت العملية بينهما يعيد الاستهلاك لا يفقده)
+                // ويُستهلك عند نهاية الدورة أو بداية التالية.
+                preferencesManager.commitValues(
+                    mapOf(KEY_PULL_ROLE_REPLAY_PENDING to true)
+                )
+                preferencesManager.saveStringDurable(KEY_PULL_ROLE_SCOPE, scope)
+            } else {
+                resetPullCursorForFreshReplay()
+                preferencesManager.saveStringDurable(KEY_PULL_ROLE_SCOPE, scope)
+            }
             return true
         }
+        preferencesManager.saveStringDurable(KEY_PULL_ROLE_SCOPE, scope)
         return false
     }
 

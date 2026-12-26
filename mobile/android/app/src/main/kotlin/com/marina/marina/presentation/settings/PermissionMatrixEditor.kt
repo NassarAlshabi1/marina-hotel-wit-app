@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -34,9 +35,30 @@ fun PermissionMatrixEditor(
     selected: Set<String>,
     onToggle: (key: String, value: Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    /** تحديد كل مفاتيح المحرر دفعة واحدة (لا مفتاح all الضمني). */
+    onSelectAll: (() -> Unit)? = null
 ) {
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        if (onSelectAll != null) {
+            val allSelected = PermissionCatalog.editorKeys.all { it in selected }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "المحدد: ${PermissionCatalog.editorKeys.count { it in selected }} من ${PermissionCatalog.editorKeys.size}",
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(
+                    onClick = onSelectAll,
+                    enabled = enabled && !allSelected
+                ) {
+                    Text(if (allSelected) "كل الصلاحيات محددة" else "تحديد كل الصلاحيات")
+                }
+            }
+        }
         PermissionCatalog.modules.forEach { module ->
             Row(
                 modifier = Modifier.fillMaxWidth(),

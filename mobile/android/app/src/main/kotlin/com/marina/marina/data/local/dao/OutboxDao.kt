@@ -138,7 +138,10 @@ interface OutboxDao {
     fun pendingCount(): Flow<Int>
 
     /** Include pending, processing and failed rows until primary acknowledgement. */
-    @Query("SELECT COUNT(*) FROM outbox WHERE source = 'local' AND delivered_to_primary = 0")
+    @Query(
+        "SELECT COUNT(*) FROM outbox WHERE source = 'local' AND delivered_to_primary = 0 " +
+            "AND processing_status != 'hidden'"
+    )
     fun undeliveredCount(): Flow<Int>
 
     /**
@@ -148,8 +151,38 @@ interface OutboxDao {
      * يرجع بلا سحب) حتى تجاهلها يدوياً. حماية صفها بعينه من الطمس
      * الصامت في [hasPendingLocalEdit] (تسجيل تعارض مرئي عند الاستبدال).
      */
-    @Query("SELECT COUNT(*) FROM outbox WHERE source = 'local' AND delivered_to_primary = 0")
+    @Query(
+        "SELECT COUNT(*) FROM outbox WHERE source = 'local' AND delivered_to_primary = 0 " +
+            "AND processing_status != 'hidden'"
+    )
     fun pullProtectionCount(): Flow<Int>
+
+    /**
+     * إخفاء إرثي قبل الدفع (لا حذف — قرار المالك «لا حذف اخفاء
+     * فقط»): صفوف `devices` لا تُرفع أبداً (تسجيل REST وحده، وقد
+     * تحمل fcm_token)، وليالي حجز عادية بلا علامة تعديل سعر/
+     * تفاوض لا تُرفع (مشتقة محلياً على كل جهاز). المعلّمة وحدها
+     * تبقى. المخفي يخرج من الطابور والعدّادات وبوابة السحب
+     * ويبقى محفوظاً للمراجعة.
+     */
+    @Query(
+        "UPDATE outbox SET processing_status = 'hidden', processing_started_at = NULL, " +
+            "processing_worker = NULL WHERE source = 'local' " +
+            "AND processing_status = 'pending' AND delivered_to_primary = 0 AND (" +
+            "entity = 'devices' OR (entity = 'booking_nights' AND " +
+            "payload NOT LIKE '%\"__upload_booking_totals\":1%' AND " +
+            "payload NOT LIKE '%\"__upload_booking_totals\": 1%' AND " +
+            "payload NOT LIKE '%\"__upload_booking_totals\":true%' AND " +
+            "payload NOT LIKE '%\"__upload_booking_totals\": true%'))"
+    )
+    suspend fun hideLegacyDevicesAndNights(): Int
+
+    /** إخفاء صف بعينه (إعادة محاولة يدوية لمدفون إرثي محظور). */
+    @Query(
+        "UPDATE outbox SET processing_status = 'hidden', processing_started_at = NULL, " +
+            "processing_worker = NULL WHERE id = :id"
+    )
+    suspend fun hideById(id: Long): Int
 
     /**
      * ✅ (2026-09-25) استرداد الانهيار — عقد P0-H في Flutter: صفوف حُجزت
@@ -247,6 +280,7 @@ interface OutboxDao {
      */
     @Query(
         "SELECT EXISTS(SELECT 1 FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
+            "AND processing_status != 'hidden' " +
             "AND (delivered_to_primary = 0 OR primary_processing_status = 'failed'))"
     )
     suspend fun hasPendingLocalEdit(entity: String, localUuid: String): Boolean
@@ -259,7 +293,8 @@ interface OutboxDao {
      */
     @Query(
         "SELECT EXISTS(SELECT 1 FROM outbox WHERE entity = :entity AND local_uuid = :localUuid " +
-            "AND id != :excludeId AND delivered_to_primary = 0)"
+            "AND id != :excludeId AND delivered_to_primary = 0 " +
+            "AND processing_status != 'hidden')"
     )
     suspend fun hasOtherPendingLocalEdit(entity: String, localUuid: String, excludeId: Long): Boolean
 

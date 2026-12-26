@@ -21,7 +21,7 @@ import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.session.UserSessionManager
-import com.marina.marina.domain.util.BookingPriceAdjustmentService
+import com.marina.marina.domain.model.AuthUser
 import java.lang.reflect.Proxy
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -54,7 +54,7 @@ class FinanceHighItemsRepositoryTest {
     private lateinit var enhanced: EnhancedBookingCalculationService
     private lateinit var operations: BookingFinanceOperations
     private lateinit var derived: BookingDerivedRefreshService
-    private lateinit var priceAdjustments: BookingPriceAdjustmentService
+    private lateinit var priceAdjustments: GuestPriceAdjustmentService
 
     @Before
     fun openInMemoryDatabase() {
@@ -114,11 +114,11 @@ class FinanceHighItemsRepositoryTest {
             db, db.bookingsDao(), db.bookingNightsDao(),
             db.bookingPriceAdjustmentsDao(), db.hotelDayLedgerDao(), outbox
         )
-        priceAdjustments = BookingPriceAdjustmentService(
-            bookings, rooms, nights, db, derived
+        priceAdjustments = GuestPriceAdjustmentService(
+            db, nights, rooms, enhanced, derived, outbox, db.auditLogsDao()
         )
         operations = BookingFinanceOperations(
-            db, bookings, payments, rooms, priceAdjustments
+            db, bookings, payments, rooms, priceAdjustments, enhanced
         )
     }
 
@@ -370,7 +370,7 @@ class FinanceHighItemsRepositoryTest {
     // ── نقل الغرفة: التخفيض/الزيادة والمدفوعات تنتقل مع الحجز ───────
 
     @Test
-    fun roomTransferMovesActiveAdjustmentsAndPaymentsWithOutboxPerRow() = runBlocking {
+    fun completedRoomCorrectionKeepsAdjustmentHistoryAndPayments() = runBlocking {
         // غرفتان بنفس السعر كي يعزل المثال أثر النقل عن فرق سعر الغرفة:
         // ليلة 10,000 − تخفيض 2,000 + زيادة 500 = 8,500 قبل النقل وبعده
         // (بلا الإصلاح كان المحرك يُسقط التعديلين بعد النقل فيصبح 10,000).
@@ -462,8 +462,10 @@ class FinanceHighItemsRepositoryTest {
             8_500.0,
             enhanced.calculateForBooking(after).financialSummary.totalDue, 0.0
         )
-        assertEquals("102", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-discount")?.roomNumber)
-        assertEquals("102", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-surcharge")?.roomNumber)
+        // حجز مكتمل مجمّد: تصحيح رقم الغرفة لا يعيد كتابة تاريخ
+        // التعديلات؛ تبقى منسوبة لغرفة مقطعها 101 وتُحسب بربط الحجز.
+        assertEquals("101", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-discount")?.roomNumber)
+        assertEquals("101", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-surcharge")?.roomNumber)
         assertEquals("101", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-inactive")?.roomNumber)
         assertEquals("101", db.bookingPriceAdjustmentsDao().getByLocalUuid("adj-other")?.roomNumber)
         // روابط الأب الناقصة أُكملت في الاتجاهين.
@@ -483,14 +485,14 @@ class FinanceHighItemsRepositoryTest {
         assertEquals("101", db.paymentsDao().getByLocalUuid("pay-deleted")?.roomNumber)
         assertEquals("101", db.paymentsDao().getByLocalUuid("pay-other")?.roomNumber)
 
-        // outbox update للتعديلين المنقولين فقط، ولا عملية دفعات.
+        // outbox update لإكمال روابط التعديلين فقط، ولا عملية دفعات.
         val pending = db.outboxDao().getPendingPrimary().first()
         val adjustmentOps = pending.filter { it.entity == "booking_price_adjustments" }
         assertEquals(
             setOf("adj-discount", "adj-surcharge"),
             adjustmentOps.map { it.localUuid }.toSet()
         )
-        assertTrue(adjustmentOps.all { it.op == "update" && it.payload.contains("\"102\"") })
+        assertTrue(adjustmentOps.all { it.op == "update" })
         val paymentOps = pending.filter { it.entity == "payments" }
         assertTrue(paymentOps.isEmpty())
     }
@@ -552,6 +554,8 @@ class FinanceHighItemsRepositoryTest {
         // ABORT — يجب ألا يبقى أي أثر للنقل (حجز/تعديل/دفعة/outbox).
         try {
             operations.updateBookingWithAdvance(
+                transferDecision = com.marina.marina.domain.util
+                    .GuestSettlementEngine.TransferDecision.CONTINUE,
                 booking = bookings.getById(bookingId)!!.copy(roomNumber = "102"),
                 advancePayment = Payment(
                     id = existingPaymentId, bookingLocalId = bookingId,
@@ -622,6 +626,8 @@ class FinanceHighItemsRepositoryTest {
             BookingFinanceOperations.CHECKOUT_REFUND_REFERENCE, refund.referenceNumber
         )
         assertEquals("نقدي", refund.paymentMethod)
+        // هوية الرد الجديد بصيغة Dart (جيل 0)، لا صيغة Kotlin القديمة.
+        assertEquals("9c638a1b-0c24-5ba7-81bb-6b9b5691f146", refund.localUuid)
         // الرصيد صفر: مجموع المقبوضات الصافي = المستحق تماماً.
         assertEquals(
             30_000.0,
@@ -750,27 +756,34 @@ class FinanceHighItemsRepositoryTest {
     @Test
     fun negotiatedIncreaseRebuildsCanonicallyInOneTransaction() = runBlocking {
         seedRoom("101", price = 10_000.0)
-        val bookingId = seedBooking(
-            uuid = "b-negotiated", roomNumber = "101",
-            status = "مكتمل", actualCheckout = "2026-09-03 12:00"
+        // حجز نشط بليلتين منقضيتين/جاريتين: التفاوض العادي لا يمس
+        // حجزاً مكتملاً مجمّداً، وسريانه صريح من يوم الدخول هنا.
+        val today = java.time.LocalDate.parse(
+            com.marina.marina.domain.util.HotelTimeEngine.currentHotelDayKey()
         )
+        val checkinDay = today.minusDays(1)
+        val bookingId = seedBooking(uuid = "b-negotiated", roomNumber = "101")
         val seeded = db.bookingsDao().getById(bookingId)!!
         db.bookingsDao().update(
-            seeded.copy(discount = 1_000.0, discountType = "per_night")
+            seeded.copy(
+                discount = 1_000.0, discountType = "per_night",
+                checkinDate = "$checkinDay 15:00",
+                checkoutDate = "${today.plusDays(4)} 12:00"
+            )
         )
         db.bookingPriceAdjustmentsDao().insert(
             BookingPriceAdjustmentEntity(
                 bookingLocalUuid = "b-negotiated", bookingLocalId = bookingId,
                 bookingUuid = "b-negotiated", roomNumber = "101",
-                amount = 1_000.0, effectiveHotelDay = "2026-09-01",
+                amount = 1_000.0, effectiveHotelDay = checkinDay.toString(),
                 adjustmentType = 0, reason = "خصم", localUuid = "adj-neg-discount"
             )
         )
         // دفتر قديم متراكم خطأً: إعادة البناء الكنونية لا تجمع فوقه.
-        for ((index, day) in listOf("2026-09-01", "2026-09-02").withIndex()) {
+        for ((index, day) in listOf(checkinDay, today).withIndex()) {
             db.bookingNightsDao().insert(
                 BookingNightEntity(
-                    bookingLocalId = bookingId, hotelDayKey = day,
+                    bookingLocalId = bookingId, hotelDayKey = day.toString(),
                     nightStart = "${day}T14:01:00", nightEnd = "${day}T14:01:00",
                     nightlyRate = 19_999.0, sequence = index + 1,
                     baseRate = 10_000.0, adjustment = 9_999.0,
@@ -780,7 +793,16 @@ class FinanceHighItemsRepositoryTest {
             )
         }
 
-        priceAdjustments.applyNegotiatedRateIncrease(bookingId, 500, "مدير")
+        // التفاوض عبر خدمة التسوية وحدها: مدير كامل لرجعي من
+        // الدخول، سبب صريح، وإقرار جمع الخصم الإرثي القائم.
+        priceAdjustments.negotiate(
+            bookingId = bookingId,
+            increasePerNight = 500,
+            fromDay = checkinDay,
+            reason = "تفاوض سعر الغرفة من شاشة الدفع",
+            user = AuthUser(username = "manager", userType = "manager"),
+            legacyAcknowledged = true
+        )
 
         val nightsAfter = db.bookingNightsDao()
             .getByBookingOrUuid(bookingId, "b-negotiated")

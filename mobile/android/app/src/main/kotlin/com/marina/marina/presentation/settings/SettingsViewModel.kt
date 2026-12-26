@@ -3,6 +3,7 @@ package com.marina.marina.presentation.settings
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.marina.marina.data.repository.EnhancedBookingCalculationService
 import com.marina.marina.data.telegram.TelegramConfigSyncCoordinator
 import com.marina.marina.data.telegram.TelegramConfigDeleteOutcome
 import com.marina.marina.data.telegram.TelegramConfigUploadOutcome
@@ -77,7 +78,8 @@ class SettingsViewModel @Inject constructor(
     private val telegramSettingsStore: TelegramSettingsStore,
     private val telegramConfigSync: TelegramConfigSyncCoordinator,
     private val telegramReportSender: TelegramReportSender,
-    private val sessionManager: UserSessionManager
+    private val sessionManager: UserSessionManager,
+    private val enhancedCalculation: EnhancedBookingCalculationService? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -128,7 +130,8 @@ class SettingsViewModel @Inject constructor(
      */
     fun saveTelegramSettings(botToken: String, chatId: String): String? {
         val admin = sessionManager.currentUser.value
-        if (admin?.isAdmin != true) {
+        // بوابة موحّدة admin/manager — نفس بوابة البطاقة والحوار والحذف.
+        if (admin?.canManageTelegramConfig != true) {
             return "إعدادات Telegram متاحة لمدير النظام فقط"
         }
         val accountId = telegramAccountId(admin.cloudUserId, admin.username)
@@ -245,7 +248,13 @@ class SettingsViewModel @Inject constructor(
                     hotelDayKey = HotelTimeEngine.hotelDayKey(now),
                     generatedAtLabel = HotelTimeEngine.formatIso(now).replace('T', ' '),
                     rooms = roomsRepository.getAllOnce(),
-                    bookings = bookingsRepository.getAll().first(),
+                    // أرصدة معاد حسابها بأفق منقضٍ موحد لتقرير
+                    // الإقفال وTelegram، لا كاش متقادم.
+                    bookings = enhancedCalculation
+                        ?.withRecomputedBalances(
+                            bookingsRepository.getAll().first()
+                        )
+                        ?: bookingsRepository.getAll().first(),
                     payments = paymentsRepository.getAllIncludingVoidedOnce(),
                     expenses = expensesRepository.getAllOnce(),
                     debts = debtsRepository.getAll().first(),

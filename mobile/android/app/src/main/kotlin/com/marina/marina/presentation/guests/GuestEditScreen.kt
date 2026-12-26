@@ -1,5 +1,6 @@
 package com.marina.marina.presentation.guests
 
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 
 import androidx.activity.compose.BackHandler
@@ -17,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Edit
@@ -43,6 +45,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedTextField
@@ -101,13 +104,51 @@ fun GuestEditScreen(
     rooms: List<Room>,
     isSaving: Boolean,
     onBack: () -> Unit,
-    onSave: (GuestEditFields, List<GuestBookingEdit>, (Boolean) -> Unit) -> Unit,
+    onSave: (
+        GuestEditFields, List<GuestBookingEdit>,
+        com.marina.marina.domain.util.GuestSettlementEngine.TransferDecision?,
+        (Boolean) -> Unit
+    ) -> Unit,
     onError: (String) -> Unit,
     adjustmentsByBooking: Map<Long, List<BookingPriceAdjustment>> = emptyMap(),
     canDiscountPayments: Boolean = false,
     canViewPriceAdjustments: Boolean = false,
-    onEditAdjustment: (BookingPriceAdjustment, PriceAdjustmentEdit) -> Unit = { _, _ -> },
-    onCancelAdjustment: (BookingPriceAdjustment) -> Unit = {},
+    canRetroactivePriceCorrection: Boolean = false,
+    onAddAdjustment: (
+        Booking,
+        com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
+        Boolean, Boolean
+    ) -> Unit = { _, _, _, _ -> },
+    onChangeAdjustmentFrom: (
+        BookingPriceAdjustment, java.time.LocalDate,
+        com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
+        Boolean, Boolean
+    ) -> Unit = { _, _, _, _, _ -> },
+    onStopAdjustment: (
+        BookingPriceAdjustment, java.time.LocalDate, String?
+    ) -> Unit = { _, _, _ -> },
+    onReduceAdjustment: (
+        BookingPriceAdjustment, Long, java.time.LocalDate,
+        com.marina.marina.domain.util.GuestSettlementEngine.ReductionMeaning,
+        java.time.LocalDate?, String, Boolean, Boolean
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onCorrectAdjustment: (
+        BookingPriceAdjustment,
+        com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
+        Boolean, Boolean
+    ) -> Unit = { _, _, _, _ -> },
+    onRetroCancelAdjustment: (BookingPriceAdjustment, String) -> Unit =
+        { _, _ -> },
+    previewSettlement: suspend (Long, List<BookingPriceAdjustment>) ->
+        com.marina.marina.domain.util.GuestSettlementEngine.Preview =
+        { _, _ -> throw IllegalStateException("المعاينة غير متاحة") },
+    currentSettlement: suspend (Long) ->
+        com.marina.marina.domain.util.GuestSettlementEngine.Settlement =
+        { throw IllegalStateException("التسوية غير متاحة") },
+    /** آخر اختيار نقل — تذكير معروض فقط، لا افتراضي صامت. */
+    lastTransferDecision:
+        com.marina.marina.domain.util.GuestSettlementEngine
+            .TransferDecision? = null,
     snackbarHostState: androidx.compose.material3.SnackbarHostState =
         androidx.compose.runtime.remember {
             androidx.compose.material3.SnackbarHostState()
@@ -234,7 +275,11 @@ fun GuestEditScreen(
         )
     }
 
-    fun doSave() {
+    fun doSave(
+        transferDecision:
+            com.marina.marina.domain.util.GuestSettlementEngine.TransferDecision? =
+            null
+    ) {
         val error = validate()
         if (error != null) {
             onError(error)
@@ -252,7 +297,8 @@ fun GuestEditScreen(
                 idIssuePlace = idIssuePlace,
                 address = address
             ),
-            bookingEdits()
+            bookingEdits(),
+            transferDecision
         ) { success ->
             if (success) {
                 hasUnsavedChanges = false
@@ -505,8 +551,16 @@ fun GuestEditScreen(
                         adjustments = adjustmentsByBooking[booking.id].orEmpty(),
                         canDiscountPayments = canDiscountPayments,
                         canViewPriceAdjustments = canViewPriceAdjustments,
-                        onEditAdjustment = onEditAdjustment,
-                        onCancelAdjustment = onCancelAdjustment
+                        canRetroactivePriceCorrection =
+                            canRetroactivePriceCorrection,
+                        onAddAdjustment = onAddAdjustment,
+                        onChangeAdjustmentFrom = onChangeAdjustmentFrom,
+                        onStopAdjustment = onStopAdjustment,
+                        onReduceAdjustment = onReduceAdjustment,
+                        onCorrectAdjustment = onCorrectAdjustment,
+                        onRetroCancelAdjustment = onRetroCancelAdjustment,
+                        previewSettlement = previewSettlement,
+                        currentSettlement = currentSettlement
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -592,7 +646,8 @@ fun GuestEditScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "• تعديلات السعر النشطة تنتقل مع الحجز",
+                        "• الماضي يبقى بسعر الغرفة القديمة وتعديلاتها، " +
+                            "وليلة النقل بالغرفة الجديدة",
                         fontSize = 13.sp,
                         color = AppColors.TextPrimary
                     )
@@ -649,18 +704,83 @@ fun GuestEditScreen(
                         }
                     }
                     Spacer(Modifier.height(12.dp))
+                    val needsDecision = changed.any { booking ->
+                        com.marina.marina.domain.util.GuestSettlementEngine
+                            .transferNeedsDecision(
+                                adjustmentsByBooking[booking.id].orEmpty(),
+                                java.time.LocalDate.parse(
+                                    com.marina.marina.domain.util.HotelTimeEngine
+                                        .currentHotelDayKey()
+                                )
+                            )
+                    }
                     Text(
-                        "هل تريد المتابعة؟",
+                        if (needsDecision) {
+                            "توجد تعديلات سعر نشطة: هل تستمر على الغرفة " +
+                                "الجديدة أم تتوقف عند النقل؟ لا افتراضي صامت."
+                        } else {
+                            "هل تريد المتابعة؟"
+                        },
                         fontWeight = FontWeight.Bold,
                         color = AppColors.TextPrimary
                     )
+                    if (needsDecision) {
+                        lastTransferDecision?.let { last ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "تذكير: آخر مرة اخترت " +
+                                    if (last ==
+                                        com.marina.marina.domain.util
+                                            .GuestSettlementEngine
+                                            .TransferDecision.CONTINUE
+                                    ) {
+                                        "استمرار التعديل"
+                                    } else {
+                                        "إيقاف التعديل عند النقل"
+                                    } +
+                                    " — اختر صراحة لهذا النقل أيضاً.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = AppColors.TextSecondary
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    showRoomChangeConfirm = false
-                    doSave()
-                }) { Text("متابعة") }
+                val needsDecision = changed.any { booking ->
+                    com.marina.marina.domain.util.GuestSettlementEngine
+                        .transferNeedsDecision(
+                            adjustmentsByBooking[booking.id].orEmpty(),
+                            java.time.LocalDate.parse(
+                                com.marina.marina.domain.util.HotelTimeEngine
+                                    .currentHotelDayKey()
+                            )
+                        )
+                }
+                if (needsDecision) {
+                    Column {
+                        Button(onClick = {
+                            showRoomChangeConfirm = false
+                            doSave(
+                                com.marina.marina.domain.util
+                                    .GuestSettlementEngine.TransferDecision
+                                    .CONTINUE
+                            )
+                        }) { Text("استمرار التعديل على الغرفة الجديدة") }
+                        OutlinedButton(onClick = {
+                            showRoomChangeConfirm = false
+                            doSave(
+                                com.marina.marina.domain.util
+                                    .GuestSettlementEngine.TransferDecision.STOP
+                            )
+                        }) { Text("إيقاف التعديل عند النقل") }
+                    }
+                } else {
+                    Button(onClick = {
+                        showRoomChangeConfirm = false
+                        doSave()
+                    }) { Text("متابعة") }
+                }
             },
             dismissButton = {
                 TextButton(onClick = { showRoomChangeConfirm = false }) {
@@ -770,8 +890,38 @@ private fun BookingRoomCard(
     adjustments: List<BookingPriceAdjustment> = emptyList(),
     canDiscountPayments: Boolean = false,
     canViewPriceAdjustments: Boolean = false,
-    onEditAdjustment: (BookingPriceAdjustment, PriceAdjustmentEdit) -> Unit = { _, _ -> },
-    onCancelAdjustment: (BookingPriceAdjustment) -> Unit = {}
+    canRetroactivePriceCorrection: Boolean = false,
+    onAddAdjustment: (
+        Booking,
+        com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
+        Boolean, Boolean
+    ) -> Unit = { _, _, _, _ -> },
+    onChangeAdjustmentFrom: (
+        BookingPriceAdjustment, java.time.LocalDate,
+        com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
+        Boolean, Boolean
+    ) -> Unit = { _, _, _, _, _ -> },
+    onStopAdjustment: (
+        BookingPriceAdjustment, java.time.LocalDate, String?
+    ) -> Unit = { _, _, _ -> },
+    onReduceAdjustment: (
+        BookingPriceAdjustment, Long, java.time.LocalDate,
+        com.marina.marina.domain.util.GuestSettlementEngine.ReductionMeaning,
+        java.time.LocalDate?, String, Boolean, Boolean
+    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onCorrectAdjustment: (
+        BookingPriceAdjustment,
+        com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
+        Boolean, Boolean
+    ) -> Unit = { _, _, _, _ -> },
+    onRetroCancelAdjustment: (BookingPriceAdjustment, String) -> Unit =
+        { _, _ -> },
+    previewSettlement: suspend (Long, List<BookingPriceAdjustment>) ->
+        com.marina.marina.domain.util.GuestSettlementEngine.Preview =
+        { _, _ -> throw IllegalStateException("المعاينة غير متاحة") },
+    currentSettlement: suspend (Long) ->
+        com.marina.marina.domain.util.GuestSettlementEngine.Settlement =
+        { throw IllegalStateException("التسوية غير متاحة") }
 ) {
     val availableRooms = rooms
         .filter { StatusUtils.isRoomAvailable(it.status) }
@@ -890,173 +1040,37 @@ private fun BookingRoomCard(
             // والقيم الأصلية محفوظة كما هي عند الحفظ.
             if (canViewPriceAdjustments) {
                 Spacer(Modifier.height(12.dp))
-                GuestDropdown(
-                    label = "نوع الخصم الإداري",
-                    icon = null,
-                    value = discountType,
-                    options = listOf(
-                        "per_night" to "لكل ليلة",
-                        "total" to "على الإجمالي"
-                    ),
-                    enabled = enabled && canDiscountPayments,
-                    onSelect = onDiscountTypeSelect
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = discountText,
-                    onValueChange = onDiscountChange,
-                    enabled = enabled && canDiscountPayments,
-                    label = { Text("مبلغ الخصم الإداري") },
-                    placeholder = { Text("0 = لا خصم") },
-                    keyboardOptions = KeyboardOptions(
-                        keyboardType = KeyboardType.Number
-                    ),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
-                    value = discountStart,
-                    onValueChange = {},
-                    readOnly = true,
-                    enabled = enabled && canDiscountPayments,
-                    label = { Text("ابتداءً من تاريخ (اختياري)") },
-                    trailingIcon = {
-                        androidx.compose.material3.IconButton(
-                            onClick = onPickDiscountStart
-                        ) {
-                            Icon(
-                                Icons.Filled.CalendarToday,
-                                contentDescription = "اختيار التاريخ"
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(16.dp))
-                PriceAdjustmentsSection(
-                    legacyDiscountAmount = CurrencyFormatter
-                        .parseWholeAmount(discountText) ?: 0.0,
-                    adjustments = adjustments,
-                    canDiscountPayments = canDiscountPayments && enabled,
-                    onEditAdjustment = onEditAdjustment,
-                    onCancelAdjustment = onCancelAdjustment
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun PriceAdjustmentsSection(
-    legacyDiscountAmount: Double,
-    adjustments: List<BookingPriceAdjustment>,
-    canDiscountPayments: Boolean,
-    onEditAdjustment: (BookingPriceAdjustment, PriceAdjustmentEdit) -> Unit,
-    onCancelAdjustment: (BookingPriceAdjustment) -> Unit
-) {
-    var editTarget by remember { mutableStateOf<BookingPriceAdjustment?>(null) }
-    var editText by remember { mutableStateOf("") }
-    var editType by remember { mutableStateOf("0") }
-    var editMode by remember { mutableStateOf("per_night") }
-    var editStart by remember { mutableStateOf("") }
-    var editEnd by remember { mutableStateOf("") }
-    var editReason by remember { mutableStateOf("") }
-    var cancelTarget by remember { mutableStateOf<BookingPriceAdjustment?>(null) }
-    Text(
-        "تعديلات السعر",
-        fontWeight = FontWeight.Bold,
-        color = AppColors.TextPrimary
-    )
-    Spacer(Modifier.height(8.dp))
-    if (legacyDiscountAmount > 0 && adjustments.isNotEmpty()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                Icons.Filled.Warning,
-                contentDescription = null,
-                tint = AppColors.WarningColor,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                "تنبيه: الخصم الإداري وتعديلات السعر مطبقة معاً على هذا " +
-                    "الحجز وتُجمع في حساب كل ليلة — راجع المجموع قبل الحفظ.",
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.TextPrimary
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-    }
-    if (adjustments.isEmpty()) {
-        Text(
-            "لا تعديلات سعر نشطة",
-            style = MaterialTheme.typography.bodySmall,
-            color = AppColors.TextSecondary
-        )
-    }
-    for (adj in adjustments) {
-        val isSurcharge = adj.adjustmentType == 1
-        val typeLabel = if (isSurcharge) "زيادة" else "خصم"
-        val modeLabel = if (adj.adjustmentMode == "total") {
-            "على الإجمالي"
-        } else {
-            "لكل ليلة"
-        }
-        val range = if (adj.endHotelDay.isNullOrBlank()) {
-            "من ${adj.effectiveHotelDay}"
-        } else {
-            "من ${adj.effectiveHotelDay} إلى ${adj.endHotelDay}"
-        }
-        Column(modifier = Modifier.padding(vertical = 6.dp)) {
-            Text(
-                "$typeLabel ${CurrencyFormatter.formatAmount(adj.amount)} ريال • $modeLabel",
-                fontWeight = FontWeight.Bold,
-                color = AppColors.TextPrimary
-            )
-            Text(
-                range + (adj.reason?.takeIf { it.isNotBlank() }
-                    ?.let { " • $it" } ?: ""),
-                style = MaterialTheme.typography.bodySmall,
-                color = AppColors.TextSecondary
-            )
-            if (canDiscountPayments) {
-                Row {
-                    TextButton(onClick = {
-                        editTarget = adj
-                        editText = CurrencyFormatter.truncate(adj.amount)
-                            .toLong().toString()
-                        editType = (adj.adjustmentType ?: 0).toString()
-                        editMode = adj.adjustmentMode ?: "per_night"
-                        editStart = adj.effectiveHotelDay
-                        editEnd = adj.endHotelDay.orEmpty()
-                        editReason = adj.reason.orEmpty()
-                    }) { Text("تعديل") }
-                    TextButton(onClick = { cancelTarget = adj }) {
-                        Text("إلغاء التعديل", color = AppColors.DangerActionColor)
-                    }
-                }
-            }
-        }
-    }
-    editTarget?.let { adj ->
-        val amount = CurrencyFormatter.parseWholeAmount(editText)
-        val startValid = editStart.trim().matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
-        val endValid = editEnd.isBlank() ||
-            editEnd.trim().matches(Regex("\\d{4}-\\d{2}-\\d{2}"))
-        val rangeValid = editEnd.isBlank() || editEnd.trim() >= editStart.trim()
-        AlertDialog(
-            onDismissRequest = { editTarget = null },
-            title = { Text("تعديل تعديل السعر", color = AppColors.TextPrimary) },
-            text = {
-                Column(
-                    modifier = Modifier.verticalScroll(rememberScrollState())
-                ) {
+                if (booking.discount > 0) {
+                    // خصم إرثي قائم فقط يظهر بحقوله وتاريخه وأثره؛
+                    // لا يُستبدل صامتاً بتعديل جديد.
+                    Text(
+                        "خصم إداري إرثي قائم — يُجمع مع تعديلات السعر " +
+                            "ويبقى محسوباً بلا ازدواج. حقوله للعرض فقط؛ " +
+                            "أي خصم/تصحيح جديد بتعديل مؤرخ أدناه بمعاينة " +
+                            "وتدقيق، لا تعديل مباشر بلا معاينة",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = AppColors.TextPrimary
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    GuestDropdown(
+                        label = "نوع الخصم الإرثي",
+                        icon = null,
+                        value = discountType,
+                        options = listOf(
+                            "per_night" to "لكل ليلة",
+                            "total" to "على الإجمالي"
+                        ),
+                        enabled = false,
+                        onSelect = onDiscountTypeSelect
+                    )
+                    Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
-                        value = editText,
-                        onValueChange = {
-                            editText = CurrencyFormatter.normalizeAmountInput(it)
-                        },
-                        label = { Text("المبلغ بالريال") },
+                        value = discountText,
+                        onValueChange = onDiscountChange,
+                        enabled = false,
+                        label = { Text("مبلغ الخصم الإرثي") },
+                        placeholder = { Text("خصم إرثي قائم — عرض فقط") },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Number
                         ),
@@ -1064,109 +1078,46 @@ private fun PriceAdjustmentsSection(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(12.dp))
-                    GuestDropdown(
-                        label = "النوع",
-                        icon = null,
-                        value = editType,
-                        options = listOf("0" to "خصم", "1" to "زيادة"),
-                        enabled = true,
-                        onSelect = { editType = it }
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    GuestDropdown(
-                        label = "النمط",
-                        icon = null,
-                        value = editMode,
-                        options = listOf(
-                            "per_night" to "لكل ليلة",
-                            "total" to "على الإجمالي"
-                        ),
-                        enabled = true,
-                        onSelect = { editMode = it }
-                    )
-                    Spacer(Modifier.height(12.dp))
                     OutlinedTextField(
-                        value = editStart,
-                        onValueChange = { editStart = it.trim() },
-                        label = { Text("من تاريخ (yyyy-MM-dd)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = editEnd,
-                        onValueChange = { editEnd = it.trim() },
-                        label = { Text("إلى تاريخ (اختياري، yyyy-MM-dd)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = editReason,
-                        onValueChange = { editReason = it },
-                        label = { Text("السبب") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    if (!rangeValid) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "تاريخ النهاية قبل البداية",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = AppColors.DangerActionColor
-                        )
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = amount != null && amount > 0 &&
-                        startValid && endValid && rangeValid,
-                    onClick = {
-                        if (amount != null) {
-                            onEditAdjustment(
-                                adj,
-                                PriceAdjustmentEdit(
-                                    amount = amount,
-                                    effectiveHotelDay = editStart.trim(),
-                                    endHotelDay = editEnd.trim()
-                                        .takeIf { it.isNotEmpty() },
-                                    adjustmentType = editType.toIntOrNull() ?: 0,
-                                    adjustmentMode = editMode,
-                                    reason = editReason.trim()
-                                        .takeIf { it.isNotEmpty() }
+                        value = discountStart,
+                        onValueChange = {},
+                        readOnly = true,
+                        enabled = false,
+                        label = { Text("ابتداءً من يوم فندقي (اختياري)") },
+                        trailingIcon = {
+                            androidx.compose.material3.IconButton(
+                                onClick = onPickDiscountStart
+                            ) {
+                                Icon(
+                                    Icons.Filled.CalendarToday,
+                                    contentDescription = "اختيار التاريخ"
                                 )
-                            )
-                        }
-                        editTarget = null
-                    }
-                ) { Text("حفظ") }
-            },
-            dismissButton = {
-                TextButton(onClick = { editTarget = null }) { Text("إلغاء") }
-            }
-        )
-    }
-    cancelTarget?.let { adj ->
-        AlertDialog(
-            onDismissRequest = { cancelTarget = null },
-            title = { Text("إلغاء تعديل السعر", color = AppColors.TextPrimary) },
-            text = {
-                Text(
-                    "سيُعطَّل هذا التعديل ويُعاد حساب الحجز. هل تريد المتابعة؟",
-                    color = AppColors.TextPrimary
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
+                // بلا خصم إرثي لا يظهر قسمه أصلاً؛ الجديد كله من
+                // زر «إضافة زيادة / تخفيض مؤرخة» في قسم التسوية.
+                PriceAdjustmentSettlementSection(
+                    booking = booking,
+                    adjustments = adjustments,
+                    canDiscountPayments = canDiscountPayments && enabled,
+                    canRetroactive = canRetroactivePriceCorrection && enabled,
+                    previewProvider = previewSettlement,
+                    currentProvider = currentSettlement,
+                    onAdd = { draft, overlapAck, legacyAck ->
+                        onAddAdjustment(booking, draft, overlapAck, legacyAck)
+                    },
+                    onChangeFrom = onChangeAdjustmentFrom,
+                    onStop = onStopAdjustment,
+                    onReduce = onReduceAdjustment,
+                    onCorrect = onCorrectAdjustment,
+                    onRetroCancel = onRetroCancelAdjustment
                 )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onCancelAdjustment(adj)
-                    cancelTarget = null
-                }) { Text("إلغاء التعديل") }
-            },
-            dismissButton = {
-                TextButton(onClick = { cancelTarget = null }) { Text("تراجع") }
             }
-        )
+        }
     }
 }
 

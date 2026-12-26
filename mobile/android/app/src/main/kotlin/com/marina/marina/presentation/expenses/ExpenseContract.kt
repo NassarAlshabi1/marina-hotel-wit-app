@@ -25,13 +25,31 @@ const val SALARY_WITHDRAW_ACTION = "سحب من الراتب" // Dart _salaryWit
 const val SALARY_DEDUCTION_ACTION = "خصم من الراتب" // Dart _salaryDeductionAction
 const val SALARY_ADVANCE_ACTION = "سلفة" // Dart _salaryAdvanceAction
 
-/** Dart _salaryActions (l.80-84) — the dialog transaction types, in order. */
-val SALARY_ACTIONS = listOf(SALARY_ADVANCE_ACTION, SALARY_WITHDRAW_ACTION, SALARY_DEDUCTION_ACTION)
+/**
+ * Dart _salaryRepayAction — تسديد السلفة عملية رابعة: نقدي (مرآة سالبة
+ * بلا مصروف) أو من استحقاق الراتب (مصروف + مرآة سالبة).
+ */
+const val SALARY_REPAY_ACTION = "تسديد سلفة"
+
+/** Dart _repayModeCash / _repayModeFromSalary — قيمتا «طريقة التسديد». */
+const val REPAY_MODE_CASH = "نقدي"
+const val REPAY_MODE_FROM_SALARY = "من استحقاق الراتب"
+val REPAY_MODES = listOf(REPAY_MODE_CASH, REPAY_MODE_FROM_SALARY)
+
+/** Dart _salaryActions — the dialog transaction types, in order. */
+val SALARY_ACTIONS = listOf(
+    SALARY_ADVANCE_ACTION,
+    SALARY_WITHDRAW_ACTION,
+    SALARY_DEDUCTION_ACTION,
+    SALARY_REPAY_ACTION
+)
 
 /**
- * Dart _isSalaryAction (l.1503-1518) — includes the legacy synonyms
- * (سحب راتب / خصم راتب) produced by older app versions, and سلفة which was
- * retro-added because the installment service emits it.
+ * Dart _isSalaryAction — includes the legacy synonyms (سحب راتب / خصم
+ * راتب) produced by older app versions, سلفة (the installment service
+ * emits it), and تسديد سلفة with its cash/from-salary spellings, so an
+ * existing repayment expense reopens as رواتب + تسديد سلفة instead of a
+ * blank type.
  */
 fun isSalaryAction(type: String?): Boolean {
     if (type == null) return false
@@ -41,22 +59,28 @@ fun isSalaryAction(type: String?): Boolean {
         SALARY_WITHDRAW_ACTION,
         SALARY_DEDUCTION_ACTION,
         SALARY_ADVANCE_ACTION,
+        SALARY_REPAY_ACTION,
+        "تسديد سلفة نقدي",
+        "تسديد سلفة من الراتب",
         "خصم راتب" -> true
         else -> false
     }
 }
 
-/** Dart _mapExpenseTypeToSalaryAction (l.1520-1529). */
+/** Dart _mapExpenseTypeToSalaryAction. */
 fun mapExpenseTypeToSalaryAction(type: String): String = when (type.trim()) {
     SALARY_DEDUCTION_ACTION, "خصم راتب" -> SALARY_DEDUCTION_ACTION
     SALARY_ADVANCE_ACTION -> SALARY_ADVANCE_ACTION
+    SALARY_REPAY_ACTION, "تسديد سلفة نقدي", "تسديد سلفة من الراتب" ->
+        SALARY_REPAY_ACTION
     else -> SALARY_WITHDRAW_ACTION
 }
 
-/** Dart _deriveSalaryExpenseType (l.1531-1539) — the storage expense_type. */
+/** Dart _deriveSalaryExpenseType — the storage expense_type. */
 fun deriveSalaryExpenseType(action: String): String = when (action) {
     SALARY_DEDUCTION_ACTION -> SALARY_DEDUCTION_ACTION
     SALARY_ADVANCE_ACTION -> SALARY_ADVANCE_ACTION
+    SALARY_REPAY_ACTION -> SALARY_REPAY_ACTION
     else -> "سحب راتب"
 }
 

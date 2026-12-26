@@ -538,6 +538,20 @@ internal fun buildGuestStatementFile(
                         }
                         ),
                     *(
+                        if (canViewPriceAdjustments &&
+                            summary.excessDiscountAmount > 0
+                        ) {
+                            arrayOf<PdfExporter.InfoRow>(
+                                PdfExporter.InfoRow.KeyValue(
+                                    "فائض خصم محفوظ",
+                                    fmt(summary.excessDiscountAmount)
+                                )
+                            )
+                        } else {
+                            emptyArray<PdfExporter.InfoRow>()
+                        }
+                        ),
+                    *(
                         if (canViewPriceAdjustments && summary.totalSurcharge > 0) {
                             arrayOf<PdfExporter.InfoRow>(
                                 PdfExporter.InfoRow.KeyValue(
@@ -572,7 +586,10 @@ internal fun buildGuestStatementFile(
                     headers = listOf(
                         "التاريخ", "المبلغ", "طريقة الدفع", "رقم المرجع", "ملاحظات"
                     ),
-                    rows = state.payments.filter { !it.isVoided && !it.isPendingBalance }
+                    rows = state.payments.filter {
+                        com.marina.marina.domain.model
+                            .CountedPaymentPredicate(listOf(booking))(it)
+                    }
                         .sortedBy { it.paymentDate }.map { p ->
                         listOf(
                             pdfDateTimeText(p.paymentDate),

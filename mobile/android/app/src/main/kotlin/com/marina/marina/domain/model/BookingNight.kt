@@ -74,7 +74,9 @@ data class NightlyBreakdown(
     val baseRate: Double = 0.0,
     val adjustmentAmount: Double = 0.0,
     val finalRate: Double = 0.0,
-    val appliedAdjustments: List<AppliedAdjustment> = emptyList()
+    val appliedAdjustments: List<AppliedAdjustment> = emptyList(),
+    /** false = ليلة ماضية بلا أساس مخزن؛ سعرها الحالي تقدير معلّم. */
+    val baseKnown: Boolean = true
 ) : Parcelable
 
 @Parcelize

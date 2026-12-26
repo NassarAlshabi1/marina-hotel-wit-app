@@ -6,7 +6,10 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.model.Employee
 import com.marina.marina.domain.model.Expense
 import com.marina.marina.domain.repository.EmployeesRepository
+import com.marina.marina.domain.repository.CustomListsRepository
 import com.marina.marina.domain.repository.ExpensesRepository
+import com.marina.marina.domain.model.SalaryWithdrawal
+import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
@@ -44,6 +47,8 @@ data class ExpensesUiState(
     val isLoading: Boolean = false,
     /** Result of the current listFilteredByHotelDay query (Dart _expensesStream). */
     val expenses: List<Expense> = emptyList(),
+    /** أنواع المصروفات المخصصة النشطة من الإعدادات (custom_list_items). */
+    val customExpenseTypes: List<String> = emptyList(),
     /** Active employees — the dialog dropdown source (Dart availableEmployees). */
     val employees: List<Employee> = emptyList(),
     val searchQuery: String = "",
@@ -75,8 +80,14 @@ data class ExpensesUiState(
      * «سحب من الراتب» عبر isSalaryAction/mapExpenseTypeToSalaryAction.
      */
     val typeOptions: List<String>
-        get() = (kDefaultExpenseTypes.filter { it != SALARY_ADVANCE_ACTION } + expenses.map { it.expenseType })
-            .filter { it.trim() != "سحب راتب" }
+        get() = (kDefaultExpenseTypes.filter { it != SALARY_ADVANCE_ACTION } +
+            // الأنواع المخصصة من الإعدادات تظهر في الفلتر والحوار حتى
+            // لو لم يوجد أي مصروف بها اليوم (نظير customListNamesProvider
+            // في Dart)؛ وأنواع البيانات القائمة تبقى حمايةً للقديم.
+            customExpenseTypes +
+            expenses.map { it.expenseType })
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it != "سحب راتب" && it != SALARY_ADVANCE_ACTION }
             .distinct()
 
     /**
@@ -119,6 +130,8 @@ private data class FilterSnapshot(
 class ExpensesViewModel @Inject constructor(
     private val expensesRepository: ExpensesRepository,
     private val employeesRepository: EmployeesRepository,
+    private val customListsRepository: CustomListsRepository,
+    private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
     private val userSessionManager: UserSessionManager
 ) : ViewModel() {
 
@@ -146,6 +159,16 @@ class ExpensesViewModel @Inject constructor(
         employeesRepository.getAll().flowOn(Dispatchers.Default).onEach { employees ->
             _state.value = _state.value.copy(employees = employees)
         }.launchIn(viewModelScope)
+
+        // أنواع المصروفات المخصصة من الإعدادات — تُبث حياً فتظهر في
+        // الفلتر والحوار فور إضافتها، بلا اشتراط مصروف قائم بها.
+        customListsRepository.getActiveNames("expense_type")
+            .flowOn(Dispatchers.Default)
+            .onEach { names ->
+                _state.value = _state.value.copy(customExpenseTypes = names)
+            }
+            .catch { /* القائمة الافتراضية تبقى؛ لا حجب لقائمة المصروفات */ }
+            .launchIn(viewModelScope)
 
         // Dart _buildExpensesStream (l.249-287): every filter change rebuilds
         // one repository query — hotel-day range with type + search pushed
@@ -258,7 +281,8 @@ class ExpensesViewModel @Inject constructor(
         employee: Employee?,
         amount: Double,
         description: String,
-        pickedDateKey: String
+        pickedDateKey: String,
+        repayMode: String? = null
     ) {
         // مصروف «رواتب» هو سلفة/سحب موظف بعينه (مرآة سحب في المستودع):
         // نفس بوابة employees.withdraw الصريح أو المدير، فلا التفاف على
@@ -288,6 +312,37 @@ class ExpensesViewModel @Inject constructor(
                     selectedType
                 }
                 val hotelDayKey = hotelDayKeyFromPickedDate(pickedDateKey)
+                // تسديد سلفة نقدياً (نظير Dart): مرآة سالبة مباشرة بلا
+                // مصروف — النقد دخل الصندوق فلا خرج يُسجَّل مصروفاً،
+                // ويخفّض رصيد السلف فقط. إنشاء فقط؛ تعديل مصروف تسديد
+                // قائم يبقى مصروفاً + مرآة سالبة عبر المستودع.
+                if (existing == null && isSalary &&
+                    salaryAction == SALARY_REPAY_ACTION &&
+                    repayMode == REPAY_MODE_CASH
+                ) {
+                    val target = requireNotNull(employee) {
+                        "يجب اختيار موظف عند تسديد السلفة"
+                    }
+                    salaryWithdrawalsRepository.insert(
+                        SalaryWithdrawal(
+                            employeeId = target.id,
+                            employeeUuid = target.localUuid,
+                            employeeName = target.name,
+                            amount = -amount,
+                            withdrawDate = HotelTimeEngine.parseDate(
+                                "$pickedDateKey 14:01:00"
+                            ) ?: System.currentTimeMillis(),
+                            hotelDayKey = hotelDayKey,
+                            withdrawalType = SALARY_REPAY_ACTION,
+                            reason = "تسديد سلفة نقدي",
+                            description = description.ifBlank { "تسديد سلفة نقدي" }
+                        )
+                    )
+                    autoExpandFilterIfNeeded(hotelDayKey)
+                    enqueueMessage("تم تسجيل تسديد السلفة نقدياً")
+                    refresh()
+                    return@launch
+                }
                 if (existing == null) {
                     expensesRepository.insert(
                         Expense(
@@ -316,7 +371,10 @@ class ExpensesViewModel @Inject constructor(
                     )
                 }
                 autoExpandFilterIfNeeded(hotelDayKey)
-                enqueueMessage("تم حفظ المصروف بنجاح")
+                enqueueMessage(
+                    if (existing != null) "تم تعديل المصروف بنجاح"
+                    else "تم إضافة المصروف بنجاح"
+                )
                 refresh()
             } catch (e: Exception) {
                 // Dart l.1383-1393.

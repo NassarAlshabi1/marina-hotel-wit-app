@@ -42,7 +42,7 @@ class FinancialMigrationTest {
             // رفقاء *_uuid مع backfill + توافق NOT NULL (#15/#14/#23).
             // 82: قيد فريد جزئي (booking_uuid_cache, hotel_day_key) على
             // الليالي الحية — نظير D1 0019، مع backfill وdedupe.
-            assertEquals(82, AppDatabase.SCHEMA_VERSION)
+            assertEquals(83, AppDatabase.SCHEMA_VERSION)
             assertEquals(AppDatabase.SCHEMA_VERSION, room.openHelper.writableDatabase.version)
         } finally { room.close() }
     }
@@ -87,7 +87,7 @@ class FinancialMigrationTest {
         helper.close()
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                .addMigrations(DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83).allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
                 assertSalaryUuidIndexes(db)
@@ -119,7 +119,7 @@ class FinancialMigrationTest {
             helper.close()
             try {
                 val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                    .addMigrations(DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82).allowMainThreadQueries().build()
+                    .addMigrations(DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83).allowMainThreadQueries().build()
                 try {
                     val db = room.openHelper.writableDatabase
                     db.query("SELECT expense_kind, amount, updated_at FROM expenses").use {
@@ -165,7 +165,7 @@ class FinancialMigrationTest {
 
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                .addMigrations(DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83).allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
                 assertEquals(82, db.version)
@@ -283,7 +283,7 @@ class FinancialMigrationTest {
 
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                .addMigrations(DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83).allowMainThreadQueries().build()
             try {
                 // فتح القاعدة يشغّل تحقق Room الكامل للمخطط (كل عمود/فهرس/افتراضي)
                 // — أي انحراف عن تعريف الكيان يُفشل هذا السطر.
@@ -462,7 +462,7 @@ class FinancialMigrationTest {
 
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                .addMigrations(DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83).allowMainThreadQueries().build()
             try {
                 // فتح القاعدة يشغّل تحقق Room الكامل للمخطط — أي انحراف عن تعريف
                 // الكيان يُفشل هذا السطر.
@@ -566,7 +566,7 @@ class FinancialMigrationTest {
         createV70(name)
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                .addMigrations(DatabaseModule.MIGRATION_70_71, DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82)
+                .addMigrations(DatabaseModule.MIGRATION_70_71, DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83)
                 .allowMainThreadQueries().build()
             try {
                     // Opening invokes Room's generated full schema validation, not just column checks.
@@ -617,7 +617,7 @@ class FinancialMigrationTest {
         helper.close()
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                .addMigrations(DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83).allowMainThreadQueries().build()
             try { assertEquals(82, room.openHelper.writableDatabase.version) }
             finally { room.close() }
         } finally { context.deleteDatabase(name) }
@@ -641,7 +641,7 @@ class FinancialMigrationTest {
         helper.close()
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                .addMigrations(DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82).allowMainThreadQueries().build()
+                .addMigrations(DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83).allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
                 assertEquals(82, db.version)
@@ -667,7 +667,7 @@ class FinancialMigrationTest {
         }
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                .addMigrations(DatabaseModule.MIGRATION_70_71, DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82)
+                .addMigrations(DatabaseModule.MIGRATION_70_71, DatabaseModule.MIGRATION_71_72, DatabaseModule.MIGRATION_72_73, DatabaseModule.MIGRATION_73_74, DatabaseModule.MIGRATION_74_75, DatabaseModule.MIGRATION_75_76, DatabaseModule.MIGRATION_76_77, DatabaseModule.MIGRATION_77_78, DatabaseModule.MIGRATION_78_79, DatabaseModule.MIGRATION_79_80, DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83)
                 .allowMainThreadQueries().build()
             try { assertTrue(runCatching { room.openHelper.writableDatabase }.isFailure) }
             finally { room.close() }

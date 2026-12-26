@@ -3,6 +3,10 @@ package com.marina.marina.presentation.reports
 import androidx.compose.material3.MaterialTheme
 
 import androidx.compose.foundation.background
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -31,8 +35,12 @@ import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
+import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** تقرير مدفوعات النزلاء التفصيلي — UI port of `guest_payments_detail_report_screen.dart`. */
 @Composable
@@ -43,7 +51,31 @@ fun GuestDetailReportScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val rows = remember(state) { viewModel.filteredRows() }
+    val scope = rememberCoroutineScope()
+    var exportingGuestId by remember { mutableStateOf<Long?>(null) }
+    var exportError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(rows) { viewModel.recalcTotals(rows) }
+
+    fun exportGuestPdf(row: GuestDetailRow) {
+        if (!state.canExport || exportingGuestId != null) return
+        exportingGuestId = row.booking.id
+        scope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    exportGuestBalancesPdf(context, state, listOf(row), singleGuest = true)
+                }
+                PdfExporter.sharePdf(
+                    context,
+                    file,
+                    "كشف نزيل - ${row.booking.guestName} - غرفة ${row.booking.roomNumber}"
+                )
+            } catch (e: Exception) {
+                exportError = e.message ?: "تعذر توليد PDF النزيل"
+            } finally {
+                exportingGuestId = null
+            }
+        }
+    }
 
     MarinaTheme {
         Scaffold(
@@ -60,6 +92,12 @@ fun GuestDetailReportScreen(
                         MarinaBackButton(onClick = onBack)
                     },
                     actions = {
+                        IconButton(
+                            onClick = { viewModel.retry() },
+                            enabled = !state.isLoading
+                        ) {
+                            Icon(Icons.Filled.Refresh, contentDescription = "تحديث تقرير النزلاء")
+                        }
                         PdfExportButton(
                             enabled = rows.isNotEmpty() && state.canExport,
                             shareTitle = "تقرير مدفوعات النزلاء التفصيلي"
@@ -75,13 +113,12 @@ fun GuestDetailReportScreen(
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                 // Search + filters + sort (Dart header controls).
                 Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedTextField(
+                    // حقل البحث الموحد: أيقونة بحث وزر مسح دلالي وارتفاع
+                    // آمن لخط Cairo بلا قصّ (نظير حقول بحث المصروفات).
+                    MarinaSearchTextField(
                         value = state.searchQuery,
                         onValueChange = { viewModel.setSearch(it) },
-                        modifier = Modifier.fillMaxWidth(),
-                        placeholder = { Text("بحث (الاسم، الغرفة، الهاتف)", style = MaterialTheme.typography.bodySmall) },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp)
+                        placeholder = "بحث (الاسم، الغرفة، الهاتف)"
                     )
                     Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         FilterChip(selected = state.showOnlyActive, onClick = { viewModel.setShowOnlyActive(!state.showOnlyActive) },
@@ -143,22 +180,43 @@ fun GuestDetailReportScreen(
                     Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                         CircularProgressIndicator()
                     }
-                } else if (rows.isEmpty() && state.error == null) {
-                    Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        ReportEmptyCard("لا توجد بيانات تطابق معايير البحث", "")
-                    }
                 } else {
-                    LazyColumn(
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    PullToRefreshBox(
+                        isRefreshing = state.isLoading,
+                        onRefresh = { viewModel.retry() },
+                        state = rememberPullToRefreshState(),
+                        modifier = Modifier.fillMaxWidth().weight(1f)
                     ) {
-                        items(rows.size, key = { rows[it].booking.id }) { index ->
-                            GuestDetailCard(rows[index]) {
-                                // كشف قديم لا يُرسل: الخطأ/القدم يعطّل المشاركة كالتصدير.
-                                if (state.canExport) {
-                                    val phone = BookingFinancials.cleanAndFormatPhone(rows[index].booking.guestPhone)
-                                    PdfExporter.openWhatsAppText(context, phone, viewModel.buildGuestStatement(rows[index]))
+                        if (rows.isEmpty() && state.error == null) {
+                            LazyColumn(modifier = Modifier.fillMaxSize()) {
+                                item {
+                                    Box(
+                                        modifier = Modifier.fillParentMaxSize().padding(16.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        ReportEmptyCard("لا توجد بيانات تطابق معايير البحث", "")
+                                    }
+                                }
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                items(rows.size, key = { rows[it].booking.id }) { index ->
+                                    GuestDetailCard(
+                                        row = rows[index],
+                                        pdfEnabled = state.canExport && exportingGuestId == null,
+                                        pdfLoading = exportingGuestId == rows[index].booking.id,
+                                        onPdf = { exportGuestPdf(rows[index]) }
+                                    ) {
+                                        // كشف قديم لا يُرسل: الخطأ/القدم يعطّل المشاركة كالتصدير.
+                                        if (state.canExport) {
+                                            val phone = BookingFinancials.cleanAndFormatPhone(rows[index].booking.guestPhone)
+                                            PdfExporter.openWhatsAppText(context, phone, viewModel.buildGuestStatement(rows[index]))
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -166,6 +224,17 @@ fun GuestDetailReportScreen(
                 }
             }
         }
+    }
+
+    exportError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { exportError = null },
+            title = { Text("فشل تصدير PDF النزيل") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { exportError = null }) { Text("حسناً") }
+            }
+        )
     }
 }
 
@@ -178,7 +247,13 @@ private fun SummaryBarItem(label: String, value: String) {
 }
 
 @Composable
-private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
+private fun GuestDetailCard(
+    row: GuestDetailRow,
+    pdfEnabled: Boolean,
+    pdfLoading: Boolean,
+    onPdf: () -> Unit,
+    onShare: () -> Unit
+) {
     val b = row.booking
     MarinaCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -194,9 +269,9 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                 Column(horizontalAlignment = Alignment.End) {
                     Text("سعر الليلة: ${CurrencyFormatter.formatAmount(row.nightlyRate)} ريال", fontSize = 11.sp, color = AppColors.TextSecondary)
                     Text(
-                        if (b.remainingBalanceCached >= 0) "متبقي: ${CurrencyFormatter.formatAmount(b.remainingBalanceCached)}" else "رصيد للنزيل: ${CurrencyFormatter.formatAmount(-b.remainingBalanceCached)}",
+                        if (row.remaining >= 0) "متبقي: ${CurrencyFormatter.formatAmount(row.remaining)}" else "رصيد للنزيل: ${CurrencyFormatter.formatAmount(-row.remaining)}",
                         style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold,
-                        color = if (b.remainingBalanceCached > 0) AppColors.DangerColor else AppColors.SuccessColor
+                        color = if (row.remaining > 0) AppColors.DangerColor else AppColors.SuccessColor
                     )
                 }
             }
@@ -229,7 +304,7 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
                     Modifier.weight(1f)
                 )
                 MiniStat("المخططة", "${row.paidNights}", Modifier.weight(1f))
-                MiniStat("المدفوع", CurrencyFormatter.formatAmount(b.totalPaidCached), Modifier.weight(1f))
+                MiniStat("المدفوع", CurrencyFormatter.formatAmount(row.totalPaid), Modifier.weight(1f))
 
                 // تنبيه التأخير (نظير `_buildOverdueAlert` Dart l.1171-1196).
                 if (row.autoOverdueDays > 0) {
@@ -267,17 +342,38 @@ private fun GuestDetailCard(row: GuestDetailRow, onShare: () -> Unit) {
             ) {
                 Column {
                     Text(
-                        "إجمالي العقد: ${CurrencyFormatter.formatAmount(b.totalDueCached)} ريال",
+                        "إجمالي العقد: ${CurrencyFormatter.formatAmount(row.totalDue)} ريال",
                         fontSize = 11.sp, color = AppColors.TextSecondary
                     )
                     // نظير الصف المالي في Dart (l.1139-1163): إجمالي المدفوع.
                     Text(
-                        "إجمالي المدفوع: ${CurrencyFormatter.formatAmount(b.totalPaidCached)} ريال",
+                        "إجمالي المدفوع: ${CurrencyFormatter.formatAmount(row.totalPaid)} ريال",
                         fontSize = 11.sp, color = AppColors.SuccessColor
                     )
                 }
-                TextButton(onClick = onShare, contentPadding = PaddingValues(horizontal = 8.dp)) {
-                    Text("إرسال كشف (واتساب)", fontSize = 11.sp, color = AppColors.SuccessColor)
+                Row {
+                    TextButton(
+                        onClick = onPdf,
+                        enabled = pdfEnabled,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        if (pdfLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Text("PDF النزيل", fontSize = 11.sp, color = AppColors.DangerColor)
+                        }
+                    }
+                    TextButton(
+                        onClick = onShare,
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.heightIn(min = 48.dp)
+                    ) {
+                        Text("إرسال كشف (واتساب)", fontSize = 11.sp, color = AppColors.SuccessColor)
+                    }
                 }
             }
         }
@@ -309,8 +405,19 @@ private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier
 internal fun exportGuestBalancesPdf(
     context: android.content.Context,
     state: GuestDetailUiState,
-    rows: List<GuestDetailRow>
+    rows: List<GuestDetailRow>,
+    singleGuest: Boolean = false
 ): java.io.File {
+    // المجاميع من الصفوف المصدرة نفسها: تقرير كامل مفلتر أو نزيل واحد
+    // لا يرث مجاميع حالة أوسع/أقدم.
+    val totalDue = rows.sumOf { BookingFinancials.wholeAmount(it.totalDue) }
+    val totalPaid = rows.sumOf { BookingFinancials.wholeAmount(it.totalPaid) }
+    val totalRemaining = rows.sumOf {
+        BookingFinancials.wholeAmount(it.remaining).coerceAtLeast(0.0)
+    }
+    val totalSurplus = rows.sumOf {
+        (-BookingFinancials.wholeAmount(it.remaining)).coerceAtLeast(0.0)
+    }
     fun fmt(v: Double) = CurrencyFormatter.formatAmount(v)
     val reportDate = java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }
         .format(java.util.Date())
@@ -322,23 +429,23 @@ internal fun exportGuestBalancesPdf(
             add(PdfExporter.InfoRow.KeyValue("عدد النزلاء", "${rows.size}"))
             add(
                 PdfExporter.InfoRow.Amount(
-                    "إجمالي المستحق", fmt(state.totalDue), PdfExporter.WARNING
+                    "إجمالي المستحق", fmt(totalDue), PdfExporter.WARNING
                 )
             )
             add(
                 PdfExporter.InfoRow.Amount(
-                    "إجمالي المحصل", fmt(state.totalPaid), PdfExporter.SUCCESS
+                    "إجمالي المحصل", fmt(totalPaid), PdfExporter.SUCCESS
                 )
             )
             add(
                 PdfExporter.InfoRow.Amount(
-                    "إجمالي المتبقي", fmt(state.totalRemaining), PdfExporter.DANGER
+                    "إجمالي المتبقي", fmt(totalRemaining), PdfExporter.DANGER
                 )
             )
-            if (state.totalSurplus > 0) {
+            if (totalSurplus > 0) {
                 add(
                     PdfExporter.InfoRow.Amount(
-                        "إجمالي الزيادة", fmt(state.totalSurplus), PdfExporter.INFO
+                        "إجمالي الزيادة", fmt(totalSurplus), PdfExporter.INFO
                     )
                 )
             }
@@ -346,7 +453,7 @@ internal fun exportGuestBalancesPdf(
     )
     rows.forEach { row ->
         val b = row.booking
-        val remaining = b.remainingBalanceCached
+        val remaining = row.remaining
         blocks += PdfExporter.PdfBlock.Spacer(12f)
         blocks += PdfExporter.PdfBlock.InfoCard(
             title = "غرفة ${b.roomNumber} — ${b.guestName}",
@@ -366,7 +473,7 @@ internal fun exportGuestBalancesPdf(
                 add(PdfExporter.InfoRow.KeyValue("سعر الليلة", fmt(row.nightlyRate)))
                 add(
                     PdfExporter.InfoRow.TwoColumn(
-                        rightText = "إجمالي العقد: ${fmt(b.totalDueCached)}",
+                        rightText = "إجمالي العقد: ${fmt(row.totalDue)}",
                         leftText = (if (remaining < 0) "المتبقي له: " else "المتبقي عليه: ") +
                             fmt(kotlin.math.abs(remaining)),
                         leftColor = if (remaining > 0) PdfExporter.DANGER else PdfExporter.SUCCESS
@@ -375,10 +482,10 @@ internal fun exportGuestBalancesPdf(
                 add(PdfExporter.InfoRow.Divider())
                 add(
                     PdfExporter.InfoRow.Amount(
-                        "إجمالي المدفوع", fmt(b.totalPaidCached), PdfExporter.SUCCESS
+                        "إجمالي المدفوع", fmt(row.totalPaid), PdfExporter.SUCCESS
                     )
                 )
-                if (b.totalPaidCached > 0) {
+                if (row.totalPaid > 0) {
                     row.autoCheckoutMillis?.let { millis ->
                         add(
                             PdfExporter.InfoRow.KeyValue(
@@ -407,13 +514,18 @@ internal fun exportGuestBalancesPdf(
             }
         )
     }
+    val reportTitle = if (singleGuest && rows.size == 1) {
+        "كشف نزيل - ${rows.single().booking.guestName} - غرفة ${rows.single().booking.roomNumber}"
+    } else {
+        "تقرير مدفوعات النزلاء التفصيلي"
+    }
     return PdfExporter.buildReport(
         context = context,
-        reportTitle = "تقرير مدفوعات النزلاء التفصيلي",
+        reportTitle = reportTitle,
         periodText = "الفترة من تاريخ غير محدد إلى تاريخ غير محدد",
         compactHeader = true,
         extraHeaderLine = "مارينا هوتيل | $reportDate",
         blocks = blocks,
-        fileName = PdfExporter.generateFileName("تقرير مدفوعات النزلاء التفصيلي")
+        fileName = PdfExporter.generateFileName(reportTitle)
     )
 }

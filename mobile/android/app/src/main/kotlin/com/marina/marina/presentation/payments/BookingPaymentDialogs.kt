@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.CurrencyExchange
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -176,9 +177,23 @@ private const val MAX_NEGOTIATED_PER_NIGHT_INCREASE = 5000
 internal fun NegotiatedRateDialog(
     prompt: NegotiatedRatePrompt,
     onDismiss: () -> Unit,
-    onConfirm: (increasePerNight: Int) -> Unit
+    onConfirm: (
+        increasePerNight: Int, effectiveHotelDay: String, reason: String,
+        overlapAcknowledged: Boolean, legacyAcknowledged: Boolean
+    ) -> Unit
 ) {
     var increaseText by remember { mutableStateOf("") }
+    // سريان التفاوض من اليوم الفندقي الحالي افتراضياً — لا من يوم
+    // الدخول صامتاً؛ الرجعي اختيار صريح بمعاينة فرقه أدناه.
+    var effectiveDay by remember {
+        mutableStateOf(
+            prompt.todayHotelDay.ifBlank { HotelTimeEngine.currentHotelDayKey() }
+        )
+    }
+    var showDayPicker by remember { mutableStateOf(false) }
+    var reason by remember { mutableStateOf("") }
+    var overlapAck by remember { mutableStateOf(false) }
+    var legacyAck by remember { mutableStateOf(false) }
 
     val increase = CurrencyFormatter.parseWholeInt(increaseText)
     val errorText = when {
@@ -189,16 +204,44 @@ internal fun NegotiatedRateDialog(
             "الحد الأقصى للزيادة ${CurrencyFormatter.formatAmount(MAX_NEGOTIATED_PER_NIGHT_INCREASE.toDouble())} ريال لليلة"
         else -> null
     }
-    val valid = increase != null && errorText == null
+    val valid = increase != null && errorText == null &&
+        reason.isNotBlank() &&
+        (!prompt.hasOverlappingSurcharge || overlapAck) &&
+        (!prompt.hasLegacyDiscount || legacyAck)
 
     // معاينة لحظية بحتة بالسعر الفعلي الصافي وريالات صحيحة،
     // والرصيد بعد الدفعة موقّع: السالب رصيد دائن لا يُقصّ صفراً.
+    val checkinDay = com.marina.marina.domain.util.GuestSettlementEngine
+        .parseDay(prompt.checkinHotelDay)
+    val effectiveLocalDay = com.marina.marina.domain.util.GuestSettlementEngine
+        .parseDay(effectiveDay)
+    val todayLocalDay = com.marina.marina.domain.util.GuestSettlementEngine
+        .parseDay(prompt.todayHotelDay)
+    val affectedNights = if (checkinDay != null && effectiveLocalDay != null) {
+        val offset = (effectiveLocalDay.toEpochDay() - checkinDay.toEpochDay())
+            .toInt()
+        (prompt.nightsCount - offset).coerceIn(0, prompt.nightsCount)
+    } else {
+        prompt.nightsCount
+    }
+    val retroactiveNights = if (
+        effectiveLocalDay != null && todayLocalDay != null &&
+        effectiveLocalDay.isBefore(todayLocalDay)
+    ) {
+        minOf(
+            affectedNights,
+            (todayLocalDay.toEpochDay() - effectiveLocalDay.toEpochDay()).toInt()
+        )
+    } else {
+        0
+    }
     val preview = BookingFinancials.negotiatedRatePreview(
         stayTotal = prompt.stayTotal,
         nightsCount = prompt.nightsCount,
         remaining = prompt.remaining,
         amount = prompt.amount,
-        increasePerNight = if (valid) increase!! else 0
+        increasePerNight = if (valid) increase!! else 0,
+        affectedNights = affectedNights
     )
     val newNightlyRate = preview.newEffectiveRate
     val newStayTotal = preview.newStayTotal
@@ -228,6 +271,33 @@ internal fun NegotiatedRateDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
+                    value = effectiveDay,
+                    onValueChange = {},
+                    readOnly = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    label = {
+                        Text(
+                            "اعتباراً من أي يوم فندقي؟",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    },
+                    supportingText = {
+                        Text(
+                            "الافتراضي اليوم الفندقي الحالي (يبدأ 14:01 عدن)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    },
+                    trailingIcon = {
+                        TextButton(onClick = { showDayPicker = true }) {
+                            Text("اختيار")
+                        }
+                    },
+                    singleLine = true
+                )
                 if (valid) {
                     Spacer(Modifier.height(6.dp))
                     Text("سعر الليلة الفعلي الحالي: ${CurrencyFormatter.formatAmount(prompt.effectiveNightlyRate)}")
@@ -237,6 +307,18 @@ internal fun NegotiatedRateDialog(
                         fontWeight = FontWeight.Bold, color = IndigoPrimary
                     )
                     Text("عدد الليالي: ${prompt.nightsCount}")
+                    Text("ليالٍ تتأثر بالزيادة من $effectiveDay: $affectedNights")
+                    if (retroactiveNights > 0) {
+                        Text(
+                            "تحذير أثر رجعي: $retroactiveNights ليلة ماضية " +
+                                "ستزيد بمجموع " +
+                                CurrencyFormatter.formatAmount(
+                                    (increase!! * retroactiveNights).toDouble()
+                                ) + " ريال",
+                            fontWeight = FontWeight.Bold,
+                            color = AppColors.DangerActionColor
+                        )
+                    }
                     Text(
                         "إجمالي الإقامة بعد التعديل: ${CurrencyFormatter.formatAmount(newStayTotal)}",
                         fontWeight = FontWeight.Bold
@@ -256,11 +338,51 @@ internal fun NegotiatedRateDialog(
                         color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall
                     )
                 }
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
+                    value = reason,
+                    onValueChange = { reason = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("سبب التفاوض (إلزامي)") },
+                    singleLine = true
+                )
+                if (prompt.hasOverlappingSurcharge) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = overlapAck,
+                            onCheckedChange = { overlapAck = it }
+                        )
+                        Text(
+                            "أقرّ جمع هذه الزيادة مع فترات متداخلة قائمة " +
+                                "كما في المعاينة",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                if (prompt.hasLegacyDiscount) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = legacyAck,
+                            onCheckedChange = { legacyAck = it }
+                        )
+                        Text(
+                            "أقرّ أن الخصم الإرثي القائم يبقى محسوباً " +
+                                "ولا يُستبدل بهذه الزيادة",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = { if (valid) onConfirm(increase!!) },
+                onClick = {
+                    if (valid) onConfirm(
+                        increase!!, effectiveDay, reason.trim(),
+                        overlapAck, legacyAck
+                    )
+                },
                 enabled = valid,
                 colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary, contentColor = Color.White)
             ) {
@@ -273,6 +395,16 @@ internal fun NegotiatedRateDialog(
             TextButton(onClick = onDismiss) { Text("إلغاء") }
         }
     )
+    if (showDayPicker) {
+        com.marina.marina.presentation.guests.GuestDatePickerDialog(
+            initialDateOnly = effectiveDay,
+            onDismiss = { showDayPicker = false },
+            onPicked = { picked ->
+                effectiveDay = picked
+                showDayPicker = false
+            }
+        )
+    }
 }
 
 /** إيصال نجاح الدفعة — Dart `_showReceiptDialog` (l.1832-1864). */
@@ -280,7 +412,8 @@ internal fun NegotiatedRateDialog(
 internal fun ReceiptDialog(
     receipt: PaymentReceiptUi,
     onDismiss: () -> Unit,
-    onPrint: () -> Unit
+    onPrint: () -> Unit,
+    onShare: () -> Unit
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -302,10 +435,14 @@ internal fun ReceiptDialog(
             }
         },
         confirmButton = {
+            // طباعة فعلية عبر PrintManager، والمشاركة خيار مستقل باسمه.
             Button(onClick = onPrint) { Text("طباعة إيصال") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إغلاق") }
+            Row {
+                TextButton(onClick = onShare) { Text("مشاركة PDF") }
+                TextButton(onClick = onDismiss) { Text("إغلاق") }
+            }
         }
     )
 }
@@ -662,11 +799,20 @@ internal fun CancelTodayDialog(
 internal fun DiscountDialog(
     state: BookingPaymentUiState,
     onDismiss: () -> Unit,
-    onApply: (Double) -> Unit
+    onApply: (
+        amount: Double, reason: String,
+        overlapAcknowledged: Boolean, legacyAcknowledged: Boolean
+    ) -> Unit
 ) {
     val booking = state.booking ?: return
     val summary = state.summary ?: return
     var amountText by remember { mutableStateOf("") }
+    var reason by remember { mutableStateOf("") }
+    var overlapAck by remember { mutableStateOf(false) }
+    var legacyAck by remember { mutableStateOf(false) }
+    val hasOverlappingDiscount =
+        com.marina.marina.domain.util.GuestSettlementEngine
+            .overlaps(state.adjustments).isNotEmpty()
     // لا كسور: 100.5 (أو ١٠٠٫٥) تُرفض صراحة لا تُقتطع إلى 100 بصمت،
     // والمشوّه يُرفض بنفس الرسالة بدل أن يصبح صفراً.
     val parsedAmount = CurrencyFormatter.parseWholeAmount(amountText)
@@ -736,9 +882,74 @@ internal fun DiscountDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    textStyle = PaymentInputTextStyle,
+                    value = reason,
+                    onValueChange = { reason = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("سبب الخصم (إلزامي)") },
+                    singleLine = true
+                )
+                if (parsedAmount != null && parsedAmount > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    // معاينة قبل الحفظ على أفق الليالي المنقضية نفسه.
+                    DialogInfoRow(
+                        "المستحق قبل الخصم",
+                        CurrencyFormatter.formatAmount(summary.totalAmount)
+                    )
+                    DialogInfoRow(
+                        "المستحق بعد الخصم",
+                        CurrencyFormatter.formatAmount(
+                            (summary.totalAmount - parsedAmount)
+                                .coerceAtLeast(0.0)
+                        )
+                    )
+                    DialogInfoRow(
+                        "المتبقي بعد الخصم",
+                        CurrencyFormatter.formatAmount(
+                            (summary.remainingAmount - parsedAmount)
+                                .coerceAtLeast(0.0)
+                        )
+                    )
+                    if (summary.excessDiscountAmount > 0) {
+                        DialogInfoRow(
+                            "فائض خصم قائم محفوظ",
+                            CurrencyFormatter.formatAmount(
+                                summary.excessDiscountAmount
+                            )
+                        )
+                    }
+                }
+                if (hasOverlappingDiscount) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = overlapAck,
+                            onCheckedChange = { overlapAck = it }
+                        )
+                        Text(
+                            "أقرّ جمع هذا الخصم مع فترات متداخلة قائمة",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                if (booking.discount > 0) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = legacyAck,
+                            onCheckedChange = { legacyAck = it }
+                        )
+                        Text(
+                            "أقرّ أن الخصم الإرثي القائم يبقى محسوباً " +
+                                "ولا يُستبدل ولا يُحوَّل صامتاً",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "سيتم إضافة هذا المبلغ إلى الخصم الحالي وتقليل المتبقي.",
+                    "يُسجَّل تعديلاً مؤرخاً على الليالي المنقضية، " +
+                        "لا خصماً إرثياً جديداً.",
                     fontSize = 11.sp, color = Grey700
                 )
             }
@@ -749,9 +960,17 @@ internal fun DiscountDialog(
                     // قيمة خام بلا اقتطاع: الكسري لا يصل هنا أصلاً (معطّل)،
                     // وViewModel يرفضه دفاعياً إن وصل.
                     parsedAmount?.takeIf { BookingFinancials.isWholeAmount(it) }
-                        ?.let { onApply(it) }
+                        ?.let {
+                            onApply(
+                                it, reason.trim(), overlapAck, legacyAck
+                            )
+                        }
                 },
-                enabled = parsedAmount != null && !hasFraction && !exceedsCap && parsedAmount > 0,
+                enabled = parsedAmount != null && !hasFraction &&
+                    !exceedsCap && parsedAmount > 0 &&
+                    reason.isNotBlank() &&
+                    (!hasOverlappingDiscount || overlapAck) &&
+                    (booking.discount <= 0 || legacyAck),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.SuccessActionColor, contentColor = Color.White)
             ) { Text("تطبيق الخصم") }
         },

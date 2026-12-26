@@ -46,13 +46,49 @@ data class AuthUser(
         get() = isAdmin || canManageRecords ||
             PermissionCatalog.PAYMENTS_VOID in permissions
 
+    /** المدير كامل في التسوية: admin/`all` أو دور manager، بلا مفتاح. */
+    val isSettlementManager: Boolean
+        get() = isAdmin || userType.trim().lowercase() == "manager"
+
     /**
-     * خصم مبلغ — كان للمدير فقط، فالتوافق يقتضي ألا يرثه أحد ضمنياً:
-     * المدير/`all` أو المفتاح الصريح `payments.discount` فقط؛ لا
-     * الدور الإداري ولا مفتاح `payments` القديم ولا `payments.delete`.
+     * خصم/زيادة مبلغ (خطة التسوية 4.1/7): المدير كامل ولو بلا
+     * مفتاح `payments.discount`، أو صاحب المفتاح الصريح. لا
+     * المشرف ولا مفتاح `payments` القديم ولا `payments.delete`.
      */
     val canDiscountPayments: Boolean
-        get() = isAdmin || PermissionCatalog.PAYMENTS_DISCOUNT in permissions
+        get() = isSettlementManager ||
+            PermissionCatalog.PAYMENTS_DISCOUNT in permissions
+
+    /** عرض التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل. */
+    val canViewPriceAdjustments: Boolean
+        get() = canDiscountPayments
+
+    /**
+     * تصحيح/إلغاء/سريان تعديل سعر بأثر رجعي: للمدير الكامل فقط
+     * (ولو بلا مفتاح الخصم)؛ صاحب المفتاح وحده يغيّر من اليوم/
+     * المستقبل ويوقف من اليوم، ولا يمسّ الماضي.
+     */
+    val canRetroactivePriceCorrection: Boolean
+        get() = isSettlementManager
+
+    /**
+     * تأكيد كتابات مساعد Cloudflare AI: admin/manager فقط، مطابقة
+     * لبوابة الـWorker (`handleAiRequest`) — المشرف مستبعد رغم
+     * [canManageRecords]. البوابة المحلية تمنع تنفيذ خطة معلّقة
+     * بحساب موظف حتى لو كان توكن خدمة المزامنة بدور admin؛
+     * والخادم يبقى الحسم الثاني عند وصول الطلب.
+     */
+    val canConfirmAiWrites: Boolean
+        get() = isAdmin || userType.trim().lowercase() == "manager"
+
+    /**
+     * رفع/حذف إعداد Telegram المركزي: admin/manager فقط، مطابقة
+     * لبوابة الـWorker (`PUT`/`DELETE /api/telegram-config` —
+     * staff ‏403). المشرف والموظف لا يريان زر الحذف ولا يحذفان؛
+     * الجلب وحده متاح لكل مصادَق ليعمل الإعداد على كل جهاز.
+     */
+    val canManageTelegramConfig: Boolean
+        get() = isAdmin || userType.trim().lowercase() == "manager"
 
     /**
      * عرض التخفيض/الزيادة (قرار المالك 2026-12-22): بحسب الصلاحية —

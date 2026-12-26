@@ -22,6 +22,41 @@ interface PriceAdjustmentsDao {
     @Query("SELECT * FROM price_adjustments WHERE local_uuid = :localUuid LIMIT 1")
     suspend fun getByLocalUuid(localUuid: String): PriceAdjustmentEntity?
 
+    @Query(
+        "SELECT * FROM price_adjustments WHERE target_type = :targetType " +
+            "AND target_uuid = :targetUuid AND deleted_at IS NULL " +
+            "ORDER BY created_at DESC, id DESC"
+    )
+    suspend fun getByTarget(targetType: String, targetUuid: String): List<PriceAdjustmentEntity>
+
+    @Query(
+        "SELECT * FROM price_adjustments WHERE hotel_day_key >= :startHotelDay " +
+            "AND hotel_day_key <= :endHotelDay AND deleted_at IS NULL " +
+            "ORDER BY hotel_day_key ASC, created_at ASC, id ASC"
+    )
+    suspend fun getByHotelDayRange(
+        startHotelDay: String,
+        endHotelDay: String
+    ): List<PriceAdjustmentEntity>
+
+    /** آخر تغيير سعر غرفة غير معكوس — لسعر مستقبلي السريان. */
+    @Query(
+        "SELECT * FROM price_adjustments WHERE target_type = 'room' " +
+            "AND target_uuid = :roomUuid AND is_reversed = 0 " +
+            "AND deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1"
+    )
+    suspend fun latestForRoom(roomUuid: String): PriceAdjustmentEntity?
+
+    /** آخر تغييرات أسعار غرف كثيرة دفعة واحدة — الأحدث لكل غرفة يُختار في الذاكرة. */
+    @Query(
+        "SELECT * FROM price_adjustments WHERE target_type = 'room' " +
+            "AND target_uuid IN (:roomUuids) AND is_reversed = 0 " +
+            "AND deleted_at IS NULL ORDER BY created_at DESC, id DESC"
+    )
+    suspend fun latestForRooms(
+        roomUuids: List<String>
+    ): List<PriceAdjustmentEntity>
+
     // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: PriceAdjustmentEntity): Long

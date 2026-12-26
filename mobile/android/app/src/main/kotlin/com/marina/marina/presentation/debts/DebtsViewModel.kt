@@ -17,6 +17,7 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
@@ -96,6 +97,7 @@ class DebtsViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DebtsUiState())
+    private var observeJob: Job? = null
     val state: StateFlow<DebtsUiState> = _state.asStateFlow()
 
     private companion object {
@@ -103,7 +105,18 @@ class DebtsViewModel @Inject constructor(
     }
 
     init {
-        debtsRepository.getAll().flowOn(Dispatchers.Default).onEach { debts ->
+        observe()
+    }
+
+    /** سحب-للتحديث: إعادة اشتراك مصادر القائمة الحية. */
+    fun refresh() {
+        _state.value = _state.value.copy(isLoading = true)
+        observe()
+    }
+
+    private fun observe() {
+        observeJob?.cancel()
+        observeJob =         debtsRepository.getAll().flowOn(Dispatchers.Default).onEach { debts ->
             _state.value = _state.value.copy(isLoading = false, debts = debts, error = null)
         }.catch { e ->
             // خطأ تحميل دائم في جسم الشاشة، لا حدث Snackbar عابر.

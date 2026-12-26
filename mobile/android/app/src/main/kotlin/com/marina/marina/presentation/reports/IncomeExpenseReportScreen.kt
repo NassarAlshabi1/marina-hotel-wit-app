@@ -3,6 +3,8 @@ package com.marina.marina.presentation.reports
 import androidx.compose.material3.MaterialTheme
 
 import androidx.compose.foundation.background
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,6 +31,10 @@ import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaTone
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** تقرير الدخل والمصروفات — UI port of `income_expense_report_screen.dart`. */
 @Composable
@@ -38,6 +44,106 @@ fun IncomeExpenseReportScreen(
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportMenuExpanded by remember { mutableStateOf(false) }
+    var exporting by remember { mutableStateOf(false) }
+    var exportError by remember { mutableStateOf<String?>(null) }
+    var pendingPdfToSave by remember { mutableStateOf<File?>(null) }
+    var pendingCsvToSave by remember { mutableStateOf<String?>(null) }
+    val canExport = state.entries.isNotEmpty() && state.canExport && !exporting
+
+    // حفظ فعلي باختيار المستخدم مكان الملف (CreateDocument)، لا cache فقط.
+    val savePdfLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri ->
+        val source = pendingPdfToSave
+        pendingPdfToSave = null
+        if (uri != null && source != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        PdfExporter.copyFileToUri(context, source, uri)
+                    }
+                } catch (e: Exception) {
+                    exportError = e.message ?: "تعذر حفظ ملف PDF"
+                }
+            }
+        }
+    }
+    val saveCsvLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        val csv = pendingCsvToSave
+        pendingCsvToSave = null
+        if (uri != null && csv != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        PdfExporter.writeTextToUri(context, uri, csv)
+                    }
+                } catch (e: Exception) {
+                    exportError = e.message ?: "تعذر حفظ ملف CSV"
+                }
+            }
+        }
+    }
+
+    fun runPdfExport(action: String) {
+        if (!canExport) return
+        exporting = true
+        val snapshot = state.copy(groups = viewModel.groupsForExport())
+        scope.launch {
+            try {
+                val file = withContext(Dispatchers.IO) {
+                    exportIncomeExpensePdf(context, snapshot)
+                }
+                when (action) {
+                    "print" -> PdfExporter.printPdf(
+                        context, file, "تقرير الدخل والمصروفات الشامل"
+                    )
+                    "save" -> {
+                        pendingPdfToSave = file
+                        savePdfLauncher.launch(file.name)
+                    }
+                    else -> PdfExporter.sharePdf(
+                        context, file, "تقرير الدخل والمصروفات الشامل"
+                    )
+                }
+            } catch (e: Exception) {
+                exportError = e.message ?: "تعذر تصدير ملف PDF"
+            } finally {
+                exporting = false
+            }
+        }
+    }
+
+    fun runCsvExport(save: Boolean) {
+        if (!canExport) return
+        exporting = true
+        val csv = viewModel.buildCsv()
+        val fileName = PdfExporter.generateFileName("تقرير الدخل والمصروفات")
+            .removeSuffix(".pdf") + ".csv"
+        scope.launch {
+            try {
+                if (save) {
+                    pendingCsvToSave = csv
+                    saveCsvLauncher.launch(fileName)
+                } else {
+                    // CSV كمرفق ملف فعلي، لا نصاً داخل رسالة المشاركة.
+                    val file = withContext(Dispatchers.IO) {
+                        PdfExporter.writeTextFile(context, fileName, csv)
+                    }
+                    PdfExporter.shareFile(
+                        context, file, "تقرير الدخل والمصروفات", "text/csv"
+                    )
+                }
+            } catch (e: Exception) {
+                exportError = e.message ?: "تعذر تصدير ملف CSV"
+            } finally {
+                exporting = false
+            }
+        }
+    }
 
     MarinaTheme {
         Scaffold(
@@ -49,25 +155,68 @@ fun IncomeExpenseReportScreen(
                         MarinaBackButton(onClick = onBack)
                     },
                     actions = {
-                        TextButton(
-                            onClick = {
-                                PdfExporter.shareText(context, viewModel.buildCsv(), "تقرير الدخل والمصروفات", "text/csv")
-                            },
-                            enabled = state.entries.isNotEmpty() && state.canExport
-                        ) {
-                            Text(
-                                "CSV",
-                                color = if (state.entries.isNotEmpty() && state.canExport) {
-                                    AppColors.SuccessColor
+                        Box {
+                            TextButton(
+                                onClick = { exportMenuExpanded = true },
+                                enabled = canExport
+                            ) {
+                                if (exporting) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        strokeWidth = 2.dp
+                                    )
                                 } else {
-                                    AppColors.TextSecondary
+                                    Text(
+                                        "تصدير",
+                                        color = if (canExport) {
+                                            AppColors.PrimaryColor
+                                        } else {
+                                            AppColors.TextSecondary
+                                        }
+                                    )
                                 }
-                            )
+                            }
+                            DropdownMenu(
+                                expanded = exportMenuExpanded,
+                                onDismissRequest = { exportMenuExpanded = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("مشاركة PDF مجمع ${incomeExpenseGroupByLabel(state.groupBy)}") },
+                                    onClick = {
+                                        exportMenuExpanded = false
+                                        runPdfExport("share")
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("طباعة PDF") },
+                                    onClick = {
+                                        exportMenuExpanded = false
+                                        runPdfExport("print")
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("حفظ PDF في ملف") },
+                                    onClick = {
+                                        exportMenuExpanded = false
+                                        runPdfExport("save")
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("مشاركة CSV كملف") },
+                                    onClick = {
+                                        exportMenuExpanded = false
+                                        runCsvExport(save = false)
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("حفظ CSV في ملف") },
+                                    onClick = {
+                                        exportMenuExpanded = false
+                                        runCsvExport(save = true)
+                                    }
+                                )
+                            }
                         }
-                        PdfExportButton(
-                            enabled = state.entries.isNotEmpty() && state.canExport,
-                            shareTitle = "تقرير الدخل والمصروفات الشامل"
-                        ) { exportIncomeExpensePdf(it, state) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AppColors.SurfaceColor,
@@ -100,18 +249,31 @@ fun IncomeExpenseReportScreen(
                             label = { Text("ملخص", style = MaterialTheme.typography.bodySmall) }
                         )
                         Spacer(modifier = Modifier.weight(1f))
-                        if (state.detailedMode) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                listOf("daily" to "يومي", "monthly" to "شهري", "yearly" to "سنوي").forEach { (key, label) ->
-                                    FilterChip(
-                                        selected = state.groupBy == key,
-                                        onClick = { viewModel.setGroupBy(key) },
-                                        label = { Text(label, style = MaterialTheme.typography.bodySmall) }
-                                    )
-                                }
-                            }
-                        }
                         ReportSearchButton(onClick = { viewModel.fetch() }, loading = state.isLoading)
+                    }
+                }
+                item {
+                    // التجميع ظاهر دائماً لأنه يحكم العرض والتصدير معاً،
+                    // حتى في وضع الملخص.
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "تجميع:",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = AppColors.TextSecondary
+                        )
+                        listOf("daily" to "يومي", "monthly" to "شهري", "yearly" to "سنوي")
+                            .forEach { (key, label) ->
+                                FilterChip(
+                                    selected = state.groupBy == key,
+                                    onClick = { viewModel.setGroupBy(key) },
+                                    label = {
+                                        Text(label, style = MaterialTheme.typography.bodySmall)
+                                    }
+                                )
+                            }
                     }
                 }
 
@@ -203,6 +365,16 @@ fun IncomeExpenseReportScreen(
                 }
             }
         }
+    }
+    exportError?.let { message ->
+        AlertDialog(
+            onDismissRequest = { exportError = null },
+            title = { Text("فشل التصدير") },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(onClick = { exportError = null }) { Text("حسناً") }
+            }
+        )
     }
 }
 
@@ -351,6 +523,50 @@ internal fun exportIncomeExpensePdf(
                 "هامش الربح",
                 CurrencyFormatter.formatPercent(margin),
                 if (margin >= 0) PdfExporter.SUCCESS else PdfExporter.DANGER
+            )
+        )
+    )
+
+    // ملخص مجمع بحسب اختيار يومي/شهري/سنوي — يُحسب دائمًا من
+    // القيود والاختيار الحاليين، لا من مجموعات حالة قديمة.
+    val exportGroups = buildIncomeExpenseGroups(state.entries, state.groupBy)
+        .sortedBy { it.key }
+    blocks += PdfExporter.PdfBlock.SectionTitle(
+        "ملخص مجمع ${incomeExpenseGroupByLabel(state.groupBy)}",
+        band
+    )
+    blocks += PdfExporter.PdfBlock.Spacer(6f)
+    blocks += PdfExporter.PdfBlock.Table(
+        PdfExporter.PdfTable(
+            headers = listOf(
+                "الفترة", "الدخل", "المصروفات", "الرواتب", "الصافي", "القيود"
+            ),
+            rows = exportGroups.map { group ->
+                listOf(
+                    group.label,
+                    fmt(group.incomeTotal),
+                    fmt(group.expenseTotal),
+                    fmt(group.salaryTotal),
+                    fmt(group.net),
+                    "${group.count}"
+                )
+            },
+            totalRow = listOf(
+                "الإجمالي",
+                fmt(totalIncome),
+                fmt(totalExpenses),
+                fmt(state.salaryTotal),
+                fmt(netProfit),
+                "${state.entries.size}"
+            ),
+            columnWeights = listOf(1.7f, 1.0f, 1.0f, 0.9f, 1.0f, 0.65f),
+            alignments = listOf(
+                PdfExporter.PdfAlign.RIGHT,
+                PdfExporter.PdfAlign.CENTER,
+                PdfExporter.PdfAlign.CENTER,
+                PdfExporter.PdfAlign.CENTER,
+                PdfExporter.PdfAlign.CENTER,
+                PdfExporter.PdfAlign.CENTER
             )
         )
     )

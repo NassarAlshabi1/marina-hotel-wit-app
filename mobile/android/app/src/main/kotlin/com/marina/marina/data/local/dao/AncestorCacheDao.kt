@@ -18,6 +18,15 @@ interface AncestorCacheDao {
     @Query("SELECT * FROM ancestor_cache WHERE id = :id")
     suspend fun getById(id: Long): AncestorCacheEntity?
 
+    @Query(
+        "SELECT * FROM ancestor_cache WHERE entity = :entity AND localUuid = :localUuid " +
+            "ORDER BY capturedAt DESC, id DESC LIMIT 1"
+    )
+    suspend fun getByIdentity(entity: String, localUuid: String): AncestorCacheEntity?
+
+    @Query("DELETE FROM ancestor_cache WHERE entity = :entity AND localUuid = :localUuid")
+    suspend fun deleteByIdentity(entity: String, localUuid: String)
+
     // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(entity: AncestorCacheEntity): Long

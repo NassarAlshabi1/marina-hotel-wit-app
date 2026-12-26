@@ -80,6 +80,34 @@ data class CheckoutUiState(
             HotelTimeEngine.nightsWithCutoff(checkin, effective)
         } ?: expectedNights
 
+    /** ليالٍ ماضية بلا أساس مخزن — رسالة تشغيل لا تسعير صامت. */
+    val unknownBaseDays: List<java.time.LocalDate>
+        get() {
+            val b = booking ?: return emptyList()
+            val checkin = HotelTimeEngine.parseDate(b.checkinDate)
+                ?.let {
+                    com.marina.marina.domain.util.GuestSettlementEngine
+                        .parseDay(HotelTimeEngine.hotelDayKey(it))
+                }
+            val today = java.time.LocalDate.parse(
+                HotelTimeEngine.currentHotelDayKey()
+            )
+            val horizon = HotelTimeEngine.parseDate(b.actualCheckout)
+                ?.let {
+                    com.marina.marina.domain.util.GuestSettlementEngine
+                        .parseDay(HotelTimeEngine.hotelDayKey(it))
+                } ?: today
+            return com.marina.marina.domain.util.GuestSettlementEngine
+                .unknownPastDays(
+                    checkin, horizon,
+                    nights.mapNotNull {
+                        com.marina.marina.domain.util
+                            .GuestSettlementEngine.parseDay(it.hotelDayKey)
+                    },
+                    today
+                )
+        }
+
     /** Dart `nightsAreClean` — integrity guard over the stored ledger. */
     val nightsAreClean: Boolean
         get() = BookingFinancials.validateNightsIntegrity(nights, actualNights)
@@ -88,76 +116,27 @@ data class CheckoutUiState(
     val nightsCount: Int
         get() = if (nightsAreClean && nights.isNotEmpty()) nights.size else actualNights
 
-    /** Dart l.220-244 — clean ledger first, per-night discount fallback otherwise. */
-    val nightTotal: Double
-        get() {
-            val booking = booking ?: return 0.0
-            if (nightsAreClean && nights.isNotEmpty()) {
-                // صفر حقيقي صفر هنا كما في BookingFinancials، ودفتر
-                // متأخر تُسعَّر ناقصاته بالسعر الحدي لا بصفر.
-                val stored = nights.sumOf { BookingFinancials.effectiveNightRate(it) }
-                val missing = if (actualNights > nights.size) {
-                    BookingFinancials.nightCostsTotal(
-                        booking, roomPrice, nights, nights.size,
-                        actualNights - nights.size, adjustments
-                    )
-                } else {
-                    0.0
-                }
-                return BookingFinancials.wholeAmount(stored + missing)
-            }
-            // احتياطي بلا دفتر نظيف مع تعديلات سعر نشطة: تُسعَّر كل
-            // ليلة بسعرها الحدي (غرفة + تعديل مجدول لذلك اليوم −
-            // خصم ليلي سارٍ) — تجاهلها كان يحذف زيادة/خصم إدارة
-            // الضيوف والتفاوض من مستحق المغادرة وردّ الرصيد الدائن.
-            if (adjustments.isNotEmpty()) {
-                return BookingFinancials.wholeAmount(
-                    (0 until actualNights).sumOf { index ->
-                        BookingFinancials.nightRateAtIndex(
-                            booking, roomPrice, emptyList(), index, adjustments
-                        )
-                    }
-                )
-            }
-            val checkin = HotelTimeEngine.parseDate(booking.checkinDate)
-            val actualCheckout = HotelTimeEngine.parseDate(booking.actualCheckout)
-            if (booking.discount > 0 && booking.discountType == "per_night" && checkin != null) {
-                val checkout = actualCheckout ?: System.currentTimeMillis()
-                val discountedNights = HotelTimeEngine.countNightsWithDiscount(
-                    checkin, checkout, booking.discountStartDate
-                )
-                val fullNights = (actualNights - discountedNights).coerceIn(0, actualNights)
-                val discountedRate = (roomPrice - booking.discount).coerceIn(0.0, roomPrice)
-                return BookingFinancials.wholeAmount(
-                    (fullNights * roomPrice) + (discountedNights * discountedRate)
-                )
-            }
-            return BookingFinancials.wholeAmount(actualNights * roomPrice)
+    /**
+     * تسوية موحدة مع الدفع وإدارة الضيوف والتقارير: دفتر نظيف أو
+     * احتياطي بلا دفتر، وكلاهما بالتعديلات السارية والخصم الإرثي
+     * والمدفوع المحسوب بمسنده الموحد — لا حساب موازٍ للمغادرة.
+     */
+    private val settlement: BookingFinancials.Summary?
+        get() = booking?.let {
+            BookingFinancials.calculate(
+                it, roomPrice, payments,
+                nights = nights, adjustments = adjustments
+            )
         }
 
-    val totalDue: Double
-        get() {
-            val booking = booking ?: return 0.0
-            val due = if (booking.discount > 0 && booking.discountType == "total") {
-                val rates = (0 until maxOf(actualNights, nightsCount)).map { index ->
-                    BookingFinancials.nightRateAtIndex(booking, roomPrice, nights, index, adjustments)
-                }
-                val floor = BookingFinancials.minNetTotal(rates).coerceAtMost(nightTotal)
-                (nightTotal - BookingFinancials.wholeAmount(booking.discount))
-                    .coerceIn(floor, nightTotal)
-            } else nightTotal
-            return BookingFinancials.wholeAmount(due)
-        }
+    val nightTotal: Double get() = settlement?.nightTotal ?: 0.0
 
-    /** Dart l.251-254: actual payments only — not voided, not pending-balance. */
-    val totalPaid: Double
-        get() = BookingFinancials.wholeAmount(
-            payments.filter { !it.isVoided && !it.isPendingBalance }
-                .sumOf { BookingFinancials.wholeAmount(it.amount) }
-        )
+    val totalDue: Double get() = settlement?.totalAmount ?: 0.0
 
-    /** Dart l.255-256: signed balance — negative is guest credit, never clamped. */
-    val remaining: Double get() = BookingFinancials.wholeAmount(totalDue - totalPaid)
+    val totalPaid: Double get() = settlement?.paidAmount ?: 0.0
+
+    /** متبقي موقّع: السالب رصيد دائن للنزيل لا يُقصّ صفراً. */
+    val remaining: Double get() = settlement?.remainingAmount ?: 0.0
 
     /** رصيد دائن يُرد نقداً عند المغادرة (قرار المالك)، ريالات صحيحة. */
     val creditRefund: Double get() = if (remaining < 0) -remaining else 0.0
