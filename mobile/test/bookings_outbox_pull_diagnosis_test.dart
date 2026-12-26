@@ -23,17 +23,19 @@
 //
 //  مسار السحب: pull → touchedEntities ∩ {bookings,payments,...}
 //  → _refreshDerivedAfterPull (المدير 2767/4035)
-//  → refreshAllActiveBookings(enqueueOutbox:false) — لكن W3 يكتب
-//  outbox رغم ذلك عند تحقق: حجز «مؤقت» نشط + الوقت بعد 14:01.
+//  → refreshAllActiveBookings(enqueueOutbox:false,
+//    promoteProvisional:false) — عقد H7 (تكافؤ Kotlin، 2026-12-26):
+//    السحب لا يرقّي «مؤقت» أبداً مهما كانت ساعة الفندق؛ الترقية
+//    قرار مسار محلي/زمني (W3) لا أثر سحب، فلا outbox من السحب.
 //
 //  السيناريوهات المُثبتة:
-//   T6 سحب دلتا يحمل حجزاً «مؤقتاً» عبر السحب الحقيقي: الحالة وعدّاد
-//      outbox يطابقان موضع ساعة الفندق (Asia/Aden) من حدّ 14:01
-//      (قبل الحدّ: مؤقت/صفر — السحب نفسه نظيف؛ بعده: محجوزة/واحد
-//      من ترقية W3) والليالي تُبنى في الحالين.
-//   T7 نفس استدعاء السحب (refreshAllActiveBookings، enqueueOutbox:false)
-//      مع now بعد 14:01: يظهر سجل outbox واحد bookings/update —
-//      التثبيت المحلي للحجز المؤقت (ترقية حالة حقيقية تُبث للأجهزة).
+//   T6 سحب دلتا يحمل حجزاً «مؤقتاً» عبر السحب الحقيقي: الحالة تبقى
+//      مؤقتة وعدّاد outbox صفر في أي وقت (قبل/بعد حدّ 14:01
+//      Asia/Aden) والليالي تُبنى.
+//   T7 المسار المحلي (refreshAllActiveBookings الافتراضي،
+//      enqueueOutbox:false) مع now بعد 14:01: يظهر سجل outbox واحد
+//      bookings/update — التثبيت المحلي للحجز المؤقت (ترقية حالة
+//      حقيقية تُبث للأجهزة).
 //   T8 نفس الاستدعاء قبل 14:01: صفر outbox والحالة تبقى مؤقتة.
 // ═══════════════════════════════════════════════════════════════
 
@@ -251,31 +253,13 @@ void main() {
 
   group('تشخيص outbox الخاص بـ bookings حول سحب الدلتا', () {
     test(
-      'T6: سحب حجز «مؤقت» → الحالة/outbox يطابقان ساعة الفندق من '
-      'حدّ 14:01 والليالي تُبنى',
+      'T6: سحب حجز «مؤقت» → لا ترقية من السحب (H7) والليالي تُبنى',
       () async {
         worker.seedServerBooking('bk-pull-001', 'مؤقت', 1750000100);
         await seedLocalRoom('101'); // الأب قبل الابن — ترتيب السحب الإنتاجي
         final manager = await makeManager();
 
-        // لقطة ساعة الفندق قبل السحب: المدير يستدعي المشتق بعد السحب
-        // بلا now، فيلتقط refreshAllActiveBookings لحظته من
-        // HotelTimeEngine.calculationMoment() = HotelTimezone.now()
-        // (Asia/Aden) — فسلوك الترقية W3 يتحدد بساعة الفندق لا بساعة
-        // الجهاز. ⚠️ لا تستبدل هذا بـ isAfterCutoff(DateTime.now()):
-        // القيمة المحلية غير UTC تُعامل كساعة حائط فندقية كما هي،
-        // فعلى جهاز/VM بتوقيت UTC الساعة 21:xx مساءً (= 00:xx في عدن،
-        // قبل الحدّ) كان التوقع «محجوزة» بينما الإنتاج يبقي «مؤقت».
-        // isNowAfterCutoff يقرأ المصدر نفسه الذي يقرأه الإنتاج.
-        final afterCutoffBefore = HotelTimeEngine.isNowAfterCutoff();
-
         await manager.sync(push: false); // سحب دلتا فقط — عزل أثر السحب
-
-        // عبور الحدّ أثناء السحب نفسه (دقيقة 14:01 بالضبط) يجعل أياً
-        // من النتيجتين المتسقتين صحيحاً؛ خارج تلك الدقيقة التوقع دقيق.
-        final afterCutoffAfter = HotelTimeEngine.isNowAfterCutoff();
-        final crossedCutoff = afterCutoffBefore != afterCutoffAfter;
-        final afterCutoff = afterCutoffBefore;
 
         // الحجز وصل محلياً (يحرس ضد نجاح زيف بسبب فشل تطبيق صامت)
         final local = await db
@@ -284,22 +268,16 @@ void main() {
             )
             .getSingleOrNull();
         expect(local, isNotNull, reason: 'الحجز المسحوب يجب أن يُطبَّق محلياً');
-        if (crossedCutoff) {
-          expect(
-            local!.data['status'],
-            anyOf('مؤقت', 'محجوزة'),
-            reason: 'عُبر حدّ 14:01 أثناء السحب — أي نتيجة متسقة صحيحة',
-          );
-        } else {
-          expect(
-            local!.data['status'],
-            afterCutoff ? 'محجوزة' : 'مؤقت',
-            reason: afterCutoff
-                ? 'بعد 14:01 بتوقيت الفندق: المشتق بعد السحب يرقّى المؤقت '
-                      '→ محجوزة — نفس مصدر فرع العدّاد أدناه (W3)'
-                : 'قبل 14:01 بتوقيت الفندق: لا ترقية → الحالة تبقى مؤقت',
-          );
-        }
+        // عقد H7: المشتق بعد السحب يمرّر promoteProvisional:false
+        // (تكافؤ Kotlin) — الحالة تبقى مؤقتة حتى بعد 14:01 بتوقيت
+        // الفندق؛ الترقية قرار مسار محلي/زمني (T7) لا أثر سحب.
+        // قبل هذا العقد كان التوقع مشروطاً بساعة الحائط فمرّ صباحاً
+        // وفشل مساءً (CI 2026-12-26 بعد 14:01 عدن).
+        expect(
+          local!.data['status'],
+          'مؤقت',
+          reason: 'السحب لا يرقّي «مؤقت» أبداً (H7) مهما كانت الساعة',
+        );
 
         // إثبات أن إعادة البناء المشتق بعد السحب اشتغلت فعلاً (الأسلاك
         // بين السحب و _refreshDerivedAfterPull تعمل): الليالي بُنيت
@@ -319,41 +297,23 @@ void main() {
         // ignore: avoid_print
         print(
           '── T6 ساعة الفندق: ${HotelTimeEngine.calculationMoment()} '
-          '(بعد الحدّ قبل/بعد السحب: '
-          '$afterCutoffBefore/$afterCutoffAfter) ──',
+          '(بعد حدّ 14:01: ${HotelTimeEngine.isNowAfterCutoff()}) ──',
         );
         for (final r in await outboxRows(db)) {
           // ignore: avoid_print
           print('── T6 outbox: ${r['entity']}/${r['op']}');
         }
 
-        if (crossedCutoff) {
-          // الاتساق هو الثابت هنا: ترقية ⇔ سجل outbox واحد بالضبط.
-          expect(
-            count,
-            local.data['status'] == 'محجوزة' ? 1 : 0,
-            reason: 'عُبر الحدّ أثناء السحب: الحالة والعدّاد متسقان معاً',
-          );
-        } else if (!afterCutoff) {
-          expect(
-            count,
-            0,
-            reason: 'قبل 14:01: لا ترقية مؤقت → السحب + المشتق صفر outbox',
-          );
-        } else {
-          expect(
-            count,
-            1,
-            reason:
-                'بعد 14:01: الترقية المحلية للحجز المؤقت تكتب سجل '
-                'outbox واحد (bookings/update) — سلوك الترقية لا السحب',
-          );
-        }
+        expect(
+          count,
+          0,
+          reason: 'لا ترقية من السحب (H7) → السحب + المشتق صفر outbox',
+        );
       },
     );
 
     test(
-      'T7: استدعاء السحب نفسه (enqueueOutbox:false) بعد 14:01 → سجل '
+      'T7: المسار المحلي (enqueueOutbox:false) بعد 14:01 → سجل '
       'bookings واحد من الترقية المحلية رغم enqueueOutbox:false',
       () async {
         // حجز محلي «مؤقت» نشط (نفس ما ينتجه السحب)
@@ -382,8 +342,8 @@ void main() {
               ),
             );
 
-        // نفس التوقيع الذي يستدعيه المدير بعد السحب (المدير 4040) —
-        // الفرق الوحيد: now قابل للحقن هنا لجعل الاختبار حتمياً
+        // المسار المحلي الافتراضي (promoteProvisional:true) بخلاف
+        // مسار السحب H7 — وnow قابل للحقن هنا لجعل الاختبار حتمياً
         await BookingDerivedFieldsService(db).refreshAllActiveBookings(
           now: DateTime(2026, 9, 28, 15, 30), // بعد 14:01
           enqueueOutbox: false,
@@ -404,7 +364,7 @@ void main() {
           reason:
               'الترقية المحلية (مؤقت→محجوزة) تكتب outbox رغم '
               'enqueueOutbox:false — هذه هي الكتابة غير المشروطة W3 '
-              '(_promoteProvisionalBooking:233) الوحيدة في مسار ما بعد السحب',
+              '(_promoteProvisionalBooking) في المسار المحلي لا مسار السحب',
         );
         expect(rows.single['entity'], 'bookings');
         expect(rows.single['op'], 'update');
