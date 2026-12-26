@@ -717,6 +717,7 @@ class _ScenarioEditorTileState extends State<_ScenarioEditorTile> {
         ),
         IconButton(
           icon: const Icon(Icons.save_outlined, size: 20),
+          tooltip: 'حفظ معاملات السيناريو',
           onPressed: () {
             final r = (double.tryParse(_revenue.text.trim()) ?? 100) / 100;
             final c = (double.tryParse(_collection.text.trim()) ?? 100) / 100;

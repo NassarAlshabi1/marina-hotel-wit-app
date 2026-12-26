@@ -25,9 +25,13 @@ import 'dart:convert';
 import 'package:drift/drift.dart' hide isNotNull;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
+import 'package:marina_hotel_mobile/services/booking_derived_fields_service.dart';
 import 'package:marina_hotel_mobile/services/booking_price_adjustment_service.dart';
+import 'package:marina_hotel_mobile/services/guest_price_adjustment_service.dart';
+import 'package:marina_hotel_mobile/services/guest_settlement_engine.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/repositories/bookings_repository.dart';
 import 'package:marina_hotel_mobile/utils/id.dart';
@@ -37,7 +41,69 @@ void main() {
   late AppDatabase db;
   late BookingPriceAdjustmentService service;
 
+  // التفاوض عبر خدمة التسوية مباشرة — لا مسار موازٍ قديم.
+  Future<({BookingPriceAdjustment adjustment, bool isDuplicate})>
+  negotiateViaService({
+    required String bookingLocalUuid,
+    required int amount,
+    required AdjustmentType type,
+    required String appliedBy,
+    String? reason,
+    DateTime? now,
+    String? effectiveHotelDay,
+    bool overlapAcknowledged = false,
+    bool legacyAcknowledged = false,
+  }) async {
+    final booking = await (db.select(
+      db.bookings,
+    )..where((b) => b.localUuid.equals(bookingLocalUuid))).getSingle();
+    final fromDay = GuestSettlementEngine.parseDay(
+      effectiveHotelDay ?? Time.hotelDayKey(now: now),
+    )!;
+    final guestService = GuestPriceAdjustmentService(db);
+    if (type == AdjustmentType.discount) {
+      final adjustment = await guestService.negotiateDecrease(
+        bookingId: booking.id,
+        decreasePerNight: amount,
+        fromDay: fromDay,
+        appliedBy: appliedBy,
+        reason: reason,
+        now: now,
+        overlapAcknowledged: overlapAcknowledged,
+        legacyAcknowledged: legacyAcknowledged,
+      );
+      return (adjustment: adjustment, isDuplicate: false);
+    }
+    final created = await guestService.negotiate(
+      bookingId: booking.id,
+      increasePerNight: amount,
+      fromDay: fromDay,
+      appliedBy: appliedBy,
+      reason: reason,
+      now: now,
+      overlapAcknowledged: overlapAcknowledged,
+      legacyAcknowledged: legacyAcknowledged,
+    );
+    final active = await guestService.activeAdjustments(booking.id);
+    final adjustment = active.lastWhere(
+      (adj) =>
+          adj.adjustmentType == 1 &&
+          GuestSettlementEngine.wholeAmount(adj.amount) == amount &&
+          adj.effectiveHotelDay == GuestSettlementEngine.formatDay(fromDay) &&
+          (reason == null || (adj.reason?.contains(reason.trim()) ?? false)),
+      orElse: () => active.last,
+    );
+    return (adjustment: adjustment, isDuplicate: !created);
+  }
+
   setUp(() {
+    SharedPreferences.setMockInitialValues({
+      'current_user': jsonEncode({
+        'username': 'tester',
+        'user_type': 'manager',
+        'permissions': <String>[],
+      }),
+    });
     db = AppDatabase.forTesting(NativeDatabase.memory());
     service = BookingPriceAdjustmentService(db);
   });
@@ -89,9 +155,17 @@ void main() {
             lastModified: Value(now),
           ),
         );
-    return (db.select(
+    final booking = await (db.select(
       db.bookings,
     )..where((b) => b.localUuid.equals(bookingUuid))).getSingle();
+    // دفتر ليالٍ مخزن بأساساته: تعديل رجعي فوق ماضٍ بلا أساس
+    // مخزن مرفوض بعقد التسوية.
+    await BookingDerivedFieldsService(db).refreshForBookingId(
+      booking.id,
+      enqueueOutbox: false,
+    );
+    await db.delete(db.outbox).go();
+    return booking;
   }
 
   Future<List<OutboxData>> outboxByEntity(String entity) async {
@@ -228,6 +302,7 @@ void main() {
         mode: AdjustmentMode.perNight,
         effectiveHotelDay: booking.checkinDate,
         updatedBy: 'المشرف',
+        reason: 'تصحيح موثق',
       );
 
       final payload = await lastOutboxPayload(adjustment.localUuid);
@@ -329,6 +404,7 @@ void main() {
       amount: 2000,
       mode: AdjustmentMode.perNight,
       effectiveHotelDay: booking.checkinDate,
+      reason: 'تصحيح موثق',
     );
     var nightRows = await outboxByEntity('booking_nights');
     expect(nightRows, isNotEmpty);
@@ -354,14 +430,16 @@ void main() {
     'والتكرار لا يضيف سجلاً',
     () async {
       final bookingUuid = IdGen.uuid();
-      await seedBooking(bookingUuid: bookingUuid);
+      final seeded = await seedBooking(bookingUuid: bookingUuid);
       final now = DateTime.now();
 
-      final first = await service.applyNegotiatedRateAdjustment(
+      final first = await negotiateViaService(
         bookingLocalUuid: bookingUuid,
         amount: 500,
         type: AdjustmentType.surcharge,
         appliedBy: 'المدير',
+        reason: 'تفاوض متفق عليه',
+        effectiveHotelDay: seeded.checkinDate,
         now: now,
       );
       expect(first.isDuplicate, isFalse);
@@ -375,13 +453,21 @@ void main() {
         db.bookingNights,
       )..where((n) => n.deletedAt.isNull())).get();
       expect(nights, isNotEmpty);
-      expect(nights.every((n) => n.finalRate == 15500), isTrue);
+      expect(
+        nights
+            .where((n) => n.hotelDayKey.compareTo(Time.hotelDayKey()) <= 0)
+            .every((n) => n.finalRate == 15500),
+        isTrue,
+        reason: nights.map((n) => '${n.hotelDayKey}:${n.finalRate}').join(','),
+      );
 
-      final duplicate = await service.applyNegotiatedRateAdjustment(
+      final duplicate = await negotiateViaService(
         bookingLocalUuid: bookingUuid,
         amount: 500,
         type: AdjustmentType.surcharge,
         appliedBy: 'المدير',
+        reason: 'تفاوض متفق عليه',
+        effectiveHotelDay: seeded.checkinDate,
         now: now.add(const Duration(seconds: 5)),
       );
       expect(duplicate.isDuplicate, isTrue);
@@ -420,6 +506,7 @@ void main() {
         amount: 1500,
         mode: AdjustmentMode.perNight,
         effectiveHotelDay: booking.checkinDate,
+        reason: 'تصحيح موثق',
       );
       final stored = await (db.select(
         db.bookingPriceAdjustments,

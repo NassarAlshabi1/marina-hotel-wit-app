@@ -288,12 +288,15 @@ class CashTransactionsDao extends DatabaseAccessor<AppDatabase>
       if (rows > 0 && !originIsServer) {
         // ✅ نستخدم 'update' بدلاً من 'delete' لأن softDelete يحدّث deletedAt
         // ولا يحذف المستند من Appwrite — الجهاز الآخر يحتاج رؤية deletedAt
+        // ✅ عقد الدفع (نظير booking_notes): حمولة {id} الرقمية وحدها
+        // لا تحمل القبورة فلا يرى الجهاز الآخر الحذف أبداً — أعمدة
+        // deleted_at/updated_at/last_modified هي الحمولة.
         await outboxDao.merge(
           entity: 'cash_transactions',
           op: 'update',
           localUuid: existing.localUuid,
           serverId: existing.serverId,
-          payload: {'id': id},
+          payload: {'deleted_at': now, 'updated_at': now, 'last_modified': now},
           clientTs: now,
           basePayload: existing.toJson(),
         );

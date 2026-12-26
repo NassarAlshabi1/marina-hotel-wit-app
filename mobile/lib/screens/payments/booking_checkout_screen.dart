@@ -12,6 +12,7 @@ import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/checkout_refund_service.dart';
+import '../../services/guest_settlement_engine.dart';
 import '../../services/local_db.dart';
 import '../../services/stay_balance_calculator.dart';
 import '../../utils/booking_night_coverage.dart';
@@ -38,7 +39,8 @@ final _checkoutPriceAdjustmentsProvider = StreamProvider.autoDispose
             ..where(
               (a) =>
                   a.bookingLocalId.equals(key.bookingId) |
-                  a.bookingLocalUuid.equals(key.bookingUuid),
+                  a.bookingLocalUuid.equals(key.bookingUuid) |
+                  a.bookingUuid.equals(key.bookingUuid),
             )
             ..where((a) => a.isActive.equals(true))
             ..where((a) => a.deletedAt.isNull()))
@@ -101,12 +103,11 @@ double checkoutFallbackNightTotal({
     final legacy = i >= actualNights - legacyNights
         ? legacyPerNightDiscount
         : 0.0;
-    total += (roomPrice + (perNightAdjustments[key] ?? 0) - legacy).clamp(
-      0.0,
-      roomPrice > 0 ? roomPrice * 100 : 0.0,
-    );
+    // فائض خصم ليلة يقاصّ ليالٍ أخرى؛ المجموع لا ينزل تحت صفر
+    // والفائض لا يتحول نقداً بلا مدفوع.
+    total += roomPrice + (perNightAdjustments[key] ?? 0) - legacy;
   }
-  return total;
+  return total < 0 ? 0 : total;
 }
 
 class BookingCheckoutScreen extends ConsumerStatefulWidget {
@@ -384,6 +385,26 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
         .fold<double>(0, (sum, p) => sum + p.amount);
     // احتفظ بالرصيد الموقّع؛ القيمة السالبة رصيد دائن للنزيل.
     final remainingAmount = totalDue - totalPaid;
+    // أساس ماضٍ مجهول: رسالة تشغيلية واحدة، لا تسعير بسعر اليوم.
+    final unknownBaseDays = checkin == null || actualNights <= 0
+        ? const <DateTime>[]
+        : GuestSettlementEngine.unknownPastDays(
+            checkinDay: GuestSettlementEngine.parseDay(
+              HotelTimeEngine.getHotelDayKey(dateTime: checkin),
+            ),
+            horizonDay: GuestSettlementEngine.parseDay(
+              HotelTimeEngine.getHotelDayKey(dateTime: checkin),
+            )?.add(Duration(days: actualNights - 1)),
+            storedDays: [
+              for (final n in rawNights)
+                if (n.baseRate > 0 ||
+                    (n.finalRate - n.adjustment).truncate() > 0)
+                  GuestSettlementEngine.parseDay(n.hotelDayKey),
+            ].whereType<DateTime>(),
+            todayHotelDay: GuestSettlementEngine.parseDay(
+              HotelTimeEngine.getHotelDayKey(dateTime: now),
+            )!,
+          );
 
     return wrapWithSyncOnExit(
       child: AppScaffold(
@@ -478,6 +499,28 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
                       Text(
                         'المبلغ المستحق: ${CurrencyFormatter.formatAmount(totalDue)}',
                       ),
+                      if (unknownBaseDays.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 6),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.warning_amber,
+                                size: 18,
+                                color: Theme.of(context).colorScheme.tertiary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  GuestSettlementEngine.unknownBaseMessage(
+                                    unknownBaseDays,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
                       Text('الحالة: ${widget.booking.status}'),
                     ],
                   ),

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:drift/drift.dart' as d;
 
 import '../../utils/debug_log.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
 import '../auth_local_store.dart';
@@ -12,6 +13,7 @@ import '../booking_price_adjustment_service.dart';
 import '../crashlytics_service.dart';
 import '../daos/bookings_dao.dart';
 import '../daos/outbox_dao.dart';
+import '../guest_settlement_engine.dart';
 import '../local_db.dart';
 import '../telegram/telegram_notification_service.dart';
 import '../telegram/whatsapp_notification_service.dart';
@@ -146,6 +148,8 @@ class BookingsRepository {
     double? discount,
     String? discountType,
     String? discountStartDate,
+    TransferDecision? transferDecision,
+    String? actorName,
   }) async {
     // ✅ فحص الحجز المزدوج عند تغيير الغرفة
     if (roomNumber != null) {
@@ -199,6 +203,46 @@ class BookingsRepository {
               '(الحالة: ${current.status})',
             );
           }
+        }
+        // نقل الغرفة بالمقاطع (خطة التسوية مرحلة 3): الماضي بسعر
+        // الغرفة القديمة وتعديلاتها، وليلة النقل وما بعدها بسعر
+        // الجديدة، ولا إعادة تسعير للماضي ولا افتراضي صامت
+        // لاستمرار/إيقاف التعديلات النشطة.
+        final oldRoomNumber = current?.roomNumber.trim() ?? '';
+        final newRoomNumber = roomNumber?.trim() ?? '';
+        final roomChanging =
+            current != null &&
+            newRoomNumber.isNotEmpty &&
+            oldRoomNumber != newRoomNumber;
+        final recordedCheckout = current?.actualCheckout?.trim();
+        final completedStay =
+            recordedCheckout != null &&
+            recordedCheckout.isNotEmpty &&
+            (DateTime.tryParse(recordedCheckout)?.isAfter(DateTime.now()) ==
+                false);
+        if (roomChanging && !completedStay) {
+          final transferDay = GuestSettlementEngine.parseDay(
+            HotelTimeEngine.getHotelDayKey(),
+          )!;
+          final activeAdjustments = await BookingPriceAdjustmentService(
+            db,
+          ).getActiveAdjustments(current.localUuid);
+          if (transferDecision == null &&
+              GuestSettlementEngine.transferNeedsDecision(
+                activeAdjustments,
+                transferDay,
+              )) {
+            throw StateError(
+              'نقل الغرفة مع تعديلات سعر نشطة يحتاج قراراً صريحاً: '
+              'استمرار التعديل على الغرفة الجديدة أو إيقافه عند النقل',
+            );
+          }
+          // تجميد الماضي بسعر الغرفة القديمة وتعديلاتها ورفعه
+          // (ليالٍ معدلة + إجماليات) قبل تغيير الرقم، وإلا وصل
+          // جهاز آخر أساس الغرفة الجديدة وحده فأعاد تسعير الماضي.
+          await BookingPriceAdjustmentService(
+            db,
+          ).recalculateBookingNightsForPriceChange(id);
         }
         final updated = await dao.updateById(
           id,
@@ -263,6 +307,22 @@ class BookingsRepository {
         );
         if (updated > 0) {
           await syncLegacyDiscountToAdjustments(id);
+          if (roomChanging) {
+            // مقاطع التعديلات + تدقيق + إعادة بناء/رفع الليالي
+            // المعدلة والإجماليات داخل معاملة التحديث نفسها.
+            // المدفوعات التاريخية لا تُعاد كتابة غرفتها أبداً.
+            await BookingPriceAdjustmentService(db).transferAdjustmentsToRoom(
+              bookingId: id,
+              newRoomNumber: newRoomNumber,
+              decision: transferDecision,
+              appliedBy: actorName,
+              oldRoomNumber: oldRoomNumber,
+            );
+            // تصحيح رقم غرفة حجز مكتمل لا يشغل الغرفة الجديدة.
+            if (!completedStay) {
+              await RoomsRepository(db).refreshAllRoomOccupancy();
+            }
+          }
           // المغادرة الأولى يجب أن تقتطع الليالي حتى وقت المغادرة الفعلي
           // (مسار الحساب الكامل يُظهر فائض الدفع كرصيد دائن سالب —
           // 24f6356c)، أما التحديثات اللاحقة (مثل تسجيل دفعة) فتحافظ

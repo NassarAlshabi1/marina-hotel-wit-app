@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../models/payment_models.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/responsive.dart';
+import '../../utils/theme.dart';
 
 /// Widget لعرض بطاقة ملخص المدفوعات للحجز
 class PaymentSummaryWidget extends StatelessWidget {
@@ -397,35 +398,48 @@ class PaymentMethodChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        decoration: BoxDecoration(
-          color: isSelected
-              ? method.color
-              : method.color.withValues(alpha: 0.1),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: method.color, width: isSelected ? 2 : 1),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              method.icon,
-              size: 16,
-              color: isSelected ? Colors.white : method.color,
+    return Semantics(
+      button: onTap != null,
+      selected: isSelected,
+      label: method.displayName,
+      child: ExcludeSemantics(
+        child: GestureDetector(
+          onTap: onTap,
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: MarinaTouchTarget.min,
             ),
-            const SizedBox(width: 6),
-            Text(
-              method.displayName,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                color: isSelected ? Colors.white : method.color,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: isSelected
+                  ? method.color
+                  : method.color.withValues(alpha: 0.1),
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: method.color,
+                width: isSelected ? 2 : 1,
               ),
             ),
-          ],
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  method.icon,
+                  size: 16,
+                  color: isSelected ? Colors.white : method.color,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  method.displayName,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                    color: isSelected ? Colors.white : method.color,
+                  ),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

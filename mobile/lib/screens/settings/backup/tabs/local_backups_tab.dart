@@ -69,6 +69,7 @@ class _LocalBackupsTabState extends ConsumerState<LocalBackupsTab> {
               icon: Icons.phone_android,
               action: IconButton(
                 icon: const Icon(Icons.refresh),
+                tooltip: 'تحديث النسخ المحلية',
                 onPressed: backupState.isWorking ? null : _refreshLocalBackups,
               ),
             ),

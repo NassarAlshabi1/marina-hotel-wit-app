@@ -179,6 +179,7 @@ class SyncNotificationManager {
                 ),
                 IconButton(
                   onPressed: () => overlayEntry.remove(),
+                  tooltip: 'إغلاق',
                   icon: const Icon(Icons.close, color: Colors.white, size: 20),
                   padding: EdgeInsets.zero,
                   constraints: const BoxConstraints(),
@@ -282,6 +283,7 @@ class SyncNotificationManager {
                     ),
                     IconButton(
                       onPressed: () => overlayEntry.remove(),
+                      tooltip: 'إغلاق',
                       icon: const Icon(
                         Icons.close,
                         color: Colors.white,
@@ -436,6 +438,7 @@ class SyncNotificationManager {
                     ),
                     IconButton(
                       onPressed: () => overlayEntry.remove(),
+                      tooltip: 'إغلاق',
                       icon: const Icon(
                         Icons.close,
                         color: Colors.white,

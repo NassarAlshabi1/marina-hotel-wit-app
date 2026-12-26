@@ -590,6 +590,9 @@ class PaymentsRepository {
     String? linkedDebtUuid,
     // هوية حتمية اختيارية (حركة ردّ المغادرة) — منع الردّ المزدوج.
     String? localUuid,
+    // مرجع الحركة (CHECKOUT_REFUND لرد المغادرة) — يميّزها في
+    // مسند المحسوب فلا يبقى رد مغادرة ملغاة محسوباً.
+    String? referenceNumber,
   }) async {
     // مبالغ صحيحة بلا كسور: القطع نحو الصفر قبل أي كتابة.
     amount = amount.truncateToDouble();
@@ -634,6 +637,7 @@ class PaymentsRepository {
             hotelDayKey: d.Value(hotelDayKey),
             bookingUuidCache: d.Value(bookingUuidCache),
             linkedDebtUuid: d.Value(linkedDebtUuid),
+            referenceNumber: d.Value(referenceNumber),
             isPendingBalance: d.Value(isPendingBalance),
             receivedByUserId: d.Value(PaymentSessionContext.userId),
             receivedByName: d.Value(PaymentSessionContext.userName),

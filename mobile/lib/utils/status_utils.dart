@@ -147,6 +147,19 @@ class StatusUtils {
   static bool isActiveBooking(String status) =>
       _activeBookingStatuses.contains(_normalize(status));
 
+  static final Set<String> _completedBookingStatuses = {
+    'مكتمل',
+    'مكتملة',
+    'completed',
+    'checked_out',
+    'checked out',
+  }.map(_normalize).toSet();
+
+  /// حجز مكتمل بالحالة ولو بلا `actual_checkout` — تجميد
+  /// التسوية/التفاوض/الإرثي يعتمدها لا المغادرة وحدها.
+  static bool isBookingCompleted(String status) =>
+      _completedBookingStatuses.contains(_normalize(status));
+
   static bool isEmployeeActive(String status) =>
       _activeEmployeeStatuses.contains(_normalize(status));
 

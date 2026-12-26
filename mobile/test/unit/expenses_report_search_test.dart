@@ -271,6 +271,24 @@ void main() {
       ),
     );
 
+    testWidgets('حقل البحث لا يقصّ أسفل النص العربي', (tester) async {
+      await seed();
+      await pumpReport(tester);
+
+      final fieldFinder = find.byType(TextField).first;
+      final field = tester.widget<TextField>(fieldFinder);
+      final decoration = field.decoration!;
+
+      // Regression: isDense + vertical padding 6 clipped Tajawal descenders.
+      expect(decoration.isDense, isNot(isTrue));
+      expect(decoration.constraints?.minHeight, greaterThanOrEqualTo(52));
+      expect(decoration.contentPadding?.vertical, greaterThanOrEqualTo(20));
+      expect(field.style?.height, greaterThanOrEqualTo(1.4));
+      expect(decoration.hintStyle?.height, greaterThanOrEqualTo(1.4));
+      expect(tester.getSize(fieldFinder).height, greaterThanOrEqualTo(52));
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('بحث باسم الموظف بلا همزة يعرض صفّه فقط وبإجماليه', (
       tester,
     ) async {

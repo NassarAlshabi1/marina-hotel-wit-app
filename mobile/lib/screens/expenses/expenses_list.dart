@@ -130,12 +130,14 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           IconButton(
             onPressed: () => ref.read(appwriteSyncManagerProvider).sync(),
             icon: const Icon(Icons.sync),
+            tooltip: 'مزامنة',
           ),
           IconButton(
             onPressed: canCreate
                 ? () => _edit(employees: employeesAsync.value)
                 : null,
             icon: const Icon(Icons.add),
+            tooltip: 'إضافة مصروف',
           ),
         ],
         body: employeesAsync.when(
@@ -402,11 +404,17 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         style: TextStyle(
           fontWeight: FontWeight.bold,
           fontSize: 13,
+          height: 1.45,
           color: scheme.onSurface,
         ),
         decoration: InputDecoration(
           hintText: 'ابحث بالوصف أو النوع أو المبلغ...',
-          hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+          hintMaxLines: 1,
+          hintStyle: TextStyle(
+            color: scheme.onSurfaceVariant,
+            fontSize: 12,
+            height: 1.45,
+          ),
           prefixIcon: Padding(
             padding: const EdgeInsets.only(left: 4, right: 4),
             child: Icon(Icons.search, color: scheme.onSurfaceVariant, size: 18),
@@ -424,10 +432,11 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                       color: scheme.onSurfaceVariant,
                       size: 16,
                     ),
+                    tooltip: 'مسح البحث',
                     padding: EdgeInsets.zero,
                     constraints: const BoxConstraints(
-                      minWidth: 24,
-                      minHeight: 24,
+                      minWidth: 40,
+                      minHeight: 40,
                     ),
                     onPressed: () {
                       _searchController.clear();
@@ -441,12 +450,13 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                 )
               : null,
           suffixIconConstraints: const BoxConstraints(
-            minWidth: 24,
-            minHeight: 28,
+            minWidth: 40,
+            minHeight: 40,
           ),
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(vertical: 4),
-          isDense: true,
+          // لا isDense ولا حشوة 4: كانت تقصّ أسفل حروف Tajawal.
+          constraints: const BoxConstraints(minHeight: 52),
+          contentPadding: const EdgeInsets.symmetric(vertical: 10),
         ),
         onChanged: (value) {
           _debounceTimer?.cancel();
@@ -575,34 +585,52 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         children: [
           Icon(Icons.date_range, size: 14, color: scheme.primary),
           const SizedBox(width: 6),
-          GestureDetector(
-            onTap: () => _pickDate(isFrom: true),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Colors.blue.shade200),
-              ),
-              child: Text(
-                'من $fromDisplay',
-                style: TextStyle(fontSize: 12, color: Colors.blue.shade700),
+          Semantics(
+            button: true,
+            label: 'اختيار تاريخ البداية: $fromDisplay',
+            child: ExcludeSemantics(
+              child: GestureDetector(
+                onTap: () => _pickDate(isFrom: true),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: scheme.outlineVariant),
+                  ),
+                  child: Text(
+                    'من $fromDisplay',
+                    style: TextStyle(fontSize: 12, color: scheme.onSurface),
+                  ),
+                ),
               ),
             ),
           ),
           const SizedBox(width: 6),
-          GestureDetector(
-            onTap: () => _pickDate(isFrom: false),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: Colors.blue.shade50,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: Colors.blue.shade200),
-              ),
-              child: Text(
-                'إلى $toDisplay',
-                style: TextStyle(fontSize: 12, color: Colors.blue.shade700),
+          Semantics(
+            button: true,
+            label: 'اختيار تاريخ النهاية: $toDisplay',
+            child: ExcludeSemantics(
+              child: GestureDetector(
+                onTap: () => _pickDate(isFrom: false),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: scheme.surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: scheme.outlineVariant),
+                  ),
+                  child: Text(
+                    'إلى $toDisplay',
+                    style: TextStyle(fontSize: 12, color: scheme.onSurface),
+                  ),
+                ),
               ),
             ),
           ),
@@ -775,38 +803,46 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                   ),
                   const SizedBox(width: 4),
                   if (canUpdate)
-                    InkWell(
-                      onTap: () =>
-                          _edit(existing: expense, employees: employees),
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.blue.shade50,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Icon(
-                          Icons.edit,
-                          size: 16,
-                          color: Colors.blue.shade700,
+                    Semantics(
+                      button: true,
+                      label: 'تعديل المصروف',
+                      child: InkWell(
+                        onTap: () =>
+                            _edit(existing: expense, employees: employees),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: scheme.surfaceContainerHighest,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Icon(
+                            Icons.edit,
+                            size: 16,
+                            color: scheme.primary,
+                          ),
                         ),
                       ),
                     ),
                   if (canUpdate && canDelete) const SizedBox(width: 4),
                   if (canDelete)
-                    InkWell(
-                      onTap: () => _deleteExpense(expense),
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.red.shade50,
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Icon(
-                          Icons.delete_outline,
-                          size: 16,
-                          color: Colors.red.shade700,
+                    Semantics(
+                      button: true,
+                      label: 'حذف المصروف',
+                      child: InkWell(
+                        onTap: () => _deleteExpense(expense),
+                        borderRadius: BorderRadius.circular(16),
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: scheme.errorContainer,
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Icon(
+                            Icons.delete_outline,
+                            size: 16,
+                            color: scheme.error,
+                          ),
                         ),
                       ),
                     ),

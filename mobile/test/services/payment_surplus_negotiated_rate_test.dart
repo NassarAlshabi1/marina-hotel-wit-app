@@ -21,11 +21,16 @@
 
 import 'package:drift/drift.dart' show OrderingTerm, Value;
 import 'package:drift/native.dart';
+import 'dart:convert';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:marina_hotel_mobile/services/adapters/adapter_registry.dart';
 import 'package:marina_hotel_mobile/services/adapters/source.dart';
 import 'package:marina_hotel_mobile/services/booking_derived_fields_service.dart';
 import 'package:marina_hotel_mobile/services/booking_price_adjustment_service.dart';
+import 'package:marina_hotel_mobile/services/guest_price_adjustment_service.dart';
+import 'package:marina_hotel_mobile/services/guest_settlement_engine.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/payment_session_context.dart';
 import 'package:marina_hotel_mobile/services/payment_void_service.dart';
@@ -33,6 +38,7 @@ import 'package:marina_hotel_mobile/services/repositories/bookings_repository.da
 import 'package:marina_hotel_mobile/services/repositories/payments_repository.dart';
 import 'package:marina_hotel_mobile/services/repositories/rooms_repository.dart';
 import 'package:marina_hotel_mobile/services/stay_balance_calculator.dart';
+import 'package:marina_hotel_mobile/utils/time.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -43,6 +49,82 @@ void main() {
   late PaymentsRepository paymentsRepo;
   late BookingPriceAdjustmentService adjustmentService;
   late BookingDerivedFieldsService derivedService;
+
+  // التفاوض عبر خدمة التسوية مباشرة — لا مسار موازٍ قديم.
+  Future<({BookingPriceAdjustment adjustment, bool isDuplicate})>
+  negotiateViaService({
+    required String bookingLocalUuid,
+    required int amount,
+    required AdjustmentType type,
+    required String appliedBy,
+    String? reason,
+    DateTime? now,
+    String? effectiveHotelDay,
+    bool overlapAcknowledged = false,
+    bool legacyAcknowledged = false,
+  }) async {
+    final booking = await (db.select(
+      db.bookings,
+    )..where((b) => b.localUuid.equals(bookingLocalUuid))).getSingle();
+    final fromDay = GuestSettlementEngine.parseDay(
+      effectiveHotelDay ?? Time.hotelDayKey(now: now),
+    )!;
+    final guestService = GuestPriceAdjustmentService(db);
+    if (type == AdjustmentType.discount) {
+      final adjustment = await guestService.negotiateDecrease(
+        bookingId: booking.id,
+        decreasePerNight: amount,
+        fromDay: fromDay,
+        appliedBy: appliedBy,
+        reason: reason,
+        now: now,
+        overlapAcknowledged: overlapAcknowledged,
+        legacyAcknowledged: legacyAcknowledged,
+      );
+      return (adjustment: adjustment, isDuplicate: false);
+    }
+    final created = await guestService.negotiate(
+      bookingId: booking.id,
+      increasePerNight: amount,
+      fromDay: fromDay,
+      appliedBy: appliedBy,
+      reason: reason,
+      now: now,
+      overlapAcknowledged: overlapAcknowledged,
+      legacyAcknowledged: legacyAcknowledged,
+    );
+    final active = await guestService.activeAdjustments(booking.id);
+    final adjustment = active.lastWhere(
+      (adj) =>
+          adj.adjustmentType == 1 &&
+          GuestSettlementEngine.wholeAmount(adj.amount) == amount &&
+          adj.effectiveHotelDay == GuestSettlementEngine.formatDay(fromDay) &&
+          (reason == null || (adj.reason?.contains(reason.trim()) ?? false)),
+      orElse: () => active.last,
+    );
+    return (adjustment: adjustment, isDuplicate: !created);
+  }
+
+  Future<BookingPriceAdjustment> negotiateIncreaseViaService({
+    required String bookingLocalUuid,
+    required int amount,
+    required String appliedBy,
+    String? reason,
+    DateTime? now,
+    String? effectiveHotelDay,
+    bool overlapAcknowledged = false,
+    bool legacyAcknowledged = false,
+  }) async => (await negotiateViaService(
+    bookingLocalUuid: bookingLocalUuid,
+    amount: amount,
+    type: AdjustmentType.surcharge,
+    appliedBy: appliedBy,
+    reason: reason,
+    now: now,
+    effectiveHotelDay: effectiveHotelDay,
+    overlapAcknowledged: overlapAcknowledged,
+    legacyAcknowledged: legacyAcknowledged,
+  )).adjustment;
 
   // دخول 2026-10-01 الساعة 10:00 (قبل حد 14:01) → يوم الدخول الفندقي
   // يبدأ 2026-09-30 14:01، وبالتالي:
@@ -85,10 +167,12 @@ void main() {
     required double paymentAmount,
   }) async {
     await derivedService.refreshForBookingId(booking.id, now: fourNightsLater);
-    await adjustmentService.applyNegotiatedRateIncrease(
+    await negotiateIncreaseViaService(
       bookingLocalUuid: booking.localUuid,
       amount: increase,
       appliedBy: 'اختبار',
+      reason: 'تفاوض متفق عليه',
+      effectiveHotelDay: '2026-09-30',
       now: fourNightsLater,
     );
     await paymentsRepo.create(
@@ -104,6 +188,13 @@ void main() {
   }
 
   setUp(() async {
+    SharedPreferences.setMockInitialValues({
+      'current_user': jsonEncode({
+        'username': 'tester',
+        'user_type': 'manager',
+        'permissions': <String>[],
+      }),
+    });
     db = AppDatabase.forTesting(NativeDatabase.memory());
     bookingsRepo = BookingsRepository(db);
     paymentsRepo = PaymentsRepository(db);
@@ -122,7 +213,6 @@ void main() {
 
   tearDown(() async {
     PaymentSessionContext.clear();
-    BookingPriceAdjustmentService.debugClearNegotiationGuardsForTest();
     await db.close();
   });
 
@@ -187,10 +277,13 @@ void main() {
 
       // السقف الكلّي: بعد بلوغ 5,000 أي زيادة إضافية تُرفض
       await expectLater(
-        adjustmentService.applyNegotiatedRateIncrease(
+        negotiateIncreaseViaService(
           bookingLocalUuid: booking.localUuid,
           amount: 1,
           appliedBy: 'اختبار',
+          reason: 'تفاوض متفق عليه',
+          effectiveHotelDay: '2026-09-30',
+          now: fourNightsLater,
         ),
         throwsA(isA<StateError>()),
         reason: 'الزيادة الكلية فوق الأصلي لا تتجاوز 5,000/ليلة',
@@ -205,10 +298,13 @@ void main() {
       );
 
       await expectLater(
-        adjustmentService.applyNegotiatedRateIncrease(
+        negotiateIncreaseViaService(
           bookingLocalUuid: booking.localUuid,
           amount: 5001,
           appliedBy: 'اختبار',
+          reason: 'تفاوض متفق عليه',
+          effectiveHotelDay: '2026-09-30',
+          now: fourNightsLater,
         ),
         throwsA(isA<ArgumentError>()),
       );
@@ -405,10 +501,13 @@ void main() {
           booking.id,
           now: fourNightsLater,
         );
-        final adj = await adjustmentService.applyNegotiatedRateIncrease(
+        final adj = await negotiateIncreaseViaService(
           bookingLocalUuid: booking.localUuid,
           amount: 3000,
           appliedBy: 'اختبار',
+          reason: 'تفاوض متفق عليه',
+          effectiveHotelDay: '2026-09-30',
+          now: fourNightsLater,
         );
 
         // (أ) عنصر Outbox جاهز للرفع بنفس UUID — لا فقدان عند انقطاع الشبكة
@@ -437,7 +536,7 @@ void main() {
           'effectiveHotelDay': adj.effectiveHotelDay,
           'endHotelDay': null,
           'isActive': true,
-          'reason': BookingPriceAdjustmentService.negotiatedRateReason,
+          'reason': GuestPriceAdjustmentService.negotiatedRateReason,
           'appliedBy': 'اختبار',
           'createdAt': adj.createdAt,
           'updatedAt': adj.updatedAt,
@@ -472,7 +571,7 @@ void main() {
         expect(all.single.isActive, isTrue);
         expect(
           all.single.reason,
-          BookingPriceAdjustmentService.negotiatedRateReason,
+          GuestPriceAdjustmentService.negotiatedRateReason,
         );
       },
     );
@@ -486,26 +585,32 @@ void main() {
 
       // ضغط متكرر متزامن (double-tap) — نفس النتيجة بلا سجل مكرر
       final results = await Future.wait([
-        adjustmentService.applyNegotiatedRateIncrease(
+        negotiateIncreaseViaService(
           bookingLocalUuid: booking.localUuid,
           amount: 3000,
           appliedBy: 'اختبار',
+          reason: 'تفاوض متفق عليه',
+          effectiveHotelDay: '2026-09-30',
           now: fourNightsLater,
         ),
-        adjustmentService.applyNegotiatedRateIncrease(
+        negotiateIncreaseViaService(
           bookingLocalUuid: booking.localUuid,
           amount: 3000,
           appliedBy: 'اختبار',
+          reason: 'تفاوض متفق عليه',
+          effectiveHotelDay: '2026-09-30',
           now: fourNightsLater,
         ),
       ]);
       expect(results[0].localUuid, results[1].localUuid);
 
       // تكرار متتابع سريع خلال نافذة المنع — يعيد السجل نفسه
-      final again = await adjustmentService.applyNegotiatedRateIncrease(
+      final again = await negotiateIncreaseViaService(
         bookingLocalUuid: booking.localUuid,
         amount: 3000,
         appliedBy: 'اختبار',
+        reason: 'تفاوض متفق عليه',
+        effectiveHotelDay: '2026-09-30',
         now: fourNightsLater,
       );
       expect(again.localUuid, results[0].localUuid);
@@ -589,11 +694,13 @@ void main() {
           now: fourNightsLater,
         );
 
-        final result = await adjustmentService.applyNegotiatedRateAdjustment(
+        final result = await negotiateViaService(
           bookingLocalUuid: booking.localUuid,
           amount: 3000,
           type: AdjustmentType.discount,
           appliedBy: 'اختبار',
+          reason: 'تفاوض متفق عليه',
+          effectiveHotelDay: '2026-09-30',
           now: fourNightsLater,
         );
 
@@ -614,11 +721,13 @@ void main() {
       );
 
       await expectLater(
-        adjustmentService.applyNegotiatedRateAdjustment(
+        negotiateViaService(
           bookingLocalUuid: booking.localUuid,
           amount: 3001,
           type: AdjustmentType.discount,
           appliedBy: 'اختبار',
+          reason: 'تفاوض متفق عليه',
+          effectiveHotelDay: '2026-09-30',
           now: fourNightsLater,
         ),
         throwsA(isA<ArgumentError>()),
@@ -641,11 +750,13 @@ void main() {
       );
 
       await expectLater(
-        adjustmentService.applyNegotiatedRateAdjustment(
+        negotiateViaService(
           bookingLocalUuid: booking.localUuid,
           amount: 1000,
           type: AdjustmentType.surcharge,
           appliedBy: 'اختبار',
+          reason: 'تفاوض متفق عليه',
+          effectiveHotelDay: '2026-09-30',
           now: fourNightsLater,
         ),
         throwsA(isA<StateError>()),
@@ -669,11 +780,13 @@ void main() {
           forceRebuild: true,
         );
 
-        final result = await adjustmentService.applyNegotiatedRateAdjustment(
+        final result = await negotiateViaService(
           bookingLocalUuid: booking.localUuid,
           amount: 1000,
           type: AdjustmentType.surcharge,
           appliedBy: 'اختبار',
+          reason: 'تفاوض متفق عليه',
+          effectiveHotelDay: '2026-09-30',
           now: fourNightsLater,
         );
 
@@ -688,10 +801,13 @@ void main() {
   // من فرع guest-adjustment-edit-end.
   group('تعديل الزيادة التفاوضية — الحفاظ على حد 5,000 لكل ليلة', () {
     Future<BookingPriceAdjustment> createNegotiatedAdjustment(Booking booking) {
-      return adjustmentService.applyNegotiatedRateIncrease(
+      return negotiateIncreaseViaService(
         bookingLocalUuid: booking.localUuid,
         amount: 3000,
         appliedBy: 'اختبار',
+        reason: 'تفاوض متفق عليه',
+        effectiveHotelDay: '2026-09-30',
+        now: fourNightsLater,
       );
     }
 
@@ -705,10 +821,13 @@ void main() {
           adjustmentService.updateAdjustment(
             adjustmentUuid: adjustment.localUuid,
             amount:
-                BookingPriceAdjustmentService.maxNegotiatedPerNightIncrease + 1,
+                GuestPriceAdjustmentService.maxNegotiatedPerNightIncrease + 1,
             mode: AdjustmentMode.perNight,
             effectiveHotelDay: adjustment.effectiveHotelDay,
             updatedBy: 'اختبار',
+            reason: 'تصحيح موثق',
+            now: fourNightsLater,
+            overlapAcknowledged: true,
           ),
           throwsA(isA<ArgumentError>()),
         );
@@ -727,10 +846,14 @@ void main() {
       () async {
         final booking = await seedBooking();
         final negotiated = await createNegotiatedAdjustment(booking);
-        await adjustmentService.applyNegotiatedRateIncrease(
+        await negotiateIncreaseViaService(
           bookingLocalUuid: booking.localUuid,
           amount: 1000,
           appliedBy: 'اختبار',
+          reason: 'تفاوض متفق عليه',
+          effectiveHotelDay: '2026-09-30',
+          now: fourNightsLater,
+          overlapAcknowledged: true,
         );
 
         await expectLater(
@@ -740,6 +863,9 @@ void main() {
             mode: AdjustmentMode.perNight,
             effectiveHotelDay: negotiated.effectiveHotelDay,
             updatedBy: 'اختبار',
+            reason: 'تصحيح موثق',
+            now: fourNightsLater,
+            overlapAcknowledged: true,
           ),
           throwsA(isA<StateError>()),
         );
@@ -759,11 +885,13 @@ void main() {
         await adjustmentService.updateAdjustment(
           adjustmentUuid: negotiated.localUuid,
           amount:
-              BookingPriceAdjustmentService.maxNegotiatedPerNightIncrease -
-              1000,
+              GuestPriceAdjustmentService.maxNegotiatedPerNightIncrease - 1000,
           mode: AdjustmentMode.perNight,
           effectiveHotelDay: negotiated.effectiveHotelDay,
           updatedBy: 'اختبار',
+          reason: 'تصحيح موثق',
+          now: fourNightsLater,
+          overlapAcknowledged: true,
         );
         active = await adjustmentService.getActiveAdjustments(
           booking.localUuid,
@@ -788,6 +916,9 @@ void main() {
           mode: AdjustmentMode.total,
           effectiveHotelDay: adjustment.effectiveHotelDay,
           updatedBy: 'اختبار',
+          reason: 'تصحيح موثق',
+          now: fourNightsLater,
+          overlapAcknowledged: true,
         ),
         throwsA(isA<ArgumentError>()),
       );
@@ -808,6 +939,7 @@ void main() {
           amount: 7000,
           type: AdjustmentType.surcharge,
           effectiveHotelDay: '2026-09-30',
+          now: fourNightsLater,
           reason: 'زيادة عادية من إدارة الضيوف',
           appliedBy: 'اختبار',
         );
@@ -818,6 +950,9 @@ void main() {
           mode: AdjustmentMode.perNight,
           effectiveHotelDay: adjustment.effectiveHotelDay,
           updatedBy: 'اختبار',
+          reason: 'تصحيح موثق',
+          now: fourNightsLater,
+          overlapAcknowledged: true,
         );
 
         final active = await adjustmentService.getActiveAdjustments(

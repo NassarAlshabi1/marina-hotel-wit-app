@@ -4,6 +4,7 @@
 
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -100,13 +101,9 @@ class PullQuarantine {
     final sorted = Map.fromEntries(
       record.entries.toList()..sort((a, b) => a.key.compareTo(b.key)),
     );
-    final text = jsonEncode(sorted);
-    var hash = 0x811c9dc5;
-    for (final unit in text.codeUnits) {
-      hash ^= unit;
-      hash = (hash * 0x01000193) & 0xffffffff;
-    }
-    return hash.toRadixString(16).padLeft(8, '0');
+    // H5: SHA-256 كامل (تكافؤ Kotlin) — FNV-32 كان يتصادم
+    // عملياً فيطمس صفوفاً مجهولة مختلفة على هوية واحدة.
+    return sha256.convert(utf8.encode(jsonEncode(sorted))).toString();
   }
 
   /// ✅ (M2) طابع first_seen للمقارنة أثناء الإخلاء — غياب/تشوه = 0
@@ -176,7 +173,9 @@ class PullQuarantine {
   }
 
   /// يحفظ الحالة الثلاثية (عدّادات + حجر + انتظار) في prefs.
-  Future<void> persist(SharedPreferences prefs) async {
+  /// يعيد false عند فشل الحفظ — المستدعي يفشل الدورة ولا
+  /// يقدّم المؤشر (حمولة محجوبة غير محفوظة = فقد صامت).
+  Future<bool> persist(SharedPreferences prefs) async {
     try {
       // ✅ (M2) تقليم عدّادات يتيمة لا تنتمي لأي سجل — تمنع نمو الخريطة
       // بلا حد عبر الجلسات (الشفاء/الإخلاء يزيلان السجلات وقد يُبقيان
@@ -202,8 +201,10 @@ class PullQuarantine {
             },
         }),
       );
+      return true;
     } catch (e) {
       debugPrint('⚠️ quarantine state persist failed: $e');
+      return false;
     }
   }
 
@@ -305,7 +306,10 @@ class PullQuarantine {
       _quarantinedRecords[id] = <String, dynamic>{
         'entity': item.entity,
         'local_uuid': item.record['local_uuid']?.toString(),
-        'first_seen': nowSec,
+        // H5: first_seen الأصلي يبقى عند إعادة العزل.
+        'first_seen': firstSeen(_quarantinedRecords[id] ?? const {}) > 0
+            ? firstSeen(_quarantinedRecords[id]!)
+            : nowSec,
         'updated_at': item.record['updated_at'],
         'record': item.record,
       };

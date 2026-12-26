@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../components/app_scaffold.dart';
+import '../../../components/widgets/empty_state.dart';
 import '../../../core/core.dart';
 import '../../../services/appwrite_logger.dart';
 import '../../../utils/safe_prefs.dart';
@@ -213,6 +214,7 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
                   icon: const Icon(Icons.clear),
+                  tooltip: 'مسح البحث',
                   onPressed: () => setState(() => _searchQuery = ''),
                 )
               : null,
@@ -380,10 +382,7 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
     }
 
     if (filteredLogs.isEmpty) {
-      return const EmptyStateWidget(
-        message: 'لا توجد سجلات',
-        icon: Icons.description,
-      );
+      return const EmptyState(title: 'لا توجد سجلات', icon: Icons.description);
     }
 
     return ListView.builder(
@@ -457,6 +456,7 @@ class _UnifiedLogsScreenState extends ConsumerState<UnifiedLogsScreen>
         ),
         trailing: IconButton(
           icon: const Icon(Icons.more_vert, size: 20),
+          tooltip: 'تفاصيل السجل',
           onPressed: () => _showLogDetails(log),
         ),
       ),

@@ -154,46 +154,60 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   List<_SettingsItem> _getSectionItems(BuildContext context, String section) {
     final canManageMaintenance =
         ref.watch(authProvider).currentUser?.isAdmin ?? false;
+    // بوابة Telegram الموحّدة admin/manager — أوسع من الصيانة.
+    final canManageTelegram =
+        ref.watch(authProvider).currentUser?.canManageTelegramConfig ?? false;
+    // بوابات البلاطات كKotlin SettingsScreen.visibleItems: النسخ/
+    // المستخدمون/الصيانة للمدير (isAdmin) فقط، إقفال اليوم إداري
+    // (canManageRecords)، وبقية بلاطات البيانات بوحدة صلاحيتها —
+    // فلا يرى الموظف بلاطة تنتهي برفض ولا يصل النسخ/الاستعادة.
+    final currentUser = ref.watch(authProvider).currentUser;
+    final isAdmin = currentUser?.isAdmin ?? false;
+    final canManageRecords = currentUser?.canManageRecords ?? false;
+    bool module(String m) => currentUser?.canAccessModule(m) ?? false;
 
     switch (section) {
       case 'data':
         return [
-          _SettingsItem(
-            title: 'إدارة الموظفين',
-            subtitle: 'إضافة وتعديل بيانات الموظفين',
-            icon: Icons.people,
-            color: Colors.blue,
-            onTap: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute<void>(
-                builder: (context) => const SettingsEmployeesScreen(),
+          if (module('employees'))
+            _SettingsItem(
+              title: 'إدارة الموظفين',
+              subtitle: 'إضافة وتعديل بيانات الموظفين',
+              icon: Icons.people,
+              color: Colors.blue,
+              onTap: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (context) => const SettingsEmployeesScreen(),
+                ),
               ),
             ),
-          ),
-          _SettingsItem(
-            title: 'إدارة المستخدمين',
-            subtitle: 'مستخدمي النظام والصلاحيات',
-            icon: Icons.admin_panel_settings,
-            color: Colors.purple,
-            onTap: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute<void>(
-                builder: (context) => const SettingsUsersScreen(),
+          if (isAdmin)
+            _SettingsItem(
+              title: 'إدارة المستخدمين',
+              subtitle: 'مستخدمي النظام والصلاحيات',
+              icon: Icons.admin_panel_settings,
+              color: Colors.purple,
+              onTap: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (context) => const SettingsUsersScreen(),
+                ),
               ),
             ),
-          ),
-          _SettingsItem(
-            title: 'إدارة الضيوف',
-            subtitle: 'عرض تاريخ وإحصائيات الضيوف',
-            icon: Icons.person,
-            color: Colors.green,
-            onTap: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute<void>(
-                builder: (context) => const SettingsGuestsScreen(),
+          if (module('bookings'))
+            _SettingsItem(
+              title: 'إدارة الضيوف',
+              subtitle: 'عرض تاريخ وإحصائيات الضيوف',
+              icon: Icons.person,
+              color: Colors.green,
+              onTap: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (context) => const SettingsGuestsScreen(),
+                ),
               ),
             ),
-          ),
           _SettingsItem(
             title: 'القوائم المنسدلة',
             subtitle: 'إدارة أنواع المصروفات والهوية والدفع',
@@ -231,18 +245,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
-          _SettingsItem(
-            title: 'المخزون',
-            subtitle: 'الأصناف والرصيد والوارد والصرف والجرد',
-            icon: Icons.inventory_2,
-            color: Colors.brown,
-            onTap: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute<void>(
-                builder: (context) => const InventoryScreen(),
+          if (module('inventory'))
+            _SettingsItem(
+              title: 'المخزون',
+              subtitle: 'الأصناف والرصيد والوارد والصرف والجرد',
+              icon: Icons.inventory_2,
+              color: Colors.brown,
+              onTap: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (context) => const InventoryScreen(),
+                ),
               ),
             ),
-          ),
         ];
 
       case 'sync':
@@ -260,19 +275,20 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
-          _SettingsItem(
-            title: 'النسخ الاحتياطي والاستعادة',
-            subtitle: 'نسخ محلية آمنة ومزامنة Cloudflare D1',
-            icon: Icons.backup,
-            color: Colors.deepOrange,
-            onTap: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute<void>(
-                builder: (context) =>
-                    const backup_v2.ComprehensiveBackupScreen(),
+          if (isAdmin)
+            _SettingsItem(
+              title: 'النسخ الاحتياطي والاستعادة',
+              subtitle: 'نسخ محلية آمنة ومزامنة Cloudflare D1',
+              icon: Icons.backup,
+              color: Colors.deepOrange,
+              onTap: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (context) =>
+                      const backup_v2.ComprehensiveBackupScreen(),
+                ),
               ),
             ),
-          ),
           _SettingsItem(
             title: 'حالة المزامنة',
             subtitle: 'مراقبة صحة النظام والعمليات المعلقة',
@@ -289,13 +305,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
       case 'whatsapp':
         return [
-          _SettingsItem(
-            title: 'إقفال اليوم',
-            subtitle: 'تقرير يومي عبر WhatsApp و Telegram',
-            icon: Icons.nightlight_round,
-            color: Colors.indigo,
-            onTap: () => _performNightAudit(context),
-          ),
+          if (canManageRecords)
+            _SettingsItem(
+              title: 'إقفال اليوم',
+              subtitle: 'تقرير يومي عبر WhatsApp و Telegram',
+              icon: Icons.nightlight_round,
+              color: Colors.indigo,
+              onTap: () => _performNightAudit(context),
+            ),
           _SettingsItem(
             title: 'تذكير المتبقي',
             subtitle: 'تذكير واتساب بالمتأخر للحجوزات النشطة',
@@ -346,9 +363,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
               ),
             ),
           ),
-          // إعداد Telegram للمدير فقط عرضاً وتعديلاً وحذفاً؛ الموظف
-          // يستفيد من الإعداد المجلوب تلقائياً دون رؤية الشاشة.
-          if (canManageMaintenance)
+          // إعداد Telegram للمدير (admin/manager) فقط عرضاً وتعديلاً
+          // وحذفاً؛ الموظف يستفيد من الإعداد المجلوب دون رؤية الشاشة.
+          if (canManageTelegram)
             _SettingsItem(
               title: 'Telegram',
               subtitle: 'إعداد البوت وإشعارات الأحداث والتقرير اليومي',

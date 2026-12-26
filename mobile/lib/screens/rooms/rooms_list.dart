@@ -1203,6 +1203,7 @@ class _RoomListCard extends StatelessWidget {
                 IconButton(
                   onPressed: onEdit,
                   icon: const Icon(Icons.edit, size: 20),
+                  tooltip: 'تعديل الغرفة',
                   color: AppColors.primaryColor,
                   style: IconButton.styleFrom(
                     backgroundColor: AppColors.primaryColor.withValues(

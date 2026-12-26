@@ -8,6 +8,7 @@ import '../services/telegram/telegram_config_sync_service.dart';
 import '../utils/performance_monitor.dart';
 import '../utils/theme.dart';
 import 'admin_sidebar.dart';
+import 'shell_navigation.dart';
 import 'telegram_first_setup_dialog.dart';
 
 class AdminLayout extends ConsumerStatefulWidget {
@@ -34,6 +35,34 @@ class AdminLayout extends ConsumerStatefulWidget {
 }
 
 class _AdminLayoutState extends ConsumerState<AdminLayout> {
+  /// حراس مغادرة شاشة الجسم الحالية (انظر ShellBackVeto).
+  final Set<ShellBackVeto> _backVetoes = {};
+
+  /// لمعرفة هل الدرج مفتوح عند العودة: PopScope يعترض العودة قبل
+  /// إدخال التاريخ المحلي للدرج، فبدون هذا الفحص تذهب العودة من
+  /// شاشة فرعية والدرج مفتوح إلى Dashboard والدرج فوقها، بدل
+  /// إغلاق الدرج والبقاء في الشاشة.
+  final GlobalKey<ScaffoldState> _mobileScaffoldKey =
+      GlobalKey<ScaffoldState>();
+
+  void _registerVeto(ShellBackVeto veto) => _backVetoes.add(veto);
+  void _unregisterVeto(ShellBackVeto veto) => _backVetoes.remove(veto);
+
+  /// طلب الانتقال لوجهة جذر — من القائمة أو عودةً إلى Dashboard.
+  /// اختيار الوجهة الحالية بلا أثر (لا إعادة بناء ولا تكديس)،
+  /// وحارس مغادرة معترض يوقف الانتقال حتى يقبله المستخدم فتتم
+  /// الوجهة المطلوبة نفسها.
+  void _requestRoute(String route) {
+    if (route == widget.currentRoute || widget.onRouteSelected == null) {
+      return;
+    }
+    void proceed() => widget.onRouteSelected?.call(route);
+    for (final veto in List<ShellBackVeto>.of(_backVetoes)) {
+      if (veto(proceed)) return;
+    }
+    proceed();
+  }
+
   /// فحص الإعداد الأول مرة واحدة في عمر العملية حتى لا تتكرر
   /// الحوارات مع إعادة بناء التخطيط أو التنقل بين الشاشات.
   static bool _telegramSetupCheckStarted = false;
@@ -62,13 +91,13 @@ class _AdminLayoutState extends ConsumerState<AdminLayout> {
       final accountKey = TelegramConfigSyncService.accountKeyFor(
         cloudUserId: user.cloudUserId,
         username: user.username,
-        isManager: user.isAdmin,
+        isManager: user.canManageTelegramConfig,
       );
       final result = await TelegramConfigSyncService.instance.fetchOnce(
         accountKey: accountKey,
-        isManager: user.isAdmin,
+        isManager: user.canManageTelegramConfig,
       );
-      if (!mounted || !user.isAdmin) return;
+      if (!mounted || !user.canManageTelegramConfig) return;
       if (result != TelegramConfigSyncResult.notConfigured &&
           result != TelegramConfigSyncResult.retryLater) {
         return;
@@ -93,19 +122,33 @@ class _AdminLayoutState extends ConsumerState<AdminLayout> {
     final actions = widget.actions;
     final floatingActionButton = widget.floatingActionButton;
     final appBar = widget.appBar;
-    final onRouteSelected = widget.onRouteSelected;
     final isTablet = MediaQuery.of(context).size.width >= 768;
 
+    // زر/إيماءة العودة في مسار الجذر: من أي شاشة فرعية تعود إلى
+    // Dashboard بدل الخروج من التطبيق (الجسم يُستبدل بالمسار فلا
+    // يوجد مسار مدفوع يُخرج). على Dashboard نفسها، أو بلا صلاحية
+    // Dashboard، أو بلا معالج تنقل: تُترك العودة للنظام (خروج).
+    // الشاشات المدفوعة فوق الجذر مسارات مستقلة فعودتها تخرجها هي
+    // أولاً ولا تصل هنا؛ والدرج المفتوح يُغلق أولاً في المعالج أدناه.
+    final canAccessDashboard =
+        ref.watch(authProvider).currentUser?.canAccessModule('dashboard') ??
+        false;
+    final canPopRoot =
+        currentRoute == shellDashboardRoute ||
+        widget.onRouteSelected == null ||
+        !canAccessDashboard;
+
+    final Widget layout;
     if (isTablet) {
       // Desktop/Tablet layout with sidebar (like PHP admin)
-      return Directionality(
+      layout = Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
           body: Row(
             children: [
               AdminSidebar(
                 currentRoute: currentRoute,
-                onRouteSelected: onRouteSelected ?? (route) {},
+                onRouteSelected: _requestRoute,
               ),
               Expanded(
                 child: Column(
@@ -131,13 +174,14 @@ class _AdminLayoutState extends ConsumerState<AdminLayout> {
       );
     } else {
       // Mobile layout with drawer
-      return Directionality(
+      layout = Directionality(
         textDirection: TextDirection.rtl,
         child: Scaffold(
+          key: _mobileScaffoldKey,
           appBar: appBar ?? _buildMobileAppBar(context),
           drawer: AdminSidebar(
             currentRoute: currentRoute,
-            onRouteSelected: onRouteSelected ?? (route) {},
+            onRouteSelected: _requestRoute,
           ),
           body: ColoredBox(
             color: Theme.of(context).scaffoldBackgroundColor,
@@ -150,6 +194,24 @@ class _AdminLayoutState extends ConsumerState<AdminLayout> {
         ),
       );
     }
+
+    return PopScope(
+      canPop: canPopRoot,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        final scaffold = _mobileScaffoldKey.currentState;
+        if (scaffold != null && scaffold.isDrawerOpen) {
+          scaffold.closeDrawer();
+          return;
+        }
+        _requestRoute(shellDashboardRoute);
+      },
+      child: ShellNavigationScope(
+        registerVeto: _registerVeto,
+        unregisterVeto: _unregisterVeto,
+        child: layout,
+      ),
+    );
   }
 
   Widget _buildTopBar(BuildContext context) {
@@ -416,8 +478,8 @@ class _AdminTableState extends State<AdminTable> {
                       tooltip: 'السابق',
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
+                        minWidth: MarinaTouchTarget.min,
+                        minHeight: MarinaTouchTarget.min,
                       ),
                     ),
                     Text(
@@ -432,8 +494,8 @@ class _AdminTableState extends State<AdminTable> {
                       tooltip: 'التالي',
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
+                        minWidth: MarinaTouchTarget.min,
+                        minHeight: MarinaTouchTarget.min,
                       ),
                     ),
                   ],

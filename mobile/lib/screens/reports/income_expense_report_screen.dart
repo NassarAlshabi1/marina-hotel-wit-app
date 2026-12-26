@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -18,7 +19,9 @@ import '../../services/daos/expenses_dao.dart';
 import '../../services/daos/outbox_dao.dart';
 import '../../services/daos/payments_dao.dart';
 import '../../src/pdf/report_templates/income_expense_report_pdf.dart';
+import '../../utils/counted_payment.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/income_expense_csv.dart';
 import '../../utils/time.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/performance_config.dart';
@@ -179,7 +182,10 @@ class _IncomeExpenseReportScreenState
       final result = await compute(
         _processReportData,
         _ReportParams(
+          // مسند محسوب موحّد فوق فلتر DAO: ملغاة بعلامة
+          // voided_at/void_reason ورد مغادرة حجز نشط خارج الدخل.
           payments: payments
+              .where(CountedPaymentPredicate(allBookings).call)
               .map(
                 (p) => {
                   'date':
@@ -382,49 +388,18 @@ class _IncomeExpenseReportScreenState
     }
     final messenger = ScaffoldMessenger.of(context);
     try {
-      final buffer = StringBuffer();
-      buffer.writeln('\uFEFF');
-      buffer.writeln('النوع,التاريخ,الوصف,المبلغ,التصنيف');
-
-      final allEntries = <Map<String, dynamic>>[];
-      for (final e in _incomeEntries) {
-        allEntries.add({
-          'type': 'دخل',
-          'date': _dateFormat.format(e.date),
-          'desc': e.description,
-          'amount': e.amount.truncateToDouble(),
-          'category': 'دفعة',
-        });
-      }
-      for (final e in _expenseEntries) {
-        allEntries.add({
-          'type': e.isSalary ? 'راتب' : 'مصروف',
-          'date': _dateFormat.format(e.date),
-          'desc': e.description.isNotEmpty ? e.description : e.type,
-          'amount': e.amount.truncateToDouble(),
-          'category': e.type,
-        });
-      }
-      allEntries.sort(
-        (a, b) => DateTime.parse(
-          a['date'] as String,
-        ).compareTo(DateTime.parse(b['date'] as String)),
+      // CSV نظيف كKotlin: BOM أول الملف، اقتباس كامل، ريال صحيح،
+      // نوع دخل/مصروف وتصنيف دفعة/راتب/نوع — وترميز UTF-8 حقيقي
+      // (codeUnits كان يفسد العربية خارج Latin-1).
+      final csv = buildIncomeExpenseCsv(
+        incomeEntries: _incomeEntries,
+        expenseEntries: _expenseEntries,
+        incomeTotal: _incomeTotal,
+        expenseTotal: _expenseTotal,
+        salaryTotal: _salaryTotal,
+        net: _net,
       );
-
-      for (final entry in allEntries) {
-        buffer.writeln(
-          '${entry["type"]},${entry["date"]},"${entry["desc"]}",${entry["amount"]},${entry["category"]}',
-        );
-      }
-
-      buffer.writeln();
-      buffer.writeln('الملخص');
-      buffer.writeln('إجمالي الدخل,$_incomeTotal');
-      buffer.writeln('إجمالي المصروفات,$_expenseTotal');
-      buffer.writeln('مصروفات الرواتب,$_salaryTotal');
-      buffer.writeln('صافي الربح,$_net');
-
-      final csvBytes = buffer.toString().codeUnits;
+      final csvBytes = utf8.encode(csv);
       final dir = await getTemporaryDirectory();
       final filename =
           'تقرير-${DateFormat('yyyyMMdd').format(DateTime.now())}.csv';

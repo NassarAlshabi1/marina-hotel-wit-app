@@ -52,10 +52,6 @@ void main() {
       expect(Env.agentRouterApiKey, isEmpty);
     });
 
-    test('fcmServerKey فارغ افتراضياً', () {
-      expect(Env.fcmServerKey, isEmpty);
-    });
-
     test('posthogApiKey فارغ افتراضياً', () {
       expect(Env.posthogApiKey, isEmpty);
     });
@@ -90,10 +86,6 @@ void main() {
 
     test('isAgentRouterConfigured = false افتراضياً', () {
       expect(Env.isAgentRouterConfigured, isFalse);
-    });
-
-    test('isFcmSendConfigured = false افتراضياً', () {
-      expect(Env.isFcmSendConfigured, isFalse);
     });
 
     test('isPosthogConfigured = false افتراضياً', () {

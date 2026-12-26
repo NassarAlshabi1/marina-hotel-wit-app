@@ -40,6 +40,23 @@ class DateFilterController {
     _state?._applyQuickFilter(type);
   }
 
+  /// نهاية اليوم الفندقي المختار «إلى»: 14:00:59 من اليوم التالي،
+  /// فيشمل اليوم المختار كاملًا بحدّ 14:01 لا ينزاح لليوم السابق.
+  static DateTime hotelDayEndFor(DateTime pickedDay) => DateTime(
+    pickedDay.year,
+    pickedDay.month,
+    pickedDay.day + 1,
+    HotelTimeEngine.boundaryHour,
+    0,
+    59,
+  );
+
+  /// اليوم الفندقي الذي تمثّله نهاية نطاق [to] (14:00:59 غدًا ←
+  /// يوم اليوم): ما يعرضه زر «إلى» وما يفتح عليه المنتقي، لا
+  /// تاريخ الغد الخام.
+  static DateTime hotelDayOfEnd(DateTime to) =>
+      DateTime(to.year, to.month, to.day - 1);
+
   /// تعيين تواريخ يدوياً مع مراعاة قواعد 14:01/14:00
   void setDates(DateTime? from, DateTime? to) {
     _state?._setDates(from, to);
@@ -223,7 +240,11 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
 
   /// فتح منتقي التاريخ
   Future<void> _pickDate({required bool isFrom}) async {
-    final initialDate = isFrom ? _fromDate : _toDate;
+    // «إلى» مخزّن نهايةً (14:00:59 غدًا)؛ المنتقي يفتح على اليوم
+    // الفندقي نفسه لا الغد، وإلا أزاح الاختيار يومًا كاملًا.
+    final initialDate = isFrom
+        ? _fromDate
+        : DateFilterController.hotelDayOfEnd(_toDate);
     final picked = await showDatePicker(
       context: context,
       initialDate: initialDate,
@@ -243,26 +264,12 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
           );
           if (_fromDate.isAfter(_toDate)) {
             // نهاية اليوم الفندقي = 14:00:59 من اليوم التالي
-            _toDate = DateTime(
-              picked.year,
-              picked.month,
-              picked.day + 1,
-              HotelTimeEngine.boundaryHour,
-              0,
-              59,
-            );
+            _toDate = DateFilterController.hotelDayEndFor(picked);
           }
         } else {
           // نهاية اليوم الفندقي المختار نفسه: 14:00:59 من اليوم
           // التالي — اختيار «إلى» لا ينزاح لليوم السابق.
-          _toDate = DateTime(
-            picked.year,
-            picked.month,
-            picked.day + 1,
-            HotelTimeEngine.boundaryHour,
-            0,
-            59,
-          );
+          _toDate = DateFilterController.hotelDayEndFor(picked);
           if (_toDate.isBefore(_fromDate)) {
             _fromDate = _toDate.subtract(const Duration(days: 1));
             _fromDate = DateTime(
@@ -380,7 +387,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
           ),
           _buildDefaultDateSelector(
             label: 'إلى (14:00)',
-            value: _toDate,
+            value: DateFilterController.hotelDayOfEnd(_toDate),
             onPressed: () => _pickDate(isFrom: false),
           ),
         ],
@@ -390,7 +397,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
     // ترتيب العناصر حسب التفضيل
     final selectedRangeLabel =
         'النطاق: ${DateFormat('yyyy-MM-dd').format(_fromDate)} 14:01'
-        ' - ${DateFormat('yyyy-MM-dd').format(_toDate)} 14:00';
+        ' - ${DateFormat('yyyy-MM-dd').format(DateFilterController.hotelDayOfEnd(_toDate))} 14:00';
 
     final children = widget.dateButtonsFirst
         ? [

@@ -1,0 +1,1354 @@
+import 'dart:async' show unawaited;
+
+import 'package:drift/drift.dart' show Value;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../services/guest_price_adjustment_service.dart';
+import '../../services/guest_settlement_engine.dart';
+import '../../services/local_db.dart' hide GuestInfo;
+import '../../utils/currency_formatter.dart';
+import '../../utils/english_digits_input_formatter.dart';
+import '../../utils/hotel_time_engine.dart';
+import '../../utils/status_utils.dart';
+
+/// قسم تعديلات السعر والتسوية في إدارة الضيوف (خطة التسوية
+/// مراحل 2/4): بطاقة فترات ومدفوع محسوب ومتبقٍ/رصيد دائن
+/// وليالٍ مغطاة، وإضافة مؤرخة وتغيير من تاريخ وإيقاف من اليوم
+/// وتخفيض من السعر الجاري بمعانيه الثلاثة، وتصحيح/إلغاء رجعي
+/// للمدير — كلها بمعاينة قبل الحفظ ولا رد أثناء الإقامة.
+/// العرض بحسب الصلاحية والمدير كامل؛ الرؤية لا تمنح التعديل.
+class PriceAdjustmentSettlementSection extends StatefulWidget {
+  const PriceAdjustmentSettlementSection({
+    required this.booking,
+    required this.db,
+    required this.canDiscountPayments,
+    required this.canViewPriceAdjustments,
+    required this.canRetroactive,
+    required this.appliedBy,
+    this.onChanged,
+    super.key,
+  });
+
+  final Booking booking;
+  final AppDatabase db;
+  final bool canDiscountPayments;
+  final bool canViewPriceAdjustments;
+  final bool canRetroactive;
+  final String? appliedBy;
+  final VoidCallback? onChanged;
+
+  @override
+  State<PriceAdjustmentSettlementSection> createState() =>
+      _PriceAdjustmentSettlementSectionState();
+}
+
+enum _ActionKind { add, changeFrom, stop, reduce, correct, retroCancel }
+
+class _Action {
+  const _Action(this.kind, [this.adjustment]);
+  final _ActionKind kind;
+  final BookingPriceAdjustment? adjustment;
+}
+
+class _PriceAdjustmentSettlementSectionState
+    extends State<PriceAdjustmentSettlementSection> {
+  GuestSettlement? _settlement;
+  List<BookingPriceAdjustment> _adjustments = const [];
+  String? _error;
+  bool _loading = true;
+
+  GuestPriceAdjustmentService get _service =>
+      GuestPriceAdjustmentService(widget.db);
+
+  bool get _completed {
+    final raw = widget.booking.actualCheckout?.trim();
+    final checkout = (raw == null || raw.isEmpty)
+        ? null
+        : DateTime.tryParse(raw);
+    return StatusUtils.isBookingCompleted(widget.booking.status) ||
+        (checkout != null && !checkout.isAfter(DateTime.now()));
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void didUpdateWidget(PriceAdjustmentSettlementSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.booking.id != widget.booking.id ||
+        oldWidget.booking.discount != widget.booking.discount) {
+      unawaited(_load());
+    }
+  }
+
+  Future<void> _load() async {
+    try {
+      final settlement = await _service.currentSettlement(widget.booking.id);
+      final adjustments = await _service.activeAdjustments(widget.booking.id);
+      if (!mounted) return;
+      setState(() {
+        _settlement = settlement;
+        _adjustments = adjustments;
+        _error = null;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _run(_Action action) async {
+    final result = await showDialog<_DialogResult>(
+      context: context,
+      builder: (context) => _SettlementActionDialog(
+        booking: widget.booking,
+        adjustments: _adjustments,
+        settlement: _settlement,
+        action: action,
+        previewProvider: (after) => _service.preview(widget.booking.id, after),
+      ),
+    );
+    if (result == null || !mounted) return;
+    try {
+      final adj = action.adjustment;
+      switch (action.kind) {
+        case _ActionKind.add:
+          await _service.add(
+            bookingId: widget.booking.id,
+            draft: result.draft,
+            appliedBy: widget.appliedBy,
+            overlapAcknowledged: result.overlapAck,
+            legacyAcknowledged: result.legacyAck,
+          );
+        case _ActionKind.changeFrom:
+          await _service.changeFrom(
+            adjustmentUuid: adj!.localUuid,
+            changeDay: result.draft.fromDay,
+            draft: result.draft,
+            appliedBy: widget.appliedBy,
+            overlapAcknowledged: result.overlapAck,
+            legacyAcknowledged: result.legacyAck,
+          );
+        case _ActionKind.stop:
+          await _service.stopFrom(
+            adjustmentUuid: adj!.localUuid,
+            stopDay: result.draft.fromDay,
+            reason: result.draft.reason,
+            appliedBy: widget.appliedBy,
+          );
+        case _ActionKind.reduce:
+          await _service.reduceFromSurcharge(
+            adjustmentUuid: adj!.localUuid,
+            amount: result.draft.amount,
+            fromDay: result.draft.fromDay,
+            meaning: result.meaning!,
+            reason: result.draft.reason,
+            lumpToDay: result.lumpToDay,
+            appliedBy: widget.appliedBy,
+            overlapAcknowledged: result.overlapAck,
+            legacyAcknowledged: result.legacyAck,
+          );
+        case _ActionKind.correct:
+          await _service.correctInPlace(
+            adjustmentUuid: adj!.localUuid,
+            draft: result.draft,
+            appliedBy: widget.appliedBy,
+            overlapAcknowledged: result.overlapAck,
+            legacyAcknowledged: result.legacyAck,
+          );
+        case _ActionKind.retroCancel:
+          await _service.retroactiveCancel(
+            adjustmentUuid: adj!.localUuid,
+            reason: result.draft.reason,
+            appliedBy: widget.appliedBy,
+          );
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('تم حفظ تعديل السعر وتحديث التسوية'),
+          backgroundColor: Colors.green,
+        ),
+      );
+      widget.onChanged?.call();
+      await _load();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('تعذر الحفظ: $e'), backgroundColor: Colors.red),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!widget.canViewPriceAdjustments) {
+      return const SizedBox.shrink();
+    }
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'تعديلات السعر والتسوية',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        const SizedBox(height: 8),
+        if (_loading)
+          const Text('جارٍ حساب التسوية بالفترات…')
+        else if (_error != null)
+          Text('تعذر حساب التسوية: $_error')
+        else if (_settlement != null)
+          _SettlementCard(settlement: _settlement!, booking: widget.booking),
+        if (_completed) ...[
+          const SizedBox(height: 8),
+          const _Warning(
+            'حجز مكتمل ومجمّد: لا إضافة/تغيير/إيقاف عادي. أي '
+            'تصحيح بمسار المدير المنفصل فقط (تصحيح خطأ سابق أو '
+            'إلغاء بأثر رجعي) بمعاينة فرق وسبب وتدقيق.',
+          ),
+        ],
+        if (_settlement != null && _settlement!.overlaps.isNotEmpty)
+          _overlapResolution(context),
+        const SizedBox(height: 12),
+        if (_adjustments.isEmpty)
+          Text(
+            'لا تعديلات سعر نشطة',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        for (final adj in _adjustments) _adjustmentTile(context, adj),
+        if (widget.canDiscountPayments && !_completed) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => _run(const _Action(_ActionKind.add)),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size.fromHeight(48),
+            ),
+            icon: const Icon(Icons.add_circle_outline),
+            label: const Text('إضافة زيادة / تخفيض مؤرخة'),
+          ),
+        ] else ...[
+          const SizedBox(height: 4),
+          Text(
+            'العرض بحسب الصلاحية؛ التعديل بصلاحية الخصم فقط',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  /// حسم تعارض فترات متداخلة مرئياً: كل تعارض بفترتيه ومبلغيه،
+  /// ومسارات الحسم القائمة (إيقاف اللاحق من اليوم، أو تصحيح/
+  /// إلغاء رجعي للمدير) — لا جمع صامت ولا حذف.
+  Widget _overlapResolution(BuildContext context) {
+    final theme = Theme.of(context);
+    BookingPriceAdjustment? byUuid(String uuid) {
+      for (final adj in _adjustments) {
+        if (adj.localUuid == uuid) return adj;
+      }
+      return null;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        Text(
+          'حسم تعارض فترات متداخلة',
+          style: theme.textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+        for (final overlap in _settlement!.overlaps) ...[
+          Text(
+            'تداخل من ${GuestSettlementEngine.formatDay(overlap.fromDay)}'
+            '${overlap.toDay == null ? ' (مفتوح)' : ' إلى ${GuestSettlementEngine.formatDay(overlap.toDay!)}'}'
+            ': أسبق ${_fmt(byUuid(overlap.firstUuid)?.amount.truncate() ?? 0)} ريال'
+            ' • لاحق ${_fmt(byUuid(overlap.secondUuid)?.amount.truncate() ?? 0)} ريال'
+            ' — اللاحق لا يُجمع في أيام التداخل حتى يُحسم '
+            'أو يُقرّ جمعه عند إنشائه.',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (widget.canDiscountPayments &&
+              !_completed &&
+              byUuid(overlap.secondUuid) != null)
+            Wrap(
+              spacing: 4,
+              children: [
+                TextButton(
+                  onPressed: () => _run(
+                    _Action(_ActionKind.stop, byUuid(overlap.secondUuid)),
+                  ),
+                  child: const Text('إيقاف اللاحق من اليوم'),
+                ),
+                if (widget.canRetroactive) ...[
+                  TextButton(
+                    onPressed: () => _run(
+                      _Action(_ActionKind.correct, byUuid(overlap.secondUuid)),
+                    ),
+                    child: const Text('تصحيح اللاحق (مدير)'),
+                  ),
+                  TextButton(
+                    onPressed: () => _run(
+                      _Action(
+                        _ActionKind.retroCancel,
+                        byUuid(overlap.secondUuid),
+                      ),
+                    ),
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.error,
+                    ),
+                    child: const Text('إلغاء اللاحق بأثر رجعي (مدير)'),
+                  ),
+                ],
+              ],
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _adjustmentTile(BuildContext context, BookingPriceAdjustment adj) {
+    final theme = Theme.of(context);
+    final isSurcharge = adj.adjustmentType == 1;
+    final range = (adj.endHotelDay == null || adj.endHotelDay!.isEmpty)
+        ? 'من ${adj.effectiveHotelDay} (مفتوحة)'
+        : 'من ${adj.effectiveHotelDay} إلى ${adj.endHotelDay}';
+    final room = (adj.roomNumber?.trim().isNotEmpty ?? false)
+        ? ' • غرفة ${adj.roomNumber}'
+        : '';
+    final reason = (adj.reason?.trim().isNotEmpty ?? false)
+        ? ' • ${adj.reason}'
+        : '';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            '${isSurcharge ? 'زيادة' : 'تخفيض'} '
+            '${_fmt(adj.amount.truncate())} ريال • '
+            '${adj.adjustmentMode == 'total' ? 'مبلغ مقطوع على الفترة' : 'لكل ليلة'}',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          Text(
+            '$range$room$reason',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (widget.canDiscountPayments)
+            Wrap(
+              spacing: 4,
+              children: [
+                if (!_completed) ...[
+                  TextButton(
+                    onPressed: () => _run(_Action(_ActionKind.changeFrom, adj)),
+                    child: const Text('تغيير من تاريخ'),
+                  ),
+                  if (isSurcharge &&
+                      (adj.adjustmentMode == null ||
+                          adj.adjustmentMode == 'per_night'))
+                    TextButton(
+                      onPressed: () => _run(_Action(_ActionKind.reduce, adj)),
+                      child: const Text('تخفيض من السعر الجاري'),
+                    ),
+                  TextButton(
+                    onPressed: () => _run(_Action(_ActionKind.stop, adj)),
+                    child: const Text('إيقاف من اليوم'),
+                  ),
+                ],
+                if (widget.canRetroactive) ...[
+                  TextButton(
+                    onPressed: () => _run(_Action(_ActionKind.correct, adj)),
+                    child: const Text('تصحيح خطأ سابق'),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        _run(_Action(_ActionKind.retroCancel, adj)),
+                    style: TextButton.styleFrom(
+                      foregroundColor: theme.colorScheme.error,
+                    ),
+                    child: const Text('إلغاء بأثر رجعي'),
+                  ),
+                ],
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+String _fmt(int amount) => CurrencyFormatter.formatAmount(amount.toDouble());
+
+String _fmtSigned(int amount) => amount > 0 ? '+${_fmt(amount)}' : _fmt(amount);
+
+class _SettlementCard extends StatelessWidget {
+  const _SettlementCard({required this.settlement, required this.booking});
+
+  final GuestSettlement settlement;
+  final Booking booking;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return Semantics(
+      label:
+          'بطاقة تسوية: المستحق ${_fmt(settlement.totalDue)} ريال، '
+          'المدفوع المحسوب ${_fmt(settlement.paid)} ريال، '
+          '${settlement.credit > 0 ? 'رصيد دائن ${_fmt(settlement.credit)}' : 'المتبقي ${_fmt(settlement.remaining)}'} ريال',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          for (final period in settlement.periods) ...[
+            Text(
+              '${GuestSettlementEngine.formatDay(period.fromDay)} ← '
+              '${GuestSettlementEngine.formatDay(period.toDay)} • غرفة '
+              '${period.roomKnown ? period.roomNumber : 'غير مؤكدة'}'
+              '${period.baseKnown ? '' : ' • أساس غير مؤكد'}'
+              ' • ${period.nights} ليلة',
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            Text(
+              'أساسي ${_fmt(period.basePerNight)}'
+              '${period.surchargePerNight > 0 ? ' + زيادة ${_fmt(period.surchargePerNight)}' : ''}'
+              '${period.discountPerNight > 0 ? ' − تخفيض ${_fmt(period.discountPerNight)}' : ''}'
+              ' = ${_fmt(period.netPerNight)} ريال/ليلة • '
+              'مستحق ${_fmt(period.due)} • مدفوع مخصص '
+              '${_fmt(period.paidAllocated)} • متبقي ${_fmt(period.remaining)}',
+              style: muted,
+            ),
+            const SizedBox(height: 4),
+          ],
+          if (settlement.excessDiscount > 0)
+            Text(
+              'فائض خصم محفوظ: ${_fmt(settlement.excessDiscount)} ريال '
+              'يقاصّ ليالٍ أخرى ولا يُعامل نقداً بلا مدفوع',
+              style: theme.textTheme.bodySmall,
+            ),
+          if (settlement.unknownBaseDays.isNotEmpty)
+            _Warning(
+              GuestSettlementEngine.unknownBaseMessage(
+                settlement.unknownBaseDays,
+              ),
+            ),
+          if (settlement.legacyTotalApplied > 0)
+            Text(
+              'خصم إرثي كلي مطبق: −${_fmt(settlement.legacyTotalApplied)} ريال',
+              style: theme.textTheme.bodySmall,
+            ),
+          Text(
+            'المستحق حتى '
+            '${settlement.horizonDay == null ? '-' : GuestSettlementEngine.formatDay(settlement.horizonDay!)}: '
+            '${_fmt(settlement.totalDue)} ريال • المدفوع المحسوب: '
+            '${_fmt(settlement.paid)} ريال',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          if (settlement.credit > 0) ...[
+            Text(
+              'رصيد دائن للنزيل: ${_fmt(settlement.credit)} ريال'
+              '${settlement.coveredFutureNights != null ? ' • يغطي ${settlement.coveredFutureNights} ليلة قادمة${settlement.coverageEndDay != null ? ' حتى ${GuestSettlementEngine.formatDay(settlement.coverageEndDay!)}' : ''}' : ' • يبقى رصيداً تراكمياً'}',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: theme.colorScheme.primary,
+              ),
+            ),
+            Text(
+              'لا رد نقدي أثناء الإقامة؛ يُرد عند المغادرة فقط',
+              style: muted,
+            ),
+          ] else
+            Text(
+              'المتبقي على النزيل: ${_fmt(settlement.remaining)} ريال',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                color: settlement.remaining > 0
+                    ? theme.colorScheme.error
+                    : theme.colorScheme.primary,
+              ),
+            ),
+          if (booking.discount > 0)
+            _Warning(
+              'خصم إداري إرثي قائم: ${_fmt(booking.discount.truncate())} ريال '
+              '${booking.discountType == 'total' ? 'على الإجمالي${settlement.legacyTotalApplied > 0 ? ' (المطبق فعلاً ${_fmt(settlement.legacyTotalApplied)} ريال بعد حدّ ريال لكل ليلة)' : ''}' : 'لكل ليلة ${((booking.discountStartDate?.trim().length ?? 0) >= 10) ? 'من ${booking.discountStartDate!.trim().substring(0, 10)}' : 'من بداية الإقامة'}'}'
+              ' — يُجمع مع تعديلات السعر المؤرخة ولا يُستبدل '
+              'صامتاً، والجديد من زر الإضافة.',
+            ),
+          if (settlement.overlaps.isNotEmpty)
+            const _Warning(
+              'توجد فترات تعديل متداخلة من نفس النوع والنمط: الأسبق '
+              'يسري أيام التداخل واللاحق لا يُجمع صامتاً إلا بإقرار '
+              'صريح — التعارض مرئي بلا فقدان.',
+            ),
+          if (settlement.freeNightViolations.isNotEmpty)
+            _Warning(
+              'تنبيه: صافي ليالٍ قائمة أقل من ريال واحد '
+              '(${GuestSettlementEngine.formatDay(settlement.freeNightViolations.first)}) — '
+              'بيانات تاريخية لا تُعاد كتابتها صامتاً.',
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Warning extends StatelessWidget {
+  const _Warning(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(
+            Icons.warning_amber,
+            size: 18,
+            color: theme.colorScheme.tertiary,
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: Text(text, style: theme.textTheme.bodySmall)),
+        ],
+      ),
+    );
+  }
+}
+
+class _DialogResult {
+  const _DialogResult({
+    required this.draft,
+    required this.meaning,
+    required this.lumpToDay,
+    required this.overlapAck,
+    required this.legacyAck,
+  });
+
+  final PriceAdjustmentDraft draft;
+  final ReductionMeaning? meaning;
+  final DateTime? lumpToDay;
+  final bool overlapAck;
+  final bool legacyAck;
+}
+
+class _SettlementActionDialog extends StatefulWidget {
+  const _SettlementActionDialog({
+    required this.booking,
+    required this.adjustments,
+    required this.settlement,
+    required this.action,
+    required this.previewProvider,
+  });
+
+  final Booking booking;
+  final List<BookingPriceAdjustment> adjustments;
+  final GuestSettlement? settlement;
+  final _Action action;
+  final Future<SettlementPreview> Function(List<BookingPriceAdjustment> after)
+  previewProvider;
+
+  @override
+  State<_SettlementActionDialog> createState() =>
+      _SettlementActionDialogState();
+}
+
+class _SettlementActionDialogState extends State<_SettlementActionDialog> {
+  late final TextEditingController _amountController;
+  late final TextEditingController _reasonController;
+  late int _type;
+  late String _mode;
+  late DateTime _fromDay;
+  DateTime? _toDay;
+  ReductionMeaning _meaning = ReductionMeaning.stopIncreaseToBase;
+  late String _scopeRoom;
+  DateTime? _lumpToDay;
+  bool _overlapAck = false;
+  bool _legacyAck = false;
+  SettlementPreview? _preview;
+  String? _previewError;
+  int _previewToken = 0;
+
+  DateTime get _today =>
+      GuestSettlementEngine.parseDay(HotelTimeEngine.getHotelDayKey())!;
+
+  @override
+  void initState() {
+    super.initState();
+    final adj = widget.action.adjustment;
+    _amountController = TextEditingController(
+      text: switch (widget.action.kind) {
+        _ActionKind.add || _ActionKind.reduce => '',
+        _ => adj?.amount.truncate().toString() ?? '',
+      },
+    );
+    _reasonController = TextEditingController();
+    _scopeRoom = (adj?.roomNumber?.trim().isNotEmpty ?? false)
+        ? adj!.roomNumber!.trim()
+        : widget.booking.roomNumber;
+    _type = adj?.adjustmentType ?? 1;
+    _mode = (adj?.adjustmentMode?.trim().isNotEmpty ?? false)
+        ? adj!.adjustmentMode!.trim()
+        : 'per_night';
+    _fromDay = widget.action.kind == _ActionKind.correct
+        ? GuestSettlementEngine.parseDay(adj?.effectiveHotelDay) ?? _today
+        : _today;
+    _toDay =
+        (widget.action.kind == _ActionKind.correct ||
+            widget.action.kind == _ActionKind.changeFrom)
+        ? GuestSettlementEngine.parseDay(adj?.endHotelDay)
+        : null;
+    _amountController.addListener(_refreshPreview);
+    _reasonController.addListener(_refreshPreview);
+    _refreshPreview();
+  }
+
+  @override
+  void dispose() {
+    _amountController.dispose();
+    _reasonController.dispose();
+    super.dispose();
+  }
+
+  int? get _amount {
+    final value = int.tryParse(_amountController.text.trim());
+    return (value != null && value > 0) ? value : null;
+  }
+
+  PriceAdjustmentDraft get _draft => PriceAdjustmentDraft(
+    amount: _amount ?? 0,
+    type: _type,
+    mode: _mode,
+    fromDay: _fromDay,
+    toDay: _toDay,
+    reason: _reasonController.text.trim().isEmpty
+        ? null
+        : _reasonController.text.trim(),
+    roomNumber: _scopeRoom,
+  );
+
+  List<BookingPriceAdjustment>? get _afterWithAck {
+    final after = _after;
+    if (after == null || !_overlapAck) return after;
+    return [
+      for (final item in after)
+        item.localUuid.startsWith('preview-')
+            ? item.copyWith(
+                reason: Value(
+                  GuestSettlementEngine.withStackAcknowledgement(
+                    item.reason,
+                  ),
+                ),
+              )
+            : item,
+    ];
+  }
+
+  bool get _needsReason =>
+      widget.action.kind == _ActionKind.reduce ||
+      widget.action.kind == _ActionKind.correct ||
+      widget.action.kind == _ActionKind.retroCancel ||
+      (_type == 0 && widget.action.kind != _ActionKind.stop) ||
+      _fromDay.isBefore(_today);
+
+  List<BookingPriceAdjustment>? get _after => _buildAfterAdjustments(
+    widget.booking,
+    widget.adjustments,
+    widget.action,
+    _draft,
+    _meaning,
+    _lumpToDay,
+  );
+
+  void _refreshPreview() {
+    final token = ++_previewToken;
+    final after = _afterWithAck;
+    if (after == null) {
+      setState(() {
+        _preview = null;
+        _previewError = null;
+      });
+      return;
+    }
+    unawaited(
+      widget
+          .previewProvider(after)
+          .then(
+            (preview) {
+              if (!mounted || token != _previewToken) return;
+              setState(() {
+                _preview = preview;
+                _previewError = null;
+              });
+            },
+            onError: (Object e) {
+              if (!mounted || token != _previewToken) return;
+              setState(() {
+                _preview = null;
+                _previewError = '$e';
+              });
+            },
+          ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _pickDay(void Function(DateTime day) onPicked) async {
+    final initial = _fromDay;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: DateTime(initial.year, initial.month, initial.day),
+      firstDate: DateTime(2020),
+      lastDate: DateTime(2100),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      onPicked(DateTime.utc(picked.year, picked.month, picked.day));
+    });
+    _refreshPreview();
+  }
+
+  String _reductionLabel(ReductionMeaning option) {
+    final periods = _preview?.before.periods ?? const [];
+    if (periods.isEmpty) {
+      return switch (option) {
+        ReductionMeaning.stopIncreaseToBase =>
+          'إيقاف الزيادة والعودة إلى السعر الأصلي',
+        ReductionMeaning.belowBase => 'تخفيض تحت السعر الأصلي بالمبلغ نفسه',
+        ReductionMeaning.lumpSum => 'خصم مقطوع مرة واحدة مع إيقاف الزيادة',
+      };
+    }
+    final running = periods.last.netPerNight;
+    final base = periods.last.basePerNight;
+    final amount = _amount ?? 0;
+    return switch (option) {
+      ReductionMeaning.stopIncreaseToBase =>
+        'إيقاف الزيادة: صافي الليلة ${_fmt(running)} ← ${_fmt(base)} ريال',
+      ReductionMeaning.belowBase =>
+        'تخفيض تحت الأصلي: صافي الليلة ${_fmt(running)} ← '
+            '${_fmt(base - amount)} ريال',
+      ReductionMeaning.lumpSum =>
+        'خصم مقطوع ${_fmt(amount)} ريال مع إيقاف الزيادة: '
+            'صافي الليلة ${_fmt(running)} ← ${_fmt(base)} ريال',
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final kind = widget.action.kind;
+    final title = switch (kind) {
+      _ActionKind.add => 'إضافة زيادة / تخفيض مؤرخة',
+      _ActionKind.changeFrom => 'تغيير السعر اعتباراً من تاريخ',
+      _ActionKind.stop => 'إيقاف تعديل السعر',
+      _ActionKind.reduce => 'تخفيض من السعر الجاري',
+      _ActionKind.correct => 'تصحيح خطأ سابق (أثر رجعي)',
+      _ActionKind.retroCancel => 'إلغاء بأثر رجعي (مدير فقط)',
+    };
+    final preview = _preview;
+    final newOverlaps = preview == null
+        ? const <AdjustmentOverlap>[]
+        : preview.projectedAfter.overlaps
+              .where(
+                (overlap) => !preview.projectedBefore.overlaps.any(
+                  (before) =>
+                      before.firstUuid == overlap.firstUuid &&
+                      before.secondUuid == overlap.secondUuid,
+                ),
+              )
+              .toList(growable: false);
+    final violations = preview == null
+        ? const <DateTime>[]
+        : preview.after.freeNightViolations
+              .where((day) => !day.isBefore(_fromDay))
+              .toList(growable: false);
+    final checkoutRaw = widget.booking.actualCheckout?.trim();
+    final checkoutMoment = (checkoutRaw == null || checkoutRaw.isEmpty)
+        ? null
+        : DateTime.tryParse(checkoutRaw);
+    final dialogCompleted =
+        StatusUtils.isBookingCompleted(widget.booking.status) ||
+        (checkoutMoment != null && !checkoutMoment.isAfter(DateTime.now()));
+    final ordinaryKind =
+        kind != _ActionKind.correct && kind != _ActionKind.retroCancel;
+    final valid =
+        _after != null &&
+        preview != null &&
+        !(dialogCompleted && ordinaryKind) &&
+        violations.isEmpty &&
+        (kind == _ActionKind.stop ||
+            kind == _ActionKind.retroCancel ||
+            _amount != null) &&
+        (!_needsReason || _reasonController.text.trim().isNotEmpty) &&
+        (_mode != 'total' ||
+            (kind != _ActionKind.add && kind != _ActionKind.correct) ||
+            _toDay != null) &&
+        (newOverlaps.isEmpty || _overlapAck) &&
+        (widget.booking.discount <= 0 ||
+            _legacyAck ||
+            kind == _ActionKind.stop ||
+            kind == _ActionKind.retroCancel);
+
+    return AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (kind == _ActionKind.stop)
+                const Text(
+                  'يُغلق التعديل عند اليوم السابق ليوم الإيقاف، '
+                  'فلا يتغير الماضي. الافتراضي اليوم الفندقي الحالي.',
+                ),
+              if (kind == _ActionKind.retroCancel)
+                Text(
+                  'تحذير: سيُلغى التعديل من بدايته فيتغير مستحق '
+                  'ليالٍ مضت. تعطيل موثّق لا حذف، وللمدير فقط.',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              if (kind == _ActionKind.correct)
+                Text(
+                  'تحذير: تصحيح الصف نفسه يعيد حساب فترته السابقة. '
+                  'لتغيير مستقبلي استخدم «تغيير من تاريخ».',
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.error,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              if (kind == _ActionKind.changeFrom)
+                const Text(
+                  'تُغلق الفترة الحالية في اليوم السابق وتُفتح فترة '
+                  'جديدة من اليوم المختار — الماضي لا يتغير.',
+                ),
+              const SizedBox(height: 12),
+              if (kind != _ActionKind.stop &&
+                  kind != _ActionKind.retroCancel) ...[
+                TextField(
+                  controller: _amountController,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    englishIntegerInputFormatter,
+                    FilteringTextInputFormatter.digitsOnly,
+                  ],
+                  decoration: const InputDecoration(
+                    labelText: 'المبلغ بالريال (صحيح)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (kind == _ActionKind.add ||
+                  kind == _ActionKind.changeFrom ||
+                  kind == _ActionKind.correct) ...[
+                DropdownButtonFormField<int>(
+                  initialValue: _type,
+                  decoration: const InputDecoration(
+                    labelText: 'النوع',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 1, child: Text('زيادة')),
+                    DropdownMenuItem(value: 0, child: Text('تخفيض')),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() => _type = value);
+                    _refreshPreview();
+                  },
+                ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: _mode,
+                  decoration: const InputDecoration(
+                    labelText: 'النمط',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'per_night',
+                      child: Text('لكل ليلة'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'total',
+                      child: Text('مبلغ مقطوع على فترة'),
+                    ),
+                  ],
+                  onChanged: (value) {
+                    if (value == null) return;
+                    setState(() => _mode = value);
+                    _refreshPreview();
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (kind == _ActionKind.add ||
+                  kind == _ActionKind.changeFrom) ...[
+                Builder(
+                  builder: (context) {
+                    final scopeOptions = <String>{
+                      widget.booking.roomNumber,
+                      for (final period
+                          in widget.settlement?.periods ??
+                              const <SettlementPeriod>[])
+                        period.roomNumber,
+                      for (final adj in widget.adjustments)
+                        if (adj.roomNumber?.trim().isNotEmpty ?? false)
+                          adj.roomNumber!.trim(),
+                    }.where((room) => room.trim().isNotEmpty).toList();
+                    if (!scopeOptions.contains(_scopeRoom)) {
+                      scopeOptions.add(_scopeRoom);
+                    }
+                    return DropdownButtonFormField<String>(
+                      initialValue: _scopeRoom,
+                      decoration: const InputDecoration(
+                        labelText: 'نطاق الغرفة / مقطع الإقامة',
+                        border: OutlineInputBorder(),
+                      ),
+                      items: [
+                        for (final room in scopeOptions)
+                          DropdownMenuItem(
+                            value: room,
+                            child: Text(
+                              room == widget.booking.roomNumber
+                                  ? 'غرفة $room (الحالية)'
+                                  : 'غرفة $room (مقطع سابق)',
+                            ),
+                          ),
+                      ],
+                      onChanged: (value) {
+                        if (value == null) return;
+                        setState(() => _scopeRoom = value);
+                        _refreshPreview();
+                      },
+                    );
+                  },
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (dialogCompleted && ordinaryKind) ...[
+                const _Warning(
+                  'حجز مكتمل ومجمّد: هذا المسار العادي مرفوض. '
+                  'التصحيح بمسار المدير المنفصل فقط بمعاينة '
+                  'فرق وسبب وتدقيق.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (kind == _ActionKind.reduce) ...[
+                const Text(
+                  'ماذا تقصد بالتخفيض؟ الافتراضي العودة إلى السعر '
+                  'الأصلي بإيقاف الزيادة، لا النزول تحته.',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                for (final option in ReductionMeaning.values)
+                  RadioListTile<ReductionMeaning>(
+                    value: option,
+                    // ignore: deprecated_member_use
+                    groupValue: _meaning,
+                    // ignore: deprecated_member_use
+                    onChanged: (value) {
+                      if (value == null) return;
+                      setState(() => _meaning = value);
+                      _refreshPreview();
+                    },
+                    title: Text(_reductionLabel(option)),
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                  ),
+                if (_meaning == ReductionMeaning.lumpSum) ...[
+                  _HotelDayField(
+                    label: 'نهاية فترة الخصم المقطوع',
+                    day: _lumpToDay ?? _fromDay,
+                    onPick: () => _pickDay((day) => _lumpToDay = day),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ],
+              if (kind != _ActionKind.retroCancel) ...[
+                _HotelDayField(
+                  label: switch (kind) {
+                    _ActionKind.stop => 'الإيقاف اعتباراً من يوم فندقي',
+                    _ActionKind.correct => 'من يوم فندقي (تصحيح)',
+                    _ => 'اعتباراً من يوم فندقي',
+                  },
+                  day: _fromDay,
+                  onPick: () => _pickDay((day) => _fromDay = day),
+                ),
+                const SizedBox(height: 12),
+              ],
+              if ((kind == _ActionKind.add ||
+                      kind == _ActionKind.changeFrom ||
+                      kind == _ActionKind.correct) &&
+                  _mode == 'total') ...[
+                _HotelDayField(
+                  label: 'إلى يوم فندقي (فترة المبلغ المقطوع)',
+                  day: _toDay ?? _fromDay,
+                  onPick: () => _pickDay((day) => _toDay = day),
+                ),
+                const SizedBox(height: 12),
+              ] else if (kind == _ActionKind.add) ...[
+                CheckboxListTile(
+                  value: _toDay != null,
+                  onChanged: (checked) {
+                    setState(
+                      () => _toDay = (checked ?? false) ? _fromDay : null,
+                    );
+                    _refreshPreview();
+                  },
+                  title: const Text('فترة مغلقة بيوم نهاية (وإلا مفتوحة)'),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                ),
+                if (_toDay != null) ...[
+                  _HotelDayField(
+                    label: 'إلى يوم فندقي',
+                    day: _toDay!,
+                    onPick: () => _pickDay((day) => _toDay = day),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+              ],
+              TextField(
+                controller: _reasonController,
+                decoration: InputDecoration(
+                  labelText: _needsReason ? 'السبب (إلزامي)' : 'السبب',
+                  border: const OutlineInputBorder(),
+                ),
+              ),
+              const SizedBox(height: 12),
+              // معاينة قبل الحفظ: لا حفظ قبل تأكيدها.
+              if (_after == null)
+                const _Warning(
+                  'هذا المسار لا يصلح هنا: تغيير/إيقاف عند أو قبل '
+                  'بداية الفترة أثر رجعي بمسار المدير فقط.',
+                )
+              else if (_previewError != null)
+                _Warning('تعذرت المعاينة: $_previewError')
+              else if (preview == null)
+                const Text('جارٍ حساب المعاينة بالفترات…')
+              else ...[
+                Text(
+                  'معاينة التسوية حتى '
+                  '${preview.after.horizonDay == null ? '-' : GuestSettlementEngine.formatDay(preview.after.horizonDay!)}',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
+                Text(
+                  'المستحق قبل: ${_fmt(preview.before.totalDue)} ريال • '
+                  'بعد: ${_fmt(preview.after.totalDue)} ريال • '
+                  'الفرق: ${_fmtSigned(preview.dueDifference)} ريال',
+                ),
+                Text(
+                  'المدفوع المحسوب: ${_fmt(preview.after.paid)} ريال • '
+                  '${preview.after.credit > 0 ? 'رصيد دائن بعد: ${_fmt(preview.after.credit)} ريال${preview.after.coveredFutureNights != null ? ' يغطي ${preview.after.coveredFutureNights} ليلة قادمة' : ''}' : 'المتبقي بعد: ${_fmt(preview.after.remaining)} ريال'}',
+                ),
+                Text('ليالٍ متأثرة: ${preview.affectedNights}'),
+                const SizedBox(height: 6),
+                const Text(
+                  'فترات ما بعد التغيير:',
+                  style: TextStyle(fontWeight: FontWeight.bold),
+                ),
+                for (final period in preview.after.periods)
+                  Text(
+                    '${GuestSettlementEngine.formatDay(period.fromDay)} ← '
+                    '${GuestSettlementEngine.formatDay(period.toDay)} • '
+                    'غرفة ${period.roomKnown ? period.roomNumber : 'غير مؤكدة'}'
+                    '${period.baseKnown ? '' : ' • أساس غير مؤكد'} • '
+                    '${period.nights} ليلة • صافي '
+                    '${_fmt(period.netPerNight)} ريال/ليلة • مستحق '
+                    '${_fmt(period.due)} ريال',
+                  ),
+                if (preview.projectedAfter.horizonDay !=
+                    preview.after.horizonDay)
+                  Text(
+                    'توقع منفصل حتى '
+                    '${preview.projectedAfter.horizonDay == null ? '-' : GuestSettlementEngine.formatDay(preview.projectedAfter.horizonDay!)}: '
+                    'المستحق المتوقع قبل '
+                    '${_fmt(preview.projectedBefore.totalDue)} ريال، '
+                    'بعد ${_fmt(preview.projectedAfter.totalDue)} ريال '
+                    '(توقع لا أفق أساسي)',
+                  ),
+                if (preview.after.excessDiscount > 0)
+                  Text(
+                    'فائض خصم بعد: ${_fmt(preview.after.excessDiscount)} '
+                    'ريال يقاصّ ليالٍ أخرى ولا يُعامل نقداً',
+                  ),
+                if (preview.after.unknownBaseDays.isNotEmpty)
+                  _Warning(
+                    GuestSettlementEngine.unknownBaseMessage(
+                      preview.after.unknownBaseDays,
+                    ),
+                  ),
+                if (dialogCompleted)
+                  const _Warning(
+                    'تحذير: حجز مكتمل — أي تغيير يمسّ '
+                    'تسوية مغلقة ومساره المدير فقط.',
+                  ),
+                if (preview.before.paid > 0 &&
+                    preview.before.remaining == 0 &&
+                    preview.before.credit == 0)
+                  _Warning(
+                    'تحذير: الحجز مدفوع بالكامل حتى '
+                    '${preview.before.horizonDay == null ? '-' : GuestSettlementEngine.formatDay(preview.before.horizonDay!)} — '
+                    'أي زيادة ستولّد متبقياً جديداً وأي '
+                    'تخفيض سيولّد رصيداً دائناً يبقى '
+                    'أثناء الإقامة ويُرد عند المغادرة.',
+                  ),
+                if (preview.after.credit > 0)
+                  _Warning(
+                    'تغطية الرصيد الدائن بعد التغيير: '
+                    '${_fmt(preview.after.credit)} ريال'
+                    '${preview.after.coveredFutureNights != null ? ' يغطي ${preview.after.coveredFutureNights} ليلة قادمة${preview.after.coverageEndDay != null ? ' حتى ${GuestSettlementEngine.formatDay(preview.after.coverageEndDay!)}' : ''}' : ' يبقى رصيداً تراكمياً'}'
+                    ' — لا رد نقدي أثناء الإقامة.',
+                  ),
+                if (preview.isRetroactive)
+                  const _Warning(
+                    'تحذير أثر رجعي: يتغير مستحق ليالٍ قبل '
+                    'اليوم الفندقي الحالي — للمدير فقط وبسبب.',
+                  ),
+                if (violations.isNotEmpty)
+                  _Warning(
+                    'لا ليالٍ مجانية: صافي ليلة '
+                    '${GuestSettlementEngine.formatDay(violations.first)} '
+                    'أقل من ريال واحد — قلّل التخفيض قبل الحفظ.',
+                  ),
+              ],
+              if (newOverlaps.isNotEmpty)
+                CheckboxListTile(
+                  value: _overlapAck,
+                  onChanged: (checked) {
+                    setState(() => _overlapAck = checked ?? false);
+                    _refreshPreview();
+                  },
+                  title: const Text(
+                    'أقرّ صراحة بجمع الفترات المتداخلة في أيام '
+                    'التداخل (يُكتب الإقرار في سبب التعديل)',
+                  ),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                ),
+              if (widget.booking.discount > 0 &&
+                  kind != _ActionKind.stop &&
+                  kind != _ActionKind.retroCancel)
+                CheckboxListTile(
+                  value: _legacyAck,
+                  onChanged: (checked) =>
+                      setState(() => _legacyAck = checked ?? false),
+                  title: const Text(
+                    'أقرّ أن الخصم الإرثي القائم سيُجمع مع هذا '
+                    'التعديل ولا يُستبدل',
+                  ),
+                  contentPadding: EdgeInsets.zero,
+                  dense: true,
+                ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('إلغاء'),
+        ),
+        FilledButton(
+          onPressed: valid
+              ? () => Navigator.pop(
+                  context,
+                  _DialogResult(
+                    draft: _draft,
+                    meaning: _meaning,
+                    lumpToDay: _lumpToDay,
+                    overlapAck: _overlapAck,
+                    legacyAck: _legacyAck,
+                  ),
+                )
+              : null,
+          child: const Text('تأكيد المعاينة والحفظ'),
+        ),
+      ],
+    );
+  }
+}
+
+class _HotelDayField extends StatelessWidget {
+  const _HotelDayField({
+    required this.label,
+    required this.day,
+    required this.onPick,
+  });
+
+  final String label;
+  final DateTime day;
+  final VoidCallback onPick;
+
+  @override
+  Widget build(BuildContext context) {
+    return TextFormField(
+      key: ValueKey(GuestSettlementEngine.formatDay(day)),
+      initialValue: GuestSettlementEngine.formatDay(day),
+      readOnly: true,
+      onTap: onPick,
+      decoration: InputDecoration(
+        labelText: label,
+        helperText: 'يوم فندقي يبدأ 14:01 بتوقيت عدن',
+        border: const OutlineInputBorder(),
+        suffixIcon: IconButton(
+          onPressed: onPick,
+          icon: const Icon(Icons.calendar_today),
+          tooltip: 'اختيار اليوم الفندقي',
+        ),
+      ),
+    );
+  }
+}
+
+/// قائمة «بعد» للمعاينة بنفس تحويلات الخدمة عند التنفيذ.
+List<BookingPriceAdjustment>? _buildAfterAdjustments(
+  Booking booking,
+  List<BookingPriceAdjustment> adjustments,
+  _Action action,
+  PriceAdjustmentDraft draft,
+  ReductionMeaning meaning,
+  DateTime? lumpToDay,
+) {
+  final adj = action.adjustment;
+  BookingPriceAdjustment draftAdjustment(String uuid) {
+    const now = 0;
+    return BookingPriceAdjustment(
+      localUuid: uuid,
+      createdAt: now,
+      updatedAt: now,
+      lastModified: now,
+      createdAtEpoch: now,
+      lastModifiedEpoch: now,
+      version: 1,
+      origin: 'local',
+      vectorClock: '{}',
+      deviceId: '',
+      syncTimestamp: 0,
+      id: 0,
+      bookingLocalUuid: booking.localUuid,
+      bookingLocalId: booking.id,
+      roomNumber: (draft.roomNumber?.trim().isNotEmpty ?? false)
+          ? draft.roomNumber!.trim()
+          : booking.roomNumber,
+      amount: draft.amount.toDouble(),
+      effectiveHotelDay: GuestSettlementEngine.formatDay(draft.fromDay),
+      endHotelDay: draft.toDay == null
+          ? null
+          : GuestSettlementEngine.formatDay(draft.toDay!),
+      isActive: true,
+      reason: draft.reason,
+      bookingUuid: booking.localUuid,
+      adjustmentType: draft.type,
+      adjustmentMode: draft.mode,
+    );
+  }
+
+  switch (action.kind) {
+    case _ActionKind.add:
+      if (draft.amount <= 0) return null;
+      return [...adjustments, draftAdjustment('preview-add')];
+    case _ActionKind.changeFrom:
+      if (adj == null || draft.amount <= 0) return null;
+      final pair = GuestSettlementEngine.closeAndOpen(
+        adjustment: adj,
+        changeDay: draft.fromDay,
+        newAmount: draft.amount,
+        newType: draft.type,
+        newMode: draft.mode,
+        newReason: draft.reason,
+        newUuid: 'preview-open',
+        roomNumber: (draft.roomNumber?.trim().isNotEmpty ?? false)
+            ? draft.roomNumber!.trim()
+            : booking.roomNumber,
+        appliedBy: null,
+      );
+      if (pair == null) return null;
+      final (closed, opened) = pair;
+      return [
+        for (final item in adjustments)
+          item.localUuid == adj.localUuid ? closed : item,
+        opened.copyWith(
+          endHotelDay: Value(
+            draft.toDay == null
+                ? opened.endHotelDay
+                : GuestSettlementEngine.formatDay(draft.toDay!),
+          ),
+        ),
+      ];
+    case _ActionKind.stop:
+      if (adj == null) return null;
+      final closed = GuestSettlementEngine.stopFrom(adj, draft.fromDay);
+      if (closed == null) return null;
+      return [
+        for (final item in adjustments)
+          item.localUuid == adj.localUuid ? closed : item,
+      ];
+    case _ActionKind.reduce:
+      if (adj == null || draft.amount <= 0) return null;
+      final closed = GuestSettlementEngine.stopFrom(adj, draft.fromDay);
+      if (closed == null) return null;
+      final opened = switch (meaning) {
+        ReductionMeaning.stopIncreaseToBase => null,
+        ReductionMeaning.belowBase =>
+          draftAdjustment('preview-reduce').copyWith(
+            adjustmentType: const Value(0),
+            adjustmentMode: const Value('per_night'),
+            endHotelDay: Value(adj.endHotelDay),
+          ),
+        ReductionMeaning.lumpSum => draftAdjustment('preview-reduce').copyWith(
+          adjustmentType: const Value(0),
+          adjustmentMode: const Value('total'),
+          endHotelDay: Value(
+            GuestSettlementEngine.formatDay(lumpToDay ?? draft.fromDay),
+          ),
+        ),
+      };
+      return [
+        for (final item in adjustments)
+          item.localUuid == adj.localUuid ? closed : item,
+        ?opened,
+      ];
+    case _ActionKind.correct:
+      if (adj == null || draft.amount <= 0) return null;
+      return [
+        for (final item in adjustments)
+          item.localUuid == adj.localUuid
+              ? draftAdjustment(adj.localUuid)
+              : item,
+      ];
+    case _ActionKind.retroCancel:
+      if (adj == null) return null;
+      return adjustments
+          .where((item) => item.localUuid != adj.localUuid)
+          .toList(growable: false);
+  }
+}

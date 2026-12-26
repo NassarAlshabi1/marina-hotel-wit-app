@@ -241,12 +241,14 @@ class GuestStatementPdf {
           'الليالي المدفوعة',
           '${data.totalPaidNights} ليلة',
           color: PdfColors.textDark,
+          isAmount: false,
         ),
         _amountLine(
           fonts,
           'المغادرة المخططة',
           _fmtDate(data.plannedCheckout),
           color: PdfColors.success,
+          isAmount: false,
         ),
         _amountLine(
           fonts,
@@ -269,6 +271,7 @@ class GuestStatementPdf {
             'تمديد تلقائي',
             '+${data.autoOverdueDays} يوم',
             color: PdfColors.warning,
+            isAmount: false,
           ),
           _amountLine(
             fonts,
@@ -281,6 +284,7 @@ class GuestStatementPdf {
             'ملاحظة',
             'المغادرة يدوياً فقط — لا يتم إخراج النزيل تلقائياً',
             color: PdfColors.textMuted,
+            isAmount: false,
           ),
         ],
         if (data.surplusAfterAllNights > 0)
@@ -358,6 +362,7 @@ class GuestStatementPdf {
     String label,
     String value, {
     required PdfColor color,
+    bool isAmount = true,
   }) {
     return pw.Padding(
       padding: const pw.EdgeInsets.symmetric(vertical: 3),
@@ -373,7 +378,7 @@ class GuestStatementPdf {
             ),
           ),
           pw.Text(
-            '$value ريال',
+            isAmount ? '$value ريال' : value,
             style: pw.TextStyle(font: fonts.bold, fontSize: 11, color: color),
           ),
         ],

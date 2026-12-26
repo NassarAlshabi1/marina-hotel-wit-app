@@ -6,6 +6,7 @@ import 'package:intl/intl.dart';
 import '../../components/app_scaffold.dart';
 import '../../mixins/pdf_export_guard_mixin.dart';
 import '../../providers/repository_providers.dart';
+import '../../services/enhanced_booking_calculation_service.dart';
 import '../../services/local_db.dart';
 import '../../services/stay_balance_calculator.dart';
 import '../../src/pdf/report_templates/guest_statement_pdf.dart';
@@ -49,6 +50,13 @@ class _GuestPaymentsDetailReportScreenState
   /// ✅ إصلاح: تخزين مؤقت لنتائج _calculateCoverage لتجنب إعادة الحساب
   /// لكل بطاقة عدة مرات. المفتاح = معرّف الحجز.
   Map<int, StayBalanceResult> _coverageCache = {};
+
+  /// أساسات الليالي المخزنة لكل حجز: الماضي بسعر غرفته الأصلية
+  /// لا بسعر الغرفة الحالية بعد النقل.
+  Map<int, Map<String, double>> _storedBasesByBookingId = const {};
+
+  /// حجوزات بأرصدة معاد حسابها بالمحرك (نسخ قراءة فقط).
+  Map<int, Booking> _recomputedById = const {};
 
   /// ✅ إصلاح: نسخة احتياطية آمنة من StayBalanceResult للاستخدام عند الخطأ
   /// عند فشل تحليل تاريخ الدخول، نستخدم تاريخ اليوم الفندقي بدلاً من DateTime.now()
@@ -163,6 +171,7 @@ class _GuestPaymentsDetailReportScreenState
         // (منطق refactor/performance-fixes-v2).
         roomRate: _roomPricesByNumber[b.roomNumber],
         priceAdjustments: filtered,
+        storedNightBaseRates: _storedBasesByBookingId[b.id],
       );
       // حفظ في التخزين المؤقت
       _coverageCache[b.id] = result;
@@ -224,13 +233,33 @@ class _GuestPaymentsDetailReportScreenState
                 ..where((a) => a.deletedAt.isNull()))
               .get();
 
+      // تجميع باتحاد روابط UUID: تعديل متزامن بلا معرّف محلي
+      // محلول يُنسب لحجزه عبر bookingLocalUuid/bookingUuid،
+      // وإزالة تكرار بـUUID التعديل نفسه — بلا فلتر غرفة.
+      final bookingsForLinks = await ref
+          .read(bookingsRepoProvider)
+          .watch()
+          .first;
+      final bookingIdByUuid = <String, int>{
+        for (final b in bookingsForLinks)
+          if (b.localUuid.isNotEmpty) b.localUuid: b.id,
+      };
       final grouped = <int, List<BookingPriceAdjustment>>{};
+      final seenByBooking = <int, Set<String>>{};
       for (final adj in allAdjustments) {
-        if (adj.bookingLocalId == null) {
+        final bookingId =
+            adj.bookingLocalId ??
+            bookingIdByUuid[adj.bookingLocalUuid] ??
+            bookingIdByUuid[adj.bookingUuid];
+        if (bookingId == null) {
           continue;
         }
-        grouped.putIfAbsent(adj.bookingLocalId!, () => []);
-        grouped[adj.bookingLocalId!]!.add(adj);
+        final seen = seenByBooking.putIfAbsent(bookingId, () => {});
+        if (!seen.add(adj.localUuid)) {
+          continue;
+        }
+        grouped.putIfAbsent(bookingId, () => []);
+        grouped[bookingId]!.add(adj);
       }
 
       // جلب أسعار الغرف الأساسية لتمريرها إلى StayBalanceCalculator
@@ -246,7 +275,25 @@ class _GuestPaymentsDetailReportScreenState
       // السبب: _calculateCoverage يستدعي StayBalanceCalculator.calculate الذي
       // يُنفّذ حلقات محاكاة يومية (حتى 3650 تكرار) — تشغيلها على الخيط
       // الرئيسي أثناء build يُسبب تجميد/انهيار التطبيق (ANR)
-      final bookings = await ref.read(bookingsRepoProvider).watch().first;
+      final rawBookings = await ref.read(bookingsRepoProvider).watch().first;
+      final bookings = await EnhancedBookingCalculationService(
+        db,
+      ).withRecomputedBalances(rawBookings);
+      final storedNights = await (db.select(
+        db.bookingNights,
+      )..where((n) => n.deletedAt.isNull())).get();
+      final storedBases = <int, Map<String, double>>{};
+      for (final night in storedNights) {
+        final base = night.baseRate > 0
+            ? night.baseRate
+            : night.finalRate - night.adjustment;
+        if (base > 0) {
+          storedBases.putIfAbsent(
+            night.bookingLocalId,
+            () => {},
+          )[night.hotelDayKey] = base;
+        }
+      }
       final newCache = <int, StayBalanceResult>{};
       for (final b in bookings) {
         try {
@@ -261,6 +308,7 @@ class _GuestPaymentsDetailReportScreenState
             // (منطق refactor/performance-fixes-v2).
             roomRate: roomPricesByNumber[b.roomNumber],
             priceAdjustments: filtered,
+            storedNightBaseRates: storedBases[b.id],
           );
         } catch (e) {
           dlog(() => '⚠️ خطأ في حساب تغطية الحجز ${b.id}: $e');
@@ -277,6 +325,8 @@ class _GuestPaymentsDetailReportScreenState
           _roomPricesByNumber = roomPricesByNumber;
           _adjustmentsByBookingId = grouped;
           _coverageCache = newCache;
+          _storedBasesByBookingId = storedBases;
+          _recomputedById = {for (final b in bookings) b.id: b};
         });
       }
     } catch (e) {
@@ -325,6 +375,17 @@ class _GuestPaymentsDetailReportScreenState
     return filtered;
   }
 
+  // ألوان دلالية واعية بالسمة: لا أسطح بيضاء/نصوص سوداء ثابتة
+  // تنكسر في الوضع الليلي (نص أبيض ناصع على سطح داكن).
+  bool get _dark => Theme.of(context).brightness == Brightness.dark;
+  Color _tone(Color light, Color dark) => _dark ? dark : light;
+  Color get _surfaceTone =>
+      Theme.of(context).colorScheme.surfaceContainerHighest.withValues(
+        alpha: 0.45,
+      );
+  Color get _borderTone => Theme.of(context).colorScheme.outlineVariant;
+  Color get _mutedTone => Theme.of(context).colorScheme.onSurfaceVariant;
+
   @override
   Widget build(BuildContext context) {
     final bookingsAsync = ref.watch(bookingsListProvider);
@@ -333,9 +394,6 @@ class _GuestPaymentsDetailReportScreenState
       title: 'مارينا هوتيل',
       subtitle: 'تقرير مدفوعات النزلاء التفصيلي',
       titleAlign: TextAlign.end,
-      appBarBackgroundColor: Colors.white,
-      titleColor: Colors.black,
-      subtitleColor: Colors.black,
       actions: [
         IconButton(
           icon: const Icon(Icons.print_outlined),
@@ -422,10 +480,12 @@ class _GuestPaymentsDetailReportScreenState
   // ───────────────────── الفلاتر والبحث ─────────────────────
 
   Widget _buildSearchAndFilters() {
+    // حاوية دلالية من الثيم لا بيضاء صريحة — تتبع الوضع الليلي.
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: scheme.surface,
         boxShadow: [
           BoxShadow(
             color: Colors.black.withValues(alpha: 0.05),
@@ -437,17 +497,22 @@ class _GuestPaymentsDetailReportScreenState
       child: Column(
         children: [
           TextField(
-            style: const TextStyle(fontWeight: FontWeight.bold),
+            // بلا قصّ لخط Tajawal: لا isDense، وارتفاع أدنى 52 وحشوة
+            // عمودية 10 وارتفاع سطر 1.45 للنص والتلميح معاً.
+            style: const TextStyle(fontWeight: FontWeight.bold, height: 1.45),
             decoration: InputDecoration(
               hintText: 'ابحث باسم النزيل أو رقم الغرفة...',
               hintStyle: TextStyle(
                 fontWeight: FontWeight.normal,
-                color: Colors.grey[500],
+                height: 1.45,
+                color: scheme.onSurfaceVariant,
               ),
+              constraints: const BoxConstraints(minHeight: 52),
               prefixIcon: const Icon(Icons.search),
               suffixIcon: _searchQuery.isNotEmpty
                   ? IconButton(
                       icon: const Icon(Icons.clear, size: 20),
+                      tooltip: 'مسح البحث',
                       onPressed: () => setState(() => _searchQuery = ''),
                     )
                   : null,
@@ -456,11 +521,10 @@ class _GuestPaymentsDetailReportScreenState
               ),
               contentPadding: const EdgeInsets.symmetric(
                 horizontal: 12,
-                vertical: 6,
+                vertical: 10,
               ),
-              isDense: true,
               filled: true,
-              fillColor: Colors.grey.shade50,
+              fillColor: scheme.surfaceContainerHighest,
             ),
             onChanged: (v) => setState(() => _searchQuery = v),
           ),
@@ -493,13 +557,13 @@ class _GuestPaymentsDetailReportScreenState
                     ),
                     decoration: BoxDecoration(
                       color: _showOnlyActive
-                          ? Colors.blue.shade50
-                          : Colors.grey.shade100,
+                          ? _tone(Colors.blue.shade50, Colors.blue.shade900)
+                          : _surfaceTone,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
                         color: _showOnlyActive
                             ? Colors.blue.shade200
-                            : Colors.grey.shade300,
+                            : _borderTone,
                       ),
                     ),
                     child: Row(
@@ -520,7 +584,7 @@ class _GuestPaymentsDetailReportScreenState
                             fontWeight: FontWeight.bold,
                             color: _showOnlyActive
                                 ? Colors.blue.shade700
-                                : Colors.grey.shade700,
+                                : _mutedTone,
                           ),
                         ),
                       ],
@@ -543,11 +607,11 @@ class _GuestPaymentsDetailReportScreenState
                       vertical: 8,
                     ),
                     filled: true,
-                    fillColor: Colors.grey.shade50,
+                    fillColor: _surfaceTone,
                   ),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
-                    color: Colors.black,
+                    color: Theme.of(context).colorScheme.onSurface,
                     fontWeight: FontWeight.bold,
                   ),
                   items: const [
@@ -583,8 +647,12 @@ class _GuestPaymentsDetailReportScreenState
       onSelected: (_) => setState(() => _filterStatus = value),
       selectedColor: color.withValues(alpha: 0.2),
       checkmarkColor: color,
-      backgroundColor: Colors.grey.shade100,
-      labelStyle: TextStyle(color: isSelected ? color : Colors.grey.shade700),
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      labelStyle: TextStyle(
+        color: isSelected
+            ? color
+            : Theme.of(context).colorScheme.onSurfaceVariant,
+      ),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
       padding: const EdgeInsets.symmetric(horizontal: 8),
     );
@@ -595,7 +663,10 @@ class _GuestPaymentsDetailReportScreenState
   /// ✅ إصلاح: غلاف آمن لمنع انهيار التطبيق عند حدوث أي خطأ في بناء التقرير
   Widget _buildReportSafe(List<Booking> allBookings) {
     try {
-      return _buildReport(allBookings);
+      // الفلاتر والمجاميع والبطاقات على الأرصدة المعاد حسابها.
+      return _buildReport([
+        for (final b in allBookings) _recomputedById[b.id] ?? b,
+      ]);
     } catch (e) {
       dlog(() => '⚠️ خطأ في بناء تقرير المدفوعات: $e');
       return Center(
@@ -668,7 +739,7 @@ class _GuestPaymentsDetailReportScreenState
       children: [
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-          color: Colors.blue.shade900,
+          color: _tone(Colors.blue.shade900, Colors.blue.shade200),
           child: Row(
             children: [
               _buildSummaryItem('النزلاء', '${filtered.length}', Colors.white),
@@ -795,21 +866,21 @@ class _GuestPaymentsDetailReportScreenState
     final displayRemaining = isCredit ? -remaining : remaining;
     final remainingLabel = isCredit ? 'رصيد للنزيل' : 'متبقي';
     final remainingColor = isCredit
-        ? Colors.green.shade700
-        : Colors.red.shade700;
+        ? _tone(Colors.green.shade700, Colors.green.shade300)
+        : _tone(Colors.red.shade700, Colors.red.shade300);
     final remainingBgColor = isCredit
-        ? Colors.green.shade50
-        : Colors.red.shade50;
+        ? _tone(Colors.green.shade50, Colors.green.shade900)
+        : _tone(Colors.red.shade50, Colors.red.shade900);
     final remainingBorderColor = isCredit
-        ? Colors.green.shade200
-        : Colors.red.shade200;
+        ? _tone(Colors.green.shade200, Colors.green.shade700)
+        : _tone(Colors.red.shade200, Colors.red.shade700);
 
     return Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: Colors.grey.shade50,
+        color: _surfaceTone,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(10)),
-        border: Border(bottom: BorderSide(color: Colors.grey.shade200)),
+        border: Border(bottom: BorderSide(color: _borderTone)),
       ),
       child: Row(
         children: [
@@ -843,7 +914,7 @@ class _GuestPaymentsDetailReportScreenState
                 ),
                 Text(
                   'سعر الليلة: ${CurrencyFormatter.formatAmount(nightlyRate)} ريال',
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+                  style: TextStyle(fontSize: 10, color: _mutedTone),
                 ),
               ],
             ),
@@ -885,7 +956,7 @@ class _GuestPaymentsDetailReportScreenState
                 : () => _exportGuestStatementPdf(b),
             tooltip: 'كشف حساب PDF',
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           ),
         ],
       ),
@@ -926,12 +997,14 @@ class _GuestPaymentsDetailReportScreenState
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            color: isAutoOverdue ? Colors.orange.shade50 : Colors.blue.shade50,
+            color: isAutoOverdue
+                ? _tone(Colors.orange.shade50, Colors.orange.shade900)
+                : _tone(Colors.blue.shade50, Colors.blue.shade900),
             borderRadius: BorderRadius.circular(8),
             border: Border.all(
               color: isAutoOverdue
-                  ? Colors.orange.shade200
-                  : Colors.blue.shade200,
+                  ? _tone(Colors.orange.shade200, Colors.orange.shade700)
+                  : _tone(Colors.blue.shade200, Colors.blue.shade700),
             ),
           ),
           child: Row(
@@ -940,8 +1013,8 @@ class _GuestPaymentsDetailReportScreenState
                 isAutoOverdue ? Icons.autorenew : Icons.event_available,
                 size: 18,
                 color: isAutoOverdue
-                    ? Colors.orange.shade700
-                    : Colors.blue.shade700,
+                    ? _tone(Colors.orange.shade700, Colors.orange.shade300)
+                    : _tone(Colors.blue.shade700, Colors.blue.shade300),
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -969,8 +1042,17 @@ class _GuestPaymentsDetailReportScreenState
                             fontSize: 13,
                             fontWeight: FontWeight.bold,
                             color: isAutoOverdue
-                                ? Colors.orange.shade900
-                                : Colors.blue.shade900,
+                                ? _tone(
+                                    Colors.orange.shade900,
+                                    Colors.orange.shade200,
+                                  )
+                                : _tone(
+                                    _tone(
+                                      Colors.blue.shade900,
+                                      Colors.blue.shade200,
+                                    ),
+                                    Colors.blue.shade200,
+                                  ),
                           ),
                         ),
                       ],
@@ -1066,9 +1148,9 @@ class _GuestPaymentsDetailReportScreenState
     return Container(
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: Colors.grey.shade50,
+        color: _surfaceTone,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: Colors.grey.shade100),
+        border: Border.all(color: _borderTone),
       ),
       child: Column(
         children: [
@@ -1080,11 +1162,11 @@ class _GuestPaymentsDetailReportScreenState
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
-                  color: Colors.grey.shade700,
+                  color: _mutedTone,
                 ),
               ),
               Text(
-                '${paidPercent.truncate()}%',
+                CurrencyFormatter.formatPercent(paidPercent),
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.bold,
@@ -1099,7 +1181,7 @@ class _GuestPaymentsDetailReportScreenState
             child: LinearProgressIndicator(
               value: (paidPercent / 100).clamp(0.0, 1.0),
               minHeight: 4,
-              backgroundColor: Colors.grey.shade200,
+              backgroundColor: _borderTone,
               valueColor: AlwaysStoppedAnimation<Color>(
                 paidPercent >= 100 ? Colors.green : Colors.orange,
               ),
@@ -1112,21 +1194,23 @@ class _GuestPaymentsDetailReportScreenState
                 child: _buildAmountDetail(
                   'إجمالي العقد',
                   b.totalDueCached,
-                  Colors.blue.shade900,
+                  _tone(Colors.blue.shade900, Colors.blue.shade200),
                 ),
               ),
               Expanded(
                 child: _buildAmountDetail(
                   'إجمالي المدفوع',
                   b.totalPaidCached,
-                  Colors.green.shade800,
+                  _tone(Colors.green.shade800, Colors.green.shade300),
                 ),
               ),
               Expanded(
                 child: _buildAmountDetail(
                   isCredit ? 'رصيد للنزيل' : 'متبقي عليه',
                   isCredit ? -remaining : remaining,
-                  isCredit ? Colors.green.shade800 : Colors.red.shade800,
+                  isCredit
+                      ? _tone(Colors.green.shade800, Colors.green.shade300)
+                      : _tone(Colors.red.shade800, Colors.red.shade300),
                 ),
               ),
             ],
@@ -1142,9 +1226,11 @@ class _GuestPaymentsDetailReportScreenState
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       decoration: BoxDecoration(
-        color: Colors.red.shade50,
+        color: _tone(Colors.red.shade50, Colors.red.shade900),
         borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: Colors.red.shade100),
+        border: Border.all(
+          color: _tone(Colors.red.shade100, Colors.red.shade700),
+        ),
       ),
       child: Row(
         children: [
@@ -1234,9 +1320,9 @@ class _GuestPaymentsDetailReportScreenState
         const SizedBox(height: 1),
         Text(
           label,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 8,
-            color: Colors.black54,
+            color: _mutedTone,
             fontWeight: FontWeight.w500,
           ),
         ),

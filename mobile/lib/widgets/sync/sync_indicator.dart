@@ -87,7 +87,6 @@ class SyncIndicator extends ConsumerWidget {
         checked,
       ),
       child: IconButton(
-        visualDensity: VisualDensity.compact,
         onPressed: () => _handleTap(context, pulling),
         icon: _iconFor(
           context,

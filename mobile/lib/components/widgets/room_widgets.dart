@@ -33,14 +33,18 @@ class RoomCard extends StatelessWidget {
         customColor ??
         (isAvailable ? AppColors.roomVacant : AppColors.roomOccupied);
 
-    final Widget cardContent = GestureDetector(
-      onTap: onTap,
-      child: Card(
-        elevation: compact ? 2 : 4,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(compact ? 8 : 12),
-          side: BorderSide(color: cardColor, width: compact ? 1 : 2),
-        ),
+    // InkWell (not GestureDetector): focusable, ripple, button semantics.
+    // Room-status colors are owner constants and stay exactly as set.
+    final Widget cardContent = Card(
+      elevation: compact ? 2 : 4,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(compact ? 8 : 12),
+        side: BorderSide(color: cardColor, width: compact ? 1 : 2),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(compact ? 8 : 12),
         child: Container(
           padding: EdgeInsets.all(compact ? 8 : 12),
           decoration: BoxDecoration(
@@ -143,55 +147,64 @@ class FloorHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: isCollapsible ? onToggle : null,
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: Theme.of(context).primaryColor.withValues(alpha: 0.1),
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(12),
-            topRight: Radius.circular(12),
-          ),
-          border: Border(
-            bottom: BorderSide(
-              color: Theme.of(context).primaryColor.withValues(alpha: 0.2),
-            ),
-          ),
+    return Semantics(
+      button: isCollapsible,
+      expanded: isCollapsible ? isExpanded : null,
+      label: isCollapsible ? 'الطابق $floorNumber' : null,
+      child: InkWell(
+        onTap: isCollapsible ? onToggle : null,
+        borderRadius: const BorderRadius.only(
+          topLeft: Radius.circular(12),
+          topRight: Radius.circular(12),
         ),
-        child: Row(
-          children: [
-            Icon(
-              Icons.apartment,
-              color: Theme.of(context).primaryColor,
-              size: 28,
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: Theme.of(context).primaryColor.withValues(alpha: 0.1),
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(12),
+              topRight: Radius.circular(12),
             ),
-            const SizedBox(width: 12),
-            Text(
-              'الطابق $floorNumber',
-              style: TextStyle(
-                fontSize: 20,
-                fontWeight: FontWeight.bold,
-                color: Theme.of(context).primaryColor,
+            border: Border(
+              bottom: BorderSide(
+                color: Theme.of(context).primaryColor.withValues(alpha: 0.2),
               ),
             ),
-            const Spacer(),
-            FloorStats(
-              occupied: occupiedRooms,
-              available: availableRooms,
-              total: totalRooms,
-            ),
-            if (isCollapsible) ...[
-              const SizedBox(width: 8),
+          ),
+          child: Row(
+            children: [
               Icon(
-                isExpanded
-                    ? Icons.keyboard_arrow_up
-                    : Icons.keyboard_arrow_down,
+                Icons.apartment,
                 color: Theme.of(context).primaryColor,
+                size: 28,
               ),
+              const SizedBox(width: 12),
+              Text(
+                'الطابق $floorNumber',
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: Theme.of(context).primaryColor,
+                ),
+              ),
+              const Spacer(),
+              FloorStats(
+                occupied: occupiedRooms,
+                available: availableRooms,
+                total: totalRooms,
+              ),
+              if (isCollapsible) ...[
+                const SizedBox(width: 8),
+                Icon(
+                  isExpanded
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  color: Theme.of(context).primaryColor,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );

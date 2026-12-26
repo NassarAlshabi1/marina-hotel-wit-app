@@ -8,7 +8,6 @@ import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
 import '../appwrite_sync_manager.dart';
-import '../fcm_sender.dart';
 import '../local_db.dart';
 import '../sync_core/optimistic_lock_helper.dart';
 import 'outbox_dao.dart';
@@ -127,9 +126,8 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
           : Value(AppwriteSyncManager.currentDeviceIdStatic ?? ''),
     );
 
-    // ✅ إصلاح PR review: إخراج FCM خارج transaction لمنع إشعارات كاذبة
-    // عند rollback، ولمنع إطالة مدة الـ transaction.
-    // الـ transaction يُنفّذ insert + outbox فقط (atomic)، ثم نُرسل FCM بعدها.
+    // الـ transaction يُنفّذ insert + outbox فقط (atomic).
+    // إشعار FCM خادمي فقط — لا إرسال من العميل.
     final id = await db.transaction(() async {
       // ✅ insertReturning: الصف الكامل (بالافتراضيات) من نفس
       // عبارة الإدراج — حمولة outbox بلا SELECT إعادة قراءة.
@@ -149,16 +147,6 @@ class BookingsDao extends DatabaseAccessor<AppDatabase>
       return insertedRow.id;
     });
 
-    // ✅ FCM: إشعار الأجهزة الأخرى بإنشاء حجز جديد (fire-and-forget)
-    // يتم بعد نجاح الـ transaction — لن يُرسل إشعار لحجز لم يُحفظ.
-    if (!originIsServer && comp.roomNumber.present && comp.guestName.present) {
-      unawaited(
-        FcmSender().notifyBookingCreated(
-          roomNumber: comp.roomNumber.value,
-          guestName: comp.guestName.value,
-        ),
-      );
-    }
     return id;
   }
 

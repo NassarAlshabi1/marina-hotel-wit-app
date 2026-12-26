@@ -235,6 +235,7 @@ class _SettingsGuestsScreenState extends ConsumerState<SettingsGuestsScreen> {
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
                   icon: const Icon(Icons.clear),
+                  tooltip: 'مسح البحث',
                   onPressed: () {
                     _searchController.clear();
                     setState(() => _searchQuery = '');

@@ -6,6 +6,7 @@
 const Map<String, int> pullApplyPriority = {
   'rooms': 0,
   'employees': 1,
+  'app_users': 1,
   'inventory_items': 1,
   'cash_transactions': 1,
   'bookings': 2,
@@ -18,7 +19,11 @@ const Map<String, int> pullApplyPriority = {
   'inventory_transactions': 4,
   'salary_withdrawals': 4,
   'salary_carry_over_logs': 4,
+  'debts': 4,
+  'expenses': 4,
   'salary_payments': 5,
+  'payment_voids': 5,
+  'audit_logs': 5,
 };
 
 /// ✅ (2026-09-09) إصلاح تجميد السحب (398 ليلة): المفاتيح الطبيعية

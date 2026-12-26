@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' as d;
 
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
+import '../blacklist_ack_store.dart';
 import '../blacklist_name_matcher.dart';
 import '../daos/outbox_dao.dart';
 import '../local_db.dart';
@@ -311,7 +315,12 @@ class BlacklistRepository {
           op: 'update',
           localUuid: row.localUuid,
           serverId: row.serverId,
-          payload: {'deletedAt': now, 'lastModified': now},
+          payload: {
+            'deleted_at': now,
+            'updated_at': now,
+            'last_modified': now,
+            'deleted_at_iso': nowIso,
+          },
           clientTs: now,
         );
       }
@@ -473,6 +482,161 @@ class BlacklistRepository {
       if (bucket != null) candidates.addAll(bucket);
     }
     return candidates;
+  }
+
+  /// عملية إقرار Blacklist في audit_logs — نفس مفتاح Kotlin.
+  static const String ackOperation = 'blacklist_ack';
+
+  /// إقرارات مراجعة موثّقة لحجز بالUUID من audit_logs المزامَن
+  /// (نظير Kotlin `findAcknowledgements`): operation_type يميّز،
+  /// entity_uuid = bookingUuid، وnew_state JSON بالمفاتيح نفسها.
+  Future<List<BlacklistAcknowledgement>> findAcknowledgements(
+    String bookingUuid,
+  ) async {
+    if (bookingUuid.trim().isEmpty) return const [];
+    final rows =
+        await (db.select(db.auditLogs)..where(
+              (t) =>
+                  t.operationType.equals(ackOperation) &
+                  t.entityUuid.equals(bookingUuid) &
+                  t.deletedAt.isNull(),
+            ))
+            .get();
+    final acks = <BlacklistAcknowledgement>[];
+    for (final row in rows) {
+      final ack = _parseAcknowledgement(row);
+      if (ack != null) acks.add(ack);
+    }
+    return acks;
+  }
+
+  BlacklistAcknowledgement? _parseAcknowledgement(AuditLog row) {
+    try {
+      final decoded = jsonDecode(row.newState ?? '');
+      if (decoded is! Map<String, dynamic>) return null;
+      final blacklistUuid = (decoded['blacklist_uuid'] ?? '').toString();
+      if (blacklistUuid.trim().isEmpty) return null;
+      final guestNameNormalized = (decoded['guest_name_normalized'] ?? '')
+          .toString();
+      return BlacklistAcknowledgement(
+        bookingUuid: row.entityUuid,
+        blacklistUuid: blacklistUuid,
+        level: BlacklistAcknowledgement.levelFromWire(
+          decoded['level']?.toString(),
+        ),
+        userName: row.performedBy,
+        acknowledgedAtIso: row.timestampIso,
+        nameFingerprint: guestNameNormalized.isEmpty
+            ? ''
+            : BlacklistNameMatcher.nameFingerprint(guestNameNormalized),
+        summary: (decoded['summary'] ?? '').toString(),
+        identityMatch: decoded['identity_match'] == true,
+        phoneMatch: decoded['phone_match'] == true,
+        guestNameNormalized: guestNameNormalized,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// تسجيل إقرار مراجعة في audit_logs + outbox بمعاملة واحدة —
+  /// نفس مفاتيح وبصمة Kotlin. يرمي عند الفشل ليُعلنه المستدعي؛
+  /// لا ابتلاع صامت ولا رجوع لكتابة prefs.
+  Future<void> recordAcknowledgement(BlacklistAcknowledgement ack) async {
+    if (ack.bookingUuid.trim().isEmpty || ack.blacklistUuid.trim().isEmpty) {
+      throw ArgumentError('إقرار Blacklist يتطلب bookingUuid وblacklistUuid');
+    }
+    final now = Time.nowEpoch();
+    final uuid = IdGen.uuid();
+    final payload = <String, dynamic>{
+      'blacklist_uuid': ack.blacklistUuid,
+      'level': ack.levelWireName,
+      'summary': ack.summary,
+      'guest_name_normalized': ack.guestNameNormalized,
+      'identity_match': ack.identityMatch,
+      'phone_match': ack.phoneMatch,
+    };
+    final newState = jsonEncode(payload);
+    final hotelDayKey = HotelTimeEngine.getHotelDayKey();
+    final timestampIso = Time.nowIso();
+    final performedBy = ack.userName.trim().isEmpty
+        ? 'unknown'
+        : ack.userName.trim();
+    await db.transaction(() async {
+      await db
+          .into(db.auditLogs)
+          .insert(
+            AuditLogsCompanion(
+              operationType: const d.Value(ackOperation),
+              action: const d.Value(ackOperation),
+              entityType: const d.Value('bookings'),
+              entityUuid: d.Value(ack.bookingUuid),
+              newState: d.Value(newState),
+              performedBy: d.Value(performedBy),
+              hotelDayKey: d.Value(hotelDayKey),
+              timestamp: d.Value(now),
+              timestampIso: d.Value(timestampIso),
+              localUuid: d.Value(uuid),
+              createdAt: d.Value(now),
+              updatedAt: d.Value(now),
+              lastModified: d.Value(now),
+              createdAtEpoch: d.Value(now),
+              lastModifiedEpoch: d.Value(now),
+              version: const d.Value(1),
+              origin: const d.Value('local'),
+              vectorClock: const d.Value('{}'),
+              deviceId: const d.Value(''),
+              syncTimestamp: const d.Value(0),
+            ),
+          );
+      await _outboxDao.merge(
+        entity: 'audit_logs',
+        op: 'create',
+        localUuid: uuid,
+        payload: {
+          'operationType': ackOperation,
+          'action': ackOperation,
+          'entityType': 'bookings',
+          'entityUuid': ack.bookingUuid,
+          'newState': newState,
+          'performedBy': performedBy,
+          'hotelDayKey': hotelDayKey,
+          'timestamp': now,
+          'timestampIso': timestampIso,
+          'createdAt': now,
+          'lastModified': now,
+          'origin': 'mobile',
+        },
+        clientTs: now,
+      );
+    });
+  }
+
+  /// هل سبق الإقرار بهذا التنبيه؟ audit_logs أولًا، وprefs القديمة
+  /// احتياط قراءة فقط. نفس سياسة Kotlin: نفس الحجز×السجل والاسم
+  /// المطبّع/بصمته ومستوى لا يرتفع ودون دليل هوية/هاتف جديد.
+  Future<bool> isAcknowledged({
+    required String bookingUuid,
+    required String blacklistUuid,
+    required BlacklistMatchLevel level,
+    required String guestName,
+    bool identityMatch = false,
+    bool phoneMatch = false,
+  }) async {
+    final normalized = BlacklistNameMatcher.normalize(guestName);
+    final fingerprint = BlacklistNameMatcher.nameFingerprint(guestName);
+    bool matches(BlacklistAcknowledgement a) =>
+        a.blacklistUuid == blacklistUuid &&
+        a.level.index >= level.index &&
+        (a.guestNameNormalized == normalized ||
+            (a.guestNameNormalized.isEmpty &&
+                a.nameFingerprint == fingerprint)) &&
+        (!identityMatch || a.identityMatch) &&
+        (!phoneMatch || a.phoneMatch);
+    final auditAcks = await findAcknowledgements(bookingUuid);
+    if (auditAcks.any(matches)) return true;
+    final legacyAcks = await BlacklistAckStore().loadAcks();
+    return legacyAcks.where((a) => a.bookingUuid == bookingUuid).any(matches);
   }
 
   Future<bool> isNameBlacklisted(

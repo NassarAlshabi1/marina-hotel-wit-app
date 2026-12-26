@@ -32,7 +32,8 @@ class InfoRow extends StatelessWidget {
             Icon(
               icon,
               size: UIConstants.iconSizeSM,
-              color: iconColor ?? Colors.grey.shade600,
+              color:
+                  iconColor ?? Theme.of(context).colorScheme.onSurfaceVariant,
             ),
             const SizedBox(width: UIConstants.spacingSM),
           ],
@@ -45,7 +46,10 @@ class InfoRow extends StatelessWidget {
                   label,
                   style:
                       labelStyle ??
-                      TextStyle(fontSize: 14, color: Colors.grey.shade600),
+                      TextStyle(
+                        fontSize: 14,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                 ),
                 const SizedBox(width: UIConstants.spacingSM),
                 if (isExpandable)
@@ -112,7 +116,7 @@ class StatCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Card(
-      elevation: 2,
+      elevation: 0, // one card role: flat + border, as cardTheme
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(UIConstants.radiusLG),
       ),
@@ -133,7 +137,7 @@ class StatCard extends StatelessWidget {
                       title,
                       style: TextStyle(
                         fontSize: 13,
-                        color: Colors.grey.shade600,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                   ),
@@ -164,7 +168,10 @@ class StatCard extends StatelessWidget {
                 const SizedBox(height: UIConstants.spacingXS),
                 Text(
                   subtitle!,
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade500),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
                 ),
               ],
             ],
@@ -270,57 +277,6 @@ class SectionHeader extends StatelessWidget {
           ),
           if (action != null) action!,
         ],
-      ),
-    );
-  }
-}
-
-/// Empty State Widget - عرض حالة فارغة
-class EmptyStateWidget extends StatelessWidget {
-  const EmptyStateWidget({
-    required this.message,
-    super.key,
-    this.icon = Icons.inbox_outlined,
-    this.actionLabel,
-    this.onAction,
-  });
-  final String message;
-  final IconData icon;
-  final String? actionLabel;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(UIConstants.spacingXL),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: UIConstants.iconSizeXL * 2,
-              color: Theme.of(context).colorScheme.outline,
-            ),
-            const SizedBox(height: UIConstants.spacingLG),
-            Text(
-              message,
-              style: TextStyle(
-                fontSize: 16,
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            if (actionLabel != null && onAction != null) ...[
-              const SizedBox(height: UIConstants.spacingLG),
-              ElevatedButton.icon(
-                onPressed: onAction,
-                icon: const Icon(Icons.add),
-                label: Text(actionLabel!),
-              ),
-            ],
-          ],
-        ),
       ),
     );
   }

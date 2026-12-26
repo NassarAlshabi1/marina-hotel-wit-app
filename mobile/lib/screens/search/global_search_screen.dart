@@ -43,6 +43,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   Timer? _debounceTimer;
   GlobalSearchResults? _results;
   bool _searching = false;
+  int _searchGeneration = 0;
 
   late GlobalSearchService _service;
   Set<SearchEntityKind> _selectedKinds = {};
@@ -95,6 +96,7 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
       return;
     }
     final (fromDay, toDay) = _currentDayRange();
+    final generation = ++_searchGeneration;
     setState(() => _searching = true);
     try {
       final results = await _service.search(
@@ -107,14 +109,15 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
           kinds: _selectedKinds.isEmpty ? null : _selectedKinds,
         ),
       );
-      if (mounted) {
+      // نتيجة بحث أُلغي بالمسح/بحث أحدث لا تُعيد ملء الشاشة.
+      if (mounted && generation == _searchGeneration) {
         setState(() {
           _results = results;
           _searching = false;
         });
       }
     } catch (_) {
-      if (mounted) {
+      if (mounted && generation == _searchGeneration) {
         setState(() => _searching = false);
       }
     }
@@ -252,9 +255,17 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
                     ? null
                     : IconButton(
                         icon: const Icon(Icons.clear),
+                        tooltip: 'مسح البحث',
                         onPressed: () {
+                          // مسح كامل: إلغاء debounce والبحث الجاري
+                          // وتصفير searching حتى لا يبقى مؤشر عالقًا.
+                          _debounceTimer?.cancel();
+                          _searchGeneration++;
                           _controller.clear();
-                          setState(() => _results = null);
+                          setState(() {
+                            _results = null;
+                            _searching = false;
+                          });
                         },
                       )),
           isDense: true,

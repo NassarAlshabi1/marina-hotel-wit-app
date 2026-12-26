@@ -687,11 +687,17 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
         style: TextStyle(
           fontWeight: FontWeight.bold,
           fontSize: 13,
+          height: 1.45,
           color: scheme.onSurface,
         ),
         decoration: InputDecoration(
           hintText: 'ابحث بالوصف أو النوع أو الموظف أو المبلغ...',
-          hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 12),
+          hintMaxLines: 1,
+          hintStyle: TextStyle(
+            color: scheme.onSurfaceVariant,
+            fontSize: 12,
+            height: 1.45,
+          ),
           prefixIcon: Icon(
             Icons.search,
             color: scheme.onSurfaceVariant,
@@ -729,11 +735,13 @@ class _ExpensesReportScreenState extends ConsumerState<ExpensesReportScreen>
             minHeight: 40,
           ),
           border: const OutlineInputBorder(),
+          // لا isDense ولا حشوة 6: كانت تقصّ أسفل حروف Tajawal.
+          // ارتفاع أدنى 52 مع حشوة عمودية 10 يبقي النص كاملًا.
+          constraints: const BoxConstraints(minHeight: 52),
           contentPadding: const EdgeInsets.symmetric(
             horizontal: 8,
-            vertical: 6,
+            vertical: 10,
           ),
-          isDense: true,
         ),
         onChanged: (value) {
           _searchDebounce?.cancel();

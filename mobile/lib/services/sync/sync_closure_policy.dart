@@ -248,6 +248,9 @@ const Map<String, Set<String>> nonColumnWireFields = <String, Set<String>>{
   'salary_payments': {'cycle_local_uuid'},
   'salary_carry_over_logs': {'employee_local_uuid'},
   'shift_notes': {'note', 'shift_date'},
+  // محوّل Dart يضيفهما نسخة من effective_hotel_day (عمود D1
+  // الحقيقي)؛ لا عمود لهما في D1 فشطبهما بلا فقدان.
+  'booking_price_adjustments': {'hotel_day_key', 'applied_date'},
 };
 
 /// أسماء محلية إرثية تُعاد تسميتها لاسم السلك عند الرفع —
@@ -408,29 +411,62 @@ enum PushFailureKind {
   transient,
 }
 
-final RegExp _permanentPattern = RegExp(
-  'is required|Invalid operation|must be|Unknown entity|not in whitelist|invalid entity',
-  caseSensitive: false,
-);
-
+/// تصنيف بالحالة الصريحة حصراً (تكافؤ Kotlin isPermanentStatus):
+/// نص الخطأ لا يصنّف — «validation» في رسالة عابرة كانت تدفن
+/// صفاً سليماً. conflict/validation_error/permission_revoked
+/// دائمة، وduplicate تُسلَّم في مسار النجاح، وما عداها عابر.
 PushFailureKind classifyPushFailure({String? status, String? error}) {
-  final s = (status ?? '').toLowerCase();
-  final e = error ?? '';
-  // سحب الصلاحية أولاً: نص خطأ الخادم قد يحمل كلمات validation/
-  // conflict، والحالة الصريحة هي العقد.
-  if (s == 'permission_revoked' ||
-      e.toLowerCase().contains('permission_revoked')) {
+  final s = (status ?? '').trim().toLowerCase();
+  if (s == 'permission_revoked') {
     return PushFailureKind.permissionRevoked;
   }
-  if (s == 'validation_error' ||
-      e.toLowerCase().contains('validation') ||
-      _permanentPattern.hasMatch(e)) {
+  if (s == 'validation_error') {
+    // خطأ عقد base قابل للإصلاح بنشر — عابر لا دفن.
+    if ((error ?? '').contains('base must be an object')) {
+      return PushFailureKind.transient;
+    }
     return PushFailureKind.permanent;
   }
-  if (s == 'conflict' || e.toLowerCase().contains('conflict')) {
-    return PushFailureKind.conflict;
-  }
+  if (s == 'conflict') return PushFailureKind.conflict;
   return PushFailureKind.transient;
+}
+
+/// نجاح شكلي لم تُطبَّق فيه العملية كما هي (تكافؤ Kotlin
+/// isSupersededOutcome): يُحسب متجاوزاً لا مرفوعاً، ويُسجَّل
+/// تعارضاً مرئياً ويُعتمد الفائز، ولا يُحفظ ancestor.
+bool isSupersededPushOutcome({
+  String? status,
+  bool? skipped,
+  List<dynamic>? mergeConflicts,
+  List<dynamic>? droppedFields,
+}) {
+  final s = (status ?? '').trim().toLowerCase();
+  return s == 'lost_race' ||
+      s == 'duplicate' ||
+      s == 'superseded' ||
+      s == 'deleted' ||
+      skipped == true ||
+      (mergeConflicts?.isNotEmpty ?? false) ||
+      (droppedFields?.isNotEmpty ?? false);
+}
+
+/// هل تحتاج النتيجة اعتماد نسخة الخادم محلياً؟
+bool needsServerWinnerAdoption({
+  String? status,
+  bool? skipped,
+  List<dynamic>? mergeConflicts,
+  List<dynamic>? droppedFields,
+  bool hasWinnerRecord = false,
+}) {
+  final s = (status ?? '').trim().toLowerCase();
+  return s == 'merged' ||
+      hasWinnerRecord ||
+      isSupersededPushOutcome(
+        status: status,
+        skipped: skipped,
+        mergeConflicts: mergeConflicts,
+        droppedFields: droppedFields,
+      );
 }
 
 /// تأخير backoff الأسّي قبل إعادة محاولة صف فشل [attempts] مرة:

@@ -47,7 +47,10 @@ class NeuCard extends StatelessWidget {
     );
 
     if (onTap != null) {
-      return GestureDetector(onTap: onTap, child: card);
+      return Semantics(
+        button: true,
+        child: GestureDetector(onTap: onTap, child: card),
+      );
     }
     return card;
   }
@@ -182,41 +185,50 @@ class NeuQuickFilterChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
 
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        // 44 minimum touch target (was ~31 with vertical padding alone).
-        constraints: const BoxConstraints(minHeight: 44),
-        alignment: Alignment.center,
-        padding: const EdgeInsets.symmetric(
-          horizontal: MarinaSpacing.card,
-          vertical: MarinaSpacing.sm,
-        ),
-        decoration: BoxDecoration(
-          color: selected ? scheme.primary : scheme.surface,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: selected
-                ? scheme.primary
-                : scheme.outline.withValues(alpha: 0.3),
-          ),
-          boxShadow: selected
-              ? [
-                  BoxShadow(
-                    color: scheme.primary.withValues(alpha: 0.3),
-                    blurRadius: 4,
-                    offset: const Offset(0, 2),
-                  ),
-                ]
-              : null,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: selected ? scheme.onPrimary : scheme.onSurface,
-            fontWeight: FontWeight.w700,
-            fontSize: 12,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: ExcludeSemantics(
+        child: GestureDetector(
+          onTap: onTap,
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 200),
+            // One touch-target token for every tappable role.
+            constraints: const BoxConstraints(
+              minHeight: MarinaTouchTarget.min,
+            ),
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(
+              horizontal: MarinaSpacing.card,
+              vertical: MarinaSpacing.sm,
+            ),
+            decoration: BoxDecoration(
+              color: selected ? scheme.primary : scheme.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(
+                color: selected
+                    ? scheme.primary
+                    : scheme.outline.withValues(alpha: 0.3),
+              ),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: scheme.primary.withValues(alpha: 0.3),
+                        blurRadius: 4,
+                        offset: const Offset(0, 2),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                color: selected ? scheme.onPrimary : scheme.onSurface,
+                fontWeight: FontWeight.w700,
+                fontSize: 12,
+              ),
+            ),
           ),
         ),
       ),

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../components/app_scaffold.dart';
 import '../../../core/core.dart';
+import '../../../providers/auth_provider.dart';
 import 'tabs/cloudflare_d1_tab.dart';
 import 'tabs/local_backups_tab.dart';
 
@@ -49,6 +50,23 @@ class _ComprehensiveBackupScreenState
 
   @override
   Widget build(BuildContext context) {
+    // بوابة مدير دفاعية كKotlin (adminOnly): حتى لو وُصلت الشاشة
+    // من مسار آخر، النسخ/الاستعادة لا تُعرض لغير المدير.
+    final isAdmin = ref.watch(authProvider).currentUser?.isAdmin ?? false;
+    if (!isAdmin) {
+      return const AppScaffold(
+        title: 'النسخ الاحتياطي',
+        body: Center(
+          child: Padding(
+            padding: EdgeInsets.all(24),
+            child: Text(
+              'النسخ الاحتياطي والاستعادة للمدير فقط',
+              textAlign: TextAlign.center,
+            ),
+          ),
+        ),
+      );
+    }
     return AppScaffold(
       title: 'النسخ الاحتياطي',
       actions: [

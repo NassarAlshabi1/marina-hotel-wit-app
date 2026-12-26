@@ -148,6 +148,7 @@ class PullApplyReport {
     required this.touchedEntities,
     required this.unresolvable,
     required this.errors,
+    this.skippedCount = 0,
   });
 
   /// الصفوف التي طُبّقت فعلاً (إدراج/تحديث/تخطي بعذر).
@@ -155,6 +156,10 @@ class PullApplyReport {
 
   /// الصفوف المؤجلة التي لم تُحلّ علاقاتها بعد إعادة المحاولة.
   final int deferredCount;
+
+  /// متخطاة بعذر (LWW محلي فائز/حذفية قديمة/معزولة) — لا
+  /// تُحسب مطبّقة في عدّاد الدورة.
+  final int skippedCount;
 
   /// الكيانات التي وصلت منها صفوف مُطبّقة (لبناء المشتقات).
   final Set<String> touchedEntities;
@@ -259,7 +264,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// حارس إعادة التشغيل: تغيّر الجيل يعيد السحب من الصفر مرة واحدة
   /// داخل الدورة نفسها — لا حلقة لو تدوّر الجيل مجدداً أثناءها.
   bool _epochRestartInProgress = false;
-  bool? _timestampNormalizationDone;
+  bool _lastApplySkipped = false;
   static const String _kTimestampNormalizationDoneKey =
       'cf_timestamp_normalization_v1_done';
 
@@ -501,7 +506,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           // كـKotlin)؛ الاستثناء لصفوف إرثية دُفنت قبل العلم —
           // حجبها كان يوقف كل سحب للأبد بما فيه دلتا
           // permission_revoked. حماية صفها في _pendingOutboxEdit.
-          "AND processing_status != 'dead'",
+          // وhidden (devices/ليالي إرثية مخفية عمداً) لا تحجب
+          // السحب للأبد: ليست تغييراً محلياً ينتظر تأكيداً.
+          "AND processing_status NOT IN ('dead', 'hidden')",
         )
         .getSingleOrNull();
     return (row?.data['c'] as num?)?.toInt() ?? 0;
@@ -593,7 +600,6 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     _deviceId = deviceId ?? 'test-device';
     setStaticDeviceId(_deviceId);
     _fullSyncCompleted = fullSyncCompleted;
-    _timestampNormalizationDone = false;
     _lastPullCursor = lastPullCursor;
     _isFullSyncInProgress = false;
     _fullSyncRemainingPages = 0;
@@ -690,10 +696,6 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // ✅ P0-B: استعادة علامة "full sync مكتملة" من الجلسة السابقة
     _fullSyncCompleted = prefs.safeBool(
       _kFullSyncCompletedKey,
-      fallback: false,
-    );
-    _timestampNormalizationDone = prefs.safeBool(
-      _kTimestampNormalizationDoneKey,
       fallback: false,
     );
     _lastPullCursor = prefs.safeInt('cf_last_pull_cursor', fallback: 0, min: 0);
@@ -1179,6 +1181,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     bool forcePull = false,
     bool silent = false,
     bool forceRetry = false,
+    bool fullReset = false,
   }) => SyncLocks.runMain(
     () => _syncUnlocked(
       push: push,
@@ -1187,6 +1190,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       forcePull: forcePull,
       silent: silent,
       forceRetry: forceRetry,
+      fullReset: fullReset,
     ),
   );
 
@@ -1203,6 +1207,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // بالـ auto-sync timer وP0-I)، فيُقبل ويُنفّذ السحب كالمعتاد.
     bool deltaOnly = false,
     bool forcePull = false,
+    bool fullReset = false,
   }) async {
     _silentCycle = silent;
     // ✅ المرحلة 6 (Dual-Run): مفتاح الإيقاف عن بُعد — disabled يعني
@@ -1376,6 +1381,28 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       // فشل رفع بلا سحب صلاحية يقطع الدورة: لا سحب هذه الدورة.
       if ((pull && pushError == null) || permissionRevokedOnPush) {
         try {
+          // H4: تصفير fullSync داخل القفل وبعد الرفع وبوابة
+          // outbox — لا تصفير قبل push ناجح وبوابة مفتوحة، ففشل
+          // الرفع/البوابة يترك نقطة التفتيش الحالية كما هي.
+          if (fullReset && pull && pushError == null) {
+            final unacknowledged = await _pullGateBlockCount();
+            if (!OutboxPullPolicy.canPull(
+              undeliveredOutboxCount: unacknowledged,
+            )) {
+              throw Exception(
+                OutboxPullPolicy.blockedMessage(
+                  undeliveredOutboxCount: unacknowledged,
+                ),
+              );
+            }
+            clearHistory();
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.remove('cf_last_pull_cursor');
+            await prefs.remove(_kFullSyncCompletedKey);
+            debugPrint(
+              '🔄 Full sync: cursor reset inside lock after push+gate',
+            );
+          }
           recordsPulled = await _pullChanges(
             deltaOnly: deltaOnly || !pull,
           );
@@ -1504,20 +1531,16 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     }
 
     // ✅ devices لا يُدفع كبيانات مزامنة عادية: صفوف outbox إرثية
-    // له (تسجيل/FCM صارا عبر REST فقط) تُطهَّر بدل دفعها أو بقائها
-    // في عدّاد المعلّق للأبد. الصف المحلي والتسجيل لا يُمسان.
-    // الليالي الإرثية بلا علامة تعديل سعر تُطهَّر كذلك؛ ليالي
-    // إنشاء/تعديل/إلغاء تعديل سعر أو تفاوض أو حذف حجز تحمل
-    // `__upload_booking_totals` فتسافر (قرار المالك، نظير Kotlin).
+    // له (تسجيل/FCM صارا عبر REST فقط) تُخفى بدل دفعها أو بقائها
+    // في عدّاد المعلّق للأبد — إخفاء لا حذف فعلي (قاعدة المالك:
+    // «لا حذف إخفاء فقط») فتبقى قابلة للفحص. الصف المحلي
+    // والتسجيل لا يُمسان. الليالي الإرثية بلا علامة تعديل سعر
+    // تُخفى كذلك؛ ليالي إنشاء/تعديل/إلغاء تعديل سعر أو تفاوض أو
+    // حذف حجز تحمل `__upload_booking_totals` فتسافر (نظير Kotlin).
     try {
-      await _db!.customStatement(
-        "DELETE FROM outbox WHERE entity = 'devices' OR "
-        "(entity = 'booking_nights' AND payload NOT LIKE "
-        "'%\"__upload_booking_totals\":1%' AND payload NOT LIKE "
-        "'%\"__upload_booking_totals\":true%')",
-      );
+      await outboxDao.hideLegacyDevicesAndNights();
     } catch (e) {
-      debugPrint('⚠️ devices/nights outbox purge failed (push continues): $e');
+      debugPrint('⚠️ devices/nights outbox hide failed (push continues): $e');
     }
 
     // ✅ تنظيف تعارضات dead-letter الواصلة: سجل dead-letter بلا
@@ -1574,7 +1597,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       // إذا فشل الرفع (0 سجل مرفوع) بلا تقدم، توقف — ستبقى
       // العالقة. دفن صفوف فاسدة/مرفوضة دائماً تقدم فعلي (خرجت
       // من الطابور مرئياً)، فتابع للدفعة التالية بدل حجبها.
-      if (outcome.pushed == 0 && outcome.deadLettered == 0) break;
+      if (outcome.pushed == 0 &&
+          outcome.deadLettered == 0 &&
+          outcome.superseded == 0) {
+        break;
+      }
 
       debugPrint(
         '📤 Pushed ${outcome.pushed} operations (total: $totalPushed)',
@@ -1606,6 +1633,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       Set<int> failedIds,
       bool permissionRevoked,
       int deadLettered,
+      int superseded,
     })
   >
   _pushBatch(List<OutboxData> pending) async {
@@ -1615,10 +1643,26 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         failedIds: const <int>{},
         permissionRevoked: false,
         deadLettered: 0,
+        superseded: 0,
       );
     }
 
     final outboxDao = OutboxDao(_db!);
+    // مطالبة ذرية + إعادة قراءة (تكافؤ Kotlin): الحمولة المرسلة
+    // هي الأحدث عند المطالبة، وattempts يُختم قبل الإرسال فلا
+    // تجميع تحت مفتاح قد يكون وصل الخادم. نتائج الدفعة تُطبَّق
+    // بحارس payloadVersion فلا يحذف ack تعديلاً اندمج أثناء
+    // الطيران ولا يدفن رفضٌ دائم نسخةً أحدث.
+    pending = await outboxDao.claimForPush(pending);
+    if (pending.isEmpty) {
+      return (
+        pushed: 0,
+        failedIds: const <int>{},
+        permissionRevoked: false,
+        deadLettered: 0,
+        superseded: 0,
+      );
+    }
     final operations = <Map<String, dynamic>>[];
     // ✅ عزل لكل صف عند البناء: حمولة تالفة (ليست كائن JSON)
     // كانت ترمي فيُفشل دفعة الرفع
@@ -1649,7 +1693,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           'corrupt_payload | ${item.entity}/${item.localUuid} | $message',
         );
         try {
-          await outboxDao.setDead(item.id, message, item.attempts + 1);
+          await outboxDao.setDeadIfUnchanged(item, message);
           await _recordDeadLetterConflict(item, message);
         } catch (deadError) {
           debugPrint(
@@ -1676,6 +1720,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         failedIds: buildFailedIds,
         permissionRevoked: false,
         deadLettered: buildFailedIds.length,
+        superseded: 0,
       );
     }
     // الصفوف السليمة وحدها تسافر؛ ما بعد البناء (شبكة/نتائج)
@@ -1683,6 +1728,28 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     pending = pending
         .where((item) => !buildFailedIds.contains(item.id))
         .toList();
+    // مفاتيح مكررة في الدفعة تُرفض قبل الإرسال: الأول يسافر،
+    // والبقية تُحرَّر مطالبتها وتُحجر عن إعادة اختيار هذا
+    // الاستدعاء — نتيجة واحدة لا تحسم صفين.
+    {
+      final seenKeys = <String>{};
+      final keptOps = <Map<String, dynamic>>[];
+      final keptPending = <OutboxData>[];
+      for (var i = 0; i < pending.length; i++) {
+        final sentKey = operations[i]['idempotencyKey']?.toString() ?? '';
+        if (sentKey.isNotEmpty && !seenKeys.add(sentKey)) {
+          await outboxDao.releaseClaimIfUnchanged(pending[i]);
+          buildFailedIds.add(pending[i].id);
+          continue;
+        }
+        keptOps.add(operations[i]);
+        keptPending.add(pending[i]);
+      }
+      operations
+        ..clear()
+        ..addAll(keptOps);
+      pending = keptPending;
+    }
 
     // ─── gzip compress the push payload for faster upload ───
     final jsonPayload = jsonEncode({'operations': operations});
@@ -1719,10 +1786,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       // لا دفن dead مهما تكرر انقطاع الشبكة/DNS.
       for (final item in pending) {
         try {
-          await outboxDao.setError(
-            item.id,
+          await outboxDao.setErrorIfUnchanged(
+            item,
             'Push network error: $e',
-            item.attempts + 1,
           );
         } catch (_) {
           // تجاهل — ستُلتقط لاحقاً
@@ -1732,6 +1798,23 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       throw Exception('Push network error: $e');
     }
 
+    if (response.statusCode == 400 && pending.length > 1) {
+      // عزل مسمم 400: دفعة مرفوضة كلياً تُقسَّم نصفين حتى
+      // ينعزل الصف المسمم وحده وتسافر السليمة.
+      for (final item in pending) {
+        await outboxDao.releaseClaimIfUnchanged(item);
+      }
+      final mid = pending.length ~/ 2;
+      final first = await _pushBatch(pending.sublist(0, mid));
+      final second = await _pushBatch(pending.sublist(mid));
+      return (
+        pushed: first.pushed + second.pushed,
+        failedIds: {...first.failedIds, ...second.failedIds},
+        permissionRevoked: first.permissionRevoked || second.permissionRevoked,
+        deadLettered: first.deadLettered + second.deadLettered,
+        superseded: first.superseded + second.superseded,
+      );
+    }
     if (response.statusCode != 200) {
       // ✅ سجل في شاشة تتبع الأخطاء
       logHttpError(
@@ -1778,15 +1861,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         // auth issue — أعِد السجلات لـ pending بدل failed
         for (final item in pending) {
           try {
-            await (outboxDao.update(
-              outboxDao.outbox,
-            )..where((t) => t.id.equals(item.id))).write(
-              const OutboxCompanion(
-                processingStatus: Value('pending'),
-                processingStartedAt: Value(null),
-                processingWorker: Value(null),
-              ),
-            );
+            await outboxDao.releaseClaimIfUnchanged(item);
           } catch (_) {}
         }
       } else {
@@ -1794,10 +1869,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         // وطابع لbackoff — لا دفن dead ولا إعادة فورية بلا تهدئة.
         for (final item in pending) {
           try {
-            await outboxDao.setError(
-              item.id,
+            await outboxDao.setErrorIfUnchanged(
+              item,
               'Push failed: ${response.statusCode}',
-              item.attempts + 1,
             );
           } catch (_) {}
         }
@@ -1805,8 +1879,22 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       throw Exception('Push failed: ${response.statusCode}');
     }
 
-    final result = jsonDecode(response.body) as Map<String, dynamic>;
-    final results = result['results'] as List? ?? [];
+    final Map<String, dynamic> result;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is! Map<String, dynamic> || decoded['results'] is! List) {
+        throw const FormatException('push results malformed');
+      }
+      result = decoded;
+    } catch (e) {
+      // 200 مشوهة: تحرير المطالبات فوراً وفشل عابر — لا صفوف
+      // عالقة processing حتى الاسترداد.
+      for (final item in pending) {
+        await outboxDao.releaseClaimIfUnchanged(item);
+      }
+      throw Exception('Push malformed 200 response: $e');
+    }
+    final results = result['results'] as List;
     int successCount = 0;
     // ✅ (2026-09-09) تجميع عمليات الرفض الفردية من Worker لعرضها
     // في مركز أخطاء المزامنة (validation_error/conflict/مؤقت).
@@ -1821,11 +1909,13 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // لا يعود لأي سجل في الدفعة (تكرار/تشوه) كان يحذف أول سجل في
     // الدفعة من الـ outbox فقُدّ بياناته (نجاح خادمي لغيره!). الآن:
     // مفتاح مجهول يُتجاهل بسجل، ولا يُحذف إلا السجل المطابق فعلاً.
+    // الفهرسة بالمفتاح المرسل فعلياً (يشمل بصمة الإرثي الفارغ).
     final pendingByKey = <String, OutboxData>{
-      for (final item in pending)
-        if (item.idempotencyKey != null && item.idempotencyKey!.isNotEmpty)
-          item.idempotencyKey!: item,
+      for (var i = 0; i < pending.length; i++)
+        if ((operations[i]['idempotencyKey']?.toString() ?? '').isNotEmpty)
+          operations[i]['idempotencyKey'].toString(): pending[i],
     };
+    var supersededCount = 0;
     final returnedKeys = <String>{};
 
     for (final r in results) {
@@ -1872,14 +1962,64 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             localUuid: outboxItem.localUuid,
           );
         }
-        await (outboxDao.delete(
-          outboxDao.outbox,
-        )..where((t) => t.id.equals(outboxItem.id))).go();
-        successCount++;
-        // ✅ وصل الصف الخادم: نسخته تصبح الأساس المشترك للدمج
-        // الثلاثي القادم، وسجل تعارض dead-letter له (إن وُجد من
-        // دفن سابق) يُنظَّف تلقائياً — التعارضات الحقيقية لا تُمس.
-        await _saveAncestorFromPayload(outboxItem);
+        final mergeConflicts = item['merge_conflicts'] is List
+            ? item['merge_conflicts'] as List
+            : item['mergeConflicts'] is List
+            ? item['mergeConflicts'] as List
+            : null;
+        final droppedFields = item['dropped_fields'] is List
+            ? item['dropped_fields'] as List
+            : item['droppedFields'] is List
+            ? item['droppedFields'] as List
+            : null;
+        final skipped = item['skipped'] == true;
+        final supersededOutcome = isSupersededPushOutcome(
+          status: opStatus,
+          skipped: skipped,
+          mergeConflicts: mergeConflicts,
+          droppedFields: droppedFields,
+        );
+        final removed = await outboxDao.deleteIfUnchanged(outboxItem);
+        if (!removed) {
+          debugPrint(
+            '⏭️ Push ack for ${outboxItem.entity}/${outboxItem.localUuid} '
+            'kept newer coalesced edit pending',
+          );
+        }
+        if (supersededOutcome) {
+          // نجاح شكلي لم يُطبَّق كما هو: متجاوز لا مرفوع،
+          // تعارض مرئي، اعتماد فائز إن أُرفق، ولا ancestor.
+          supersededCount++;
+          workerRejections.add(
+            '${opStatus ?? 'superseded'} | $key | عملية '
+            '${outboxItem.entity}/${outboxItem.localUuid} تجاوزها '
+            'الخادم (merge=${mergeConflicts ?? []} '
+            'dropped=${droppedFields ?? []} skipped=$skipped)',
+          );
+          await _upsertConflictRecord(
+            entity: outboxItem.entity,
+            localUuid: outboxItem.localUuid,
+            localPayload: outboxItem.payload,
+            remotePayload: jsonEncode(item),
+            resolution: '${opStatus ?? 'superseded'}:push_outcome',
+          );
+          final winner =
+              item['record'] ?? item['server_record'] ?? item['winner'];
+          if (winner is Map) {
+            try {
+              await _applyChange(
+                outboxItem.entity,
+                Map<String, dynamic>.from(winner),
+              );
+            } catch (e) {
+              debugPrint('⚠️ server winner adoption failed: $e');
+            }
+          }
+        } else {
+          successCount++;
+          // تطبيق فعلي كامل وحده يحفظ ancestor.
+          await _saveAncestorFromPayload(outboxItem);
+        }
         await _deleteDeadLetterConflictsFor(
           outboxItem.entity,
           outboxItem.localUuid,
@@ -1897,14 +2037,13 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
               : '${opStatus ?? "unknown"} | $key | '
                     '${errorMsg ?? "بدون تفاصيل"}',
         );
-        final nextAttempts = outboxItem.attempts + 1;
+        // attempts خُتم عند المطالبة قبل الإرسال.
         switch (kind) {
           case PushFailureKind.permanent:
             deadLettered++;
-            await outboxDao.setDead(
-              outboxItem.id,
+            await outboxDao.setDeadIfUnchanged(
+              outboxItem,
               errorMsg ?? 'Permanent validation error',
-              nextAttempts,
             );
             await _recordDeadLetterConflict(
               outboxItem,
@@ -1920,19 +2059,23 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             final message = errorMsg == null || errorMsg.trim().isEmpty
                 ? permissionRevokedPushMessage
                 : '$permissionRevokedPushMessage — $errorMsg';
-            await outboxDao.setDead(outboxItem.id, message, nextAttempts);
+            await outboxDao.setDeadIfUnchanged(outboxItem, message);
             await _recordDeadLetterConflict(outboxItem, message);
           case PushFailureKind.conflict:
-            await outboxDao.setError(
-              outboxItem.id,
+            // conflict صريح رفض دائم (Kotlin isPermanentStatus).
+            deadLettered++;
+            await outboxDao.setDeadIfUnchanged(
+              outboxItem,
               'CONFLICT: ${errorMsg ?? "version mismatch"}',
-              nextAttempts,
+            );
+            await _recordDeadLetterConflict(
+              outboxItem,
+              'CONFLICT: ${errorMsg ?? "version mismatch"}',
             );
           case PushFailureKind.transient:
-            await outboxDao.setError(
-              outboxItem.id,
+            await outboxDao.setErrorIfUnchanged(
+              outboxItem,
               errorMsg ?? 'Unknown push failure',
-              nextAttempts,
             );
         }
         failedIds.add(outboxItem.id);
@@ -1950,15 +2093,13 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     if (missingResults.isNotEmpty) {
       for (final key in missingResults) {
         final item = pendingByKey[key]!;
-        final nextAttempts = item.attempts + 1;
         workerRejections.add(
           'missing_result | $key | لم يُعَد ناتج لهذه العملية من الخادم',
         );
         // نتيجة مفقودة = فشل عابر دائماً — لا دفن.
-        await outboxDao.setError(
-          item.id,
+        await outboxDao.setErrorIfUnchanged(
+          item,
           'لم يُعَد ناتج من الخادم (results ناقصة)',
-          nextAttempts,
         );
         failedIds.add(item.id);
       }
@@ -1987,6 +2128,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       failedIds: failedIds,
       permissionRevoked: permissionRevoked,
       deadLettered: deadLettered,
+      superseded: supersededCount,
     );
   }
 
@@ -2451,11 +2593,12 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
               // لتعلّم ظلّ server_id (إصلاح 107 علاقة غير محلولة).
               excludeOwnDevice: !wasFullSync,
               includeRemaining: wantRemainingForPage(pagesDone),
-              // ✅ إصلاح البطء: التطبيع الخادمي (مسح 23 جدولاً) يُطلب في
-              // الصفحة الأولى فقط — طلبُه في كل صفحة كان يضاعف زمن السحب
-              // ويتجاوز مهلة 30 ثانية فيبدو السحب متوقفاً.
-              includeNormalization:
-                  pagesDone == 0 && !(_timestampNormalizationDone ?? false),
+              // ✅ التطبيع الخادمي (مسح الجداول) يُطلب في أول صفحة
+              // من كل سحب كامل (تكافؤ Kotlin pullDelta) — علم «تم
+              // مرة» كان يخفي طوابع مسمومة ظهرت لاحقاً عن المؤشر
+              // إلى الأبد؛ والدلتا لا تطلبه. طلبُه في كل صفحة كان
+              // يضاعف زمن السحب ويتجاوز المهلة.
+              includeNormalization: pagesDone == 0 && wasFullSync,
             );
           }
         } catch (e) {
@@ -2568,7 +2711,6 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         if (normalization is Map) {
           final remaining = normalization['remaining'];
           if (remaining is num && remaining <= 0) {
-            _timestampNormalizationDone = true;
             final prefs = await SharedPreferences.getInstance();
             await prefs.setBool(_kTimestampNormalizationDoneKey, true);
           }
@@ -2974,7 +3116,21 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         );
       }
       if (ledgerDirty) {
-        await _quarantine.persist(quarantinePrefs);
+        // H5: فشل حفظ الحجر = فشل دورة بلا تقدم مؤشر — الحمولات
+        // المحجوبة غير المحفوظة كانت تُفقد والمؤشر يتجاوزها.
+        final saved = await _quarantine.persist(quarantinePrefs);
+        if (!saved) {
+          hadError = true;
+          errorMessage = 'quarantine persist failed — cursor not advanced';
+          logError(
+            title: 'فشل حفظ حجر السحب — لم يتقدم المؤشر',
+            message:
+                'تعذّر حفظ حمولات الصفوف المحجوبة؛ الدورة فاشلة '
+                'والمؤشر باقٍ لتعاد الصفحات بدل فقد الصفوف صمتاً.',
+            category: ErrorCategory.sync,
+            source: 'sync:pull-quarantine',
+          );
+        }
       }
     } finally {
       // ✅ استهلاك أي استجابة صفحة معلّقة انطلقت ولم تُقطف (خطأ منتصف
@@ -3337,24 +3493,42 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final cached = _fkParentIdCache[cacheKey];
     if (cached != null) return cached;
     try {
-      var row = await _db!
+      final rows = await _db!
           .customSelect(
-            'SELECT id FROM $parentTable WHERE $keyColumn = ? LIMIT 1',
+            'SELECT id FROM $parentTable WHERE $keyColumn = ? LIMIT 2',
             variables: [Variable(keyValue)],
           )
-          .getSingleOrNull();
+          .get();
+      // H6: غموض UUID (صفان بنفس الهوية) يُرفض لا يُختار
+      // أولهما اعتباطياً — تأجيل/حجر مرئي بدل ربط خاطئ.
+      if (rows.length > 1) {
+        _logFkOnce(
+          'ambiguous parent $parentTable.$keyColumn=$keyValue '
+          '(${rows.length} rows) — rejected',
+        );
+        return null;
+      }
+      var row = rows.isEmpty ? null : rows.first;
       // ✅ (وثيقة §5.1 — 2026-11-05) شفاء اختلاف صيغة UUID (أحرف
       // كبيرة/صغيرة أو صيغة بلا شرطات) بين الأجهزة: SQLite `=` حساسة
       // للحالة، ففشل التطابق التام لا يعني غياب الأب. المحاولة
       // الثانية lower() تُجرى فقط على القيم الشبيهة بـ UUID.
       if (row == null && keyValue is String && _looksLikeUuid(keyValue)) {
-        row = await _db!
+        final lowerRows = await _db!
             .customSelect(
               'SELECT id FROM $parentTable '
-              'WHERE lower($keyColumn) = lower(?) LIMIT 1',
+              'WHERE lower($keyColumn) = lower(?) LIMIT 2',
               variables: [Variable(keyValue)],
             )
-            .getSingleOrNull();
+            .get();
+        if (lowerRows.length > 1) {
+          _logFkOnce(
+            'ambiguous parent $parentTable.$keyColumn=$keyValue '
+            '(case-insensitive ${lowerRows.length} rows) — rejected',
+          );
+          return null;
+        }
+        row = lowerRows.isEmpty ? null : lowerRows.first;
       }
       final id = row?.data['id'] as Object?;
       // نتيجة موجبة فقط تُحفظ — راجع تعليق [_fkParentIdCache] أعلاه.
@@ -3406,6 +3580,27 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             .getSingleOrNull();
       }
       return row?.data['local_uuid']?.toString();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// local_uuid أب محلي من id المحلي — تعبئة رفيق رابط مثبت
+  /// سابقاً عند غياب الرفيق الوارد (تحميل داخلي فقط).
+  Future<String?> _lookupParentLocalUuidById(
+    String parentTable,
+    Object? localId,
+  ) async {
+    if (localId == null) return null;
+    try {
+      final row = await _db!
+          .customSelect(
+            'SELECT local_uuid FROM $parentTable WHERE id = ? LIMIT 1',
+            variables: [Variable(localId)],
+          )
+          .getSingleOrNull();
+      final uuid = row?.data['local_uuid']?.toString().trim();
+      return (uuid == null || uuid.isEmpty) ? null : uuid;
     } catch (_) {
       return null;
     }
@@ -3523,15 +3718,79 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     required Map<String, dynamic>? existing,
   }) async {
     if (entity == 'expenses') {
+      // H6 (تكافؤ Kotlin): expense_kind صالح أو مشتق من الإرث،
+      // وفك الربط: العابر clear_employee_link يغلب دائماً،
+      // والدائم employee_link_cleared يفك فقط عند غياب ربط
+      // وارد — بقاؤه 1 بعد إعادة ربط لا يمحو الربط الجديد.
+      const kinds = {
+        'normal',
+        'salary_advance',
+        'salary_installment',
+        'salary_withdrawal',
+        'salary_deduction',
+        'unclassified',
+      };
+      final suppliedKind = record['expense_kind'];
+      if (suppliedKind != null) {
+        if (suppliedKind is! String || !kinds.contains(suppliedKind)) {
+          throw StateError('invalid expense_kind: $suppliedKind');
+        }
+      } else if (existing?['expense_kind'] != null) {
+        record['expense_kind'] = existing!['expense_kind'];
+      } else {
+        record['expense_kind'] = switch ((existing?['expense_type'] ??
+                record['expense_type'])
+            ?.toString()
+            .trim()) {
+          'رواتب' || 'سحب راتب' || 'سحب من الراتب' => 'salary_withdrawal',
+          'سلفة' => 'salary_advance',
+          'خصم راتب' || 'خصم' || 'غياب' => 'salary_deduction',
+          _ => 'normal',
+        };
+      }
       final empUuid = record['employee_uuid']?.toString().trim();
-      if (empUuid != null && empUuid.isNotEmpty) {
-        final localEmpId = await _lookupLocalParentId(
-          'employees',
-          'local_uuid',
-          empUuid,
-        );
-        if (localEmpId != null) {
-          record['related_id'] = localEmpId;
+      bool flag(Object? v) => v == 1 || v == true || v?.toString() == '1';
+      final explicitUnlink =
+          flag(record['clear_employee_link']) ||
+          (flag(record['employee_link_cleared']) &&
+              (empUuid == null || empUuid.isEmpty));
+      record.remove('clear_employee_link');
+      record['employee_link_cleared'] =
+          (explicitUnlink ||
+              ((empUuid == null || empUuid.isEmpty) &&
+                  flag(existing?['employee_link_cleared'])))
+          ? 1
+          : 0;
+      if (explicitUnlink) {
+        record['employee_uuid'] = null;
+        record['related_id'] = null;
+      }
+    }
+    if (entity == 'salary_payments') {
+      // H6: employee_uuid الوارد يجب أن يطابق موظف الدورة —
+      // اختلافهما صف متناقض يُؤجَّل/يُحجر لا يُكتب بنسب خاطئ.
+      final empUuid = record['employee_uuid']?.toString().trim();
+      final cycleUuid = record['cycle_uuid']?.toString().trim();
+      if (empUuid != null &&
+          empUuid.isNotEmpty &&
+          cycleUuid != null &&
+          cycleUuid.isNotEmpty) {
+        final cycle = await _db!
+            .customSelect(
+              'SELECT employee_uuid FROM salary_cycles '
+              'WHERE local_uuid = ? LIMIT 1',
+              variables: [Variable(cycleUuid)],
+            )
+            .getSingleOrNull();
+        final cycleEmp = cycle?.data['employee_uuid']?.toString().trim();
+        if (cycleEmp != null &&
+            cycleEmp.isNotEmpty &&
+            cycleEmp.toLowerCase() != empUuid.toLowerCase()) {
+          _logFkOnce(
+            'salary_payments employee mismatch: payment=$empUuid '
+            'cycle=$cycleEmp — deferred',
+          );
+          return false;
         }
       }
     }
@@ -3548,6 +3807,115 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       final wireValue = record[rule.column];
 
       if (rule.kind == FkKind.numericPointer) {
+        // ✅ (فجوة #14 — مطابقة Kotlin) الرفيق UUID أولاً دائماً،
+        // ولو كان الرقمي غائباً/null على السلك (حمولة رفيق فقط).
+        final companionColumn = rule.uuidCacheColumn;
+        final companionRaw = companionColumn == null
+            ? null
+            : record[companionColumn]?.toString().trim();
+        final companion = (companionRaw == null || companionRaw.isEmpty)
+            ? null
+            : companionRaw;
+        final parentTable = rule.typeColumn != null
+            ? fkParentTableForType(record[rule.typeColumn]?.toString())
+            : (rule.parentTable.isEmpty ? null : rule.parentTable);
+
+        if (rule.companionOnly) {
+          // register_id: لا جدول أب — الرفيق وحده الرابط العابر.
+          if (companion != null) {
+            record[rule.column] = null; // الرقمي الخام يُسقط
+          } else if (existing != null && existing[rule.column] != null) {
+            record[rule.column] = existing[rule.column];
+            final existingCompanion = existing[companionColumn]
+                ?.toString()
+                .trim();
+            if (existingCompanion != null && existingCompanion.isNotEmpty) {
+              record[companionColumn!] = existingCompanion;
+            }
+          } else if (record.containsKey(rule.column)) {
+            record[rule.column] = null;
+          }
+          continue;
+        }
+
+        if (companion != null) {
+          final resolved = parentTable == null
+              ? null
+              : await _lookupLocalParentId(
+                  parentTable,
+                  'local_uuid',
+                  companion,
+                );
+          if (resolved != null) {
+            record[rule.column] = resolved;
+            continue;
+          }
+          if (rule.uuidOnly) {
+            // رفيق حاضر وأب غائب: رابط جوهري يُؤجَّل، وثانوي
+            // يُسقط رقميه ويبقى الرفيق لإعادة ربط لاحقة — لا
+            // يُكتب رقم جهاز آخر ولا يُبقى رابط محلي قديم مكانه.
+            if (rule.deferWhenCompanionUnresolved || !rule.nullable) {
+              return false;
+            }
+            record[rule.column] = null;
+            _logFkOnce(
+              'null-substituted $entity.${rule.column} '
+              '(companion=$companion, parent not pulled yet)',
+            );
+            continue;
+          }
+          // قواعد إرثية: رفيق غير محلول يسقط لظلّ server_id أدناه.
+        }
+
+        if (rule.uuidOnly) {
+          // بلا رفيق: الرقمي الوارد فضاء مرسل لا يُوثق به أبداً.
+          final explicitClear =
+              companionColumn != null &&
+              record.containsKey(companionColumn) &&
+              record[companionColumn] == null &&
+              wireValue == null;
+          if (explicitClear) {
+            // مسح صريح خادمياً (رفيق ورقمي null معاً) — لا إحياء
+            // لرابط محلي قديم.
+            record[rule.column] = null;
+            continue;
+          }
+          if (existing != null) {
+            // رابط مثبت محلياً سابقاً يبقى، ويُعبَّأ رفيقه منه.
+            record[rule.column] = existing[rule.column];
+            if (companionColumn != null &&
+                existing[rule.column] != null &&
+                parentTable != null) {
+              final existingCompanion = existing[companionColumn]
+                  ?.toString()
+                  .trim();
+              if (existingCompanion != null && existingCompanion.isNotEmpty) {
+                record[companionColumn] = existingCompanion;
+              } else {
+                final parentUuid = await _lookupParentLocalUuidById(
+                  parentTable,
+                  existing[rule.column],
+                );
+                if (parentUuid != null) {
+                  record[companionColumn] = parentUuid;
+                }
+              }
+            }
+            continue;
+          }
+          if (rule.nullable) {
+            if (record.containsKey(rule.column)) {
+              record[rule.column] = null;
+              _logFkOnce(
+                'dropped raw $entity.${rule.column} '
+                '(wire=$wireValue, no uuid companion)',
+              );
+            }
+            continue;
+          }
+          return false; // NOT NULL بلا رفيق ولا صف قائم — تأجيل
+        }
+
         if (wireValue == null) {
           if (record.containsKey(rule.column) && !rule.nullable) {
             // null صريح على عمود NOT NULL — علاقة مفقودة خادمياً.
@@ -3564,25 +3932,14 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             ? wireValue
             : int.tryParse(wireValue.toString());
         Object? resolved;
-        if (serverValue != null) {
-          // 1) uuid-cache: المفتاح العالمي.
-          final cacheKey = rule.uuidCacheColumn == null
-              ? null
-              : record[rule.uuidCacheColumn]?.toString();
-          if (cacheKey != null && cacheKey.isNotEmpty) {
-            resolved = await _lookupLocalParentId(
-              rule.parentTable,
-              'local_uuid',
-              cacheKey,
-            );
-          }
-          // 2) ظلّ server_id للأب.
-          resolved ??= await _lookupLocalParentId(
-            rule.parentTable,
+        if (serverValue != null && parentTable != null) {
+          // 1) ظلّ server_id للأب (الرفيق جُرّب أعلاه).
+          resolved = await _lookupLocalParentId(
+            parentTable,
             'server_id',
             serverValue,
           );
-          // 3) فضاء Appwrite القديم.
+          // 2) فضاء Appwrite القديم.
           if (resolved == null && rule.legacyServerBookingId) {
             final legacy = record['server_booking_id'];
             final legacyInt = legacy is int
@@ -3590,7 +3947,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
                 : int.tryParse(legacy?.toString() ?? '');
             if (legacyInt != null) {
               resolved = await _lookupLocalParentId(
-                rule.parentTable,
+                parentTable,
                 'server_booking_id',
                 legacyInt,
               );
@@ -3602,12 +3959,12 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           record[rule.column] = resolved;
           continue;
         }
-        // 4) صف موجود محلياً — لا تفسد علاقة مثبتة سابقاً.
+        // 3) صف موجود محلياً — لا تفسد علاقة مثبتة سابقاً.
         if (existing != null) {
           record[rule.column] = existing[rule.column];
           continue;
         }
-        // 5) مؤشر ثانوي غير جوهري — NULL ولا يُعطَّل السحب.
+        // 4) مؤشر ثانوي غير جوهري — NULL ولا يُعطَّل السحب.
         if (rule.nullWhenUnresolvable && rule.nullable) {
           record[rule.column] = null;
           _logFkOnce(
@@ -3626,10 +3983,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           wireValue,
         );
         if (exists) continue;
-        if (existing != null) {
-          record[rule.column] = existing[rule.column];
-          continue;
-        }
+        // H6: نقلة غرفة لحجز قائم لغرفة لم تصل بعد لا تُرتد
+        // للغرفة القديمة صمتاً (نقلة ضائعة) — تأجيل/حجر حتى
+        // تصل الغرفة فيُشفى الصف بحمولته.
         return false; // الأب غير موجود بعد — يُؤجَّل
       }
     }
@@ -3727,6 +4083,18 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     // ✅ deleted_at=0 غياب لا حذفية (صفوف قديمة، تكافؤ Kotlin) —
     // تركه كان يخفي الصف بشرط deleted_at IS NULL فيبدو غير مسحوب.
     record = withoutZeroDeletedAt(record);
+    // M: تطبيع version — نص/سالب/ضخم (طابع ms تسرب) لا يكسب
+    // LWW للأبد؛ الصالح عدد صحيح صغير موجب.
+    if (record.containsKey('version')) {
+      final rawVersion = record['version'];
+      final parsed = rawVersion is num
+          ? rawVersion.toInt()
+          : int.tryParse(rawVersion?.toString() ?? '');
+      record = Map<String, dynamic>.from(record)
+        ..['version'] = (parsed == null || parsed < 0 || parsed > 1000000)
+            ? 1
+            : parsed;
+    }
 
     // ✅ إصلاح «الحذف لا يصل إلى الأجهزة الأخرى» (مراجعة 2026-09-09 #1):
     // العقد المصحح — tombstone يصل في الدلتا من Worker المصلح ويُطبَّق
@@ -3846,6 +4214,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             remoteVersion: remoteVersion,
           );
       if (!remoteWins) {
+        _lastApplySkipped = true;
         debugPrint(
           '  ⏭️ $entity/$localUuid: محلي يفوز LWW '
           '(lm $localLastModified >= $remoteLastModified, '
@@ -3976,7 +4345,86 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       await _quarantine.clear(entity, localUuid);
     }
 
+    // فترات سعر متداخلة وصلت بالمزامنة: تبقى كلها محسوبة
+    // (لا فقدان ولا تكرار ولا إسقاط) ويُسجَّل تعارض مرئي
+    // واحد لكل زوج متداخل للمراجعة — إعادة السحب لا تكرره.
+    if (entity == 'booking_price_adjustments') {
+      await _recordOverlappingPricePeriods(localUuid);
+    }
+
     return true;
+  }
+
+  /// كشف تداخل فترات تعديل السعر بعد تطبيق صف مسحوب:
+  /// نفس الحجز (باتحاد روابط UUID) ونفس النوع والنمط
+  /// وفترتان متقاطعتان وكلاهما نشط غير محذوف. التعارض
+  /// مرئي فقط — الصفان يبقيان ويُحسبان كما هما.
+  Future<void> _recordOverlappingPricePeriods(String appliedUuid) async {
+    final db = _db;
+    if (db == null) return;
+    try {
+      final applied = await db
+          .customSelect(
+            'SELECT * FROM booking_price_adjustments '
+            'WHERE local_uuid = ? AND deleted_at IS NULL',
+            variables: [Variable<String>(appliedUuid)],
+          )
+          .getSingleOrNull();
+      if (applied == null) return;
+      final row = applied.data;
+      if (row['is_active'] == 0 || row['is_active'] == false) return;
+      final links = <String>{
+        if (row['booking_local_uuid'] != null)
+          row['booking_local_uuid'].toString(),
+        if (row['booking_uuid'] != null) row['booking_uuid'].toString(),
+      }..removeWhere((value) => value.isEmpty);
+      if (links.isEmpty) return;
+      final placeholders = List.filled(links.length, '?').join(', ');
+      final others = await db
+          .customSelect(
+            'SELECT * FROM booking_price_adjustments '
+            'WHERE deleted_at IS NULL AND is_active != 0 '
+            'AND local_uuid != ? '
+            'AND (booking_local_uuid IN ($placeholders) '
+            'OR booking_uuid IN ($placeholders))',
+            variables: [
+              Variable<String>(appliedUuid),
+              ...links.map(Variable<String>.new),
+              ...links.map(Variable<String>.new),
+            ],
+          )
+          .get();
+      String dayOf(Object? value, String fallback) =>
+          value?.toString().split('T').first ?? fallback;
+      final start = dayOf(row['effective_hotel_day'], '0000-01-01');
+      final end = dayOf(row['end_hotel_day'], '9999-12-31');
+      for (final other in others) {
+        final data = other.data;
+        if (data['adjustment_type'] != row['adjustment_type'] ||
+            data['adjustment_mode'] != row['adjustment_mode']) {
+          continue;
+        }
+        final otherStart = dayOf(data['effective_hotel_day'], '0000-01-01');
+        final otherEnd = dayOf(data['end_hotel_day'], '9999-12-31');
+        if (start.compareTo(otherEnd) > 0 || otherStart.compareTo(end) > 0) {
+          continue;
+        }
+        final otherUuid = data['local_uuid']?.toString() ?? '';
+        if (otherUuid.isEmpty) continue;
+        final pair = [appliedUuid, otherUuid]..sort();
+        await _upsertConflictRecord(
+          entity: 'booking_price_adjustments',
+          localUuid: 'overlap:${pair[0]}:${pair[1]}',
+          localPayload: jsonEncode(row),
+          remotePayload: jsonEncode(data),
+          resolution: 'overlapping_price_periods',
+        );
+      }
+    } catch (e) {
+      // كشف التداخل تشخيصي مرئي؛ فشله لا يُفشل تطبيق الصف
+      // ولا يجمّد مؤشر السحب، لكنه لا يمر صامتاً.
+      debugPrint('⚠️ overlapping price period check failed: $e');
+    }
   }
 
   /// ✅ (2026-09-09) مسبار المفتاح الطبيعي قبل INSERT — إصلاح تجميد
@@ -4017,7 +4465,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final whereClause = keys.map((k) => '$k = ?').join(' AND ');
     final existingRow = await _db!
         .customSelect(
-          'SELECT id, last_modified, version, vector_clock FROM $tableName WHERE $whereClause LIMIT 1',
+          'SELECT id, local_uuid, last_modified, version, vector_clock FROM $tableName WHERE $whereClause LIMIT 1',
           variables: [for (final v in keyValues) Variable(v)],
         )
         .getSingleOrNull();
@@ -4060,6 +4508,20 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         '(wire last_modified=$remoteLastModified <= local=$localLastModified)',
       );
     }
+    // H6: ancestor بعد الدمج الطبيعي — الأساس المشترك للهوية
+    // المحلية الباقية وللهوية الواردة معاً، فلا يفقد الدمج
+    // الثلاثي القادم قاعدته.
+    final existingUuid = existingRow.data['local_uuid']?.toString();
+    if (existingUuid != null && existingUuid.isNotEmpty) {
+      await _saveAncestor(entity, existingUuid, {
+        ...filtered,
+        'local_uuid': existingUuid,
+      });
+    }
+    final incomingUuid = filtered['local_uuid']?.toString();
+    if (incomingUuid != null && incomingUuid.isNotEmpty) {
+      await _saveAncestor(entity, incomingUuid, filtered);
+    }
     // ✅ إشعار المستمعين — بيانات الليلة قد تغيّرت بالدمج.
     unawaited(
       RemoteChangeNotifier.instance.onRemoteChangeApplied(
@@ -4095,6 +4557,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     List<({String entity, Map<String, dynamic> record})>? failedSink,
   }) async {
     var applied = 0;
+    var skipped = 0;
     final touched = <String>{};
     final errors = <String>[];
     var pending = List.of(records);
@@ -4106,9 +4569,14 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       final stillPending = <({String entity, Map<String, dynamic> record})>[];
       for (final item in pending) {
         try {
+          _lastApplySkipped = false;
           final ok = await _applyChange(item.entity, item.record);
           if (ok) {
-            applied++;
+            if (_lastApplySkipped) {
+              skipped++;
+            } else {
+              applied++;
+            }
             touched.add(item.entity);
             HotelDayKeyFixService.markTableDirtyFromSync(item.entity);
           } else {
@@ -4151,6 +4619,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
 
     return PullApplyReport(
       appliedCount: applied,
+      skippedCount: skipped,
       deferredCount: unresolvableCount,
       touchedEntities: touched,
       unresolvable: [
@@ -4238,10 +4707,45 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         )
         .getSingleOrNull();
     if (existing == null) {
-      // الصف لم يصل هذا الجهاز قط — لا شيء يُحذف (idempotent).
-      debugPrint(
-        '⏭️ Tombstone: $entity/$localUuid not present locally — no-op',
-      );
+      // H2: حذفيّة لصف غائب تُدرج كصف حذفيّة حارس — بلا إدراج
+      // كان إحياء/صف حي أقدم يصل لاحقاً (صفحة متأخرة/شفاء حجر)
+      // فيُبعث صف حذفه الخادم. الإدراج من حمولة الحذفية نفسها
+      // بأعمدة محلية وافتراضيات الغائب؛ FK غير محلول لا يمنع
+      // الحارس (الرقمي يُسقط/يُصفَّر افتراضياً).
+      final cols = await _localColumns(tableName);
+      if (cols.contains('deleted_at')) {
+        final filtered = await _filterToLocalColumns(tableName, record);
+        final wireId = filtered['id'];
+        if (wireId is int && cols.contains('server_id')) {
+          filtered['server_id'] = wireId;
+        }
+        await _resolveForeignKeysForRecord(
+          entity: entity,
+          record: filtered,
+          existing: null,
+        );
+        final clean = await _withAbsentDefaults(
+          tableName,
+          filtered,
+          forUpdate: false,
+        );
+        clean.remove('id');
+        clean['deleted_at'] = deletedAt;
+        final stamp = updatedAt > deletedAt ? updatedAt : deletedAt;
+        if (cols.contains('updated_at')) clean['updated_at'] = stamp;
+        if (cols.contains('last_modified')) clean['last_modified'] = stamp;
+        final columns = clean.keys.join(', ');
+        final placeholders = List.filled(clean.length, '?').join(', ');
+        await _db!.customStatement(
+          'INSERT INTO $tableName ($columns) VALUES ($placeholders)',
+          clean.values.map(_toDriftValue).toList(),
+        );
+        _notifyTableTouched(tableName, UpdateKind.delete);
+        debugPrint(
+          '🪦 Tombstone guard inserted: $entity/$localUuid '
+          'deleted_at=$deletedAt',
+        );
+      }
       await _quarantine.clear(entity, localUuid);
       return true;
     }
@@ -4261,6 +4765,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           remoteVersion: remoteVersion,
         );
     if (stale) {
+      _lastApplySkipped = true;
       // حذفية أقدم تُرفض وتُسجَّل تعارضاً مرئياً — المحلي الأحدث
       // يبقى، وoutbox لا يُمس.
       await _upsertConflictRecord(
@@ -4402,8 +4907,15 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     int handled = 0;
     final prefs = await SharedPreferences.getInstance();
     int cursor = prefs.safeInt(_kTombstoneSweepCursorKey, fallback: 0, min: 0);
+    var sweepPages = 0;
     try {
       while (true) {
+        // M: سقف صفحات المسح في الدورة — البقية تستأنف من
+        // المؤشر المحفوظ دورة قادمة (null = لم يكتمل).
+        if (++sweepPages > _maxPullPagesPerCycle) {
+          debugPrint('⚠️ tombstone sweep page cap — resumes next cycle');
+          return null;
+        }
         final http.Response response;
         try {
           response = await _getPullWithRelogin(
@@ -4502,6 +5014,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     'bookings',
     'booking_nights',
     'payments',
+    'debts',
+    'booking_notes',
     'price_adjustments',
     'booking_price_adjustments',
     'payment_voids',
@@ -4525,7 +5039,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         ? record['local_uuid']
         : record['booking_uuid'] ??
               record['bookingUuidCache'] ??
-              record['booking_uuid_cache'];
+              record['booking_uuid_cache'] ??
+              record['target_uuid'];
     final value = uuid?.toString().trim() ?? '';
     if (value.isNotEmpty) into.add(value);
   }
@@ -4537,10 +5052,11 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     _derivedRefreshRunning = true;
     try {
       final service = BookingDerivedFieldsService(_db!);
-      // ترقية «مؤقت» بعد 14:01 تبقى سلوك Dart القائم (عقد T6) —
-      // Kotlin يمرّر false هنا؛ الفرق موثّق لا يُغيَّر صامتاً.
+      // H7: السحب لا يرقّي «مؤقت» (promoteProvisional=false
+      // كKotlin) — الترقية قرار مسار محلي/زمني لا أثر سحب.
       var refreshed = await service.refreshAllActiveBookings(
         enqueueOutbox: false,
+        promoteProvisional: false,
       );
       if (affectedBookingUuids.isNotEmpty) {
         refreshed += await service.refreshAffectedBookings(
@@ -4670,8 +5186,22 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       return 'app_users';
     }
 
-    // hotel_day_ledger is local-only — should not be pulled
-    // (but if it arrives, we skip it)
+    // hotel_day_ledger: total_income+bookings_processed فريدان.
+    if (record.containsKey('total_income') &&
+        record.containsKey('bookings_processed')) {
+      return 'hotel_day_ledger';
+    }
+    // custom_list_items: list_key+sort_order.
+    if (record.containsKey('list_key') && record.containsKey('sort_order')) {
+      return 'custom_list_items';
+    }
+    // blacklist_entries: name+active+added_date بلا reported_by
+    // (reported_by أعلاه يلتقط blacklist الخادمية أولاً).
+    if (record.containsKey('added_date') &&
+        record.containsKey('national_id') &&
+        record.containsKey('active')) {
+      return 'blacklist';
+    }
 
     return null;
   }
@@ -4689,21 +5219,37 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   }
 
   // ─── Auto Sync ──────────────────────────────────────────────
+  Timer? _autoSyncRetryTimer;
+
   void startAutoSync({Duration interval = const Duration(minutes: 15)}) {
     _autoSyncTimer?.cancel();
     _autoSyncTimer = Timer.periodic(interval, (_) {
-      // Fire-and-forget: sync errors are handled by catchError, not awaited
-      // because Timer.periodic callback is synchronous.
+      // دوري صامت دائماً؛ فشله يعيد الجدولة بعد دقيقة بدل
+      // انتظار الفترة الكاملة (رفع دوري لا يتعطل ربع ساعة).
       unawaited(
-        sync(deltaOnly: true).catchError((Object e) {
-          debugPrint('⚠️ Auto-sync error: $e');
-          return SyncResult(
-            status: SyncStatus.failed,
-            timestamp: DateTime.now(),
-            duration: Duration.zero,
-            errorMessage: e.toString(),
-          );
-        }),
+        sync(deltaOnly: true, silent: true)
+            .then((result) {
+              if (!result.isSuccess) {
+                _autoSyncRetryTimer?.cancel();
+                _autoSyncRetryTimer = Timer(const Duration(minutes: 1), () {
+                  unawaited(sync(deltaOnly: true, silent: true));
+                });
+              }
+              return result;
+            })
+            .catchError((Object e) {
+              debugPrint('⚠️ Auto-sync error: $e');
+              _autoSyncRetryTimer?.cancel();
+              _autoSyncRetryTimer = Timer(const Duration(minutes: 1), () {
+                unawaited(sync(deltaOnly: true, silent: true));
+              });
+              return SyncResult(
+                status: SyncStatus.failed,
+                timestamp: DateTime.now(),
+                duration: Duration.zero,
+                errorMessage: e.toString(),
+              );
+            }),
       );
     });
     debugPrint('⏰ Auto-sync started: every ${interval.inMinutes} minutes');
@@ -4712,6 +5258,8 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   void stopAutoSync() {
     _autoSyncTimer?.cancel();
     _autoSyncTimer = null;
+    _autoSyncRetryTimer?.cancel();
+    _autoSyncRetryTimer = null;
   }
 
   /// ✅ (2026-09-06) هل مؤقّت المزامنة التلقائية نشط الآن؟
@@ -4779,30 +5327,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   /// إذا فشلت full sync جزئياً، تبقى العلامة false ويُعاد المحاولة في
   /// الـ sync التالي تلقائياً (لأن _pullChanges سيرى wasFullSync=true).
   Future<SyncResult> fullSync({bool push = false}) async {
-    // ✅ بوابة outbox قبل تصفير المؤشر (تكافؤ Kotlin performFullPull):
-    // سحب كامل مؤجل يترك نقطة التفتيش الحالية كما هي.
-    if (!push) {
-      final unacknowledged = await _pullGateBlockCount();
-      if (!OutboxPullPolicy.canPull(
-        undeliveredOutboxCount: unacknowledged,
-      )) {
-        final message = OutboxPullPolicy.blockedMessage(
-          undeliveredOutboxCount: unacknowledged,
-        );
-        return SyncResult(
-          status: SyncStatus.failed,
-          timestamp: DateTime.now(),
-          duration: Duration.zero,
-          errorMessage: message,
-        );
-      }
-    }
-    clearHistory();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('cf_last_pull_cursor');
-    await prefs.remove(_kFullSyncCompletedKey);
-    debugPrint('🔄 Full sync: cursor reset + fullSyncCompleted flag cleared');
-    return sync(push: push);
+    // H4: كل شيء داخل قفل sync — البوابة ثم التصفير بعد الرفع
+    // (إن طُلب) داخل _syncUnlocked؛ لا تصفير خارج القفل أبداً.
+    return sync(push: push, fullReset: true);
   }
 
   // ─── Push all local data ────────────────────────────────────

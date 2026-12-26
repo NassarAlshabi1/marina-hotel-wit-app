@@ -67,6 +67,10 @@ class ActionsTab extends ConsumerWidget {
     final canVoidPayments = currentUser?.canVoidPayments ?? false;
     // تسجيل مغادرة ببوابة bookings.checkout — إخفاء لا تعطيل.
     final canCheckoutBookings = currentUser?.canCheckoutBookings ?? false;
+    // إنشاء دين من متبقٍ موجب ببوابة debts.create — نفس بوابة
+    // المستودع (insertFromRemaining) ومطابقة Kotlin
+    // BookingPaymentTabs: إخفاء كامل لغير المخوّل لا تعطيل.
+    final canCreateDebt = currentUser?.canPerform('debts', 'create') ?? false;
 
     final actions = <Widget>[
       _buildActionCard(
@@ -188,7 +192,7 @@ class ActionsTab extends ConsumerWidget {
             ),
             Row(
               children: [
-                if (hasRemainingBalance)
+                if (hasRemainingBalance && canCreateDebt)
                   Expanded(
                     child: Padding(
                       padding: const EdgeInsets.only(right: 4),

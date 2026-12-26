@@ -309,6 +309,17 @@ class NightAuditData {
     this.guestCreditBookingsCount = 0,
     this.overdueBookings = 0,
     this.alertCount,
+    this.directSalaryWithdrawals = 0,
+    this.directSalaryWithdrawalCount = 0,
+    this.nonCashSalaryAdjustments = 0,
+    this.nonCashSalaryAdjustmentCount = 0,
+    this.voidedPayments = 0,
+    this.voidedPaymentCount = 0,
+    this.pendingPayments = 0,
+    this.pendingPaymentCount = 0,
+    this.expectedCheckoutsToday = 0,
+    this.debtsOpenedToday = 0,
+    this.debtsClosedToday = 0,
   });
 
   /// تحويل من ملخص Telegram المشترك حتى لا تختلف الأرقام بين الخدمتين.
@@ -341,6 +352,17 @@ class NightAuditData {
       guestCreditBookingsCount: data.guestCreditBookingsCount,
       overdueBookings: data.overdueBookings,
       alertCount: data.alertCount,
+      directSalaryWithdrawals: data.directSalaryWithdrawals,
+      directSalaryWithdrawalCount: data.directSalaryWithdrawalCount,
+      nonCashSalaryAdjustments: data.nonCashSalaryAdjustments,
+      nonCashSalaryAdjustmentCount: data.nonCashSalaryAdjustmentCount,
+      voidedPayments: data.voidedPayments,
+      voidedPaymentCount: data.voidedPaymentCount,
+      pendingPayments: data.pendingPayments,
+      pendingPaymentCount: data.pendingPaymentCount,
+      expectedCheckoutsToday: data.expectedCheckoutsToday,
+      debtsOpenedToday: data.debtsOpenedToday,
+      debtsClosedToday: data.debtsClosedToday,
     );
   }
 
@@ -376,6 +398,20 @@ class NightAuditData {
 
   final int overdueBookings;
   final int? alertCount;
+
+  /// أقسام نقدية/معاملات مطابقة Telegram/Kotlin (انظر
+  /// TelegramDailyReportData) — تمرّ كما هي لبناء الرسالة الموحد.
+  final double directSalaryWithdrawals;
+  final int directSalaryWithdrawalCount;
+  final double nonCashSalaryAdjustments;
+  final int nonCashSalaryAdjustmentCount;
+  final double voidedPayments;
+  final int voidedPaymentCount;
+  final double pendingPayments;
+  final int pendingPaymentCount;
+  final int expectedCheckoutsToday;
+  final int debtsOpenedToday;
+  final int debtsClosedToday;
 
   double get otherExpenses => totalExpenses - salaryExpenses;
 
@@ -415,6 +451,17 @@ class NightAuditData {
       unsettledDebtsAmount: pendingBalances,
       overdueBookings: overdueBookings,
       alertCount: alertCount,
+      directSalaryWithdrawals: directSalaryWithdrawals,
+      directSalaryWithdrawalCount: directSalaryWithdrawalCount,
+      nonCashSalaryAdjustments: nonCashSalaryAdjustments,
+      nonCashSalaryAdjustmentCount: nonCashSalaryAdjustmentCount,
+      voidedPayments: voidedPayments,
+      voidedPaymentCount: voidedPaymentCount,
+      pendingPayments: pendingPayments,
+      pendingPaymentCount: pendingPaymentCount,
+      expectedCheckoutsToday: expectedCheckoutsToday,
+      debtsOpenedToday: debtsOpenedToday,
+      debtsClosedToday: debtsClosedToday,
     );
   }
 }

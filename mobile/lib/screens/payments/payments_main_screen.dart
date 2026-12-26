@@ -219,7 +219,7 @@ class _PaymentsMainScreenState extends ConsumerState<PaymentsMainScreen>
                     return PieChartSectionData(
                       value: entry.value,
                       title:
-                          '${entry.key}\n${(entry.value / methodCounts.values.reduce((a, b) => a + b) * 100).toStringAsFixed(1)}%',
+                          '${entry.key}\n${CurrencyFormatter.formatPercentOf(entry.value, methodCounts.values.reduce((a, b) => a + b))}',
                       color: color,
                       radius: 80,
                       titleStyle: const TextStyle(

@@ -568,6 +568,7 @@ class _CloudflareD1TabState extends ConsumerState<CloudflareD1Tab> {
                       icon: Icon(
                         _obscureToken ? Icons.visibility_off : Icons.visibility,
                       ),
+                      tooltip: _obscureToken ? 'إظهار التوكن' : 'إخفاء التوكن',
                       onPressed: () =>
                           setState(() => _obscureToken = !_obscureToken),
                     ),

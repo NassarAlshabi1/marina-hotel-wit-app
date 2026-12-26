@@ -118,8 +118,12 @@ int? epochSecondsOf(Object? value) {
 /// `deleted_at = 0` غياب لا حذفية (صفوف قديمة) — نظير Kotlin الذي
 /// يحذف المفتاح قبل فحص الحذف. يعيد نسخة منظّفة أو الأصل إن لم يتغير.
 Map<String, dynamic> withoutZeroDeletedAt(Map<String, dynamic> record) {
+  if (!record.containsKey('deleted_at')) return record;
   if (epochSecondsOf(record['deleted_at']) != 0) return record;
-  return Map<String, dynamic>.from(record)..remove('deleted_at');
+  // H2: deleted_at=0 غياب/إحياء — يُكتب null صراحة لا يُحذف
+  // المفتاح، فحذف المفتاح كان يترك حذفيّة محلية قائمة رغم
+  // وصول صف حي أحدث (إحياء لا يصل).
+  return Map<String, dynamic>.from(record)..['deleted_at'] = null;
 }
 
 // ── عقد صفحة السحب الصارم ────────────────────────────────────────
@@ -175,6 +179,15 @@ PullPageDecision validatePullPage({
   }
   final changes = (rawChanges as List?) ?? const [];
 
+  // M: مؤشر بالميلي ثانية يُرفض صراحة لا يُحوَّل صمتاً —
+  // تحويله كان يخفي كسر عقد Worker ويقدّم مؤشراً ملتبساً.
+  final rawCursor = data['cursor'];
+  final rawCursorInt = rawCursor is num
+      ? rawCursor.toInt()
+      : int.tryParse(rawCursor?.toString().trim() ?? '');
+  if (rawCursorInt != null && rawCursorInt > 100000000000) {
+    return reject('Pull cursor is milliseconds, expected seconds');
+  }
   final nextCursor = epochSecondsOf(data['cursor']);
   if (nextCursor == null) {
     return reject('Pull response is missing a valid cursor');

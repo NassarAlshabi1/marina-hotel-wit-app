@@ -55,7 +55,6 @@ import 'package:marina_hotel_mobile/services/daos/employees_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/expenses_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/rooms_dao.dart';
-import 'package:marina_hotel_mobile/services/fcm_sender.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sync_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -329,13 +328,10 @@ void main() {
   // وغيرها عبر DateFormat('yyyy-MM-dd HH:mm', 'en')).
   // بدون هذا، يرمي LocaleDataException عند بناء الشاشة.
   setUpAll(() async {
-    FcmSender.setNotificationsDisabledForTesting(true);
     await initializeDateFormatting();
   });
 
-  tearDownAll(() {
-    FcmSender.setNotificationsDisabledForTesting(false);
-  });
+  tearDownAll(() {});
 
   late AppDatabase db;
 

@@ -210,6 +210,7 @@ class _SyncConflictsScreenState extends ConsumerState<SyncConflictsScreen> {
           actions: [
             IconButton(
               icon: const Icon(Icons.refresh),
+              tooltip: 'تحديث',
               onPressed: () => _conflictManager.loadPendingConflicts(),
             ),
             IconButton(

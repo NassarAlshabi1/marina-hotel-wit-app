@@ -9,7 +9,6 @@ import '../../utils/time.dart';
 import '../adapters/adapter_registry.dart';
 import '../adapters/source.dart';
 import '../appwrite_sync_manager.dart';
-import '../fcm_sender.dart';
 import '../local_db.dart';
 import '../sync_core/optimistic_lock_helper.dart';
 import 'outbox_dao.dart';
@@ -394,7 +393,7 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
           : const Value.absent(),
     );
 
-    // ✅ إصلاح PR review: إخراج FCM خارج transaction
+    // إشعار FCM خادمي فقط — لا إرسال من العميل.
     final id = await db.transaction(() async {
       // ✅ insertReturning: الصف الكامل (بالافتراضيات) من نفس
       // عبارة الإدراج — حمولة outbox بلا SELECT إعادة قراءة.
@@ -414,29 +413,6 @@ class PaymentsDao extends DatabaseAccessor<AppDatabase>
       return insertedRow.id;
     });
 
-    // ✅ FCM: إشعار الأجهزة الأخرى بدفعة جديدة (fire-and-forget)
-    // بعد نجاح الـ transaction — لن يُرسل لدفعة لم تُحفظ.
-    if (!originIsServer && comp.amount.present) {
-      // قراءة roomNumber من booking المرتبط (اختياري، best-effort)
-      String? roomNumber;
-      if (comp.bookingLocalId.present && comp.bookingLocalId.value != null) {
-        try {
-          final booking =
-              await (db.select(db.bookings)
-                    ..where((b) => b.id.equals(comp.bookingLocalId.value!)))
-                  .getSingleOrNull();
-          roomNumber = booking?.roomNumber;
-        } catch (_) {
-          // تجاهل — roomNumber اختياري في الإشعار
-        }
-      }
-      unawaited(
-        FcmSender().notifyPaymentAdded(
-          amount: comp.amount.value,
-          roomNumber: roomNumber ?? 'غير محدد',
-        ),
-      );
-    }
     return id;
   }
 

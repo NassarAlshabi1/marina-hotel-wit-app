@@ -87,6 +87,73 @@ class DebtsRepository {
     }
   }
 
+  /// تحويل متبقٍ موجب إلى دين بقرار صريح (حوار التأكيد في
+  /// الشاشة) وبوابة `debts.create` نفسها التي تحكم إضافة دين
+  /// من شاشة الديون، ومنع تكرار داخل معاملة: دين تلقائي غير
+  /// مسدد قائم يغطي المتبقي فلا دين ثانٍ (تحصيل مزدوج)، ونمو
+  /// المتبقي لاحقاً يُنشأ بالفرق فقط. يعيد (المنشأ، المغطى).
+  Future<({int createdAmount, int alreadyCoveredAmount})> insertFromRemaining({
+    required int bookingLocalId,
+    required String bookingUuid,
+    required String guestName,
+    required String checkinDate,
+    required String checkoutDate,
+    required String dateRecorded,
+    required String debtReason,
+    required int bookingRemaining,
+    required String paymentDate,
+    String? note,
+  }) async {
+    await AuthLocalStore().requireSessionPermission(
+      'debts',
+      'create',
+      'ليست لديك صلاحية إنشاء دين — راجع مدير النظام',
+    );
+    if (bookingRemaining <= 0) {
+      return (createdAmount: 0, alreadyCoveredAmount: 0);
+    }
+    return db.transaction(() async {
+      final rows =
+          await (db.select(db.debts)..where(
+                (t) =>
+                    t.deletedAt.isNull() &
+                    (t.bookingLocalId.equals(bookingLocalId) |
+                        t.bookingUuidCache.equals(bookingUuid)),
+              ))
+              .get();
+      final covered = rows
+          .where(
+            (debt) =>
+                debt.debtReason.startsWith('مبلغ متبقي من إقامة') &&
+                debt.isSettled != 1 &&
+                debt.remainingAmount > 0,
+          )
+          .fold<int>(0, (sum, debt) => sum + debt.remainingAmount.truncate());
+      final delta = bookingRemaining - covered;
+      if (delta <= 0) {
+        return (createdAmount: 0, alreadyCoveredAmount: covered);
+      }
+      await dao.insertOne(
+        DebtsCompanion(
+          bookingLocalId: d.Value(bookingLocalId),
+          bookingUuidCache: d.Value(bookingUuid),
+          guestName: d.Value(guestName),
+          checkinDate: d.Value(checkinDate),
+          checkoutDate: d.Value(checkoutDate),
+          dateRecorded: d.Value(dateRecorded),
+          debtReason: d.Value(debtReason),
+          totalAmount: d.Value(delta.toDouble()),
+          paidAmount: const d.Value(0),
+          remainingAmount: d.Value(delta.toDouble()),
+          paymentDate: d.Value(paymentDate),
+          isSettled: const d.Value(0),
+          note: d.Value(note),
+        ),
+      );
+      return (createdAmount: delta, alreadyCoveredAmount: covered);
+    });
+  }
+
   Future<int> update({
     required int id,
     int? bookingLocalId,

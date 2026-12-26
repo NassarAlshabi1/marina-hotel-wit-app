@@ -453,7 +453,11 @@ class UnifiedSyncOrchestrator {
       if (manager == null) return false;
 
       // Delta-only: never start a full bootstrap from a background isolate.
-      final result = await manager.sync(push: false, deltaOnly: true);
+      final result = await manager.sync(
+        push: false,
+        deltaOnly: true,
+        silent: true,
+      );
       if (result.isSuccess) {
         await AppOpenPullGate.markPulled(prefs);
         _emit(

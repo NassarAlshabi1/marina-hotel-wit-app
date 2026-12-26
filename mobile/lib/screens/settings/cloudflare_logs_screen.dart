@@ -153,7 +153,7 @@ class _AppwriteLogsScreenState extends ConsumerState<CloudflareLogsScreen> {
         children: [
           // شريط الفلترة والبحث
           Container(
-            color: Colors.grey.shade100,
+            color: Theme.of(context).colorScheme.surface,
             padding: const EdgeInsets.all(12),
             child: Column(
               children: [
@@ -165,7 +165,7 @@ class _AppwriteLogsScreenState extends ConsumerState<CloudflareLogsScreen> {
                       'عدد السجلات: ${filteredLogs.length}',
                       style: TextStyle(
                         fontWeight: FontWeight.bold,
-                        color: Colors.grey.shade700,
+                        color: Theme.of(context).colorScheme.onSurface,
                       ),
                     ),
                     if (_searchQuery.isNotEmpty || _filterLevel != null)
@@ -298,11 +298,11 @@ class _AppwriteLogsScreenState extends ConsumerState<CloudflareLogsScreen> {
       onSelected: (selected) {
         setState(() => _filterLevel = selected ? level : null);
       },
-      backgroundColor: Colors.white,
+      backgroundColor: Theme.of(context).colorScheme.surface,
       selectedColor: color.withValues(alpha: 0.2),
       checkmarkColor: color,
       labelStyle: TextStyle(
-        color: isSelected ? color : Colors.black87,
+        color: isSelected ? color : Theme.of(context).colorScheme.onSurface,
         fontWeight: isSelected ? FontWeight.bold : FontWeight.normal,
       ),
     );

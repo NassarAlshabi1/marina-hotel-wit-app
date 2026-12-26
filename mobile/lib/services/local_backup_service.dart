@@ -979,7 +979,8 @@ class LocalBackupService {
     final pending = await db
         .customSelect(
           "SELECT COUNT(*) AS n FROM outbox WHERE source = 'local' "
-          'AND delivered_to_primary = 0',
+          'AND delivered_to_primary = 0 '
+          "AND processing_status != 'hidden'",
           readsFrom: {db.outbox},
         )
         .getSingle();

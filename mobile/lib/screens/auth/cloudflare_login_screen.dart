@@ -250,6 +250,9 @@ class _CloudflareLoginScreenState extends ConsumerState<CloudflareLoginScreen> {
                                   ? Icons.visibility
                                   : Icons.visibility_off,
                             ),
+                            tooltip: _obscurePassword
+                                ? 'إظهار كلمة المرور'
+                                : 'إخفاء كلمة المرور',
                             onPressed: () => setState(
                               () => _obscurePassword = !_obscurePassword,
                             ),

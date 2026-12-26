@@ -44,9 +44,14 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
       actions: [
         IconButton(
           icon: const Icon(Icons.filter_list),
+          tooltip: 'تصفية',
           onPressed: _showFilterDialog,
         ),
-        IconButton(icon: const Icon(Icons.clear), onPressed: _clearFilters),
+        IconButton(
+          icon: const Icon(Icons.clear),
+          tooltip: 'مسح التصفية',
+          onPressed: _clearFilters,
+        ),
       ],
       body: RepaintBoundary(
         child: Column(

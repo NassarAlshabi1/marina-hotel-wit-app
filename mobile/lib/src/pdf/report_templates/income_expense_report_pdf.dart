@@ -17,6 +17,7 @@ import 'package:pdf/pdf.dart' show PdfColor;
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 
+import '../../../utils/currency_formatter.dart';
 import '../enhanced_pdf_utils.dart';
 import '../report_pdf_builder.dart';
 
@@ -135,11 +136,11 @@ class IncomeExpenseReportData {
       .fold<double>(0, (s, e) => s + e.amount);
   double get nonSalaryTotal => expenseTotal - salaryTotal;
   double get net => incomeTotal - expenseTotal;
-  double get profitMargin => incomeTotal > 0 ? (net / incomeTotal * 100) : 0.0;
+  double get profitMargin => incomeTotal > 0 ? net / incomeTotal * 100 : 0.0;
   double get expenseRatio =>
-      incomeTotal > 0 ? (expenseTotal / incomeTotal * 100) : 0.0;
+      incomeTotal > 0 ? expenseTotal / incomeTotal * 100 : 0.0;
   double get salaryRatio =>
-      incomeTotal > 0 ? (salaryTotal / incomeTotal * 100) : 0.0;
+      incomeTotal > 0 ? salaryTotal / incomeTotal * 100 : 0.0;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -305,7 +306,7 @@ class IncomeExpenseReportPdf {
           ),
           EnhancedPdfUtils.buildStatisticsBox(
             title: 'هامش الربح',
-            value: '${data.profitMargin.truncate()}%',
+            value: CurrencyFormatter.formatPercent(data.profitMargin),
             fonts: fonts,
             color: data.profitMargin > 0 ? PdfColors.success : PdfColors.danger,
           ),
@@ -401,11 +402,15 @@ class IncomeExpenseReportPdf {
                   entry.key,
                   EnhancedPdfUtils.formatNumber(entry.value),
                   if (data.incomeTotal > 0)
-                    '${(entry.value / data.incomeTotal * 100).truncate()}%'
+                    CurrencyFormatter.formatPercent(
+                      entry.value / data.incomeTotal * 100,
+                    )
                   else
                     '0%',
                   if (data.expenseTotal > 0)
-                    '${(entry.value / data.expenseTotal * 100).truncate()}%'
+                    CurrencyFormatter.formatPercent(
+                      entry.value / data.expenseTotal * 100,
+                    )
                   else
                     '0%',
                 ],
@@ -439,12 +444,14 @@ class IncomeExpenseReportPdf {
           ],
           [
             'نسبة الرواتب من الإيرادات',
-            '${data.salaryRatio.truncate()}%',
+            CurrencyFormatter.formatPercent(data.salaryRatio),
           ],
           [
             'نسبة الرواتب من المصروفات',
             if (data.expenseTotal > 0)
-              '${(data.salaryTotal / data.expenseTotal * 100).truncate()}%'
+              CurrencyFormatter.formatPercent(
+                data.salaryTotal / data.expenseTotal * 100,
+              )
             else
               '0%',
           ],
@@ -609,7 +616,7 @@ class IncomeExpenseReportPdf {
           ],
           [
             'نسبة الرواتب من الإيرادات',
-            '${data.salaryRatio.truncate()}%',
+            CurrencyFormatter.formatPercent(data.salaryRatio),
           ],
         ],
       ),
@@ -1076,7 +1083,7 @@ class IncomeExpenseReportPdf {
         data.incomeTotal - cashIncome - cardIncome - transferIncome;
 
     String pct(double v) => data.incomeTotal > 0
-        ? '${(v / data.incomeTotal * 100).truncate()}%'
+        ? CurrencyFormatter.formatPercent(v / data.incomeTotal * 100)
         : '0%';
 
     return EnhancedPdfUtils.buildProfessionalTable(
@@ -1146,7 +1153,7 @@ class IncomeExpenseReportPdf {
       data: [
         [
           'هامش الربح الصافي',
-          '${profitMargin.truncate()}%',
+          CurrencyFormatter.formatPercent(profitMargin),
           if (profitMargin > 20)
             'ممتاز'
           else if (profitMargin > 10)
@@ -1158,7 +1165,7 @@ class IncomeExpenseReportPdf {
         ],
         [
           'نسبة المصروفات إلى الإيرادات',
-          '${expenseRatio.truncate()}%',
+          CurrencyFormatter.formatPercent(expenseRatio),
           if (expenseRatio < 60)
             'ممتاز'
           else if (expenseRatio < 80)
@@ -1168,7 +1175,7 @@ class IncomeExpenseReportPdf {
         ],
         [
           'نسبة الرواتب إلى الإيرادات',
-          '${salaryRatio.truncate()}%',
+          CurrencyFormatter.formatPercent(salaryRatio),
           if (salaryRatio < 30)
             'ممتاز'
           else if (salaryRatio < 50)

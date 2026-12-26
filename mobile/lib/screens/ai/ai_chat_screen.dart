@@ -306,6 +306,7 @@ class _AiChatScreenState extends State<AiChatScreen> {
                   IconButton.filled(
                     onPressed: _loading ? null : _send,
                     icon: const Icon(Icons.send),
+                    tooltip: 'إرسال',
                   ),
                 ],
               ),

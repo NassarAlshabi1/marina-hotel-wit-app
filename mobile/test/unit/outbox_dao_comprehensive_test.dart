@@ -718,16 +718,17 @@ void main() {
         expect(ids.length, 5);
         expect(ids[0], ids[1], reason: 'التكرار يدمج في صف واحد');
         expect(ids[2], ids[3]);
-        expect(ids[4], existingId);
+        // processing مُنطلق: خليفة مستقل لا دمج فيه.
+        expect(ids[4], isNot(existingId));
         expect(await outboxDao.count(), 3);
 
         final dup = await (db.select(
           db.outbox,
         )..where((t) => t.id.equals(ids[0]))).getSingle();
-        expect(dup.op, 'update');
+        expect(dup.op, 'create', reason: 'حماية create من update جزئي');
         expect(dup.payload, contains('"v":2'));
         expect(dup.payloadVersion, 2, reason: 'إدخال 1 + تحديث واحد');
-        expect(dup.clientTs, 101);
+        expect(dup.clientTs, 100, reason: 'client_ts الأصلي عند attempts=0');
 
         final del = await (db.select(
           db.outbox,
@@ -737,9 +738,12 @@ void main() {
         final existing = await (db.select(
           db.outbox,
         )..where((t) => t.id.equals(existingId))).getSingle();
-        expect(existing.processingStatus, 'pending');
-        expect(existing.processingWorker, isNull);
-        expect(existing.payloadVersion, 2);
+        expect(existing.processingStatus, 'processing');
+        final successor = await (db.select(
+          db.outbox,
+        )..where((t) => t.id.equals(ids[4]))).getSingle();
+        expect(successor.processingStatus, 'pending');
+        expect(successor.payload, contains('"v":2'));
       },
     );
   });

@@ -14,7 +14,27 @@ class PriceAdjustmentService {
   final AppDatabase db;
   static const _uuid = Uuid();
 
+  /// ذرية: التعديل + سعر الغرفة + outbox + إعادة الحساب +
+  /// التدقيق في معاملة واحدة — لا سعر بلا عملية رفع ولا عكس.
   Future<PriceAdjustmentResult> applyRoomPriceChange({
+    required String roomNumber,
+    required double oldPrice,
+    required double newPrice,
+    required String appliedBy,
+    String? reason,
+    DateTime? effectiveFrom,
+  }) => db.transaction(
+    () => _applyRoomPriceChangeInner(
+      roomNumber: roomNumber,
+      oldPrice: oldPrice,
+      newPrice: newPrice,
+      appliedBy: appliedBy,
+      reason: reason,
+      effectiveFrom: effectiveFrom,
+    ),
+  );
+
+  Future<PriceAdjustmentResult> _applyRoomPriceChangeInner({
     required String roomNumber,
     required double oldPrice,
     required double newPrice,

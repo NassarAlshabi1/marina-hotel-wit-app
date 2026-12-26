@@ -226,26 +226,32 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
   // ═══════════════════════════════════════════
 
   Widget _buildSearchBar() {
+    final scheme = Theme.of(context).colorScheme;
     return Container(
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
       decoration: BoxDecoration(
-        color: Colors.grey.shade100,
+        color: scheme.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.shade300),
+        border: Border.all(color: scheme.outlineVariant),
       ),
       child: TextField(
         onChanged: (value) => setState(() => _searchQuery = value),
         decoration: InputDecoration(
           hintText: 'بحث بالاسم، المبلغ، رقم الغرفة...',
-          hintStyle: TextStyle(color: Colors.grey.shade500, fontSize: 13),
-          prefixIcon: Icon(Icons.search, color: Colors.grey.shade500, size: 20),
+          hintStyle: TextStyle(color: scheme.onSurfaceVariant, fontSize: 13),
+          prefixIcon: Icon(
+            Icons.search,
+            color: scheme.onSurfaceVariant,
+            size: 20,
+          ),
           suffixIcon: _searchQuery.isNotEmpty
               ? IconButton(
                   icon: Icon(
                     Icons.clear,
-                    color: Colors.grey.shade500,
+                    color: scheme.onSurfaceVariant,
                     size: 18,
                   ),
+                  tooltip: 'مسح البحث',
                   onPressed: () => setState(() => _searchQuery = ''),
                 )
               : null,
@@ -291,11 +297,11 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                 ),
                 selected: isSelected,
                 selectedColor: _getMethodColor(method),
-                backgroundColor: Colors.white,
+                backgroundColor: Theme.of(context).colorScheme.surface,
                 side: BorderSide(
                   color: isSelected
                       ? _getMethodColor(method)
-                      : Colors.grey.shade300,
+                      : Theme.of(context).colorScheme.outlineVariant,
                 ),
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,
@@ -328,11 +334,11 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
                 ),
                 selected: isSelected,
                 selectedColor: const Color(0xFFFFCC80),
-                backgroundColor: Colors.white,
+                backgroundColor: Theme.of(context).colorScheme.surface,
                 side: BorderSide(
                   color: isSelected
                       ? const Color(0xFFFFCC80)
-                      : Colors.grey.shade300,
+                      : Theme.of(context).colorScheme.outlineVariant,
                 ),
                 visualDensity: VisualDensity.compact,
                 padding: EdgeInsets.zero,

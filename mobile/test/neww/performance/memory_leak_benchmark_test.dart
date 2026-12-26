@@ -47,7 +47,6 @@ import 'package:marina_hotel_mobile/services/daos/employees_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/expenses_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/outbox_dao.dart';
 import 'package:marina_hotel_mobile/services/daos/rooms_dao.dart';
-import 'package:marina_hotel_mobile/services/fcm_sender.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
 import 'package:marina_hotel_mobile/services/sync_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -262,14 +261,11 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
-    FcmSender.setNotificationsDisabledForTesting(true);
     SharedPreferences.setMockInitialValues({'appwrite_sync_enabled': false});
     await initializeDateFormatting();
   });
 
-  tearDownAll(() {
-    FcmSender.setNotificationsDisabledForTesting(false);
-  });
+  tearDownAll(() {});
 
   // ═══════════════════════════════════════════════════════════════════════════
   //  1. DashboardScreen — 10 iterations

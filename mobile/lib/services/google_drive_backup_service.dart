@@ -1922,8 +1922,7 @@ class GoogleDriveBackupService {
       try {
         _log('🔄 بدء مزامنة البيانات مع Appwrite...');
         final prefs = await SharedPreferences.getInstance();
-        final syncEnabled =
-            prefs.safeBoolOrNull('appwrite_sync_enabled') ?? true;
+        final syncEnabled = prefs.safeBoolOrNull('appwrite_sync_enabled') ?? true;
 
         if (syncEnabled) {
           final appwriteService = CloudflareService();

@@ -307,7 +307,9 @@ class ShiftNotesDao extends DatabaseAccessor<AppDatabase>
           op: 'update',
           localUuid: existing.localUuid,
           serverId: existing.serverId,
-          payload: {}, // Payload often empty for delete, or ID only
+          // ✅ عقد الدفع (نظير booking_notes): حمولة فارغة لا تحمل
+          // القبورة فلا يصل الحذف للخادم/الأجهزة الأخرى.
+          payload: {'deleted_at': now, 'updated_at': now, 'last_modified': now},
           clientTs: now,
           basePayload: existing.toJson(),
         );

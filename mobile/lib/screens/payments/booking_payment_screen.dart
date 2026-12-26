@@ -23,6 +23,8 @@ import '../../services/booking_derived_fields_service.dart';
 import '../../services/booking_price_adjustment_service.dart';
 import '../../services/checkout_refund_service.dart';
 import '../../services/enhanced_booking_calculation_service.dart';
+import '../../services/guest_price_adjustment_service.dart';
+import '../../services/guest_settlement_engine.dart';
 import '../../services/local_db.dart' as db;
 import '../../services/payment_session_context.dart';
 import '../../services/repositories/payments_repository.dart';
@@ -30,6 +32,7 @@ import '../../services/repositories/rooms_repository.dart';
 import '../../services/stay_balance_calculator.dart';
 import '../../services/whatsapp_service.dart';
 import '../../utils/booking_night_coverage.dart';
+import '../../utils/counted_payment.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/date_parser.dart';
 import '../../utils/debug_log.dart';
@@ -306,6 +309,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     required double discount,
     required String discountType,
     required DateTime? discountStartDate,
+    List<db.BookingPriceAdjustment> adjustments = const [],
+    String roomNumber = '',
     DateTime? asOf,
   }) {
     // التاريخ المخطط لا يوقف تراكم الليالي. نستخدم actualCheckout إذا
@@ -329,11 +334,45 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         ? nights.length
         : actualNights;
 
-    // ── تكلفة الليالي: نستخدم finalRate > 0 ? finalRate : nightlyRate ─────
-    // هذا هو السعر الفعلي لليالٍ، وهو ما يجب أن نعتمد عليه للتمديد.
+    // ── تكلفة الليالي ──────────────────────────────────────────
+    // دفتر نظيف بلا تعديلات: finalRate المخزن. مع تعديلات نشطة
+    // يُعاد تسعير كل ليلة من أساس مقطعها المخزن + التعديلات
+    // السارية في يومها + الخصم الإرثي الليلي بمحرك التسوية
+    // الواحد، لا من نهائي دفتر قد يسبق وصول تعديل مسحوب.
+    // بلا دفتر نظيف لا تُتجاهل تعديلات السعر أبداً (P0): كل
+    // ليلة بسعر الغرفة + تعديلاتها السارية في يومها الفندقي.
     double nightTotal;
     double effectiveNightlyRate;
-    if (nightsAreClean && nights.isNotEmpty) {
+    double? engineTotalAmount;
+    var unknownBaseDays = const <DateTime>[];
+    final legacy = LegacyDiscount(
+      amount: discount > 0 ? discount.truncate() : 0,
+      type: discountType,
+      startDay: discountStartDate == null
+          ? null
+          : GuestSettlementEngine.parseDay(
+              HotelTimeEngine.getHotelDayKey(dateTime: discountStartDate),
+            ),
+    );
+    if (nightsAreClean && nights.isNotEmpty && adjustments.isEmpty) {
+      final checkinDay = GuestSettlementEngine.parseDay(
+        HotelTimeEngine.getHotelDayKey(dateTime: checkin),
+      );
+      final todayDay = GuestSettlementEngine.parseDay(
+        HotelTimeEngine.getHotelDayKey(dateTime: now),
+      );
+      if (checkinDay != null && todayDay != null && actualNights > 0) {
+        unknownBaseDays = GuestSettlementEngine.unknownPastDays(
+          checkinDay: checkinDay,
+          horizonDay: checkinDay.add(Duration(days: actualNights - 1)),
+          storedDays: [
+            for (final n in nights)
+              if (n.baseRate > 0 || (n.finalRate - n.adjustment).truncate() > 0)
+                GuestSettlementEngine.parseDay(n.hotelDayKey),
+          ].whereType<DateTime>(),
+          todayHotelDay: todayDay,
+        );
+      }
       nightTotal = nights.fold<double>(
         0,
         (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
@@ -342,39 +381,56 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           ? nightTotal / nightsCount
           : roomRate;
     } else {
-      // Fallback: حساب من السعر الأساسي مع الخصم إذا وجد
-      final checkout = effectiveCheckout;
-      if (discount > 0 && discountType == 'per_night') {
-        final discountedNights = _countNightsWithDiscount(
-          checkin,
-          checkout,
-          discountStartDate,
+      final checkinDay = GuestSettlementEngine.parseDay(
+        HotelTimeEngine.getHotelDayKey(dateTime: checkin),
+      )!;
+      final storedByDay = {
+        for (final n in nights) n.hotelDayKey: n,
+      };
+      final engineNights = <SettlementNightInput>[];
+      for (var i = 0; i < actualNights; i++) {
+        final day = checkinDay.add(Duration(days: i));
+        final stored = storedByDay[GuestSettlementEngine.formatDay(day)];
+        final storedBase = stored == null
+            ? 0
+            : (stored.baseRate > 0
+                  ? stored.baseRate.truncate()
+                  : (stored.finalRate - stored.adjustment).truncate());
+        engineNights.add(
+          SettlementNightInput(
+            day: day,
+            roomNumber: roomNumber,
+            baseRate: storedBase > 0 ? storedBase : roomRate.truncate(),
+            baseKnown: storedBase > 0 || i == actualNights - 1,
+          ),
         );
-        final fullNightsRaw = actualNights - discountedNights;
-        final fullNights = fullNightsRaw < 0 ? 0 : fullNightsRaw;
-        final discountedRate = (roomRate - discount)
-            .clamp(0, roomRate)
-            .toDouble();
-        nightTotal =
-            (fullNights * roomRate) + (discountedNights * discountedRate);
-        effectiveNightlyRate = actualNights > 0
-            ? nightTotal / actualNights
-            : roomRate;
-      } else {
-        nightTotal = actualNights * roomRate;
-        effectiveNightlyRate = roomRate;
       }
+      final settlement = GuestSettlementEngine.settle(
+        nights: engineNights,
+        adjustments: adjustments,
+        legacy: legacy,
+      );
+      nightTotal = settlement.grossDue.toDouble();
+      engineTotalAmount = settlement.totalDue.toDouble();
+      unknownBaseDays = settlement.unknownBaseDays;
+      effectiveNightlyRate = actualNights > 0
+          ? nightTotal / actualNights
+          : roomRate;
     }
 
-    // الخصم الكلي مجمّد بأرضية ريال/ليلة — لا ليالٍ مجانية.
-    final double totalAmount = discount > 0 && discountType == 'total'
-        ? (nightTotal - discount.truncate())
-              .clamp(
-                nightTotal < nightsCount ? nightTotal : nightsCount.toDouble(),
-                nightTotal,
-              )
-              .toDouble()
-        : nightTotal;
+    // الخصم الكلي بأرضية minNetTotal نفسها في المحرك والكنوني.
+    final double totalAmount =
+        engineTotalAmount ??
+        (discount > 0 && discountType == 'total'
+            ? (nightTotal - discount.truncate())
+                  .clamp(
+                    nightTotal < nightsCount
+                        ? nightTotal
+                        : nightsCount.toDouble(),
+                    nightTotal,
+                  )
+                  .toDouble()
+            : nightTotal);
 
     // ── تفصيل الخصم/الإضافات من السجلات النظيفة فقط ───────────────
     int discountedNights = 0;
@@ -439,6 +495,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       totalDiscount: totalDiscount,
       totalSurcharge: totalSurcharge,
       nightsAreClean: nightsAreClean,
+      unknownBaseDays: unknownBaseDays,
     );
   }
 
@@ -592,89 +649,25 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           expectedNights: actualNights,
         ) ??
         const <db.BookingNight>[];
-    final nightsCount = nights.isNotEmpty ? nights.length : actualNights;
-    final double nightTotal = nights.isNotEmpty
-        ? nights.fold<double>(
-            0,
-            (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
-          )
-        : (() {
-            final checkout = effectiveCheckout;
-            if (discount > 0 && discountType == 'per_night') {
-              final discountedNights = _countNightsWithDiscount(
-                checkin,
-                checkout,
-                discountStartDate,
-              );
-              final fullNightsRaw = actualNights - discountedNights;
-              final fullNights = fullNightsRaw < 0 ? 0 : fullNightsRaw;
-              final discountedRate = (roomRate - discount)
-                  .clamp(0, roomRate)
-                  .toDouble();
-              return (fullNights * roomRate) +
-                  (discountedNights * discountedRate);
-            }
-            return actualNights * roomRate;
-          })();
-
-    final double totalAmount = discount > 0 && discountType == 'total'
-        ? (nightTotal - discount.truncate())
-              .clamp(
-                nightTotal < nightsCount ? nightTotal : nightsCount.toDouble(),
-                nightTotal,
-              )
-              .toDouble()
-        : nightTotal;
-
-    int discountedNights = 0;
-    int surchargeNights = 0;
-    int normalNights = nightsCount;
-    double totalDiscount = 0;
-    double totalSurcharge = 0;
-
-    if (nights.isNotEmpty) {
-      discountedNights = nights.where((n) => n.adjustment < 0).length;
-      surchargeNights = nights.where((n) => n.adjustment > 0).length;
-      normalNights = nightsCount - discountedNights - surchargeNights;
-      if (normalNights < 0) normalNights = 0;
-      totalDiscount = nights.fold<double>(
-        0,
-        (sum, n) => sum + (n.adjustment < 0 ? -n.adjustment : 0),
-      );
-      totalSurcharge = nights.fold<double>(
-        0,
-        (sum, n) => sum + (n.adjustment > 0 ? n.adjustment : 0),
-      );
-      if (discount <= 0 && totalDiscount > 0) {
-        final hasValidBaseRates = nights.any((n) => n.baseRate > 0);
-        if (!hasValidBaseRates) {
-          totalDiscount = 0;
-          discountedNights = 0;
-          normalNights = nightsCount;
-        } else {
-          final allRatesMatchBase = nights.every(
-            (n) => (n.finalRate - n.baseRate).abs() < 0.01,
-          );
-          if (allRatesMatchBase) {
-            totalDiscount = 0;
-            discountedNights = 0;
-            normalNights = nightsCount;
-          }
-        }
-      }
-    } else if (discount > 0 && discountType == 'per_night') {
-      final checkout = effectiveCheckout;
-      discountedNights = _countNightsWithDiscount(
-        checkin,
-        checkout,
-        discountStartDate,
-      );
-      normalNights = nightsCount - discountedNights;
-      if (normalNights < 0) normalNights = 0;
-      totalDiscount = discountedNights * discount;
-    } else if (discount > 0 && discountType == 'total') {
-      totalDiscount = discount;
-    }
+    final stayCalc = _calculateStay(
+      checkin: checkin,
+      actualCheckout: actualCheckout,
+      nights: nights,
+      roomRate: roomRate,
+      discount: discount,
+      discountType: discountType,
+      discountStartDate: discountStartDate,
+      adjustments: filteredAdjustments,
+      roomNumber: booking.roomNumber,
+      asOf: now,
+    );
+    final nightsCount = stayCalc.nightsCount;
+    final double totalAmount = stayCalc.totalAmount;
+    final discountedNights = stayCalc.discountedNights;
+    final surchargeNights = stayCalc.surchargeNights;
+    final normalNights = stayCalc.normalNights;
+    final totalDiscount = stayCalc.totalDiscount;
+    final totalSurcharge = stayCalc.totalSurcharge;
 
     // مدفوعات الحجز (provider تم تعريفه في الأعلى)
     // الرصيد الفعلي = مجموع الدفعات الفعلية: غير الملغاة وغير المعلّقة
@@ -720,6 +713,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // التخفيض/الزيادة يُعرضان بحسب الصلاحية، وللمدير عرض كامل.
     final canViewPriceAdjustments =
         ref.watch(authProvider).currentUser?.canViewPriceAdjustments ?? false;
+    // زر التفاوض بصلاحية الخصم/المدير الكامل لا بالعرض.
+    final canDiscountPayments =
+        ref.watch(authProvider).currentUser?.canDiscountPayments ?? false;
 
     return PopScope(
       canPop: !_isSavingPayment,
@@ -770,63 +766,100 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         body: RepaintBoundary(
           child: Column(
             children: [
-              RepaintBoundary(
-                child: PaymentSummaryCard(
-                  summary: summary,
-                  expectedNights: expectedNights,
-                  actualNights: nightsCount,
-                  checkin: checkin,
-                  booking: booking,
-                  guestPhone: _currentGuestPhone,
-                  currencyFmt: _currencyFmt,
-                  debtAmount: _debtAmount,
-                  liveBooking: booking,
-                  roomRate: roomRate,
-                  priceAdjustments: filteredAdjustments,
-                  plannedCheckout: plannedCheckout,
-                  actualCheckout: actualCheckout,
-                  discount: discount,
-                  normalNights: normalNights,
-                  discountedNights: discountedNights,
-                  surchargeNights: surchargeNights,
-                  totalDiscount: totalDiscount,
-                  totalSurcharge: totalSurcharge,
-                  hasNotCheckedOut: hasNotCheckedOut,
-                  nowIsAfterCutoff: nowIsAfterCutoff,
-                  actualNightsDynamic: actualNights,
-                  todayPaidAmount: todayPaidAmount,
-                  storedNightBaseRates: {
-                    for (final night in nights)
-                      if (night.baseRate > 0) night.hotelDayKey: night.baseRate,
-                  },
-                  onAddBalancePayment: () => _showPaymentDialog(
-                    PaymentMethod.cash,
-                    null,
-                    'رصيد تراكمي للنزيل',
+              // رأس قابل للتمرير: عرض ضيق/تكبير خط لا يفيض عمودياً
+              // ولا يقص بطاقة الملخص — التبويبات تبقى ثابتة أسفله.
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Column(
+                    children: [
+                      RepaintBoundary(
+                        child: PaymentSummaryCard(
+                          summary: summary,
+                          expectedNights: expectedNights,
+                          actualNights: nightsCount,
+                          checkin: checkin,
+                          booking: booking,
+                          guestPhone: _currentGuestPhone,
+                          currencyFmt: _currencyFmt,
+                          debtAmount: _debtAmount,
+                          liveBooking: booking,
+                          roomRate: roomRate,
+                          priceAdjustments: filteredAdjustments,
+                          plannedCheckout: plannedCheckout,
+                          actualCheckout: actualCheckout,
+                          discount: discount,
+                          normalNights: normalNights,
+                          discountedNights: discountedNights,
+                          surchargeNights: surchargeNights,
+                          totalDiscount: totalDiscount,
+                          totalSurcharge: totalSurcharge,
+                          hasNotCheckedOut: hasNotCheckedOut,
+                          nowIsAfterCutoff: nowIsAfterCutoff,
+                          actualNightsDynamic: actualNights,
+                          todayPaidAmount: todayPaidAmount,
+                          storedNightBaseRates: {
+                            for (final night in nights)
+                              if (night.baseRate > 0)
+                                night.hotelDayKey: night.baseRate,
+                          },
+                          onAddBalancePayment: () => _showPaymentDialog(
+                            PaymentMethod.cash,
+                            null,
+                            'رصيد تراكمي للنزيل',
+                          ),
+                          showPriceAdjustments: canViewPriceAdjustments,
+                        ),
+                      ),
+                      // ✅ بطاقة صغيرة: آخر مبلغ مدفوع — المبلغ فقط بدون زيادات
+                      if (lastPayment != null)
+                        RepaintBoundary(
+                          child: _buildLastPaymentCard(lastPayment),
+                        ),
+                      if (canDiscountPayments &&
+                          booking.actualCheckout?.trim().isNotEmpty != true &&
+                          StatusUtils.isBookingActive(booking))
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: OutlinedButton.icon(
+                              onPressed: () => _showRoomRateNegotiationDialog(
+                                booking: booking,
+                                baseRoomRate: roomRate,
+                              ),
+                              icon: const Icon(Icons.price_change),
+                              label: const Text(
+                                'تعديل سعر الغرفة (زيادة أو تخفيض)',
+                              ),
+                            ),
+                          ),
+                        ),
+                      if (stayCalc.unknownBaseDays.isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(
+                                Icons.warning_amber,
+                                size: 18,
+                                color: Theme.of(context).colorScheme.tertiary,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  GuestSettlementEngine.unknownBaseMessage(
+                                    stayCalc.unknownBaseDays,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
                   ),
-                  showPriceAdjustments: canViewPriceAdjustments,
                 ),
               ),
-              // ✅ بطاقة صغيرة: آخر مبلغ مدفوع — المبلغ فقط بدون زيادات
-              if (lastPayment != null)
-                RepaintBoundary(child: _buildLastPaymentCard(lastPayment)),
-              if (canViewPriceAdjustments &&
-                  booking.actualCheckout?.trim().isNotEmpty != true &&
-                  StatusUtils.isBookingActive(booking))
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: OutlinedButton.icon(
-                      onPressed: () => _showRoomRateNegotiationDialog(
-                        booking: booking,
-                        baseRoomRate: roomRate,
-                      ),
-                      icon: const Icon(Icons.price_change),
-                      label: const Text('تعديل سعر الغرفة (زيادة أو تخفيض)'),
-                    ),
-                  ),
-                ),
               const SizedBox(height: 8),
               Container(
                 margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -1796,6 +1829,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       // ✅ حساب موحد للإقامة (منطق refactor/performance-fixes-v2): قبل
       // الإصلاح كان المجموع = عدد الليالي × سعر الغرفة الأساسي فقط، فكان
       // يتجاهل الليالي المخزّنة بأسعارها الفعلية (تفاوض/خصم/تعديلات).
+      final stayAdjustments = await BookingPriceAdjustmentService(
+        database,
+      ).getActiveAdjustments(booking.localUuid);
       final stayCalculation = _calculateStay(
         checkin: checkin,
         actualCheckout: actualCheckout,
@@ -1804,13 +1840,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         discount: booking.discount,
         discountType: booking.discountType,
         discountStartDate: _parseDateTime(booking.discountStartDate),
+        adjustments: stayAdjustments,
+        roomNumber: booking.roomNumber,
       );
       final currentTotal = stayCalculation.totalAmount;
       final allPayments = await paymentsRepo
           .paymentsByBooking(booking.id)
           .first;
       final totalPaid = allPayments
-          .where((p) => !p.isVoided && !p.isPendingBalance)
+          .where(CountedPaymentPredicate([booking]).call)
           .fold<double>(0, (s, p) => s + p.amount);
       // Keep negative balances: they represent a credit/overpayment owed to the guest.
       final double newRemaining = currentTotal - totalPaid;
@@ -1943,52 +1981,27 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           expectedNights: actualNights,
         ) ??
         const <db.BookingNight>[];
-    final discount = booking.discount;
-    final discountType = booking.discountType;
-    final discountStartDate = _parseDateTime(booking.discountStartDate);
-
-    final double nightTotal = nights.isNotEmpty
-        ? nights.fold<double>(
-            0,
-            (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
-          )
-        : (() {
-            final checkout = effectiveCheckout;
-            if (discount > 0 && discountType == 'per_night') {
-              final discountedNights = _countNightsWithDiscount(
-                checkin,
-                checkout,
-                discountStartDate,
-              );
-              final fullNightsRaw = actualNights - discountedNights;
-              final fullNights = fullNightsRaw < 0 ? 0 : fullNightsRaw;
-              final discountedRate = (roomRate - discount)
-                  .clamp(0, roomRate)
-                  .toDouble();
-              return (fullNights * roomRate) +
-                  (discountedNights * discountedRate);
-            }
-            return actualNights * roomRate;
-          })();
-
-    final double totalAmount = discount > 0 && discountType == 'total'
-        ? (nightTotal - discount.truncate())
-              .clamp(
-                nightTotal < actualNights
-                    ? nightTotal
-                    : actualNights.toDouble(),
-                nightTotal,
-              )
-              .toDouble()
-        : nightTotal;
+    final totalsAdjustments = await BookingPriceAdjustmentService(
+      dbInstance,
+    ).getActiveAdjustments(booking.localUuid);
+    final stayCalc = _calculateStay(
+      checkin: checkin,
+      actualCheckout: actualCheckout,
+      nights: nights,
+      roomRate: roomRate,
+      discount: booking.discount,
+      discountType: booking.discountType,
+      discountStartDate: _parseDateTime(booking.discountStartDate),
+      adjustments: totalsAdjustments,
+      roomNumber: booking.roomNumber,
+      asOf: calculationMoment,
+    );
+    final double totalAmount = stayCalc.totalAmount;
     final payments = await paymentsRepo.paymentsByBooking(booking.id).first;
-    // الرصيد الفعلي المتّسق مع المحرك الموحد (منطق
-    // refactor/performance-fixes-v2): الدفعات الفعلية فقط — غير الملغاة
-    // وغير المعلّقة. قبل الإصلاح كان هذا المسار يجمع كل الدفعات بما فيها
-    // الملغاة (voided)، فيبدو الحجز مدفوعاً أكثر من الواقع ويُقنَّص المتبقي
-    // فتُتخذ قرارات الفائض/التمديد على أرقام خاطئة.
+    // مسند محسوب موحّد بسياق الحجز: ملغاة بأي علامة ورد
+    // مغادرة حجز عاد نشطاً خارج المدفوع.
     final paidAmount = payments
-        .where((p) => !p.isVoided && !p.isPendingBalance)
+        .where(CountedPaymentPredicate([booking]).call)
         .fold<double>(0, (s, p) => s + p.amount);
     // الرصيد السالب يعني رصيداً دائناً للنزيل — لا يُقصّ إلى صفر هنا
     // (قرار الفائض في _processPayment يعتمد هذه القيمة كما هي).
@@ -2243,15 +2256,19 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         //    تُحسب الإجماليات على السعر الجديد. التعديل مالي فقط: لا يمسّ
         //    تاريخ المغادرة ولا عدد الليالي ولا ينشئ دفعة وهمية.
         if (needsNegotiatedRate) {
-          final result = await BookingPriceAdjustmentService(database)
-              .applyNegotiatedRateAdjustment(
-                bookingLocalUuid: booking.localUuid,
-                amount: negotiatedPreview!.increase,
-                type: AdjustmentType.surcharge,
-                appliedBy: PaymentSessionContext.userName ?? 'admin',
-                now: paymentMoment,
-              );
-          if (result.isDuplicate) {
+          final created = await GuestPriceAdjustmentService(database).negotiate(
+            bookingId: booking.id,
+            increasePerNight: negotiatedPreview!.increase,
+            fromDay: GuestSettlementEngine.parseDay(
+              negotiatedPreview.effectiveHotelDay,
+            )!,
+            appliedBy: PaymentSessionContext.userName ?? 'admin',
+            reason: negotiatedPreview.reason,
+            now: paymentMoment,
+            overlapAcknowledged: negotiatedPreview.overlapAcknowledged,
+            legacyAcknowledged: negotiatedPreview.legacyAcknowledged,
+          );
+          if (!created) {
             duplicateNegotiation = true;
             return;
           }
@@ -2520,6 +2537,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
               ..where((n) => n.deletedAt.isNull()))
             .get();
 
+    final promptAdjustments = await BookingPriceAdjustmentService(
+      dbInstance,
+    ).getActiveAdjustments(widget.booking.localUuid);
     final stayCalc = _calculateStay(
       checkin: checkin,
       actualCheckout: actualCheckout,
@@ -2528,6 +2548,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       discount: widget.booking.discount,
       discountType: widget.booking.discountType,
       discountStartDate: _parseDateTime(widget.booking.discountStartDate),
+      adjustments: promptAdjustments,
+      roomNumber: widget.booking.roomNumber,
       asOf: asOf,
     );
 
@@ -2547,27 +2569,24 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final activeAdjustments = await BookingPriceAdjustmentService(
       dbInstance,
     ).getActiveAdjustments(widget.booking.localUuid);
-    final existingSurcharges = activeAdjustments
+    // التفاوض يسري من اليوم الفندقي الحالي افتراضياً لا من
+    // الدخول؛ السقوف والليالي المتأثرة تُحسب من يوم السريان.
+    final todayHotelDay = HotelTimeEngine.getHotelDayKey();
+    int existingFor(String day, AdjustmentType type) => activeAdjustments
         .where(
           (adjustment) =>
-              adjustment.adjustmentType == AdjustmentType.surcharge.value &&
-              adjustment.adjustmentMode == AdjustmentMode.perNight.value,
+              adjustment.adjustmentType == type.value &&
+              adjustment.adjustmentMode == AdjustmentMode.perNight.value &&
+              (adjustment.endHotelDay == null ||
+                  adjustment.endHotelDay!.compareTo(day) >= 0),
         )
         .fold<int>(0, (sum, adjustment) => sum + adjustment.amount.round());
-    final existingDiscounts = activeAdjustments
-        .where(
-          (adjustment) =>
-              adjustment.adjustmentType == AdjustmentType.discount.value &&
-              adjustment.adjustmentMode == AdjustmentMode.perNight.value,
-        )
-        .fold<int>(0, (sum, adjustment) => sum + adjustment.amount.round());
+    int affectedFrom(String day) =>
+        nights.where((night) => night.hotelDayKey.compareTo(day) >= 0).length;
     const maxIncrease =
-        BookingPriceAdjustmentService.maxNegotiatedPerNightIncrease;
-    final availableIncrease = (maxIncrease - existingSurcharges).clamp(
-      0,
-      maxIncrease,
-    );
-    if (availableIncrease == 0) {
+        GuestPriceAdjustmentService.maxNegotiatedPerNightIncrease;
+    if (maxIncrease - existingFor(todayHotelDay, AdjustmentType.surcharge) <=
+        0) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
@@ -2580,9 +2599,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       }
       return null;
     }
-    final currentNegotiatedNightlyRate =
-        baseRoomRate + existingSurcharges - existingDiscounts;
     final controller = TextEditingController();
+    final reasonController = TextEditingController();
     try {
       return await showDialog<_NegotiatedRatePreview>(
         context: context,
@@ -2590,6 +2608,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         builder: (ctx) {
           int? parsed;
           String? errorText;
+          var effectiveDay = todayHotelDay;
+          var overlapAck = false;
+          var legacyAck = false;
+
+          int availableFor(String day) =>
+              (maxIncrease - existingFor(day, AdjustmentType.surcharge)).clamp(
+                0,
+                maxIncrease,
+              );
 
           void validate() {
             final text = controller.text.trim();
@@ -2599,10 +2626,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             if (value != null) {
               if (value < 1) {
                 errorText = 'أدخل زيادة أكبر من صفر';
-              } else if (value > availableIncrease) {
+              } else if (value > availableFor(effectiveDay)) {
                 errorText =
                     'المتاح حتى سقف التفاوض '
-                    '${_currencyFmt.format(availableIncrease)} ريال لليلة';
+                    '${_currencyFmt.format(availableFor(effectiveDay))} ريال لليلة';
+              } else if (affectedFrom(effectiveDay) == 0) {
+                errorText = 'لا ليالٍ متأثرة من يوم السريان المختار';
               }
             }
           }
@@ -2613,16 +2642,29 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             builder: (ctx, setDialogState) {
               final increase = parsed;
               final inputValid = increase != null && errorText == null;
+              final affected = affectedFrom(effectiveDay);
+              final existingNet =
+                  existingFor(effectiveDay, AdjustmentType.surcharge) -
+                  existingFor(effectiveDay, AdjustmentType.discount);
+              final currentRate = baseRoomRate + existingNet;
               final newNightlyRate = inputValid
-                  ? currentNegotiatedNightlyRate + increase
-                  : currentNegotiatedNightlyRate;
+                  ? currentRate + increase
+                  : currentRate;
               final newStayTotal = inputValid
-                  ? totals.total + increase * nightsCount
+                  ? totals.total + increase * affected
                   : totals.total;
               final rawRemainingAfter = inputValid
-                  ? totals.remaining + increase * nightsCount - amount
+                  ? totals.remaining + increase * affected - amount
                   : totals.remaining - amount;
-              final canConfirm = inputValid && rawRemainingAfter >= 0;
+              final hasOverlap =
+                  existingFor(effectiveDay, AdjustmentType.surcharge) > 0;
+              final hasLegacy = widget.booking.discount > 0;
+              final canConfirm =
+                  inputValid &&
+                  rawRemainingAfter >= 0 &&
+                  reasonController.text.trim().isNotEmpty &&
+                  (!hasOverlap || overlapAck) &&
+                  (!hasLegacy || legacyAck);
               final remainingAfter = rawRemainingAfter < 0
                   ? 0.0
                   : rawRemainingAfter;
@@ -2656,15 +2698,100 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                       ),
                       onChanged: (_) => setDialogState(validate),
                     ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: reasonController,
+                      decoration: const InputDecoration(
+                        labelText: 'سبب التفاوض (إلزامي)',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setDialogState(() {}),
+                    ),
+                    if (hasOverlap)
+                      CheckboxListTile(
+                        value: overlapAck,
+                        onChanged: (v) =>
+                            setDialogState(() => overlapAck = v ?? false),
+                        title: const Text(
+                          'أقرّ بجمع هذه الزيادة مع الزيادة السارية '
+                          'في أيام التداخل',
+                        ),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    if (hasLegacy)
+                      CheckboxListTile(
+                        value: legacyAck,
+                        onChanged: (v) =>
+                            setDialogState(() => legacyAck = v ?? false),
+                        title: const Text(
+                          'أقرّ بوجود خصم إرثي قائم محسوب مرة واحدة',
+                        ),
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                      ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        const Expanded(
+                          child: Text('اعتباراً من أي يوم فندقي؟'),
+                        ),
+                        TextButton.icon(
+                          onPressed: () async {
+                            final initial = GuestSettlementEngine.parseDay(
+                              effectiveDay,
+                            )!;
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: DateTime(
+                                initial.year,
+                                initial.month,
+                                initial.day,
+                              ),
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime(2100),
+                            );
+                            if (picked == null) return;
+                            setDialogState(() {
+                              effectiveDay = GuestSettlementEngine.formatDay(
+                                DateTime.utc(
+                                  picked.year,
+                                  picked.month,
+                                  picked.day,
+                                ),
+                              );
+                              validate();
+                            });
+                          },
+                          icon: const Icon(Icons.calendar_today, size: 16),
+                          label: Text(effectiveDay),
+                        ),
+                      ],
+                    ),
+                    const Text(
+                      'اليوم الفندقي يبدأ 14:01 بتوقيت عدن؛ '
+                      'الافتراضي اليوم الحالي لا يوم الدخول.',
+                      style: TextStyle(color: Colors.grey, fontSize: 12),
+                    ),
+                    if (effectiveDay.compareTo(todayHotelDay) < 0)
+                      const Text(
+                        'تحذير: يوم السريان رجعي — سيُعاد حساب '
+                        'ليالٍ ماضية وتُرفع معدلة.',
+                        style: TextStyle(
+                          color: Colors.orange,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 12,
+                        ),
+                      ),
                     if (inputValid) ...[
                       const SizedBox(height: 12),
                       Text(
                         'سعر الليلة الأصلي: ${_currencyFmt.format(baseRoomRate)}',
                       ),
-                      if (existingSurcharges - existingDiscounts != 0)
+                      if (existingNet != 0)
                         Text(
                           'صافي التعديلات النشطة: '
-                          '${_currencyFmt.format(existingSurcharges - existingDiscounts)}',
+                          '${_currencyFmt.format(existingNet)}',
                         ),
                       Text('الزيادة: ${_currencyFmt.format(increase)}'),
                       Text(
@@ -2674,7 +2801,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                           color: Colors.indigo,
                         ),
                       ),
-                      Text('عدد الليالي: $nightsCount'),
+                      Text('الليالي المتأثرة من يوم السريان: $affected'),
                       Text(
                         'إجمالي الإقامة بعد التعديل: '
                         '${_currencyFmt.format(newStayTotal)}',
@@ -2714,8 +2841,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                             ctx,
                             _NegotiatedRatePreview(
                               increase: increase,
-                              nights: nightsCount,
+                              nights: affected,
                               remainingAfter: remainingAfter,
+                              effectiveHotelDay: effectiveDay,
+                              reason: reasonController.text.trim(),
+                              overlapAcknowledged: overlapAck,
+                              legacyAcknowledged: legacyAck,
                             ),
                           )
                         : null,
@@ -2734,6 +2865,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
     } finally {
       controller.dispose();
+      reasonController.dispose();
     }
   }
 
@@ -2792,18 +2924,16 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final activeAdjustments = await service.getActiveAdjustments(
       current.localUuid,
     );
-    final existingSurcharges = activeAdjustments
+    // التفاوض من اليوم الفندقي الحالي افتراضياً؛ السقوف
+    // والليالي المتأثرة من يوم السريان المختار.
+    final todayHotelDay = HotelTimeEngine.getHotelDayKey();
+    int existingFor(String day, AdjustmentType type) => activeAdjustments
         .where(
           (adjustment) =>
-              adjustment.adjustmentType == AdjustmentType.surcharge.value &&
-              adjustment.adjustmentMode == AdjustmentMode.perNight.value,
-        )
-        .fold<int>(0, (sum, adjustment) => sum + adjustment.amount.round());
-    final existingDiscounts = activeAdjustments
-        .where(
-          (adjustment) =>
-              adjustment.adjustmentType == AdjustmentType.discount.value &&
-              adjustment.adjustmentMode == AdjustmentMode.perNight.value,
+              adjustment.adjustmentType == type.value &&
+              adjustment.adjustmentMode == AdjustmentMode.perNight.value &&
+              (adjustment.endHotelDay == null ||
+                  adjustment.endHotelDay!.compareTo(day) >= 0),
         )
         .fold<int>(0, (sum, adjustment) => sum + adjustment.amount.round());
     final nights =
@@ -2824,10 +2954,11 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // refactor/performance-fixes-v2، حتى لا يبدو الحجز مدفوعاً أكثر من
     // الواقع فتُرفض تعديلات السعر الخافضة بلا سبب أو تُحسب بقايا خاطئة.
     final paidAmount = payments
-        .where((p) => !p.isVoided && !p.isPendingBalance)
+        .where(CountedPaymentPredicate([current]).call)
         .fold<double>(0, (sum, payment) => sum + payment.amount);
     final currentAverageRate = totals.total / nights.length;
     final controller = TextEditingController();
+    final reasonController = TextEditingController();
     _NegotiatedRateInput? input;
     try {
       input = await showDialog<_NegotiatedRateInput>(
@@ -2835,8 +2966,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         barrierDismissible: false,
         builder: (dialogContext) {
           var selectedType = AdjustmentType.surcharge;
+          var effectiveDay = todayHotelDay;
           int? parsedAmount;
           String? errorText;
+          var overlapAck = false;
+          var legacyAck = false;
+
+          int affectedFrom(String day) => nights
+              .where((night) => night.hotelDayKey.compareTo(day) >= 0)
+              .length;
 
           void validate() {
             final text = controller.text.trim();
@@ -2847,19 +2985,20 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
             final isIncrease = selectedType == AdjustmentType.surcharge;
             final cap = isIncrease
-                ? BookingPriceAdjustmentService.maxNegotiatedPerNightIncrease
-                : BookingPriceAdjustmentService.maxNegotiatedPerNightDecrease;
-            final activeAmount = isIncrease
-                ? existingSurcharges
-                : existingDiscounts;
+                ? GuestPriceAdjustmentService.maxNegotiatedPerNightIncrease
+                : GuestPriceAdjustmentService.maxNegotiatedPerNightDecrease;
+            final activeAmount = existingFor(effectiveDay, selectedType);
             final available = (cap - activeAmount).clamp(0, cap);
             if (value <= 0) {
               errorText = 'أدخل قيمة أكبر من صفر';
             } else if (value > available) {
               errorText =
                   'المتاح لهذا النوع من التعديل ${_currencyFmt.format(available)} ريال لليلة';
+            } else if (affectedFrom(effectiveDay) == 0) {
+              errorText = 'لا ليالٍ متأثرة من يوم السريان المختار';
             } else if (!isIncrease &&
-                totals.total - value * nights.length < paidAmount) {
+                totals.total - value * affectedFrom(effectiveDay) <
+                    paidAmount) {
               errorText =
                   'سيصبح إجمالي السعر أقل من المدفوع؛ عالج الاسترداد أولًا';
             }
@@ -2868,13 +3007,21 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           return StatefulBuilder(
             builder: (dialogContext, setDialogState) {
               final value = parsedAmount;
-              final valid = value != null && errorText == null;
+              final hasOverlap = existingFor(effectiveDay, selectedType) > 0;
+              final hasLegacy = current.discount > 0;
+              final valid =
+                  value != null &&
+                  errorText == null &&
+                  reasonController.text.trim().isNotEmpty &&
+                  (!hasOverlap || overlapAck) &&
+                  (!hasLegacy || legacyAck);
               final isIncrease = selectedType == AdjustmentType.surcharge;
               final sign = isIncrease ? 1 : -1;
+              final affected = affectedFrom(effectiveDay);
               final newAverageRate =
                   currentAverageRate + (valid ? sign * value : 0);
               final adjustedTotal =
-                  totals.total + (valid ? sign * value * nights.length : 0);
+                  totals.total + (valid ? sign * value * affected : 0);
               final adjustedRemaining = adjustedTotal - paidAmount;
 
               return AlertDialog(
@@ -2926,6 +3073,91 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                         ),
                         onChanged: (_) => setDialogState(validate),
                       ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: reasonController,
+                        decoration: const InputDecoration(
+                          labelText: 'سبب التفاوض (إلزامي)',
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (_) => setDialogState(() {}),
+                      ),
+                      if (hasOverlap)
+                        CheckboxListTile(
+                          value: overlapAck,
+                          onChanged: (v) =>
+                              setDialogState(() => overlapAck = v ?? false),
+                          title: const Text(
+                            'أقرّ بجمع هذا التعديل مع الساري من نوعه '
+                            'في أيام التداخل',
+                          ),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      if (hasLegacy)
+                        CheckboxListTile(
+                          value: legacyAck,
+                          onChanged: (v) =>
+                              setDialogState(() => legacyAck = v ?? false),
+                          title: const Text(
+                            'أقرّ بوجود خصم إرثي قائم محسوب مرة واحدة',
+                          ),
+                          dense: true,
+                          contentPadding: EdgeInsets.zero,
+                        ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Expanded(
+                            child: Text('اعتباراً من أي يوم فندقي؟'),
+                          ),
+                          TextButton.icon(
+                            onPressed: () async {
+                              final initial = GuestSettlementEngine.parseDay(
+                                effectiveDay,
+                              )!;
+                              final picked = await showDatePicker(
+                                context: dialogContext,
+                                initialDate: DateTime(
+                                  initial.year,
+                                  initial.month,
+                                  initial.day,
+                                ),
+                                firstDate: DateTime(2020),
+                                lastDate: DateTime(2100),
+                              );
+                              if (picked == null) return;
+                              setDialogState(() {
+                                effectiveDay = GuestSettlementEngine.formatDay(
+                                  DateTime.utc(
+                                    picked.year,
+                                    picked.month,
+                                    picked.day,
+                                  ),
+                                );
+                                validate();
+                              });
+                            },
+                            icon: const Icon(Icons.calendar_today, size: 16),
+                            label: Text(effectiveDay),
+                          ),
+                        ],
+                      ),
+                      const Text(
+                        'اليوم الفندقي يبدأ 14:01 بتوقيت عدن؛ '
+                        'الافتراضي اليوم الحالي لا يوم الدخول.',
+                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                      ),
+                      if (effectiveDay.compareTo(todayHotelDay) < 0)
+                        const Text(
+                          'تحذير: يوم السريان رجعي — سيُعاد حساب '
+                          'ليالٍ ماضية وتُرفع معدلة.',
+                          style: TextStyle(
+                            color: Colors.orange,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
                       if (valid) ...[
                         const SizedBox(height: 12),
                         Text(
@@ -2944,7 +3176,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                           '${_currencyFmt.format(newAverageRate)}',
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                        Text('الليالي المتأثرة: ${nights.length}'),
+                        Text('الليالي المتأثرة من يوم السريان: $affected'),
                         Text(
                           'إجمالي الإقامة بعد التعديل: '
                           '${_currencyFmt.format(adjustedTotal)}',
@@ -2981,6 +3213,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                             _NegotiatedRateInput(
                               type: selectedType,
                               amount: value,
+                              effectiveHotelDay: effectiveDay,
+                              reason: reasonController.text.trim(),
+                              overlapAcknowledged: overlapAck,
+                              legacyAcknowledged: legacyAck,
                             ),
                           )
                         : null,
@@ -2994,6 +3230,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
     } finally {
       controller.dispose();
+      reasonController.dispose();
     }
 
     if (input == null) return;
@@ -3001,14 +3238,37 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     try {
       var wasDuplicate = false;
       await database.transaction(() async {
-        final result = await service.applyNegotiatedRateAdjustment(
-          bookingLocalUuid: current.localUuid,
-          amount: input!.amount,
-          type: input.type,
-          appliedBy: PaymentSessionContext.userName ?? 'admin',
-          now: now,
+        final guestService = GuestPriceAdjustmentService(database);
+        final fromDay = GuestSettlementEngine.parseDay(
+          input!.effectiveHotelDay,
         );
-        wasDuplicate = result.isDuplicate;
+        if (fromDay == null) {
+          throw ArgumentError('يوم سريان التفاوض غير صالح');
+        }
+        if (input.type == AdjustmentType.surcharge) {
+          final created = await guestService.negotiate(
+            bookingId: current.id,
+            increasePerNight: input.amount,
+            fromDay: fromDay,
+            appliedBy: PaymentSessionContext.userName ?? 'admin',
+            reason: input.reason,
+            now: now,
+            overlapAcknowledged: input.overlapAcknowledged,
+            legacyAcknowledged: input.legacyAcknowledged,
+          );
+          wasDuplicate = !created;
+        } else {
+          await guestService.negotiateDecrease(
+            bookingId: current.id,
+            decreasePerNight: input.amount,
+            fromDay: fromDay,
+            appliedBy: PaymentSessionContext.userName ?? 'admin',
+            reason: input.reason,
+            now: now,
+            overlapAcknowledged: input.overlapAcknowledged,
+            legacyAcknowledged: input.legacyAcknowledged,
+          );
+        }
       });
       if (wasDuplicate) {
         RootSaveNotifications.instance.showMessageOnce(
@@ -3799,21 +4059,40 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     try {
       final nowIso = Time.nowIso();
 
-      await debtsRepo.create(
+      final debtResult = await debtsRepo.insertFromRemaining(
         bookingLocalId: booking.id,
+        bookingUuid: booking.localUuid,
         guestName: booking.guestName,
         checkinDate: booking.checkinDate,
         checkoutDate: booking.actualCheckout ?? booking.checkoutDate ?? nowIso,
         dateRecorded: nowIso,
         debtReason: 'مبلغ متبقي من إقامة - غرفة ${booking.roomNumber}',
-        totalAmount: remaining,
-        paidAmount: 0,
+        bookingRemaining: remaining.truncate(),
         paymentDate: nowIso,
-        isSettled: false,
         note:
             'تم إنشاء هذا الدين تلقائياً من شاشة المدفوعات '
             'عند وجود مبلغ متبقي لدى النزيل.',
       );
+      if (debtResult.createdAmount <= 0) {
+        RootSaveNotifications.instance.showMessageOnce(
+          eventId: '$saveEventId:covered',
+          message:
+              'يوجد دين قائم يغطي المتبقي '
+              '(${_currencyFmt.format(debtResult.alreadyCoveredAmount)}) '
+              '— لم يُنشأ دين مكرر',
+          action: SnackBarAction(
+            label: 'عرض الديون',
+            textColor: Colors.white,
+            onPressed: () {
+              unawaited(
+                rootNavigatorKey.currentState?.pushNamed('/debts') ??
+                    Future<void>.value(),
+              );
+            },
+          ),
+        );
+        return;
+      }
 
       // ✅ تسجيل تغيير المزامنة
       if (mounted) {
@@ -3840,7 +4119,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         eventId: saveEventId,
         snackBar: SnackBar(
           content: Text(
-            '✅ تم إنشاء دين بقيمة ${_currencyFmt.format(remaining)} '
+            '✅ تم إنشاء دين بقيمة ${_currencyFmt.format(debtResult.createdAmount)} '
             'وإضافته إلى قائمة الديون',
           ),
           backgroundColor: Colors.orange,
@@ -3938,108 +4217,187 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
 
     final amountController = TextEditingController();
+    final reasonController = TextEditingController();
+    // إقرار صريح قبل تراكب خصم كلي جديد فوق خصم إرثي أو
+    // تخفيضات مؤرخة متداخلة — لا استبدال ولا تراكب صامت.
+    final activeAdjustments = await adjustmentService.getActiveAdjustments(
+      booking.localUuid,
+    );
+    final overlappingDiscounts = activeAdjustments.where((adjustment) {
+      if (adjustment.adjustmentType != AdjustmentType.discount.value) {
+        return false;
+      }
+      final start = adjustment.effectiveHotelDay;
+      final end = adjustment.endHotelDay ?? '9999-12-31';
+      return start.compareTo(plan.endHotelDay) <= 0 &&
+          end.compareTo(plan.effectiveHotelDay) >= 0;
+    }).toList();
+    final hasLegacyDiscount = booking.discount > 0;
+    var legacyAcknowledged = false;
+    var overlapAcknowledged = false;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: ui.TextDirection.rtl,
-        child: AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.discount, color: Colors.green),
-              SizedBox(width: 8),
-              Text('خصم مبلغ من الليالي الفعلية'),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+        child: StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: const Row(
               children: [
-                Text(
-                  'النزيل: ${booking.guestName} (غرفة ${booking.roomNumber})',
-                  style: const TextStyle(fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 8),
-                _infoRow(
-                  'إجمالي الفاتورة',
-                  _currencyFmt.format(summary.totalAmount),
-                ),
-                _infoRow('المدفوع', _currencyFmt.format(summary.paidAmount)),
-                _infoRow(
-                  'المتبقي',
-                  _currencyFmt.format(summary.remainingAmount),
-                ),
-                if (booking.discount > 0)
-                  _infoRow(
-                    booking.discountType == 'total'
-                        ? 'خصم إداري كلي حالي (يبقى كما هو)'
-                        : 'خصم ليلي حالي (يبقى كما هو)',
-                    booking.discountType == 'total'
-                        ? _currencyFmt.format(booking.discount)
-                        : '${_currencyFmt.format(booking.discount)} / ليلة',
-                  ),
-                _infoRow(
-                  'الحد الأقصى للخصم الإضافي',
-                  _currencyFmt.format(maxAllowed),
-                ),
-                const Divider(),
-                const Text(
-                  'مبلغ الخصم الكلي الإضافي:',
-                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                ),
-                const SizedBox(height: 4),
-                TextField(
-                  controller: amountController,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: const [englishIntegerInputFormatter],
-                  decoration: const InputDecoration(
-                    hintText: '0',
-                    suffixText: 'ريال',
-                    border: OutlineInputBorder(),
-                    contentPadding: EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    prefixIcon: Icon(Icons.attach_money, size: 18),
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'يُسجَّل خصماً كلياً مستقلاً على الليالي الفعلية دون تغيير '
-                  'الخصم الحالي، وبسقف يبقي ريالاً واحداً على الأقل لكل ليلة.',
-                  style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
-                ),
+                Icon(Icons.discount, color: Colors.green),
+                SizedBox(width: 8),
+                Text('خصم مبلغ من الليالي الفعلية'),
               ],
             ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    'النزيل: ${booking.guestName} (غرفة ${booking.roomNumber})',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  _infoRow(
+                    'إجمالي الفاتورة',
+                    _currencyFmt.format(summary.totalAmount),
+                  ),
+                  _infoRow('المدفوع', _currencyFmt.format(summary.paidAmount)),
+                  _infoRow(
+                    'المتبقي',
+                    _currencyFmt.format(summary.remainingAmount),
+                  ),
+                  if (booking.discount > 0)
+                    _infoRow(
+                      booking.discountType == 'total'
+                          ? 'خصم إداري كلي حالي (يبقى كما هو)'
+                          : 'خصم ليلي حالي (يبقى كما هو)',
+                      booking.discountType == 'total'
+                          ? _currencyFmt.format(booking.discount)
+                          : '${_currencyFmt.format(booking.discount)} / ليلة',
+                    ),
+                  _infoRow(
+                    'الحد الأقصى للخصم الإضافي',
+                    _currencyFmt.format(maxAllowed),
+                  ),
+                  const Divider(),
+                  const Text(
+                    'مبلغ الخصم الكلي الإضافي:',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 4),
+                  TextField(
+                    controller: amountController,
+                    keyboardType: TextInputType.number,
+                    inputFormatters: const [englishIntegerInputFormatter],
+                    decoration: const InputDecoration(
+                      hintText: '0',
+                      suffixText: 'ريال',
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                      prefixIcon: Icon(Icons.attach_money, size: 18),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    controller: reasonController,
+                    decoration: const InputDecoration(
+                      labelText: 'سبب الخصم (إلزامي)',
+                      border: OutlineInputBorder(),
+                      contentPadding: EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 8,
+                      ),
+                    ),
+                    onChanged: (_) => setDialogState(() {}),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'يُسجَّل تعديلاً مؤرخاً بمبلغ كلي على الليالي الفعلية '
+                    'دون تغيير حقل خصم الحجز، والمستحق قبل الخصم '
+                    '${_currencyFmt.format(summary.totalAmount)} وبعده '
+                    'ينقص بمبلغ الخصم المدخل.',
+                    style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'يُسجَّل خصماً كلياً مستقلاً على الليالي الفعلية دون تغيير '
+                    'الخصم الحالي، وبسقف يبقي ريالاً واحداً على الأقل لكل ليلة.',
+                    style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
+                  ),
+                  if (hasLegacyDiscount)
+                    CheckboxListTile(
+                      value: legacyAcknowledged,
+                      onChanged: (value) => setDialogState(
+                        () => legacyAcknowledged = value ?? false,
+                      ),
+                      title: const Text(
+                        'أقرّ بوجود خصم إداري إرثي قائم يبقى كما هو، '
+                        'وهذا خصم إضافي فوقه لا استبدال له',
+                        style: TextStyle(fontSize: 12),
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                    ),
+                  if (overlappingDiscounts.isNotEmpty)
+                    CheckboxListTile(
+                      value: overlapAcknowledged,
+                      onChanged: (value) => setDialogState(
+                        () => overlapAcknowledged = value ?? false,
+                      ),
+                      title: Text(
+                        'أقرّ بوجود ${overlappingDiscounts.length} تخفيضات '
+                        'مؤرخة متداخلة مع فترة هذا الخصم وستتراكب معه',
+                        style: const TextStyle(fontSize: 12),
+                      ),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                    ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop<bool>(ctx, false),
+                child: const Text('إلغاء'),
+              ),
+              ElevatedButton(
+                onPressed:
+                    reasonController.text.trim().isNotEmpty &&
+                        (!hasLegacyDiscount || legacyAcknowledged) &&
+                        (overlappingDiscounts.isEmpty || overlapAcknowledged)
+                    ? () => Navigator.pop<bool>(ctx, true)
+                    : null,
+                style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                child: const Text('تطبيق الخصم'),
+              ),
+            ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop<bool>(ctx, false),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              onPressed: () => Navigator.pop<bool>(ctx, true),
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-              child: const Text('تطبيق الخصم'),
-            ),
-          ],
         ),
       ),
     );
 
     if (confirmed != true) {
       // تأجيل التخلص حتى تنتهي حركة إغلاق الحوار فلا يُبنى الحقل بعدها
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => amountController.dispose(),
-      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        amountController.dispose();
+        reasonController.dispose();
+      });
       return;
     }
 
     final amountStr = amountController.text.replaceAll(RegExp('[^0-9]'), '');
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => amountController.dispose(),
-    );
+    final discountReason = reasonController.text.trim();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      amountController.dispose();
+      reasonController.dispose();
+    });
     final amount = int.tryParse(amountStr) ?? 0;
     if (amount <= 0) {
       RootSaveNotifications.instance.showMessageOnce(
@@ -4062,15 +4420,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
 
     try {
-      await adjustmentService.applyTemporaryAdjustment(
-        bookingLocalUuid: booking.localUuid,
+      // خصم الدفع عبر خدمة التسوية: تعديل مؤرخ total بحرّاسها
+      // وتدقيق قبل/بعد، لا كتابة في bookings.discount ولا مسار خاص.
+      await GuestPriceAdjustmentService(database).addSettlementDiscount(
+        bookingId: booking.id,
         amount: amount,
-        type: AdjustmentType.discount,
-        mode: AdjustmentMode.total,
-        effectiveHotelDay: plan.effectiveHotelDay,
-        endHotelDay: plan.endHotelDay,
-        reason: 'خصم إداري كلي من شاشة الدفع',
+        reason: discountReason,
         appliedBy: currentUser.username,
+        overlapAcknowledged: overlapAcknowledged,
+        legacyAcknowledged: legacyAcknowledged,
       );
 
       // ✅ تسجيل تغيير المزامنة + push فوري
@@ -4297,18 +4655,13 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             }
 
             final allPayments = snapshot.data ?? [];
-            final todayPayments = allPayments
-                .where(
-                  (p) =>
-                      !p.isVoided &&
-                      !p.isPendingBalance &&
-                      HotelTimeEngine.paymentBelongsToHotelDay(
-                        storedHotelDayKey: p.hotelDayKey,
-                        paymentDate: p.paymentDate,
-                        hotelDayKey: hotelDay,
-                      ),
-                )
-                .toList();
+            // مسند موحّد بسياق الحجز: لا إلغاء جماعي لملغاة بعلامة
+            // أو رد مغادرة حجز نشط أو معلّقة.
+            final todayPayments = paymentsForHotelDay(
+              allPayments,
+              hotelDay,
+              bookings: [widget.booking],
+            );
 
             if (todayPayments.isEmpty) {
               return AlertDialog(
@@ -5695,23 +6048,45 @@ class _NegotiatedRatePreview {
     required this.increase,
     required this.nights,
     required this.remainingAfter,
+    required this.effectiveHotelDay,
+    required this.reason,
+    this.overlapAcknowledged = false,
+    this.legacyAcknowledged = false,
   });
+
+  final String reason;
+  final bool overlapAcknowledged;
+  final bool legacyAcknowledged;
 
   /// قيمة الزيادة المتفق عليها لكل ليلة (يدخلها المستخدم المخوّل).
   final int increase;
 
-  /// عدد الليالي التي تسري عليها الزيادة (كامل ليالي الحجز الحالية).
+  /// عدد الليالي المتأثرة من يوم السريان الفندقي.
   final int nights;
+
+  /// يوم السريان الفندقي — افتراضيه اليوم الحالي لا الدخول.
+  final String effectiveHotelDay;
 
   /// المتبقي بعد الدفعة وفق الإجمالي المعدّل (لا يقل عن صفر).
   final double remainingAfter;
 }
 
 class _NegotiatedRateInput {
-  const _NegotiatedRateInput({required this.type, required this.amount});
+  const _NegotiatedRateInput({
+    required this.type,
+    required this.amount,
+    required this.effectiveHotelDay,
+    required this.reason,
+    this.overlapAcknowledged = false,
+    this.legacyAcknowledged = false,
+  });
 
   final AdjustmentType type;
   final int amount;
+  final String effectiveHotelDay;
+  final String reason;
+  final bool overlapAcknowledged;
+  final bool legacyAcknowledged;
 }
 
 /// خيارات معالجة فائض الدفعة في شاشة الدفع.
@@ -5730,6 +6105,7 @@ class _StayCalculation {
     required this.totalDiscount,
     required this.totalSurcharge,
     required this.nightsAreClean,
+    this.unknownBaseDays = const [],
   });
 
   final int actualNights;
@@ -5743,6 +6119,9 @@ class _StayCalculation {
   final double totalDiscount;
   final double totalSurcharge;
   final bool nightsAreClean;
+
+  /// ليالٍ ماضية بلا أساس مخزن — رسالتها التشغيلية الموحدة.
+  final List<DateTime> unknownBaseDays;
 }
 
 class _PaymentTotals {
@@ -5757,10 +6136,14 @@ class _PaymentTotals {
 /// دفعة اليوم الفندقي 2026-12-25. المفتاح المخزّن يغلب التاريخ،
 /// وداخل اليوم نفسه الأحدث وقتًا فعليًا ثم الأحدث إنشاءً/معرّفًا.
 /// الملغاة والمعلّقة خارج الحساب.
-db.Payment? selectLastPaymentByHotelDay(List<db.Payment> payments) {
+db.Payment? selectLastPaymentByHotelDay(
+  List<db.Payment> payments, {
+  Iterable<db.Booking> bookings = const [],
+}) {
+  final counted = CountedPaymentPredicate(bookings);
   db.Payment? best;
   for (final payment in payments) {
-    if (payment.isVoided || payment.isPendingBalance) continue;
+    if (!counted(payment)) continue;
     if (best == null || _comparePaymentHotelRecency(payment, best) > 0) {
       best = payment;
     }

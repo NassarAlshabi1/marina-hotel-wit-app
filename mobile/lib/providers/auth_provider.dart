@@ -73,6 +73,13 @@ class AuthUser {
 
   bool get isAdmin => userType == 'admin' || permissions.contains('all');
 
+  /// بوابة إعداد Telegram الموحّدة: admin أو manager فقط — بطاقة
+  /// الإعدادات والحوار والحذف والإعداد الأول، مطابقة Kotlin
+  /// `canManageTelegramConfig` وبوابة Worker. المشرف والموظف
+  /// يستفيدان من الإعداد المجلوب دون رؤية أو تعديل.
+  bool get canManageTelegramConfig =>
+      isAdmin || userType.trim().toLowerCase() == 'manager';
+
   /// تعديل/حذف سجلات موجودة (وإلغاء الدفعات) مقيّد بالدور —
   /// admin أو manager أو supervisor أو صلاحية 'all'.
   bool get canManageRecords =>
@@ -85,19 +92,25 @@ class AuthUser {
     permissions: permissions,
   );
 
-  /// خصم مبلغ: المدير/`all` أو `payments.discount` الصريح فقط.
+  /// خصم مبلغ: المدير الكامل (admin/`all`/manager) بلا مفتاح،
+  /// أو `payments.discount` الصريح. المشرف وحده لا يرث.
   bool get canDiscountPayments => AuthLocalStore.canDiscountPayments(
     userType: userType,
     permissions: permissions,
   );
 
-  /// عرض التخفيض/الزيادة: صاحب `payments.discount` أو المدير
-  /// (`manager`) عرضاً كاملاً أو المدير العام/`all` — عرض فقط،
-  /// التعديل يبقى بـ [canDiscountPayments] حصراً.
+  /// عرض التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
   bool get canViewPriceAdjustments => AuthLocalStore.canViewPriceAdjustments(
     userType: userType,
     permissions: permissions,
   );
+
+  /// تصحيح/إلغاء رجعي لتعديل سعر: المدير الكامل فقط ولو بلا مفتاح.
+  bool get canRetroactivePriceCorrection =>
+      AuthLocalStore.canRetroactivePriceCorrection(
+        userType: userType,
+        permissions: permissions,
+      );
 
   /// سداد دين: `debts.settle` الصريح أو `debts.update` الفعلي أو المدير.
   bool get canSettleDebts => AuthLocalStore.canSettleDebts(

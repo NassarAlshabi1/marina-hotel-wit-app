@@ -111,6 +111,8 @@ Map<String, dynamic> _noteRow(
 }) => {
   ..._syncFields(uuid, updatedAt),
   'booking_id': bookingId,
+  // الرفيق هو هوية العلاقة (UUID-only كKotlin)؛ الرقمي فضاء مرسل.
+  'booking_uuid_cache': 'bk-1',
   'note_text': 'ملاحظة عقد FK',
   'alert_type': 'info',
 };
@@ -154,6 +156,7 @@ Map<String, dynamic> _salaryCycleRow(
 }) => {
   ..._syncFields(uuid, updatedAt, serverId: serverId),
   'employee_id': employeeId,
+  'employee_uuid': 'emp-1',
   'cycle_key': '2026-09',
   'expected_amount': 1000,
   'actual_paid': 0,
@@ -168,6 +171,9 @@ Map<String, dynamic> _salaryPaymentRow(
 }) => {
   ..._syncFields(uuid, updatedAt),
   'cycle_id': cycleId,
+  // ✅ فجوة #14: الدورة تُحل بالرفيق cycle_uuid حصراً — الرقمي
+  // وحده فضاء مرسل لا يُوثق به (نمط Kotlin)، والمنتجون يملؤونه.
+  'cycle_uuid': 'sc-1',
   'amount': 500,
   'payment_date_iso': '2026-09-09',
 };
@@ -363,9 +369,10 @@ void main() {
       expect(await cell('payments', 'booking_local_id', 'pay-uuid'), 1);
     });
 
-    test('فضاء Appwrite القديم (server_booking_id) يُستخدم احتياطاً', () async {
+    test('فضاء Appwrite القديم وحده لا يُوثق به بلا رفيق UUID', () async {
       // الأب مهاجر من Appwrite: server_booking_id=42 — الابن يحمل
-      // نفس القيمة ولا uuid-cache ولا ظلّ مطابق.
+      // نفس القيمة ولا uuid-cache: الرقمي/الظل لا يصنع علاقة
+      // (UUID-only كKotlin) فيُسقط الرابط بدل كتابة رقم غريب.
       await db.customStatement(
         'INSERT INTO rooms (local_uuid, room_number, type, price, status,'
         ' created_at, updated_at, last_modified)'
@@ -400,7 +407,7 @@ void main() {
       final result = await manager.sync();
 
       expect(result.status, SyncStatus.success);
-      expect(await cell('payments', 'booking_local_id', 'pay-legacy'), 1);
+      expect(await cell('payments', 'booking_local_id', 'pay-legacy'), isNull);
     });
 
     test(

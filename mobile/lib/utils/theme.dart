@@ -92,6 +92,13 @@ class MarinaRadius {
   static const double panel = 16;
 }
 
+/// One minimum touch target for every interactive role (buttons, icon
+/// buttons, chips, tappable cards): 44 logical px, applied from the theme
+/// so screens never invent their own smaller target.
+class MarinaTouchTarget {
+  static const double min = 44;
+}
+
 /// Unified Arabic text scale (Agentman styleguide: one type system, clear
 /// hierarchy, dense but readable). Sizes mirror the Kotlin Material roles
 /// (title 18/16/14, body 16/14/12, label 14/12/11) so both clients order
@@ -199,7 +206,7 @@ ThemeData buildTheme() {
           horizontal: MarinaSpacing.lg,
           vertical: MarinaSpacing.md,
         ),
-        minimumSize: const Size(64, 44),
+        minimumSize: const Size(64, MarinaTouchTarget.min),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(MarinaRadius.control),
         ),
@@ -219,7 +226,7 @@ ThemeData buildTheme() {
           horizontal: MarinaSpacing.lg,
           vertical: MarinaSpacing.md,
         ),
-        minimumSize: const Size(64, 44),
+        minimumSize: const Size(64, MarinaTouchTarget.min),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(MarinaRadius.control),
         ),
@@ -328,7 +335,7 @@ ThemeData buildTheme() {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        minimumSize: const Size(64, 44),
+        minimumSize: const Size(64, MarinaTouchTarget.min),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 14,
@@ -338,7 +345,7 @@ ThemeData buildTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(64, 44),
+        minimumSize: const Size(64, MarinaTouchTarget.min),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 14,
@@ -347,7 +354,9 @@ ThemeData buildTheme() {
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
-      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+      style: IconButton.styleFrom(
+        minimumSize: const Size(MarinaTouchTarget.min, MarinaTouchTarget.min),
+      ),
     ),
 
     visualDensity: VisualDensity.adaptivePlatformDensity,
@@ -432,7 +441,7 @@ ThemeData buildDarkTheme() {
           horizontal: MarinaSpacing.lg,
           vertical: MarinaSpacing.md,
         ),
-        minimumSize: const Size(64, 44),
+        minimumSize: const Size(64, MarinaTouchTarget.min),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(MarinaRadius.control),
         ),
@@ -453,7 +462,7 @@ ThemeData buildDarkTheme() {
           horizontal: MarinaSpacing.lg,
           vertical: MarinaSpacing.md,
         ),
-        minimumSize: const Size(64, 44),
+        minimumSize: const Size(64, MarinaTouchTarget.min),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(MarinaRadius.control),
         ),
@@ -561,7 +570,7 @@ ThemeData buildDarkTheme() {
     ),
     textButtonTheme: TextButtonThemeData(
       style: TextButton.styleFrom(
-        minimumSize: const Size(64, 44),
+        minimumSize: const Size(64, MarinaTouchTarget.min),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 14,
@@ -571,7 +580,7 @@ ThemeData buildDarkTheme() {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        minimumSize: const Size(64, 44),
+        minimumSize: const Size(64, MarinaTouchTarget.min),
         textStyle: const TextStyle(
           fontWeight: FontWeight.w700,
           fontSize: 14,
@@ -580,7 +589,9 @@ ThemeData buildDarkTheme() {
       ),
     ),
     iconButtonTheme: IconButtonThemeData(
-      style: IconButton.styleFrom(minimumSize: const Size(44, 44)),
+      style: IconButton.styleFrom(
+        minimumSize: const Size(MarinaTouchTarget.min, MarinaTouchTarget.min),
+      ),
     ),
 
     visualDensity: VisualDensity.adaptivePlatformDensity,

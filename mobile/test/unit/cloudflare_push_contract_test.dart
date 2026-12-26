@@ -50,7 +50,21 @@ import 'package:marina_hotel_mobile/services/sync/payload_normalizer.dart';
 //    employee_uuid=NULL + employee_link_cleared=1
 //    (worker/src/database.ts — normalizeExpenseFields). يظهر فقط في مسار
 //    الفصل الصريح لربط الموظف (تكافؤ PushWireContract).
-const _droppableKeys = {'sync_timestamp', 'clear_employee_link'};
+//  • رفقاء UUID (فجوة #14): تُملأ عند outbox merge من الصف المحلي
+//    (مطابقة Kotlin enrichUuidCompanions) وتُحفظ في أعمدة محلية
+//    قائمة ويحلّها السحب؛ أعمدتها في D1 تنتظر ترحيلاً لاحقاً —
+//    حتى يصل، يفلترها الـ worker بـPRAGMA بلا أثر ولا كسر عقد،
+//    ولا يُكتب الرقمي الخام على جهاز آخر بفضل قواعد fk_rules.
+const _droppableKeys = {
+  'sync_timestamp',
+  'clear_employee_link',
+  'cash_transaction_uuid',
+  'received_by_user_uuid',
+  'reference_uuid',
+  'created_by_uuid',
+  'register_uuid',
+  'user_uuid',
+};
 
 final RegExp _snakeKey = RegExp(r'^[a-z][a-z0-9_]*$');
 

@@ -8,11 +8,13 @@ import '../../components/widgets/empty_state.dart';
 import '../../mixins/pdf_export_guard_mixin.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
+import '../../services/enhanced_booking_calculation_service.dart';
 import '../../services/daos/outbox_dao.dart';
 import '../../services/daos/payments_dao.dart';
 import '../../services/local_db.dart';
 import '../../src/pdf/report_templates/payments_report_pdf.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/counted_payment.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../widgets/report_date_filter.dart';
@@ -194,7 +196,9 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
       if (uuid.isEmpty) {
         continue;
       }
-      uuidVariants..add(uuid)..add(uuid.replaceAll('-', ''));
+      uuidVariants
+        ..add(uuid)
+        ..add(uuid.replaceAll('-', ''));
     }
     final bookingsByUuids = uuidVariants.isEmpty
         ? <Booking>[]
@@ -220,7 +224,11 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
     double unattributedTotal = 0;
     final relevantBookingIds = <int>{};
 
-    for (final payment in filteredPayments) {
+    // مسند محسوب موحّد فوق فلتر DAO: ملغاة بعلامة
+    // voided_at/void_reason ورد مغادرة حجز نشط لا تظهر في الصفوف
+    // ولا الإجماليات ولا سجل الاستثناء.
+    final countedPredicate = CountedPaymentPredicate(bookings);
+    for (final payment in filteredPayments.where(countedPredicate.call)) {
       // تاريخ الصف والتصدير يعتمدان اليوم الفندقي، والساعة تبقى ساعة القبض
       // (منطق refactor/performance-fixes-v2).
       final paymentDate =
@@ -282,18 +290,19 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
       );
     }
 
-    // حساب إجمالي المستحق والمتبقي باستخدام القيم المحسوبة من الحجز
+    // إجمالي المستحق والمتبقي بإعادة حساب المحرك الموحد لا الكاش.
     double totalDue = 0;
     double totalRemaining = 0;
     if (relevantBookingIds.isNotEmpty) {
-      for (final bookingId in relevantBookingIds) {
-        final booking = bookingMap[bookingId];
-        if (booking == null) continue;
-
+      final relevant = [
+        for (final id in relevantBookingIds)
+          if (bookingMap[id] != null) bookingMap[id]!,
+      ];
+      final recomputed = await EnhancedBookingCalculationService(
+        db,
+      ).withRecomputedBalances(relevant);
+      for (final booking in recomputed) {
         totalDue += booking.totalDueCached;
-
-        // ✅ تصحيح حساب المبلغ المتبقي: جمع الأرصدة بغض النظر عن الإشارة
-        // (تشمل الأرصدة السالبة = دائنة، والموجبة = مستحقة)
         totalRemaining += booking.remainingBalanceCached;
       }
     }
@@ -452,8 +461,7 @@ class _PaymentsReportScreenState extends ConsumerState<PaymentsReportScreen>
                     child: _buildUnattributedBanner(),
                   );
                 }
-                final row =
-                    _rows[_unattributedCount > 0 ? index - 1 : index];
+                final row = _rows[_unattributedCount > 0 ? index - 1 : index];
                 return RepaintBoundary(child: _buildPaymentCard(row));
               },
             ),

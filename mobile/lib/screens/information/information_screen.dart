@@ -11,6 +11,7 @@ import 'package:printing/printing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../components/app_scaffold.dart';
+import '../../components/shell_navigation.dart';
 import '../../components/widgets/empty_state.dart';
 import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/appwrite_providers.dart' as appwrite;
@@ -54,9 +55,32 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
     with SyncOnExitMixin {
   bool _exportingPdf = false;
   final _verticalScrollController = ScrollController();
+  ShellNavigationScope? _shellScope;
+
+  /// حارس مغادرة لدى هيكل الجذر: عند تغييرات غير مزامنة يعترض
+  /// العودة/اختيار القائمة ويعرض التأكيد؛ «مغادرة» تتمّم الوجهة
+  /// المطلوبة (Dashboard أو عنصر القائمة) بدل إخراج مسار الجذر
+  /// من التطبيق كما كان Navigator.pop يفعل.
+  late final ShellBackVeto _leaveVeto = (proceed) {
+    if (!hasUnsyncedChanges) return false;
+    _showDiscardDialog(context, onLeave: proceed);
+    return true;
+  };
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final scope = ShellNavigationScope.maybeOf(context);
+    if (scope != _shellScope) {
+      _shellScope?.unregisterVeto(_leaveVeto);
+      _shellScope = scope;
+      _shellScope?.registerVeto(_leaveVeto);
+    }
+  }
 
   @override
   void dispose() {
+    _shellScope?.unregisterVeto(_leaveVeto);
     _verticalScrollController.dispose();
     super.dispose();
   }
@@ -83,6 +107,39 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
       orElse: () => const <GuestInfo>[],
     );
 
+    // داخل هيكل الجذر يتولى AdminLayout العودة/الاختيار ويستشير
+    // _leaveVeto؛ PopScope مستقل فقط لو عُرضت الشاشة خارج الهيكل
+    // حتى لا يتنازع حارسان على العودة نفسها.
+    final scaffold = AppScaffold(
+      title: 'سجل المعلومية',
+      actions: [
+        IconButton(
+          tooltip: 'تصدير إلى PDF',
+          onPressed: _exportingPdf || currentEntries.isEmpty
+              ? null
+              : () => _handleExport(currentEntries),
+          icon: _exportingPdf
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.picture_as_pdf),
+        ),
+      ],
+      fab: FloatingActionButton.extended(
+        onPressed: () => _openEditor(context),
+        icon: const Icon(Icons.add),
+        label: const Text('إضافة سجل'),
+      ),
+      body: guestInfosAsync.when(
+        data: _buildContent,
+        loading: () => const Center(child: CircularProgressIndicator()),
+        error: (error, _) =>
+            Center(child: Text('حدث خطأ أثناء تحميل البيانات: $error')),
+      ),
+    );
+    if (_shellScope != null) return scaffold;
     return PopScope(
       canPop: !hasUnsyncedChanges,
       onPopInvokedWithResult: (didPop, result) {
@@ -91,39 +148,11 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
         }
         _showDiscardDialog(context);
       },
-      child: AppScaffold(
-        title: 'سجل المعلومية',
-        actions: [
-          IconButton(
-            tooltip: 'تصدير إلى PDF',
-            onPressed: _exportingPdf || currentEntries.isEmpty
-                ? null
-                : () => _handleExport(currentEntries),
-            icon: _exportingPdf
-                ? const SizedBox(
-                    width: 20,
-                    height: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.picture_as_pdf),
-          ),
-        ],
-        fab: FloatingActionButton.extended(
-          onPressed: () => _openEditor(context),
-          icon: const Icon(Icons.add),
-          label: const Text('إضافة سجل'),
-        ),
-        body: guestInfosAsync.when(
-          data: _buildContent,
-          loading: () => const Center(child: CircularProgressIndicator()),
-          error: (error, _) =>
-              Center(child: Text('حدث خطأ أثناء تحميل البيانات: $error')),
-        ),
-      ),
+      child: scaffold,
     );
   }
 
-  void _showDiscardDialog(BuildContext context) {
+  void _showDiscardDialog(BuildContext context, {VoidCallback? onLeave}) {
     unawaited(
       showDialog<void>(
         context: context,
@@ -138,7 +167,11 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
             TextButton(
               onPressed: () {
                 Navigator.pop(ctx);
-                Navigator.of(context).pop();
+                if (onLeave != null) {
+                  onLeave();
+                } else {
+                  Navigator.of(context).pop();
+                }
               },
               child: const Text('مغادرة'),
             ),
@@ -423,6 +456,7 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
                         labelText: 'تاريخ الإصدار',
                         suffixIcon: IconButton(
                           icon: const Icon(Icons.date_range),
+                          tooltip: 'اختيار تاريخ الإصدار',
                           onPressed: () => _pickIssueDate(issueDateController),
                         ),
                       ),
@@ -444,6 +478,7 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
                         labelText: 'تاريخ الدخول',
                         suffixIcon: IconButton(
                           icon: const Icon(Icons.date_range),
+                          tooltip: 'اختيار تاريخ الدخول',
                           onPressed: () => _pickEntryDate(entryDateController),
                         ),
                       ),

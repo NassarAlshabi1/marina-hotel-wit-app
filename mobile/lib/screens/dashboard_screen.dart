@@ -31,9 +31,9 @@ import '../widgets/domain_renewal_reminder.dart';
 import '../widgets/dashboard_sync_button.dart';
 import '../widgets/sync/sync_indicator.dart';
 import 'bookings/booking_edit.dart';
+import 'expenses/expenses_list.dart';
 import 'finance/finance_screen.dart';
 import 'payments/booking_payment_screen.dart';
-import 'reports/expenses_report_screen.dart';
 
 const List<String> _dashboardRoomNumbers = [
   '101',
@@ -57,6 +57,14 @@ const List<String> _dashboardRoomNumbers = [
   '503',
   '504',
 ];
+
+/// وجهة بطاقة «مدفوعات اليوم»: شاشة الصندوق والمالية.
+MaterialPageRoute<void> dashboardTodayPaymentsRoute() =>
+    MaterialPageRoute<void>(builder: (_) => const FinanceScreen());
+
+/// وجهة بطاقة «المصروفات»: قائمة المصروفات (لا تقرير المصروفات).
+MaterialPageRoute<void> dashboardExpensesRoute() =>
+    MaterialPageRoute<void>(builder: (_) => const ExpensesListScreen());
 
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
@@ -314,7 +322,6 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     return PerformanceInspector(
       name: 'DashboardScreen',
       child: Scaffold(
-        backgroundColor: Colors.grey.shade100,
         body: SafeArea(
           child: ListView(
             padding: const EdgeInsets.all(16),
@@ -365,34 +372,50 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               Row(
                 children: [
                   // ✅ (2026-09-17) طلب المستخدم: خط «لوحة التحكم» أصغر وأخفت.
-                  const Text(
-                    'لوحة التحكم',
-                    style: TextStyle(fontSize: 10, color: Colors.grey),
+                  // Flexible+ellipsis: أزرار المزامنة تضغط الترويسة على
+                  // الهواتف الضيقة فكان هذا الصف يفيض (12px عند 430،
+                  // 34px عند 390) — ينكمش النص وحده وتبقى شارة الإصدار.
+                  Flexible(
+                    child: Text(
+                      'لوحة التحكم',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 10,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
                   ),
                   const SizedBox(width: 6),
                   // ✅ رقم إصدار APK — يُقرأ ديناميكياً من package_info_plus.
                   // يظهر للمستخدم مباشرةً في الـ header حتى يسهل التحقق من
                   // النسخة المثبّتة دون فتح شاشة الإعدادات.
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 1,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.blue.shade50,
-                      borderRadius: BorderRadius.circular(6),
-                      border: Border.all(
-                        color: Colors.blue.shade200,
-                        width: 0.5,
+                  // شارة الإصدار تنكمش أيضًا عند أضيق العروض حتى لا
+                  // يفيض الصف بعد انكماش «لوحة التحكم» وحده.
+                  Flexible(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
                       ),
-                    ),
-                    child: Text(
-                      'v$versionLabel',
-                      style: TextStyle(
-                        fontSize: 9,
-                        color: Colors.blue.shade700,
-                        fontWeight: FontWeight.w600,
-                        fontFamily: 'monospace',
+                      decoration: BoxDecoration(
+                        color: Colors.blue.shade50,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: Colors.blue.shade200,
+                          width: 0.5,
+                        ),
+                      ),
+                      child: Text(
+                        'v$versionLabel',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 9,
+                          color: Colors.blue.shade700,
+                          fontWeight: FontWeight.w600,
+                          fontFamily: 'monospace',
+                        ),
                       ),
                     ),
                   ),
@@ -471,12 +494,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   '...',
                   Icons.payments_rounded,
                   Colors.green,
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    dashboardTodayPaymentsRoute(),
+                  ),
                 ),
                 error: (e, _) => _buildStatCard(
                   'مدفوعات اليوم',
                   '--',
                   Icons.payments_rounded,
                   Colors.green,
+                  onTap: () => Navigator.push<void>(
+                    context,
+                    dashboardTodayPaymentsRoute(),
+                  ),
                 ),
                 data: (total) => _buildStatCard(
                   'مدفوعات اليوم',
@@ -485,9 +516,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   Colors.green,
                   onTap: () => Navigator.push<void>(
                     context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => const FinanceScreen(),
-                    ),
+                    dashboardTodayPaymentsRoute(),
                   ),
                 ),
               );
@@ -499,30 +528,32 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           child: Consumer(
             builder: (context, ref, _) {
               final expensesAsync = ref.watch(todayExpensesProvider);
+              // بطاقة المصروفات تفتح قائمة المصروفات في كل الحالات
+              // (تحميل/خطأ/بيانات) كنظيرها في Kotlin — لا تقريراً،
+              // ولا بطاقة ميتة أثناء التحميل أو الخطأ.
+              void openExpenses() =>
+                  Navigator.push<void>(context, dashboardExpensesRoute());
               return expensesAsync.when(
                 loading: () => _buildStatCard(
                   'المصروفات',
                   '...',
                   Icons.money_off_rounded,
                   Colors.red,
+                  onTap: openExpenses,
                 ),
                 error: (e, _) => _buildStatCard(
                   'المصروفات',
                   '--',
                   Icons.money_off_rounded,
                   Colors.red,
+                  onTap: openExpenses,
                 ),
                 data: (total) => _buildStatCard(
                   'المصروفات',
                   currencyFmt.format(total),
                   Icons.money_off_rounded,
                   Colors.red,
-                  onTap: () => Navigator.push<void>(
-                    context,
-                    MaterialPageRoute<void>(
-                      builder: (_) => const ExpensesReportScreen(),
-                    ),
-                  ),
+                  onTap: openExpenses,
                 ),
               );
             },
@@ -539,12 +570,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     Color color, {
     VoidCallback? onTap,
   }) {
-    return GestureDetector(
+    final card = GestureDetector(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: Theme.of(context).colorScheme.surface,
           borderRadius: BorderRadius.circular(12),
           boxShadow: isLowEndDevice
               ? const []
@@ -572,11 +603,20 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             const SizedBox(height: 1),
             Text(
               title,
-              style: TextStyle(fontSize: 9, color: Colors.grey.shade600),
+              style: TextStyle(
+                fontSize: 9,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             ),
           ],
         ),
       ),
+    );
+    if (onTap == null) return card;
+    return Semantics(
+      button: true,
+      label: '$title: $value',
+      child: ExcludeSemantics(child: card),
     );
   }
 
@@ -611,7 +651,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   const SizedBox(height: 4),
                   Text(
                     '$e',
-                    style: const TextStyle(fontSize: 11, color: Colors.grey),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                     textAlign: TextAlign.center,
                   ),
                 ],
@@ -632,7 +675,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        // سطح دلالي من الثيم لا أبيض صريح — يتبع الوضع الليلي.
+        color: Theme.of(context).colorScheme.surface,
         borderRadius: BorderRadius.circular(16),
         boxShadow: const [
           BoxShadow(
@@ -763,7 +807,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   const SizedBox(height: 2),
                   Text(
                     '$timeLabel${dateLabel.isEmpty ? '' : ' • $dateLabel'}',
-                    style: TextStyle(fontSize: 9, color: Colors.grey.shade700),
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
                   ),
                 ],
               ),
@@ -1174,9 +1221,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                   style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold),
                 ),
               ),
-              const Text(
+              Text(
                 'إجمالي اليوم الفندقي الحالي مهما كان عدد الجلسات',
-                style: TextStyle(fontSize: 9, color: Colors.grey),
+                style: TextStyle(
+                  fontSize: 9,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
               ),
             ],
           ),
@@ -1189,9 +1239,12 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
               style: TextStyle(fontSize: 11, color: Colors.orange.shade700),
             )
           else if (summaries.isEmpty)
-            const Text(
+            Text(
               'لا توجد استلامات في اليوم الفندقي الحالي بعد',
-              style: TextStyle(fontSize: 11, color: Colors.grey),
+              style: TextStyle(
+                fontSize: 11,
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
             )
           else
             ...summaries.map(
@@ -1213,9 +1266,9 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
                     const SizedBox(width: 8),
                     Text(
                       '${summary.paymentCount} دفعة',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 9,
-                        color: Colors.grey,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
                       ),
                     ),
                     const SizedBox(width: 10),

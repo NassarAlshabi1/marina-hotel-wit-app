@@ -40,6 +40,7 @@ class NightlyBreakdown {
     required this.adjustmentAmount,
     required this.finalRate,
     required this.appliedAdjustments,
+    this.baseKnown = true,
   });
 
   factory NightlyBreakdown.fromJson(Map<String, dynamic> json) {
@@ -69,6 +70,10 @@ class NightlyBreakdown {
   final int finalRate;
   final List<AppliedAdjustment> appliedAdjustments;
 
+  /// أساس مخزن معروف؛ false = ليلة ماضية بلا أساس مخزن فلا
+  /// تُقدَّم بسعر الغرفة الحالية كحقيقة.
+  final bool baseKnown;
+
   Map<String, dynamic> toJson() => {
     'hotelDayKey': hotelDayKey,
     'nightStart': nightStart.toIso8601String(),
@@ -89,6 +94,7 @@ class FinancialSummary {
     required this.remainingBalance,
     required this.totalNights,
     required this.isFullyPaid,
+    this.excessDiscount = 0,
   });
 
   factory FinancialSummary.fromJson(Map<String, dynamic> json) {
@@ -100,6 +106,7 @@ class FinancialSummary {
       remainingBalance: (json['remainingBalance'] as num?)?.toInt() ?? 0,
       totalNights: (json['totalNights'] as num?)?.toInt() ?? 0,
       isFullyPaid: (json['isFullyPaid'] as bool?) ?? false,
+      excessDiscount: (json['excessDiscount'] as num?)?.toInt() ?? 0,
     );
   }
   final int subtotal;
@@ -110,6 +117,10 @@ class FinancialSummary {
   final int totalNights;
   final bool isFullyPaid;
 
+  /// فائض خصم لا يقاصّ مستحقاً قائماً: مرئي محفوظ، لا نقدي
+  /// بلا مدفوع.
+  final int excessDiscount;
+
   Map<String, dynamic> toJson() => {
     'subtotal': subtotal,
     'totalAdjustments': totalAdjustments,
@@ -118,6 +129,7 @@ class FinancialSummary {
     'remainingBalance': remainingBalance,
     'totalNights': totalNights,
     'isFullyPaid': isFullyPaid,
+    'excessDiscount': excessDiscount,
   };
 }
 

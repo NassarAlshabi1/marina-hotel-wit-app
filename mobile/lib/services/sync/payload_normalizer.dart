@@ -30,6 +30,8 @@
 
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import '../local_db.dart';
 import 'sync_closure_policy.dart'
     show
@@ -292,9 +294,13 @@ Future<Map<String, dynamic>> buildPushOperation(
   data['vector_clock'] = vectorClock;
 
   return <String, dynamic>{
+    // مفتاح إرثي فارغ: بصمة حتمية من هوية الصف ونسخته
+    // وحمولته — إعادة الإرسال نفسها بنفس المفتاح، وتعديل
+    // جديد ببصمة جديدة (لا تصادم entity_op_uuid الثابت).
     'idempotencyKey': switch (item.idempotencyKey) {
       final String k when k.trim().isNotEmpty => k,
-      _ => '${entity}_${operation}_${item.localUuid}',
+      _ =>
+        'legacy:${sha256.convert(utf8.encode('$entity|$operation|${item.localUuid}|${item.clientTs}|${item.payloadVersion}|${item.payload}'))}',
     },
     'entity': entity,
     'operation': operation,

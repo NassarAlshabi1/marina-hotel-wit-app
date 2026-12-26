@@ -17,6 +17,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart' as sqflite_ffi;
 import 'package:workmanager/workmanager.dart';
 
 import 'components/admin_layout.dart';
+import 'components/shell_navigation.dart';
 import 'providers/appwrite_providers.dart' as appwrite;
 import 'providers/auth_provider.dart';
 import 'providers/cloudflare_connection_providers.dart' as cfconn;
@@ -32,6 +33,7 @@ import 'screens/employees/employees_list.dart';
 import 'screens/expenses/expenses_list.dart';
 import 'screens/finance/finance_screen.dart';
 import 'screens/information/information_screen.dart';
+import 'screens/inventory/inventory_screen.dart';
 import 'screens/notes/notes_screen.dart';
 import 'screens/payments/payments_main_screen.dart';
 import 'screens/reports/reports_screen.dart';
@@ -159,18 +161,26 @@ Future<void> main() async {
     }
   }
 
-  // ─── Firebase Core: تهيئة قبل كل خدمات Firebase ───
-  try {
-    await Firebase.initializeApp();
-    if (!kIsWeb && (Platform.isAndroid || Platform.isIOS || Platform.isMacOS)) {
+  // ─── Firebase Core: منصات مدعومة فقط (Android/iOS/macOS) ───
+  // Windows/Linux/Web بلا FCM وبلا تهيئة Firebase أصلًا؛ المزامنة
+  // عبر Cloudflare تبقى مسار التحديث هناك.
+  if (firebaseMessagingSupported(
+    isAndroid: !kIsWeb && Platform.isAndroid,
+    isIOS: !kIsWeb && Platform.isIOS,
+    isMacOS: !kIsWeb && Platform.isMacOS,
+  )) {
+    try {
+      await Firebase.initializeApp();
       FirebaseMessaging.onBackgroundMessage(
         firebaseMessagingBackgroundHandler,
       );
+      debugPrint('✅ Firebase Core initialized');
+    } catch (e) {
+      debugPrint('Firebase Core initialization failed: $e');
+      debugPrint('ℹ️ التطبيق يعمل بالإعدادات المحلية بدون Firebase');
     }
-    debugPrint('✅ Firebase Core initialized');
-  } catch (e) {
-    debugPrint('Firebase Core initialization failed: $e');
-    debugPrint('ℹ️ التطبيق يعمل بالإعدادات المحلية بدون Firebase');
+  } else {
+    debugPrint('ℹ️ Firebase/FCM skipped: unsupported platform');
   }
 
   // ─── SecondaryAppwriteConfig: تهيئة SharedPreferences قبل أي وصول للإعدادات ───
@@ -1080,23 +1090,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
   }
 
-  /// قائمة بالمسارات الصالحة (للتحقق من الصلاحيات)
-  static const _validRoutes = [
-    '/dashboard',
-    '/rooms',
-    '/bookings',
-    '/payments',
-    '/debts',
-    '/employees',
-    '/expenses',
-    '/finance',
-    '/reports',
-    '/notes',
-    '/blacklist',
-    '/information',
-    '/settings',
-    '/ai',
-  ];
+  /// المسارات الصالحة ووحدة صلاحية كلٍّ منها — مصدرها الواحد
+  /// shell_navigation (القائمة الجانبية تفحص الوحدات نفسها).
+  static const _validRoutes = shellRoutePermissionModules;
 
   /// إنشاء الصفحة المطلوبة بأسلوب lazy — لا تُنشأ أي صفحة حتى يتم طلبها
   Widget _buildRoute(String route) {
@@ -1115,6 +1111,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         return const EmployeesListScreen();
       case '/expenses':
         return const ExpensesListScreen();
+      case '/inventory':
+        return const InventoryScreen();
       case '/finance':
         return const FinanceScreen();
       case '/reports':
@@ -1134,16 +1132,13 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
   }
 
-  bool _can(String key) {
-    final auth = ref.read(authProvider);
-    final u = auth.currentUser;
-    if (u == null) {
-      return false;
-    }
-    if (u.userType == 'admin' || u.permissions.contains('all')) {
-      return true;
-    }
-    return u.permissions.contains(key);
+  /// حارس الصفحة بنفس قاعدة القائمة الجانبية: canAccessModule على
+  /// وحدة المسار (blacklist/ai بوحدة settings؛ مفتاح دقيق مثل
+  /// debts.settle أو rooms.view يفتح وحدته كما يظهر عنصرها).
+  bool _canRoute(String route) {
+    final module = permissionModuleForRoute(route);
+    if (module == null) return false;
+    return ref.read(authProvider).currentUser?.canAccessModule(module) ?? false;
   }
 
   @override
@@ -1158,8 +1153,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
       (previous, next) => _maybeShowConnectionSnackbar(next),
     );
 
-    final routeKey = _currentRoute.replaceAll('/', '');
-    final allowed = _can(routeKey.isEmpty ? 'dashboard' : routeKey);
+    final allowed = _canRoute(_currentRoute);
     final body = allowed
         ? _buildRoute(_currentRoute)
         : const Center(child: Text('ليس لديك صلاحية لعرض هذه الصفحة'));
@@ -1236,6 +1230,8 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   }
 
   void _openGlobalSearch(BuildContext context) {
+    // لا تكديس: نقر مزدوج/اختصار أثناء فتح شاشة فوق الجذر يُتجاهل.
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     Navigator.of(context).push<void>(
       MaterialPageRoute<void>(builder: (_) => const GlobalSearchScreen()),
     );
@@ -1255,52 +1251,58 @@ class _HomeShellState extends ConsumerState<HomeShell> {
         tooltip: 'بحث (Ctrl+K)',
         icon: const Icon(Icons.search),
       ),
-      IconButton(
-        onPressed: () {
-          Navigator.of(context).push<void>(
-            MaterialPageRoute<void>(builder: (_) => const NotesScreen()),
-          );
-        },
-        tooltip: 'التنبيهات',
-        icon: Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Icon(
-              hasUnread ? Icons.notifications_active : Icons.notifications_none,
-            ),
-            if (hasUnread)
-              Positioned(
-                right: -2,
-                top: -2,
-                child: Container(
-                  padding: const EdgeInsets.all(4),
-                  decoration: const BoxDecoration(
-                    color: Colors.red,
-                    shape: BoxShape.circle,
-                  ),
-                  constraints: const BoxConstraints(
-                    minWidth: 16,
-                    minHeight: 16,
-                  ),
-                  child: Text(
-                    unreadCount > 9 ? '9+' : '$unreadCount',
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
+      // جرس التنبيهات بوحدة notes نفسها التي تحرس عنصر القائمة،
+      // ويختفي على شاشة الملاحظات نفسها حتى لا يدفع نسخة فوقها.
+      if (_currentRoute != '/notes' && _canRoute('/notes'))
+        IconButton(
+          onPressed: () {
+            if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+            Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(builder: (_) => const NotesScreen()),
+            );
+          },
+          tooltip: 'التنبيهات',
+          icon: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Icon(
+                hasUnread
+                    ? Icons.notifications_active
+                    : Icons.notifications_none,
+              ),
+              if (hasUnread)
+                Positioned(
+                  right: -2,
+                  top: -2,
+                  child: Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: const BoxDecoration(
+                      color: Colors.red,
+                      shape: BoxShape.circle,
                     ),
-                    textAlign: TextAlign.center,
+                    constraints: const BoxConstraints(
+                      minWidth: 16,
+                      minHeight: 16,
+                    ),
+                    child: Text(
+                      unreadCount > 9 ? '9+' : '$unreadCount',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.bold,
+                      ),
+                      textAlign: TextAlign.center,
+                    ),
                   ),
                 ),
-              ),
-          ],
+            ],
+          ),
         ),
-      ),
     ];
   }
 
   void _navigateToRoute(String route) {
-    if (_validRoutes.contains(route)) {
+    if (_validRoutes.containsKey(route)) {
       setState(() {
         _currentRoute = route;
       });

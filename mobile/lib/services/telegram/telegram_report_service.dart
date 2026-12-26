@@ -1,11 +1,15 @@
 import 'package:drift/drift.dart' as d;
 
+import '../../utils/counted_payment.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/hotel_timezone.dart';
 import '../../utils/time.dart';
+import '../enhanced_booking_calculation_service.dart';
 import '../local_db.dart';
+import '../salary_expense_classifier.dart';
+import '../salary_mirror_matcher.dart';
 import 'telegram_config.dart';
 import 'telegram_service.dart';
 
@@ -42,6 +46,17 @@ class TelegramDailyReportData {
     this.unsettledDebtsAmount = 0,
     this.overdueBookings = 0,
     this.alertCount,
+    this.directSalaryWithdrawals = 0,
+    this.directSalaryWithdrawalCount = 0,
+    this.nonCashSalaryAdjustments = 0,
+    this.nonCashSalaryAdjustmentCount = 0,
+    this.voidedPayments = 0,
+    this.voidedPaymentCount = 0,
+    this.pendingPayments = 0,
+    this.pendingPaymentCount = 0,
+    this.expectedCheckoutsToday = 0,
+    this.debtsOpenedToday = 0,
+    this.debtsClosedToday = 0,
   });
 
   final String reportDate;
@@ -95,6 +110,27 @@ class TelegramDailyReportData {
 
   /// إجمالي التنبيهات حتى لو عُرضت قائمة مختصرة منها في [alerts].
   final int? alertCount;
+
+  /// سحوبات رواتب مباشرة بلا مصروف مقابل — داخلة في
+  /// [todayExpenses] و[salaryExpenses] (نقد خرج فعلًا، مطابقة
+  /// Kotlin NightAudit) لا مبلغ إضافي فوقهما.
+  final double directSalaryWithdrawals;
+  final int directSalaryWithdrawalCount;
+
+  /// تسويات رواتب غير نقدية (خصم/قسط/تسديد) مستبعدة من الصافي.
+  final double nonCashSalaryAdjustments;
+  final int nonCashSalaryAdjustmentCount;
+
+  /// دفعات ملغاة بأي علامة اليوم (غير محتسبة) ومعلّقة الرصيد.
+  final double voidedPayments;
+  final int voidedPaymentCount;
+  final double pendingPayments;
+  final int pendingPaymentCount;
+
+  /// مغادرات متوقعة اليوم لحجوزات نشطة، وديون فُتحت/أُغلقت اليوم.
+  final int expectedCheckoutsToday;
+  final int debtsOpenedToday;
+  final int debtsClosedToday;
 
   /// بقية المصروفات بعد الرواتب النقدية.
   double get otherExpenses => todayExpenses - salaryExpenses;
@@ -233,14 +269,20 @@ class TelegramReportService {
               d.Variable.withString(startIso),
               d.Variable.withString(endIso),
               d.Variable.withString(key),
-              // payments / expenses / salary expenses:
-              // (مفتاح، مفتاح، بداية اليوم الفندقي، نهايته) لكلٍّ.
-              for (var i = 0; i < 3; i++) ...[
+              // مغادرة متوقعة اليوم (مفتاح).
+              d.Variable.withString(key),
+              // payments / voided ثم cash expenses / salary /
+              // non-cash: (مفتاح، مفتاح، بداية، نهاية) لكلٍّ.
+              // pending بلا فلتر يوم (كل المعلقة، مطابقة Kotlin).
+              for (var i = 0; i < 5; i++) ...[
                 d.Variable.withString(key),
                 d.Variable.withString(key),
                 d.Variable.withString(startIso),
                 d.Variable.withString(endIso),
               ],
+              // ديون فُتحت/أُغلقت اليوم (مفتاح لكلٍّ).
+              d.Variable.withString(key),
+              d.Variable.withString(key),
             ],
           )
           .getSingle();
@@ -252,7 +294,41 @@ class TelegramReportService {
       final occupiedRooms = count('occupied_rooms');
       final maintenanceRooms = count('maintenance_rooms');
       final revenue = amount('revenue');
-      final expenses = amount('expenses');
+      // صافي المصروف النقدي مطابق Kotlin: مصروفات نقدية من SQL
+      // (تسويات غير نقدية خارجة) + سحوبات مباشرة غير مرآة.
+      final direct = await _directSalaryWithdrawals(db, key);
+      final expenses = amount('expenses') + direct.amount;
+      final expensesCount = count('expenses_count') + direct.count;
+      final salaryExpenses = amount('salary_expenses') + direct.amount;
+      final salaryExpensesCount = count('salary_expenses_count') + direct.count;
+      // أرصدة النشطة من المحرك الموحد لا الكاش: كاش متقادم
+      // لا يغيّر المتبقي/الدائن في التقرير.
+      final activeBookings =
+          await (db.select(db.bookings)
+                ..where((b) => b.deletedAt.isNull())
+                ..where((b) => b.status.isIn(['نشط', 'محجوزة'])))
+              .get();
+      final recomputed =
+          await EnhancedBookingCalculationService(
+            db,
+          ).withRecomputedBalances(
+            activeBookings,
+            // أرصدة نهاية اليوم الفندقي المطلوب لا لحظة التشغيل.
+            now: start.add(const Duration(days: 1, minutes: -1)),
+          );
+      var activeRemaining = 0.0;
+      var activeWithBalance = 0;
+      var guestCredit = 0.0;
+      var guestCreditBookings = 0;
+      for (final b in recomputed) {
+        if (b.remainingBalanceCached > 0) {
+          activeRemaining += b.remainingBalanceCached;
+          activeWithBalance++;
+        } else if (b.remainingBalanceCached < 0) {
+          guestCredit += -b.remainingBalanceCached;
+          guestCreditBookings++;
+        }
+      }
       final overdueCount = count('overdue_bookings');
       final debtsCount = count('unsettled_debts');
       final debtsAmount = amount('unsettled_debts_amount');
@@ -308,13 +384,24 @@ LIMIT 10
         unsettledDebts: debtsCount,
         alerts: alerts,
         paymentsCount: count('payments_count'),
-        expensesCount: count('expenses_count'),
-        salaryExpenses: amount('salary_expenses'),
-        salaryExpensesCount: count('salary_expenses_count'),
-        activeBookingsRemaining: amount('active_remaining'),
-        activeBookingsWithBalanceCount: count('active_with_balance'),
-        guestCreditBalance: amount('guest_credit'),
-        guestCreditBookingsCount: count('guest_credit_bookings'),
+        expensesCount: expensesCount,
+        salaryExpenses: salaryExpenses,
+        salaryExpensesCount: salaryExpensesCount,
+        directSalaryWithdrawals: direct.amount,
+        directSalaryWithdrawalCount: direct.count,
+        nonCashSalaryAdjustments: amount('noncash_adjustments'),
+        nonCashSalaryAdjustmentCount: count('noncash_adjustments_count'),
+        voidedPayments: amount('voided_payments'),
+        voidedPaymentCount: count('voided_payments_count'),
+        pendingPayments: amount('pending_payments'),
+        pendingPaymentCount: count('pending_payments_count'),
+        expectedCheckoutsToday: count('expected_checkouts'),
+        debtsOpenedToday: count('debts_opened'),
+        debtsClosedToday: count('debts_closed'),
+        activeBookingsRemaining: activeRemaining,
+        activeBookingsWithBalanceCount: activeWithBalance,
+        guestCreditBalance: guestCredit,
+        guestCreditBookingsCount: guestCreditBookings,
         unsettledDebtsAmount: debtsAmount,
         overdueBookings: overdueCount,
         alertCount: alertCount,
@@ -323,6 +410,78 @@ LIMIT 10
       dlog(() => '❌ Telegram: خطأ في تجميع بيانات التقرير: $e');
       return null;
     }
+  }
+
+  /// سحوبات رواتب مباشرة اليوم بلا مصروف مقابل (غير مرآة) —
+  /// نفس عقد Kotlin NightAudit: مبلغ موجب، ليست خصمًا ولا تسديد
+  /// سلفة، ويومها الفندقي المحلول هو اليوم، ولا مرآة لها في
+  /// مصروفات الرواتب النقدية المقروءة (SalaryMirrorMatcher).
+  static Future<({double amount, int count})> _directSalaryWithdrawals(
+    AppDatabase db,
+    String hotelDayKey,
+  ) async {
+    final withdrawals =
+        await (db.select(db.salaryWithdrawals)..where(
+              (t) => t.deletedAt.isNull() & t.amount.isBiggerThanValue(0),
+            ))
+            .get();
+    final today = withdrawals.where((w) {
+      final type = w.withdrawalType ?? '';
+      if (SalaryExpenseClassifier.isSalaryDeduction(type) ||
+          SalaryExpenseClassifier.isLoanRepayment(type)) {
+        return false;
+      }
+      return HotelTimeEngine.resolveHotelDayKey(
+            storedHotelDayKey: w.hotelDayKey,
+            date: w.withdrawDate,
+          ) ==
+          hotelDayKey;
+    }).toList();
+    if (today.isEmpty) return (amount: 0.0, count: 0);
+    final expenseRows = await (db.select(
+      db.expenses,
+    )..where((t) => t.deletedAt.isNull())).get();
+    final candidates = expenseRows
+        .where(
+          (e) =>
+              e.expenseKind == 'salary_withdrawal' ||
+              e.expenseKind == 'salary_advance' ||
+              ((e.expenseKind == null || e.expenseKind!.trim().isEmpty) &&
+                  SalaryExpenseClassifier.isSalaryCashOut(e.expenseType)),
+        )
+        .map(
+          (e) => MirrorExpenseCandidate(
+            id: e.id,
+            serverId: e.serverId,
+            expenseType: e.expenseType,
+            amount: e.amount,
+            date: e.date,
+            hotelDayKey: e.hotelDayKey,
+            relatedId: e.relatedId,
+            localUuid: e.localUuid,
+            withdrawalUuid: e.withdrawalUuid,
+          ),
+        )
+        .toList();
+    var total = 0.0;
+    var directCount = 0;
+    for (final w in today) {
+      final isMirror = SalaryMirrorMatcher.isMirrorOfReadExpense(
+        expenseUuid: w.expenseUuid,
+        withdrawalLocalUuid: w.localUuid,
+        expenseId: w.expenseId,
+        reason: w.reason,
+        amount: w.amount.truncateToDouble(),
+        hotelDayKey: w.hotelDayKey,
+        withdrawDate: w.withdrawDate,
+        employeeId: w.employeeId,
+        expenses: candidates,
+      );
+      if (isMirror) continue;
+      total += w.amount.truncateToDouble();
+      directCount++;
+    }
+    return (amount: total, count: directCount);
   }
 
   /// شرط اليوم الفندقي لصف مالي: المفتاح المخزّن يغلب، وبدونه يُشتق
@@ -386,8 +545,25 @@ CASE
   WHEN TRIM(expense_type) IN ('رواتب', 'سحب راتب', 'سحب من الراتب')
     THEN 'salary_withdrawal'
   WHEN TRIM(expense_type) = 'سلفة' THEN 'salary_advance'
+  WHEN TRIM(expense_type) = 'خصم من الراتب' AND is_auto_generated = 0
+    THEN 'salary_deduction'
+  WHEN TRIM(expense_type) = 'خصم من الراتب'
+       AND COALESCE(description, '') LIKE '%قسط سلفة%'
+    THEN 'salary_installment'
+  WHEN TRIM(expense_type) = 'خصم من الراتب' THEN 'unclassified'
+  WHEN TRIM(expense_type) IN ('خصم راتب', 'خصم', 'غياب')
+    THEN 'salary_deduction'
   ELSE 'normal'
 END''';
+
+  /// تسوية رواتب غير نقدية: خصم/قسط بنوع فعّال، أو تسديد سلفة
+  /// قديم بلا نوع مخزّن (مطابقة Kotlin isNonCashSalaryAdjustment).
+  static const String _nonCashAdjustmentPredicate =
+      '''
+($_effectiveExpenseKind IN ('salary_deduction', 'salary_installment')
+  OR ((expense_kind IS NULL OR TRIM(expense_kind) = '')
+    AND (TRIM(expense_type) LIKE '%تسديد سلفة%'
+      OR TRIM(expense_type) LIKE '%تسديد السلفة%')))''';
 
   static final String _summarySql =
       '''
@@ -453,39 +629,75 @@ booking_summary AS (
     COALESCE(SUM(CASE WHEN status IN ('نشط', 'محجوزة')
                         AND actual_checkout IS NULL
                         AND $_overduePredicate
-                      THEN 1 ELSE 0 END), 0) AS overdue_bookings
+                      THEN 1 ELSE 0 END), 0) AS overdue_bookings,
+    COALESCE(SUM(CASE WHEN status IN ('نشط', 'محجوزة')
+                        AND actual_checkout IS NULL
+                        AND $_plannedCheckoutDay = ?
+                      THEN 1 ELSE 0 END), 0) AS expected_checkouts
   FROM bookings WHERE deleted_at IS NULL
 ),
 payment_summary AS (
   SELECT COUNT(*) AS payments_count,
-         COALESCE(SUM(amount), 0.0) AS revenue
+         COALESCE(SUM(CAST(amount AS INTEGER)), 0.0) AS revenue
   FROM payments
-  WHERE deleted_at IS NULL AND is_voided = 0 AND is_pending_balance = 0
+  WHERE $countedPaymentSqlPredicate
     AND ${_hotelDayPredicate('hotel_day_key', 'payment_date')}
+),
+voided_summary AS (
+  SELECT COUNT(*) AS voided_payments_count,
+         COALESCE(SUM(CAST(amount AS INTEGER)), 0.0) AS voided_payments
+  FROM payments
+  WHERE deleted_at IS NULL AND $voidedPaymentSqlPredicate
+    AND ${_hotelDayPredicate('hotel_day_key', 'payment_date')}
+),
+pending_summary AS (
+  SELECT COUNT(*) AS pending_payments_count,
+         COALESCE(SUM(CAST(amount AS INTEGER)), 0.0) AS pending_payments
+  FROM payments
+  WHERE deleted_at IS NULL AND is_pending_balance = 1
+    AND NOT $voidedPaymentSqlPredicate
 ),
 expense_summary AS (
   SELECT COUNT(*) AS expenses_count,
-         COALESCE(SUM(amount), 0.0) AS expenses
+         COALESCE(SUM(CAST(amount AS INTEGER)), 0.0) AS expenses
   FROM expenses
   WHERE deleted_at IS NULL
+    AND NOT $_nonCashAdjustmentPredicate
     AND ${_hotelDayPredicate('hotel_day_key', 'date')}
 ),
 salary_summary AS (
   SELECT COUNT(*) AS salary_expenses_count,
-         COALESCE(SUM(amount), 0.0) AS salary_expenses
+         COALESCE(SUM(CAST(amount AS INTEGER)), 0.0) AS salary_expenses
   FROM expenses
   WHERE deleted_at IS NULL
     AND ${_hotelDayPredicate('hotel_day_key', 'date')}
     AND $_effectiveExpenseKind IN ('salary_withdrawal', 'salary_advance')
 ),
+noncash_summary AS (
+  SELECT COUNT(*) AS noncash_adjustments_count,
+         COALESCE(SUM(CAST(amount AS INTEGER)), 0.0) AS noncash_adjustments
+  FROM expenses
+  WHERE deleted_at IS NULL
+    AND $_nonCashAdjustmentPredicate
+    AND ${_hotelDayPredicate('hotel_day_key', 'date')}
+),
 debt_summary AS (
-  SELECT COUNT(*) AS unsettled_debts,
-         COALESCE(SUM(remaining_amount), 0.0) AS unsettled_debts_amount
+  SELECT
+    COALESCE(SUM(CASE WHEN is_settled = 0 AND remaining_amount > 0
+                      THEN 1 ELSE 0 END), 0) AS unsettled_debts,
+    COALESCE(SUM(CASE WHEN is_settled = 0 AND remaining_amount > 0
+                      THEN remaining_amount ELSE 0 END), 0.0)
+      AS unsettled_debts_amount,
+    COALESCE(SUM(CASE WHEN hotel_day_opened = ? THEN 1 ELSE 0 END), 0)
+      AS debts_opened,
+    COALESCE(SUM(CASE WHEN hotel_day_closed = ? THEN 1 ELSE 0 END), 0)
+      AS debts_closed
   FROM debts
-  WHERE deleted_at IS NULL AND is_settled = 0 AND remaining_amount > 0
+  WHERE deleted_at IS NULL
 )
 SELECT * FROM room_summary, booking_summary, payment_summary,
-       expense_summary, salary_summary, debt_summary
+       voided_summary, pending_summary, expense_summary,
+       salary_summary, noncash_summary, debt_summary
 ''';
 
   /// مبلغ بريالات كاملة وأرقام إنجليزية، بلا كسور وبلا رمز دولار.
@@ -529,6 +741,7 @@ SELECT * FROM room_summary, booking_summary, payment_summary,
       ..writeln('┌ جديدة: ${data.newBookingsToday}')
       ..writeln('├ تسجيل دخول: ${data.checkInsToday}')
       ..writeln('├ تسجيل خروج: ${data.checkOutsToday}')
+      ..writeln('├ مغادرة متوقعة اليوم: ${data.expectedCheckoutsToday}')
       ..writeln('└ نشطة حالياً: ${data.activeBookings}')
       ..writeln()
       ..writeln('💰 <b>ملخص مالي — اليوم الفندقي</b>')
@@ -547,7 +760,22 @@ SELECT * FROM room_summary, booking_summary, payment_summary,
       ..writeln(
         '│  └ مصروفات أخرى: ${_money(data.otherExpenses)} '
         '(عددها: ${data.otherExpensesCount})',
-      )
+      );
+    if (data.directSalaryWithdrawalCount > 0) {
+      buffer.writeln(
+        '│  ├ منها سحوبات مباشرة بلا مصروف مقابل: '
+        '${_money(data.directSalaryWithdrawals)} '
+        '(عددها: ${data.directSalaryWithdrawalCount}، داخلة في الرواتب)',
+      );
+    }
+    if (data.nonCashSalaryAdjustmentCount > 0) {
+      buffer.writeln(
+        '│  ├ تسويات رواتب غير نقدية مستبعدة من الصافي: '
+        '${_money(data.nonCashSalaryAdjustments)} '
+        '(عددها: ${data.nonCashSalaryAdjustmentCount})',
+      );
+    }
+    buffer
       ..writeln('└ الصافي: ${_money(data.netProfit)}')
       ..writeln()
       ..writeln('🧾 <b>ملخص الأرصدة</b>')
@@ -560,13 +788,28 @@ SELECT * FROM room_summary, booking_summary, payment_summary,
         '(${data.guestCreditBookingsCount} حجز)',
       )
       ..writeln(
-        '└ ديون غير مسددة: ${_money(data.unsettledDebtsAmount)} '
+        '├ ديون غير مسددة: ${_money(data.unsettledDebtsAmount)} '
         '(${data.unsettledDebts} دين)',
+      )
+      ..writeln(
+        '└ ديون فُتحت اليوم: ${data.debtsOpenedToday} | '
+        'أُغلقت اليوم: ${data.debtsClosedToday}',
       )
       ..writeln()
       ..writeln('🔁 <b>معاملات اليوم</b>')
       ..writeln('┌ دفعات: ${data.paymentsCount}')
-      ..writeln('├ مصروفات: ${data.expensesCount}')
+      ..writeln('├ مصروفات نقدية: ${data.expensesCount}')
+      ..writeln(
+        '├ دفعات ملغاة اليوم (غير محتسبة): ${data.voidedPaymentCount} '
+        'بقيمة ${_money(data.voidedPayments)}',
+      );
+    if (data.pendingPaymentCount > 0) {
+      buffer.writeln(
+        '├ دفعات معلّقة غير محتسبة: ${data.pendingPaymentCount} '
+        'بقيمة ${_money(data.pendingPayments)}',
+      );
+    }
+    buffer
       ..writeln('└ إجمالي الحركات المالية: ${data.totalTransactions}')
       ..writeln()
       ..writeln('⚠️ <b>تنبيهات</b>');

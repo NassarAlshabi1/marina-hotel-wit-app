@@ -8,6 +8,7 @@ library;
 import 'package:pdf/pdf.dart' show PdfColor;
 import 'package:pdf/widgets.dart' as pw;
 
+import '../../../utils/currency_formatter.dart';
 import '../enhanced_pdf_utils.dart';
 import '../report_pdf_builder.dart';
 
@@ -119,7 +120,9 @@ class DebtsReportPdf {
                   title: 'المدفوع',
                   value: fmt(data.totalPaid),
                   subtitle: data.totalDebt > 0
-                      ? '${(data.totalPaid / data.totalDebt * 100).truncate()}%'
+                      ? CurrencyFormatter.formatPercent(
+                          data.totalPaid / data.totalDebt * 100,
+                        )
                       : '0%',
                   fonts: fonts,
                   color: PdfColors.success,

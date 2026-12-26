@@ -17,6 +17,8 @@ class BookingDerivedFieldsService {
   /// حجز أنهى إقامته فعلاً (actualCheckout في الماضي) — أسعار لياليه
   /// التاريخية مجمدة ولا تُعاد تسعيرها بسعر الغرفة الحالي.
   static bool isFrozenCompletedStay(Booking booking, {DateTime? now}) {
+    // حالة مكتملة صريحة ولو بلا actual_checkout تجمّد أيضاً.
+    if (StatusUtils.isBookingCompleted(booking.status)) return true;
     final actualCheckout = _parseDateTimeStatic(booking.actualCheckout);
     return actualCheckout != null &&
         !actualCheckout.isAfter(now ?? HotelTimeEngine.calculationMoment());

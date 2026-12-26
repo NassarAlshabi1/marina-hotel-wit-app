@@ -1099,38 +1099,6 @@ class _UserPermissionsCardState extends ConsumerState<UserPermissionsCard> {
                 enabled: !isAdminUser && !_savingPermissions,
                 onChanged: (next) => unawaited(_savePermissions(next)),
               ),
-              if (!isAdminUser)
-                Row(
-                  children: [
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        textStyle: const TextStyle(fontSize: 11.5),
-                      ),
-                      onPressed: _savingPermissions
-                          ? null
-                          : () => _savePermissions([
-                              ...AuthLocalStore.permissionKeys,
-                              ...PermissionCatalog.specialKeys,
-                            ]),
-                      icon: const Icon(Icons.done_all, size: 14),
-                      label: const Text('تحديد الكل'),
-                    ),
-                    const Spacer(),
-                    TextButton.icon(
-                      style: TextButton.styleFrom(
-                        visualDensity: VisualDensity.compact,
-                        foregroundColor: Colors.red.shade700,
-                        textStyle: const TextStyle(fontSize: 11.5),
-                      ),
-                      onPressed: _savingPermissions
-                          ? null
-                          : () => _savePermissions(const <String>[]),
-                      icon: const Icon(Icons.clear, size: 14),
-                      label: const Text('إزالة الكل'),
-                    ),
-                  ],
-                ),
             ],
           ],
         ),
@@ -1161,6 +1129,36 @@ class _PermissionModuleEditor extends StatelessWidget {
     final colorScheme = Theme.of(context).colorScheme;
     return Column(
       children: [
+        if (enabled)
+          Row(
+            children: [
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  textStyle: const TextStyle(fontSize: 11.5),
+                ),
+                // الكل = مفاتيح الأقسام + العمليات الخاصة الحساسة
+                // بمفاتيحها الصريحة (لا تُمنح ضمنيًا بمفتاح القسم).
+                onPressed: () => onChanged([
+                  ...AuthLocalStore.permissionKeys,
+                  ...PermissionCatalog.specialKeys,
+                ]),
+                icon: const Icon(Icons.done_all, size: 14),
+                label: const Text('تحديد الكل'),
+              ),
+              const Spacer(),
+              TextButton.icon(
+                style: TextButton.styleFrom(
+                  visualDensity: VisualDensity.compact,
+                  foregroundColor: Colors.red.shade700,
+                  textStyle: const TextStyle(fontSize: 11.5),
+                ),
+                onPressed: () => onChanged(const <String>[]),
+                icon: const Icon(Icons.clear, size: 14),
+                label: const Text('إزالة الكل'),
+              ),
+            ],
+          ),
         for (final module in AuthLocalStore.permissionKeys)
           Container(
             margin: const EdgeInsets.only(bottom: 6),

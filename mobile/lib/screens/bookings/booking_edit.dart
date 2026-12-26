@@ -16,8 +16,12 @@ import '../../providers/room_payment_status_provider.dart';
 import '../../providers/service_providers.dart';
 import '../../services/blacklist_ack_store.dart';
 import '../../services/blacklist_name_matcher.dart';
+import '../../services/booking_price_adjustment_service.dart';
 import '../../services/central_sync_coordinator.dart';
 import '../../services/checkout_refund_service.dart';
+import '../../services/guest_settlement_engine.dart';
+import '../../services/transfer_decision_reminder_store.dart';
+import '../../services/hotel_time_engine.dart';
 import '../../services/local_db.dart';
 import '../../services/repositories/blacklist_repository.dart';
 import '../../services/repositories/rooms_repository.dart';
@@ -743,6 +747,43 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                             return; // ألغى المستخدم بعد المراجعة
                           }
 
+                          // نقل الغرفة مع تعديلات نشطة: قرار
+                          // استمرار/إيقاف صريح بلا افتراضي قبل
+                          // الحفظ — الماضي يُجمّد والمدفوعات
+                          // التاريخية تبقى منسوبة لغرفتها.
+                          TransferDecision? transferDecision;
+                          final existingBooking = widget.existing;
+                          if (existingBooking != null &&
+                              existingBooking.roomNumber != roomNumber &&
+                              existingBooking.status != 'مكتمل') {
+                            final adjustments =
+                                await BookingPriceAdjustmentService(
+                                  database,
+                                ).getActiveAdjustments(
+                                  existingBooking.localUuid,
+                                );
+                            final today = GuestSettlementEngine.parseDay(
+                              HotelTimeEngine.getHotelDayKey(),
+                            )!;
+                            if (GuestSettlementEngine.transferNeedsDecision(
+                              adjustments,
+                              today,
+                            )) {
+                              if (!mounted) return;
+                              transferDecision = await _askTransferDecision(
+                                oldRoom: existingBooking.roomNumber,
+                                newRoom: roomNumber,
+                                adjustments: adjustments.length,
+                              );
+                              if (transferDecision == null) {
+                                if (mounted) {
+                                  setState(() => _isSaving = false);
+                                }
+                                return;
+                              }
+                            }
+                          }
+
                           try {
                             int? newBookingId;
                             if (widget.existing == null) {
@@ -812,6 +853,11 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                     calculatedNights:
                                         checkoutCalculatedNights ??
                                         calculatedNights,
+                                    transferDecision: transferDecision,
+                                    actorName: ref
+                                        .read(authProvider)
+                                        .currentUser
+                                        ?.name,
                                   );
 
                                   if (isNowCompleted && wasNotCompleted) {
@@ -844,9 +890,11 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                               markSaved();
                             }
 
-                            // إقرار موثق بعد نجاح الحفظ فعليًا، مربوط
-                            // بـUUID الحجز × UUID سجل Blacklist. فشله
-                            // لا يلغي حجزًا حُفظ.
+                            // إقرار موثق بعد نجاح الحفظ فعليًا في
+                            // audit_logs المزامَن (+outbox) بنفس
+                            // مفاتيح Kotlin، مربوط بـUUID الحجز ×
+                            // UUID سجل Blacklist. فشله لا يلغي حجزًا
+                            // حُفظ لكنه يُعلَن — لا ابتلاع صامت.
                             if (blacklistMatches.isNotEmpty) {
                               try {
                                 final saved = await repo
@@ -856,32 +904,47 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                     saved?.localUuid ??
                                     widget.existing?.localUuid ??
                                     '';
-                                if (bookingUuid.isNotEmpty) {
-                                  final store = BlacklistAckStore();
-                                  final userName = currentUsername;
-                                  for (final m in blacklistMatches) {
-                                    await store.recordAck(
-                                      BlacklistAcknowledgement(
-                                        bookingUuid: bookingUuid,
-                                        blacklistUuid: m.entry.uuidKey,
-                                        level: m.result.level,
-                                        userName: userName,
-                                        acknowledgedAtIso: DateTime.now()
-                                            .toUtc()
-                                            .toIso8601String(),
-                                        nameFingerprint:
-                                            BlacklistNameMatcher.nameFingerprint(
-                                              name,
-                                            ),
-                                        summary: m.result.summary(),
-                                        identityMatch: m.result.identityMatch,
-                                        phoneMatch: m.result.phoneMatch,
-                                      ),
-                                    );
-                                  }
+                                if (bookingUuid.isEmpty) {
+                                  throw StateError(
+                                    'bookingUuid غير متاح لتوثيق الإقرار',
+                                  );
                                 }
-                              } catch (_) {
-                                // الإقرار محلي؛ فشله يعيد التنبيه فقط.
+                                final blacklistRepo = ref.read(
+                                  blacklistRepoProvider,
+                                );
+                                for (final m in blacklistMatches) {
+                                  await blacklistRepo.recordAcknowledgement(
+                                    BlacklistAcknowledgement(
+                                      bookingUuid: bookingUuid,
+                                      blacklistUuid: m.entry.uuidKey,
+                                      level: m.result.level,
+                                      userName: currentUsername,
+                                      acknowledgedAtIso: DateTime.now()
+                                          .toUtc()
+                                          .toIso8601String(),
+                                      nameFingerprint:
+                                          BlacklistNameMatcher.nameFingerprint(
+                                            name,
+                                          ),
+                                      summary: m.result.summary(),
+                                      identityMatch: m.result.identityMatch,
+                                      phoneMatch: m.result.phoneMatch,
+                                      guestNameNormalized:
+                                          BlacklistNameMatcher.normalize(name),
+                                    ),
+                                  );
+                                }
+                              } catch (e) {
+                                dlog(
+                                  () => '⚠️ فشل توثيق إقرار Blacklist: $e',
+                                );
+                                RootSaveNotifications.instance.showMessageOnce(
+                                  eventId: '$saveEventId:blacklist_ack_failed',
+                                  message:
+                                      'تم حفظ الحجز لكن فشل توثيق إقرار '
+                                      'مراجعة Blacklist — قد يعود التنبيه',
+                                  backgroundColor: Colors.orange,
+                                );
                               }
                             }
 
@@ -1004,15 +1067,14 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
     final existingUuid = widget.existing?.localUuid ?? '';
     if (existingUuid.isNotEmpty) {
       try {
-        final store = BlacklistAckStore();
-        final fingerprint = BlacklistNameMatcher.nameFingerprint(name);
+        final blacklistRepo = ref.read(blacklistRepoProvider);
         final pending = <BlacklistMatch>[];
         for (final m in matches) {
-          final acked = await store.isAcknowledged(
+          final acked = await blacklistRepo.isAcknowledged(
             bookingUuid: existingUuid,
             blacklistUuid: m.entry.uuidKey,
             level: m.result.level,
-            nameFingerprint: fingerprint,
+            guestName: name,
             identityMatch: m.result.identityMatch,
             phoneMatch: m.result.phoneMatch,
           );
@@ -1148,6 +1210,92 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
         style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
       ),
     );
+  }
+
+  /// سؤال قرار النقل: لا اختيار افتراضي، والتأكيد معطّل
+  /// حتى يختار المستخدم استمرار التعديل أو إيقافه.
+  Future<TransferDecision?> _askTransferDecision({
+    required String oldRoom,
+    required String newRoom,
+    required int adjustments,
+  }) async {
+    // تذكير بآخر اختيار فقط — لا افتراضي صامت، والقرار صريح.
+    final lastDecision = await TransferDecisionReminderStore.loadLastDecision();
+    if (!mounted) return null;
+    TransferDecision? choice;
+    final result = await showDialog<TransferDecision>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: const Text('نقل الغرفة وتعديلات السعر'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'من $oldRoom إلى $newRoom — ليالي ما قبل النقل '
+                'تُجمّد بسعر الغرفة القديمة وتعديلاتها، '
+                'والمدفوعات التاريخية تبقى منسوبة لغرفتها.',
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'توجد $adjustments تعديلات سعر نشطة — ماذا يحدث لها؟',
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              if (lastDecision != null) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'تذكير: آخر مرة اخترت '
+                  '${lastDecision == TransferDecision.continueAdjustments ? 'استمرار التعديل' : 'إيقاف التعديل'}'
+                  ' — اختر صراحة لهذا النقل.',
+                ),
+              ],
+              RadioListTile<TransferDecision>(
+                value: TransferDecision.continueAdjustments,
+                // ignore: deprecated_member_use
+                groupValue: choice,
+                // ignore: deprecated_member_use
+                onChanged: (value) => setDialogState(() => choice = value),
+                title: const Text('استمرار التعديل على الغرفة الجديدة'),
+                subtitle: const Text(
+                  'تُغلق فترة القديمة عند أمس وتُفتح فترة جديدة '
+                  'من يوم النقل',
+                ),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+              ),
+              RadioListTile<TransferDecision>(
+                value: TransferDecision.stopAdjustments,
+                // ignore: deprecated_member_use
+                groupValue: choice,
+                // ignore: deprecated_member_use
+                onChanged: (value) => setDialogState(() => choice = value),
+                title: const Text('إيقاف التعديل عند النقل'),
+                subtitle: const Text('تبدأ الغرفة الجديدة بسعرها النظيف'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('إلغاء'),
+            ),
+            FilledButton(
+              onPressed: choice == null
+                  ? null
+                  : () => Navigator.pop(context, choice),
+              child: const Text('تأكيد النقل'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null) {
+      await TransferDecisionReminderStore.remember(result);
+    }
+    return result;
   }
 
   Future<void> _pickDate(

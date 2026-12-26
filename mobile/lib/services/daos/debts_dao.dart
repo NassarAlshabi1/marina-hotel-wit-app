@@ -186,12 +186,14 @@ class DebtsDao extends DatabaseAccessor<AppDatabase> with _$DebtsDaoMixin {
       if (rows > 0 && !originIsServer) {
         // ✅ نستخدم 'update' بدلاً من 'delete' لأن softDelete يحدّث deletedAt
         // ولا يحذف المستند من Appwrite — الجهاز الآخر يحتاج رؤية deletedAt
+        // ✅ عقد الدفع (نظير booking_notes): {debt_id} وحده لا يحمل
+        // القبورة فلا يصل الحذف للخادم/الأجهزة الأخرى.
         await outboxDao.merge(
           entity: 'debts',
           op: 'update',
           localUuid: existing.localUuid,
           serverId: existing.serverId,
-          payload: {'debt_id': existing.serverId},
+          payload: {'deleted_at': now, 'updated_at': now, 'last_modified': now},
           clientTs: now,
           basePayload: existing.toJson(),
         );

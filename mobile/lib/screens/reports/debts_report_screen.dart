@@ -6,6 +6,7 @@ import '../../components/app_scaffold.dart';
 import '../../components/widgets/empty_state.dart';
 import '../../mixins/pdf_export_guard_mixin.dart';
 import '../../providers/repository_providers.dart';
+import '../../services/enhanced_booking_calculation_service.dart';
 import '../../services/local_db.dart';
 import '../../src/pdf/report_templates/debts_report_pdf.dart';
 import '../../utils/currency_formatter.dart';
@@ -159,7 +160,10 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
         ..sort((a, b) => a.month.compareTo(b.month));
       // جلب بيانات الحجوزات لحساب سعر الغرفة لكل دين
       final bookingsQuery = db.select(db.bookings);
-      final allBookings = await bookingsQuery.get();
+      // سعر الليلة من مستحق معاد حسابه بالمحرك لا الكاش.
+      final allBookings = await EnhancedBookingCalculationService(
+        db,
+      ).withRecomputedBalances(await bookingsQuery.get());
       _roomPriceMap.clear();
       for (final booking in allBookings) {
         final price = booking.totalNightsCached > 0
@@ -263,6 +267,7 @@ class _DebtsReportScreenState extends ConsumerState<DebtsReportScreen>
         IconButton(
           onPressed: _loading ? null : _fetchReport,
           icon: const Icon(Icons.refresh),
+          tooltip: 'تحديث',
         ),
       ],
       body: Padding(

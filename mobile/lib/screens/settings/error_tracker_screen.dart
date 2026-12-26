@@ -530,6 +530,7 @@ class _ErrorTrackerScreenState extends State<ErrorTrackerScreen> {
                 suffixIcon: _searchQuery.isNotEmpty
                     ? IconButton(
                         icon: const Icon(Icons.clear),
+                        tooltip: 'مسح البحث',
                         onPressed: () => setState(() => _searchQuery = ''),
                       )
                     : null,

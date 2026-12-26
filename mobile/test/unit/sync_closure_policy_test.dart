@@ -256,9 +256,17 @@ void main() {
         classifyPushFailure(status: 'validation_error', error: 'x'),
         PushFailureKind.permanent,
       );
+      // نص الخطأ وحده لا يصنّف (الحالة الصريحة هي العقد).
       expect(
         classifyPushFailure(error: 'data.local_uuid is required'),
-        PushFailureKind.permanent,
+        PushFailureKind.transient,
+      );
+      expect(
+        classifyPushFailure(
+          status: 'validation_error',
+          error: 'base must be an object',
+        ),
+        PushFailureKind.transient,
       );
     });
 
@@ -282,7 +290,7 @@ void main() {
       expect(permissionRevokedPushMessage, contains('إعادة محاولتها'));
     });
 
-    test('التعارض والعابر لا يُدفنان', () {
+    test('التعارض صريح مميز والعابر لا يُدفن', () {
       expect(
         classifyPushFailure(status: 'conflict', error: 'version mismatch'),
         PushFailureKind.conflict,

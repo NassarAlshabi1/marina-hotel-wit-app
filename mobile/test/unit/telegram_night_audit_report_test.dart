@@ -324,7 +324,8 @@ void main() {
         '2026-12-24T17:00:00',
         '2026-12-24',
       );
-      // قسط سلفة غير نقدي: ضمن الإجمالي لا ضمن الرواتب (لا ازدواج).
+      // قسط سلفة غير نقدي: خارج الصافي النقدي كله (مطابقة Kotlin)،
+      // ويظهر في قسم التسويات المستبعدة فقط.
       await expense(
         'e3',
         'خصم من الراتب',
@@ -389,17 +390,21 @@ void main() {
       expect(d.activeBookings, 2);
       expect(d.todayRevenue, 13000);
       expect(d.paymentsCount, 2);
-      expect(d.todayExpenses, 7700);
-      expect(d.expensesCount, 5);
+      expect(d.todayExpenses, 7200);
+      expect(d.expensesCount, 4);
       expect(d.salaryExpenses, 5700);
       expect(d.salaryExpensesCount, 3);
-      expect(d.otherExpenses, 2000);
-      expect(d.otherExpensesCount, 2);
-      expect(d.netProfit, 5300);
-      expect(d.activeBookingsRemaining, 5000);
-      expect(d.activeBookingsWithBalanceCount, 1);
-      expect(d.guestCreditBalance, 2000);
-      expect(d.guestCreditBookingsCount, 1);
+      expect(d.otherExpenses, 1500);
+      expect(d.otherExpensesCount, 1);
+      expect(d.nonCashSalaryAdjustments, 500);
+      expect(d.nonCashSalaryAdjustmentCount, 1);
+      expect(d.netProfit, 5800);
+      // الأرصدة بإعادة حساب المحرك لا الكاش المزروع: غرفة 101
+      // ليلة 10,000 و102 خمس ليالٍ 50,000 بلا مدفوعات مرتبطة.
+      expect(d.activeBookingsRemaining, 60000);
+      expect(d.activeBookingsWithBalanceCount, 2);
+      expect(d.guestCreditBalance, 0);
+      expect(d.guestCreditBookingsCount, 0);
       expect(d.unsettledDebts, 1);
       expect(d.unsettledDebtsAmount, 2500);
       expect(d.overdueBookings, 1);

@@ -187,12 +187,13 @@ class BlacklistAlertService {
     final match = top.entry;
 
     // مُقرّ به قبل الحفظ لنفس الحجز×السجل؟ لا تنبيه مكرر.
+    // audit_logs أولًا وprefs القديمة احتياط قراءة فقط.
     if (bookingUuid != null && bookingUuid.isNotEmpty) {
-      final acked = await BlacklistAckStore().isAcknowledged(
+      final acked = await repo.isAcknowledged(
         bookingUuid: bookingUuid,
         blacklistUuid: match.uuidKey,
         level: top.result.level,
-        nameFingerprint: BlacklistNameMatcher.nameFingerprint(guestName),
+        guestName: guestName,
         identityMatch: top.result.identityMatch,
         phoneMatch: top.result.phoneMatch,
       );
@@ -242,7 +243,6 @@ class BlacklistAlertService {
       final repo = BlacklistRepository(db);
       var newAlerts = 0;
 
-      final ackStore = BlacklistAckStore();
       for (final row in activeBookings) {
         final guestName = row.data['guest_name'] as String;
         final roomNumber = row.data['room_number'] as String;
@@ -264,11 +264,11 @@ class BlacklistAlertService {
           // إقرار موثق قبل الحفظ يكتم إعادة التنبيه لنفس
           // الحجز×السجل ما لم يرتفع المستوى أو يظهر دليل جديد.
           if (bookingUuid != null && bookingUuid.isNotEmpty) {
-            final acked = await ackStore.isAcknowledged(
+            final acked = await repo.isAcknowledged(
               bookingUuid: bookingUuid,
               blacklistUuid: m.entry.uuidKey,
               level: m.result.level,
-              nameFingerprint: BlacklistNameMatcher.nameFingerprint(guestName),
+              guestName: guestName,
               identityMatch: m.result.identityMatch,
               phoneMatch: m.result.phoneMatch,
             );

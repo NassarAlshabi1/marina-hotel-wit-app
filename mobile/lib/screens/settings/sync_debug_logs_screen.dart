@@ -138,6 +138,7 @@ class _SyncDebugLogsScreenState extends ConsumerState<SyncDebugLogsScreen> {
                       ),
                       trailing: IconButton(
                         icon: const Icon(Icons.copy, size: 18),
+                        tooltip: 'نسخ السجل',
                         onPressed: () => _copyEntry(entry),
                       ),
                     );

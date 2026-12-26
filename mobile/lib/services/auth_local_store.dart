@@ -150,28 +150,57 @@ class AuthLocalStore {
       _canManage(userType, permissions) ||
       permissions.contains(PermissionCatalog.paymentsVoid);
 
-  /// خصم مبلغ — كان للمدير فقط: المدير/`all` أو المفتاح الصريح
-  /// `payments.discount` فقط؛ لا الدور الإداري ولا المفتاح القديم
-  /// ولا `payments.delete`.
-  static bool canDiscountPayments({
+  /// المدير الكامل في التسوية: admin/`all` أو دور manager، بلا
+  /// مفتاح. المشرف وحده لا يرث.
+  static bool isSettlementManager({
     required String? userType,
     required List<String> permissions,
   }) =>
       _isAdmin(userType, permissions) ||
-      permissions.contains(PermissionCatalog.paymentsDiscount);
+      userType?.trim().toLowerCase() == 'manager';
 
-  /// عرض التخفيض/الزيادة (قرار المالك 2026-12-22، مطابقة Kotlin):
-  /// بحسب الصلاحية — صاحب `payments.discount` يرى التفاصيل، وللمدير
-  /// (`manager`) عرض كامل ولو بلا مفتاح الخصم، والمدير العام/`all`
-  /// كذلك. العرض لا يمنح التعديل: التعديل/الإلغاء يبقيان بـ
-  /// [canDiscountPayments] حصراً، فمدير بلا مفتاح يرى ولا يعدّل.
-  /// عرضي فقط — لا مفتاح جديد ولا مساس بعقود المزامنة.
-  static bool canViewPriceAdjustments({
+  /// خصم/زيادة مبلغ: المدير الكامل ولو بلا مفتاح
+  /// `payments.discount`، أو صاحب المفتاح الصريح. لا المشرف
+  /// ولا مفتاح `payments` القديم ولا `payments.delete`.
+  static bool canDiscountPayments({
     required String? userType,
     required List<String> permissions,
   }) =>
-      canDiscountPayments(userType: userType, permissions: permissions) ||
-      userType == 'manager';
+      isSettlementManager(userType: userType, permissions: permissions) ||
+      permissions.contains(PermissionCatalog.paymentsDiscount);
+
+  /// عرض التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
+  static bool canViewPriceAdjustments({
+    required String? userType,
+    required List<String> permissions,
+  }) => canDiscountPayments(userType: userType, permissions: permissions);
+
+  /// تصحيح/إلغاء/سريان تعديل سعر بأثر رجعي: للمدير الكامل فقط
+  /// (ولو بلا مفتاح الخصم)؛ صاحب المفتاح وحده يغيّر من اليوم/
+  /// المستقبل ويوقف من اليوم، ولا يمسّ الماضي.
+  static bool canRetroactivePriceCorrection({
+    required String? userType,
+    required List<String> permissions,
+  }) => isSettlementManager(userType: userType, permissions: permissions);
+
+  /// حارس جلسة للتصحيح الرجعي بنفس عقد [requireSessionPermission]:
+  /// بلا جلسة محفوظة (مسار نظام/اختبار) لا حجب، وبجلسة يُشترط
+  /// مدير كامل ولو بلا مفتاح.
+  Future<void> requireRetroactivePriceCorrection(
+    String deniedMessage,
+  ) async {
+    final user = await loadCurrentUser();
+    if (user == null) return;
+    final rawPerms = user['permissions'];
+    final permissions = rawPerms is List
+        ? [for (final e in rawPerms) e.toString()]
+        : const <String>[];
+    final allowed = canRetroactivePriceCorrection(
+      userType: user['user_type']?.toString(),
+      permissions: permissions,
+    );
+    if (!allowed) throw StateError(deniedMessage);
+  }
 
   /// سداد دين كامل/جزئي: المدير/`all` أو `debts.settle` الصريح، أو
   /// من يملك `debts.update` فعلياً عبر [canPerform] (يملك السداد
@@ -790,8 +819,7 @@ class AuthLocalStore {
         now: now,
         deviceId: deviceId,
       );
-      await _writeLocalAppUsersRow(syncPayload);
-      await _enqueueAppUsersOp(
+      await _writeAndEnqueueAppUsers(
         op: 'create',
         docId: docId,
         payload: syncPayload,
@@ -838,8 +866,7 @@ class AuthLocalStore {
             now: DateTime.now().millisecondsSinceEpoch ~/ 1000,
             deviceId: await _getDeviceId(),
           );
-          await _writeLocalAppUsersRow(syncPayload);
-          await _enqueueAppUsersOp(
+          await _writeAndEnqueueAppUsers(
             op: 'update',
             docId: docId,
             payload: syncPayload,
@@ -940,8 +967,7 @@ class AuthLocalStore {
               deviceId: await _getDeviceId(),
               tombstone: true,
             );
-            await _writeLocalAppUsersRow(tombstone);
-            await _enqueueAppUsersOp(
+            await _writeAndEnqueueAppUsers(
               op: 'delete',
               docId: docId,
               payload: tombstone,
@@ -1073,8 +1099,7 @@ class AuthLocalStore {
         version: nextVersion,
         deviceId: await _getDeviceId(),
       );
-      await _writeLocalAppUsersRow(syncPayload);
-      final queued = await _enqueueAppUsersOp(
+      final queued = await _writeAndEnqueueAppUsers(
         op: 'update',
         docId: docId,
         payload: syncPayload,
@@ -1135,8 +1160,7 @@ class AuthLocalStore {
         deviceId: await _getDeviceId(),
         tombstone: true,
       );
-      await _writeLocalAppUsersRow(syncPayload);
-      await _enqueueAppUsersOp(
+      await _writeAndEnqueueAppUsers(
         op: 'delete',
         docId: docId,
         payload: syncPayload,
@@ -1224,8 +1248,7 @@ class AuthLocalStore {
             now: now,
             deviceId: deviceId,
           );
-          await _writeLocalAppUsersRow(syncPayload);
-          await _enqueueAppUsersOp(
+          await _writeAndEnqueueAppUsers(
             op: 'create',
             docId: docId,
             payload: syncPayload,
@@ -1761,8 +1784,7 @@ class AuthLocalStore {
         version: version + 1,
         deviceId: await _getDeviceId(),
       );
-      await _writeLocalAppUsersRow(syncPayload);
-      final queued = await _enqueueAppUsersOp(
+      final queued = await _writeAndEnqueueAppUsers(
         op: 'update',
         docId: docId,
         payload: syncPayload,
@@ -1792,6 +1814,20 @@ class AuthLocalStore {
   ///   بما يطابق سلوك worker (database.ts createRecord).
   ///
   /// فشل الكتابة المحلية مساعِد فقط — لا يُفشل العملية الأصلية.
+  /// ذرية auth: صف app_users المحلي وعملية outbox في معاملة
+  /// واحدة — لا صف بلا رفع ولا رفع بلا صف.
+  Future<bool> _writeAndEnqueueAppUsers({
+    required String op,
+    required String docId,
+    required Map<String, dynamic> payload,
+  }) async {
+    if (!DatabaseManager.isInitialized) return false;
+    return DatabaseManager.instance.transaction(() async {
+      await _writeLocalAppUsersRow(payload);
+      return _enqueueAppUsersOp(op: op, docId: docId, payload: payload);
+    });
+  }
+
   Future<void> _writeLocalAppUsersRow(Map<String, dynamic> syncPayload) async {
     try {
       if (!DatabaseManager.isInitialized) return;

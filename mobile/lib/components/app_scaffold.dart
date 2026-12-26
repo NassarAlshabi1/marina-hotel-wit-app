@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../providers/auth_provider.dart';
 import '../providers/repository_providers.dart';
 import '../screens/notes/notes_screen.dart' deferred as notes;
 import '../utils/performance_monitor.dart';
@@ -22,6 +23,7 @@ class AppScaffold extends ConsumerWidget {
     this.titleAlign,
     this.titleFontSize,
     this.textScaleFactor = 1.0,
+    this.showNotesAction = true,
   });
   final String title;
   final Widget body;
@@ -40,6 +42,11 @@ class AppScaffold extends ConsumerWidget {
   /// لكل الشاشات). يُضرب في مقياس خط النظام فتبقى إعدادات إمكانية
   /// الوصول للمستخدم محفوظة نسبيًا.
   final double textScaleFactor;
+
+  /// إظهار جرس الملاحظات. شاشة الملاحظات نفسها تمرّر false حتى
+  /// لا يدفع الجرس نسخة ثانية منها فوق الأولى (تكديس/حلقة عودة).
+  /// الجرس محروس أيضاً بوحدة صلاحية notes كعنصر القائمة الجانبية.
+  final bool showNotesAction;
 
   /// لون خلفية الـ AppBar (إذا لم يُحدد يستخدم لون الثيم)
   final Color? appBarBackgroundColor;
@@ -76,6 +83,10 @@ class AppScaffold extends ConsumerWidget {
       orElse: () => 0,
     );
     final hasUnread = unreadCount > 0;
+    final canOpenNotes =
+        showNotesAction &&
+        (ref.watch(authProvider).currentUser?.canAccessModule('notes') ??
+            false);
 
     final isLightBg =
         appBarBackgroundColor != null &&
@@ -130,56 +141,60 @@ class AppScaffold extends ConsumerWidget {
                       : null,
                 ),
           actions: [
-            IconButton(
-              onPressed: () async {
-                await notes.loadLibrary();
-                if (context.mounted) {
-                  unawaited(
-                    Navigator.of(context).push<void>(
-                      MaterialPageRoute<void>(
-                        builder: (_) => notes.NotesScreen(),
+            if (canOpenNotes)
+              IconButton(
+                onPressed: () async {
+                  await notes.loadLibrary();
+                  // isCurrent يمنع نسخة ثانية عند نقر مزدوج أثناء
+                  // تحميل المكتبة المؤجلة.
+                  if (context.mounted &&
+                      (ModalRoute.of(context)?.isCurrent ?? true)) {
+                    unawaited(
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => notes.NotesScreen(),
+                        ),
                       ),
+                    );
+                  }
+                },
+                tooltip: 'التنبيهات',
+                icon: Stack(
+                  clipBehavior: Clip.none,
+                  children: [
+                    Icon(
+                      hasUnread
+                          ? Icons.notifications_active
+                          : Icons.notifications_none,
                     ),
-                  );
-                }
-              },
-              tooltip: 'التنبيهات',
-              icon: Stack(
-                clipBehavior: Clip.none,
-                children: [
-                  Icon(
-                    hasUnread
-                        ? Icons.notifications_active
-                        : Icons.notifications_none,
-                  ),
-                  if (hasUnread)
-                    Positioned(
-                      right: -2,
-                      top: -2,
-                      child: Container(
-                        padding: const EdgeInsets.all(4),
-                        decoration: const BoxDecoration(
-                          color: Colors.red,
-                          shape: BoxShape.circle,
-                        ),
-                        constraints: const BoxConstraints(
-                          minWidth: 16,
-                          minHeight: 16,
-                        ),
-                        child: Text(
-                          unreadCount > 9 ? '9+' : '$unreadCount',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10,
-                            fontWeight: FontWeight.bold,
+                    if (hasUnread)
+                      Positioned(
+                        right: -2,
+                        top: -2,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: const BoxDecoration(
+                            color: Colors.red,
+                            shape: BoxShape.circle,
                           ),
-                          textAlign: TextAlign.center,
+                          constraints: const BoxConstraints(
+                            minWidth: 16,
+                            minHeight: 16,
+                          ),
+                          child: Text(
+                            unreadCount > 9 ? '9+' : '$unreadCount',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                            ),
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                       ),
-                    ),
-                ],
+                  ],
+                ),
               ),
-            ),
             const SyncActionButton(),
             if (actions != null) ...actions!,
           ],

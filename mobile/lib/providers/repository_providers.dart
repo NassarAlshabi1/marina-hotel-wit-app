@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:drift/drift.dart' show Variable;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -632,15 +633,29 @@ final liveRoomByNumberProvider = StreamProvider.autoDispose
       return repo.watchByNumber(roomNumber);
     });
 
-/// تعديلات الأسعار النشطة لحجز محدد (بديل StreamBuilder<List<BookingPriceAdjustment>>).
+/// تعديلات الأسعار النشطة لحجز محدد باتحاد روابط UUID
+/// (bookingLocalId | bookingLocalUuid | bookingUuid) بلا
+/// فلتر غرفة — تعديل متزامن بلا معرّف محلي محلول لا يسقط.
 final bookingPriceAdjustmentsProvider = StreamProvider.autoDispose
     .family<List<BookingPriceAdjustment>, int>((ref, bookingId) {
       final db = ref.watch(databaseProvider);
-      return (db.select(db.bookingPriceAdjustments)
-            ..where((a) => a.bookingLocalId.equals(bookingId))
-            ..where((a) => a.isActive.equals(true))
-            ..where((a) => a.deletedAt.isNull()))
-          .watch();
+      return db
+          .customSelect(
+            'SELECT a.* FROM booking_price_adjustments a '
+            'JOIN bookings b ON b.id = ? '
+            'WHERE a.is_active = 1 AND a.deleted_at IS NULL '
+            'AND (a.booking_local_id = b.id '
+            'OR a.booking_local_uuid = b.local_uuid '
+            'OR a.booking_uuid = b.local_uuid)',
+            variables: [Variable.withInt(bookingId)],
+            readsFrom: {db.bookingPriceAdjustments, db.bookings},
+          )
+          .watch()
+          .map(
+            (rows) => [
+              for (final row in rows) db.bookingPriceAdjustments.map(row.data),
+            ],
+          );
     });
 
 /// ليالي الحجز (بديل StreamBuilder<List<BookingNight>>).

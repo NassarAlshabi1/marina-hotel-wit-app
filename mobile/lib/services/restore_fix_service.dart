@@ -689,9 +689,9 @@ class RestoreFixService {
   }
 
   /// تعديلات السعر النشطة باتحاد روابط الأب (booking_local_id |
-  /// booking_local_uuid | booking_uuid) وبحمايات التفكيك الكنوني:
-  /// مطابقة رقم الغرفة غير الفارغ، واستبعاد legacy_discount،
-  /// وحارس التخفيض اليتيم بلا سبب وحجز بلا خصم.
+  /// booking_local_uuid | booking_uuid) — بلا فلتر room_number
+  /// (فترة الغرفة القديمة بعد النقل تاريخ محسوب) ولا إسقاط
+  /// تخفيض بلا سبب؛ الاستثناء الوحيد legacy_discount.
   Future<List<BookingPriceAdjustment>> _activeAdjustments(
     Booking booking,
   ) async {
@@ -709,19 +709,12 @@ class RestoreFixService {
               ..where((a) => a.isActive.equals(true))
               ..where((a) => a.deletedAt.isNull()))
             .get();
-    return raw.where((adj) {
-      if (adj.reason == 'legacy_discount') return false;
-      final adjRoom = adj.roomNumber?.trim() ?? '';
-      if (adjRoom.isEmpty || adjRoom != booking.roomNumber.trim()) {
-        return false;
-      }
-      if (booking.discount <= 0 &&
-          adj.adjustmentType == 0 &&
-          (adj.reason == null || adj.reason!.trim().isEmpty)) {
-        return false;
-      }
-      return true;
-    }).toList();
+    final byUuid = <String, BookingPriceAdjustment>{};
+    for (final adj in raw) {
+      if (adj.reason == 'legacy_discount') continue;
+      byUuid[adj.localUuid] = adj;
+    }
+    return byUuid.values.toList(growable: false);
   }
 
   /// نصيب يوم فندقي من تعديلات مجدولة (نظير Kotlin

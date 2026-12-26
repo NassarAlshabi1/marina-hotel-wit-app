@@ -15,9 +15,12 @@ import 'blacklist_name_matcher.dart';
 /// `id` الرقمي. لا تُحفظ أسماء النزلاء هنا (بصمة الاسم المطبّع
 /// فقط)، ولا يُسجَّل شيء في log.
 ///
-/// فرق تخزين موثّق عن Kotlin: هناك يُسجَّل الإقرار في `audit_logs`
-/// المزامَن، وهنا محليًا في SharedPreferences لعدم وجود مكافئ
-/// مزامَن جاهز في Dart — فرق تخزين لا فرق مستوى تنبيه.
+/// التخزين الأساسي الآن `audit_logs` المزامَن عبر
+/// `BlacklistRepository.recordAcknowledgement` بنفس مفاتيح Kotlin
+/// (`blacklist_ack` × bookingUuid، وحمولة `blacklist_uuid`/`level`/
+/// `summary`/`guest_name_normalized`/`identity_match`/`phone_match`).
+/// هذا المخزن prefs احتياط قراءة فقط للإقرارات القديمة قبل النقل:
+/// لا كتابة إقرارات جديدة هنا.
 class BlacklistAcknowledgement {
   const BlacklistAcknowledgement({
     required this.bookingUuid,
@@ -29,6 +32,7 @@ class BlacklistAcknowledgement {
     required this.summary,
     this.identityMatch = false,
     this.phoneMatch = false,
+    this.guestNameNormalized = '',
   });
 
   factory BlacklistAcknowledgement.fromJson(Map<String, dynamic> json) {
@@ -64,6 +68,30 @@ class BlacklistAcknowledgement {
   /// يعيد التنبيه ولو بقي الاسم والمستوى.
   final bool identityMatch;
   final bool phoneMatch;
+
+  /// اسم النزيل المطبّع لحظة الإقرار — بصمة Kotlin في
+  /// `guest_name_normalized`؛ تغيّره يعيد التنبيه. الإقرارات
+  /// القديمة في prefs تحمله فارغًا وتُقارن ببصمتها [nameFingerprint].
+  final String guestNameNormalized;
+
+  /// اسم المستوى على السلك كما يكتبه Kotlin (`Level.name`).
+  String get levelWireName => switch (level) {
+    BlacklistMatchLevel.none => 'NONE',
+    BlacklistMatchLevel.weak => 'WEAK',
+    BlacklistMatchLevel.review => 'REVIEW',
+    BlacklistMatchLevel.high => 'HIGH',
+    BlacklistMatchLevel.veryHigh => 'VERY_HIGH',
+  };
+
+  /// قراءة مستوى من السلك بصيغتي Kotlin وDart القديمة.
+  static BlacklistMatchLevel levelFromWire(String? raw) =>
+      switch ((raw ?? '').trim()) {
+        'NONE' || 'none' => BlacklistMatchLevel.none,
+        'WEAK' || 'weak' => BlacklistMatchLevel.weak,
+        'HIGH' || 'high' => BlacklistMatchLevel.high,
+        'VERY_HIGH' || 'veryHigh' => BlacklistMatchLevel.veryHigh,
+        _ => BlacklistMatchLevel.review,
+      };
 
   Map<String, dynamic> toJson() => {
     'bookingUuid': bookingUuid,
@@ -132,6 +160,9 @@ class BlacklistAckStore {
     );
   }
 
+  /// كتابة قديمة — لا تُستخدم للإقرارات الجديدة (audit_logs هو
+  /// الأساس)؛ باقية لاختبارات التوافق وقراءة ما كُتب سابقًا.
+  @Deprecated('استخدم BlacklistRepository.recordAcknowledgement')
   Future<void> recordAck(BlacklistAcknowledgement ack) async {
     final prefs = await _instance();
     final acks = await loadAcks();

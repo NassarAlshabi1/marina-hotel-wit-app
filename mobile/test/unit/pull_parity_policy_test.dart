@@ -261,7 +261,10 @@ void main() {
     });
 
     test('deleted_at صفر غياب وميلي يرد لثوان', () {
-      expect(withoutZeroDeletedAt({'deleted_at': 0, 'a': 1}), {'a': 1});
+      expect(withoutZeroDeletedAt({'deleted_at': 0, 'a': 1}), {
+        'deleted_at': null,
+        'a': 1,
+      });
       expect(withoutZeroDeletedAt({'deleted_at': 5}), {'deleted_at': 5});
       expect(epochSecondsOf(1700000000000), 1700000000);
       expect(epochSecondsOf('1700000000'), 1700000000);

@@ -341,6 +341,7 @@ class _AppwriteConnectionSettingsScreenState
                 prefixIcon: const Icon(Icons.key),
                 border: const OutlineInputBorder(),
                 suffixIcon: IconButton(
+                  tooltip: _showApiKey ? 'إخفاء مفتاح API' : 'إظهار مفتاح API',
                   onPressed: () => setState(() => _showApiKey = !_showApiKey),
                   icon: Icon(
                     _showApiKey ? Icons.visibility_off : Icons.visibility,

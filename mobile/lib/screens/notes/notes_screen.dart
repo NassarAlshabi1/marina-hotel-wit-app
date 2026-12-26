@@ -42,6 +42,7 @@ class _NotesScreenState extends ConsumerState<NotesScreen>
     return wrapWithSyncOnExit(
       child: AppScaffold(
         title: 'الملاحظات والتنبيهات',
+        showNotesAction: false,
         actions: [
           IconButton(
             onPressed: _addNote,

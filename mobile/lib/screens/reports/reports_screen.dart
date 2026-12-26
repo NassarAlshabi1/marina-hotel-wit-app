@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' hide Column;
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +14,7 @@ import '../../services/daos/expenses_dao.dart';
 import '../../services/daos/outbox_dao.dart';
 import '../../services/daos/payments_dao.dart';
 import '../../services/local_db.dart' show Booking, Room;
+import '../../utils/counted_payment.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/hotel_timezone.dart';
 import '../../utils/manual_sync_trigger.dart';
@@ -102,8 +102,12 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 excludeVoided: true,
                 excludePendingBalance: true,
               );
+          // مسند محسوب موحّد فوق فلتر DAO: ملغاة بعلامة
+          // voided_at/void_reason ورد مغادرة حجز نشط خارج الإيراد.
+          final allBookings = await db.select(db.bookings).get();
+          final countedPredicate = CountedPaymentPredicate(allBookings);
           double income = 0;
-          for (final p in todayPayments) {
+          for (final p in todayPayments.where(countedPredicate.call)) {
             income += p.amount.truncateToDouble();
           }
 
@@ -140,13 +144,15 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
       final total = rooms.isEmpty ? 1 : rooms.length;
 
       // الحجوزات غير الملغاة (المغادِرة تُحتسب تاريخياً)
-      final occupancyBookings =
-          await (db.select(db.bookings)..where(
-                (b) =>
-                    b.deletedAt.isNull() &
-                    b.status.isNotIn(['ملغي', 'cancelled']),
-              ))
-              .get();
+      final allBookings = await db.select(db.bookings).get();
+      final occupancyBookings = allBookings
+          .where(
+            (b) =>
+                b.deletedAt == null &&
+                b.status != 'ملغي' &&
+                b.status != 'cancelled',
+          )
+          .toList();
 
       // 1) الإشغال اليومي — آخر 7 أيام فندقية (الأقدم إلى الأحدث)
       final hotelToday = HotelTimeEngine.getHotelDay(HotelTimezone.now());
@@ -201,10 +207,11 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             fromHotelDay: monthStartHotelDay,
             toHotelDay: todayHotelDay,
           );
-      final monthIncome = monthPayments.fold<double>(
-        0,
-        (sum, p) => sum + p.amount.truncateToDouble(),
-      );
+      // مسند محسوب موحّد لإيرادات الشهر كذلك.
+      final monthCountedPredicate = CountedPaymentPredicate(allBookings);
+      final monthIncome = monthPayments
+          .where(monthCountedPredicate.call)
+          .fold<double>(0, (sum, p) => sum + p.amount.truncateToDouble());
       final monthExpense = monthExpenses.fold<double>(
         0,
         (sum, e) => sum + e.amount.truncateToDouble(),

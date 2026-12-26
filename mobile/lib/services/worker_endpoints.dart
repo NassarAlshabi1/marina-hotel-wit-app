@@ -92,7 +92,7 @@ class WorkerEndpoints {
       throw FormatException('رابط غير صالح: $trimmed');
     }
     final host = uri.host.toLowerCase();
-    if (host.isEmpty || host.contains(' ') || !host.contains('.')) {
+    if (!isValidPublicHostname(host)) {
       throw FormatException('اسم نطاق غير صالح: $trimmed');
     }
     if (uri.scheme != 'https') {
@@ -108,6 +108,56 @@ class WorkerEndpoints {
         : 'https://$host:${uri.port}';
   }
 
+  /// مضيف DNS عام — مطابقة `isValidPublicHostname` في Kotlin:
+  /// تسميات صالحة، TLD أبجدي (أو xn--)، لا IP حرفي ولا
+  /// localhost ولا نطاقات داخلية (.local/.internal/.lan/.home/
+  /// .corp/.intranet). النطاق المخصص العام يبقى مسموحاً للمدير
+  /// (حجب workers.dev)، والداخلي يُرفض حتى لا تُحوَّل الاعتمادات
+  /// لخادم داخل الشبكة.
+  static bool isValidPublicHostname(String host) {
+    if (host.length < 4 || host.length > 253 || !host.contains('.')) {
+      return false;
+    }
+    if (host == 'localhost' || host.endsWith('.localhost')) return false;
+    final labels = host.split('.');
+    if (labels.length < 2) return false;
+    // IP حرفي (v4) أو شبه رقمي كامل يُرفض.
+    if (labels.every(
+      (label) =>
+          label.isNotEmpty &&
+          label.codeUnits.every((unit) => unit >= 0x30 && unit <= 0x39),
+    )) {
+      return false;
+    }
+    final tld = labels.last;
+    const internalTlds = {
+      'local',
+      'internal',
+      'lan',
+      'home',
+      'corp',
+      'intranet',
+    };
+    if (internalTlds.contains(tld)) return false;
+    final tldAlpha =
+        tld.length >= 2 &&
+        tld.codeUnits.every((unit) => unit >= 0x61 && unit <= 0x7a);
+    if (!tldAlpha && !tld.startsWith('xn--')) return false;
+    return labels.every(
+      (label) =>
+          label.isNotEmpty &&
+          label.length <= 63 &&
+          !label.startsWith('-') &&
+          !label.endsWith('-') &&
+          label.codeUnits.every(
+            (unit) =>
+                (unit >= 0x61 && unit <= 0x7a) ||
+                (unit >= 0x30 && unit <= 0x39) ||
+                unit == 0x2d,
+          ),
+    );
+  }
+
   /// تحميل الحالة المحفوظة — يستدعى مرة واحدة مبكراً في main().
   /// fail-open: أي فشل يعني الاستمرار بالنطاق المدمج.
   static Future<void> load({SharedPreferences? prefs}) async {
@@ -115,7 +165,7 @@ class WorkerEndpoints {
       final sp = prefs ?? await SharedPreferences.getInstance();
       _prefsRef = sp;
       // قراءة آمنة لكل مفتاح على حدة: فساد أحدهما لا يُسقط الآخر.
-      _customUrl = _sanitize(sp.safeString(customUrlKey));
+      _customUrl = _sanitizeCustom(sp.safeString(customUrlKey));
       _activeOverride = _sanitize(sp.safeString(activeUrlKey));
       // نطاق مخصّص موجود = إشارة أن المدمج غير موثوق (سبب وضعه أصلاً).
       // ابدأ الجلسة عليه؛ الفشل يصحّح التثبيت تلقائياً عبر التدوير،
@@ -270,6 +320,18 @@ class WorkerEndpoints {
       if (u != null && bu != null && _hostKey(u) == _hostKey(bu)) return true;
     }
     return false;
+  }
+
+  /// نطاق مخصّص محفوظ: يمر بنفس تحقق الإدخال (نظير sanitize في
+  /// Kotlin) — قيمة داخلية/فاسدة محفوظة من إصدار أقدم تُسقط
+  /// ويُستمر بالمدمج بدل تحويل الاعتمادات إليها.
+  static String? _sanitizeCustom(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      return normalizeCustomUrl(raw);
+    } on FormatException {
+      return null;
+    }
   }
 
   static String? _sanitize(String? raw) {

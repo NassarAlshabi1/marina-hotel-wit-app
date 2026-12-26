@@ -1,6 +1,7 @@
 import '../utils/hotel_time_engine.dart';
 import '../utils/hotel_timezone.dart';
 import '../utils/time.dart';
+import 'guest_settlement_engine.dart';
 import 'local_db.dart';
 
 /// ─────────────────────────────────────────────────────────────────
@@ -179,34 +180,17 @@ class StayBalanceCalculator {
     Booking booking,
     List<BookingPriceAdjustment> adjustments,
   ) {
-    final bookingDiscount = booking.discount;
-
-    return adjustments.where((adj) {
-      // ① استبعاد سجلات legacy_discount دائماً
-      if (adj.reason == 'legacy_discount') {
-        return false;
-      }
-
-      // ② التحقق من roomNumber — تجنب تطبيق تخفيض من حجز آخر
-      final adjRoom = adj.roomNumber?.trim();
-      if (adjRoom == null || adjRoom.isEmpty) {
-        return false;
-      }
-      final room = booking.roomNumber.trim();
-      if (adjRoom != room) {
-        return false;
-      }
-
-      // ③ حماية: إذا لم يكن هناك تخفيض على الحجز (discount = 0)
-      //    فتجنب تطبيق أي تعديل بـ amount سلبي بدون سبب واضح
-      if (bookingDiscount <= 0 &&
-          adj.adjustmentType == 0 &&
-          adj.reason == null) {
-        return false;
-      }
-
-      return true;
-    }).toList();
+    // لا فلتر room_number ولا إسقاط تخفيض بلا سبب (خطة التسوية
+    // مرحلة 1): فترة الغرفة القديمة بعد النقل تاريخ محسوب بمقطعه،
+    // والربط الصحيح بالحجز والفترة. الاستثناء الوحيد
+    // legacy_discount (مساره خصم الحجز نفسه — تمريره ازدواج).
+    final byUuid = <String, BookingPriceAdjustment>{};
+    for (final adj in adjustments) {
+      if (!adj.isActive || adj.deletedAt != null) continue;
+      if (adj.reason == 'legacy_discount') continue;
+      byUuid[adj.localUuid] = adj;
+    }
+    return byUuid.values.toList(growable: false);
   }
 
   /// حساب شامل للرصيد وتاريخ المغادرة التلقائي
@@ -348,6 +332,7 @@ class StayBalanceCalculator {
         : HotelTimeEngine.getHotelDayKey(dateTime: legacyStart);
     final distributionEndKey = Time.dateToString(distributionEnd);
 
+    int? appliedLegacyTotal;
     double legacyDiscountForNight(String key, String firstKey) {
       if (legacyDiscount <= 0) {
         return 0;
@@ -362,8 +347,29 @@ class StayBalanceCalculator {
         if (index < 0 || index >= actualNightsSpent) {
           return 0;
         }
-        final basePart = legacyDiscount ~/ actualNightsSpent;
-        final remainder = legacyDiscount % actualNightsSpent;
+        // أرضية ريال/ليلة نفسها في المحرك والحساب الكنوني:
+        // المطبق لا ينزل بالمستحق تحت minNetTotal، والفائض
+        // لا يوزع فيصفّر ليالٍ.
+        appliedLegacyTotal ??= () {
+          final nets = <int>[];
+          var day = DateTime.parse(firstKey);
+          for (var i = 0; i < actualNightsSpent; i++) {
+            final k = Time.dateToString(day);
+            nets.add(
+              (baseRateForNight(k) + (adjMap[k] ?? 0)).truncate(),
+            );
+            day = day.add(const Duration(days: 1));
+          }
+          final signed = nets.fold<int>(0, (sum, n) => sum + n);
+          final due = signed > 0 ? signed : 0;
+          final floor = GuestSettlementEngine.minNetTotal(nets);
+          final cap = due - (floor < due ? floor : due);
+          final applied = legacyDiscount < cap ? legacyDiscount : cap;
+          return applied < 0 ? 0 : applied;
+        }();
+        final applied = appliedLegacyTotal!;
+        final basePart = applied ~/ actualNightsSpent;
+        final remainder = applied % actualNightsSpent;
         return (basePart + (index < remainder ? 1 : 0)).toDouble();
       }
       if (legacyStartKey != null && key.compareTo(legacyStartKey) < 0) {
@@ -383,14 +389,18 @@ class StayBalanceCalculator {
     );
     final firstHotelDayKey = Time.dateToString(firstHotelDay);
 
-    double nightRateFor(String key) {
+    double nightRateSignedFor(String key) {
       final nightBase = baseRateForNight(key);
       final adjustment =
           (adjMap[key] ?? 0.0) - legacyDiscountForNight(key, firstHotelDayKey);
       final capBase = nightBase > baseRate ? nightBase : baseRate;
-      return (nightBase + adjustment)
-          .clamp(0.0, capBase > 0 ? capBase * 3 : 0)
-          .toDouble();
+      final signed = nightBase + adjustment;
+      return capBase > 0 && signed > capBase * 3 ? capBase * 3 : signed;
+    }
+
+    double nightRateFor(String key) {
+      final signed = nightRateSignedFor(key);
+      return signed < 0 ? 0 : signed;
     }
 
     // ─── محاكاة يوم بيوم لحساب الليالي المغطاة ───
@@ -459,9 +469,11 @@ class StayBalanceCalculator {
             'ليلة مقضية فعلياً ${Time.dateToString(consumedNight)} بسعر صفري — '
             'قاعدة الفندق: لا ليالٍ مجانية؛ راجع الخصومات/السعر';
       }
-      consumedCostMinor += toMinor(nightRate);
+      // فائض خصم ليلة يقاصّ ليالٍ أخرى ولا يُقصّ عند صفر.
+      consumedCostMinor += toMinor(nightRateSignedFor(key));
       consumedNight = consumedNight.add(const Duration(days: 1));
     }
+    if (consumedCostMinor < 0) consumedCostMinor = 0;
 
     final consumedCost = fromMinor(consumedCostMinor);
 
@@ -570,12 +582,9 @@ class StayBalanceCalculator {
   /// يدعم وضعين:
   ///   - per_night: يُطبّق المبلغ كاملاً على كل ليلة في النطاق (يشمل
   ///     الليالي المستقبلية — المحاكاة تحتاجها لتغطية صحيحة)
-  ///   - total: ✅ موحد بمنطق المحرك (EnhancedBookingCalculationService.
-  ///     _adjustmentsForNight): يُوزّع على ليالي الإقامة الفعلية داخل
-  ///     النطاق فقط — من max(بداية التعديل، بداية الإقامة) إلى
-  ///     min(نهاية التعديل، [distributionEnd]) بقسامة صحيحة دقيقة مع
-  ///     توزيع الباقي على أول الليالي — لا امتداداً زوراً على أيام
-  ///     النطاق التقويمي خارج الإقامة (بند 3.1).
+  ///   - total: يوزع على كامل مدة فترته المعلنة بحصص صحيحة
+  ///     مجموعها المبلغ تماماً (محرك التسوية الواحد)، وبلا نهاية
+  ///     مرة واحدة في يوم السريان — لا يضيع باقٍ ولا يمتد زوراً.
   static Map<String, double> buildPerNightAdjustments(
     List<BookingPriceAdjustment>? adjustments,
     DateTime checkinDateOnly,
@@ -585,96 +594,48 @@ class StayBalanceCalculator {
     if (adjustments == null || adjustments.isEmpty) {
       return const {};
     }
-
-    final map = <String, double>{};
-
+    // حصة كل يوم من محرك التسوية الواحد (نظير Kotlin): per_night
+    // كاملاً داخل فترته، وtotal موزعاً على كامل مدة فترته المعلنة
+    // بحصص صحيحة مجموعها المبلغ تماماً وبلا نهاية مرة واحدة في
+    // يوم السريان. النطاق الممسوح: من أبكر بداية/دخول إلى أبعد
+    // نهاية معلنة/مغادرة مخططة/نهاية توزيع، بسقف أمان 3650 يوماً
+    // حتى لا تنفجر محاكاة فترة مفتوحة بعيدة.
+    DateTime utcDay(DateTime d) => DateTime.utc(d.year, d.month, d.day);
+    var from = utcDay(checkinDateOnly);
+    var to = utcDay(distributionEnd);
+    final manualDay = manualCheckout == null
+        ? null
+        : GuestSettlementEngine.parseDay(
+            HotelTimeEngine.getHotelDayKey(dateTime: manualCheckout),
+          );
+    if (manualDay != null && manualDay.isAfter(to)) to = manualDay;
     for (final adj in adjustments) {
-      final effectiveDate = DateTime.tryParse(adj.effectiveHotelDay);
-      if (effectiveDate == null) {
-        continue;
-      }
-
-      // تطبيع التواريخ إلى بداية اليوم فقط (تجنب مشاكل المنطقة الزمنية)
-      final effDateOnly = DateTime(
-        effectiveDate.year,
-        effectiveDate.month,
-        effectiveDate.day,
-      );
-
-      final endDate = adj.endHotelDay != null
-          ? DateTime.tryParse(adj.endHotelDay!)
-          : null;
-      final adjEnd = endDate != null
-          ? DateTime(endDate.year, endDate.month, endDate.day)
-          : null;
-
-      final isDiscount = adj.adjustmentType == 0;
-      final rawAmount = adj.amount;
-
-      if (adj.adjustmentMode == 'total') {
-        // ✅ توزيع بمنطق المحرك: ليالي الإقامة الفعلية داخل النطاق فقط.
-        final rangeStart = effDateOnly.isBefore(checkinDateOnly)
-            ? checkinDateOnly
-            : effDateOnly;
-        // التوزيع على النطاق المخطط: نهاية محددة مستقبلية تُكمل
-        // النطاق، وبداية مستقبلية بلا نهاية تمتد للمغادرة المخططة.
-        final manualDay = manualCheckout == null
-            ? null
-            : DateTime.parse(
-                HotelTimeEngine.getHotelDayKey(dateTime: manualCheckout),
-              );
-        final DateTime rangeEnd;
-        if (adjEnd != null) {
-          rangeEnd = adjEnd;
-        } else if (rangeStart.isAfter(distributionEnd) &&
-            manualDay != null &&
-            manualDay.isAfter(rangeStart)) {
-          rangeEnd = manualDay;
-        } else {
-          rangeEnd = distributionEnd;
-        }
-        int nightsInRange = rangeEnd.difference(rangeStart).inDays + 1;
-        if (nightsInRange <= 0) {
-          // التعديل خارج نطاق الإقامة — لا ليلة واحدة من الإقامة يتأثر به
-          // (السلوك القديم كان يوزعه على أيام تقويمية خارج الإقامة).
-          continue;
-        }
-        // ✅ حد أمان لمنع حلقات طويلة جداً (أقصى 365 يوم)
-        if (nightsInRange > 365) {
-          nightsInRange = 365;
-        }
-
-        // قسامة صحيحة دقيقة + الباقي لأول الليالي — نفس _adjustmentsForNight
-        final int amountInt = rawAmount.round();
-        final int basePart = amountInt ~/ nightsInRange;
-        final int remainder = amountInt % nightsInRange;
-
-        for (int i = 0; i < nightsInRange; i++) {
-          final night = rangeStart.add(Duration(days: i));
-          final key = Time.dateToString(night);
-          final part = (basePart + (i < remainder ? 1 : 0)).toDouble();
-          final signed = isDiscount ? -part : part;
-          map[key] = (map[key] ?? 0.0) + signed;
-        }
-      } else {
-        // per_night: يُطبّق المبلغ كاملاً على كل ليلة في نطاق التقويم
-        // (يشمل المستقبلي) — بحد أمان سنة واحدة.
-        final perNightEnd =
-            adjEnd ??
-            manualCheckout ??
-            checkinDateOnly.add(const Duration(days: 365));
-        DateTime night = effDateOnly;
-        int safetyCounter = 0;
-        while (!night.isAfter(perNightEnd) && safetyCounter < 365) {
-          final key = Time.dateToString(night);
-          final signed = isDiscount ? -rawAmount : rawAmount;
-          map[key] = (map[key] ?? 0.0) + signed;
-          night = night.add(const Duration(days: 1));
-          safetyCounter++;
-        }
-      }
+      final start = GuestSettlementEngine.parseDay(adj.effectiveHotelDay);
+      if (start == null) continue;
+      if (start.isBefore(from)) from = start;
+      final end = GuestSettlementEngine.parseDay(adj.endHotelDay);
+      if (end != null && end.isAfter(to)) to = end;
     }
-
+    final cap = from.add(const Duration(days: 3650));
+    if (to.isAfter(cap)) to = cap;
+    final map = <String, double>{};
+    var day = from;
+    while (!day.isAfter(to)) {
+      var total = 0;
+      for (final adj in adjustments) {
+        // تداخل جهازين بلا إقرار جمع: الأسبق يسري أيام التداخل
+        // واللاحق لا يُجمع صامتاً — نفس محرك التسوية.
+        total += GuestSettlementEngine.effectiveShareForDay(
+          adj,
+          day,
+          adjustments,
+        );
+      }
+      if (total != 0) {
+        map[GuestSettlementEngine.formatDay(day)] = total.toDouble();
+      }
+      day = day.add(const Duration(days: 1));
+    }
     return map;
   }
 

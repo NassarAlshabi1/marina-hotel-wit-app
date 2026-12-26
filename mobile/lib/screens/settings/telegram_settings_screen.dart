@@ -57,7 +57,8 @@ class _TelegramSettingsScreenState
   Widget build(BuildContext context) {
     // العرض والتعديل والحذف للمدير فقط — الموظف يستفيد من الإعداد
     // المجلوب تلقائياً دون رؤية التوكن/Chat ID أو هذه الشاشة.
-    final isManager = ref.watch(authProvider).currentUser?.isAdmin ?? false;
+    final isManager =
+        ref.watch(authProvider).currentUser?.canManageTelegramConfig ?? false;
     if (!isManager) {
       return const AppScaffold(
         title: 'إعدادات Telegram Bot',
@@ -810,7 +811,7 @@ class _TelegramSettingsScreenState
     return TelegramConfigSyncService.accountKeyFor(
       cloudUserId: user?.cloudUserId,
       username: user?.username,
-      isManager: user?.isAdmin ?? false,
+      isManager: user?.canManageTelegramConfig ?? false,
     );
   }
 

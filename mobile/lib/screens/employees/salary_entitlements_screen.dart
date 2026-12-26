@@ -73,7 +73,11 @@ class _SalaryEntitlementsScreenState
     return AppScaffold(
       title: 'استحقاقات الرواتب',
       actions: [
-        IconButton(onPressed: _loadData, icon: const Icon(Icons.refresh)),
+        IconButton(
+          onPressed: _loadData,
+          icon: const Icon(Icons.refresh),
+          tooltip: 'تحديث',
+        ),
       ],
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())

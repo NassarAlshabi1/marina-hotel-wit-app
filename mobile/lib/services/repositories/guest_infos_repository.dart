@@ -243,13 +243,21 @@ class GuestInfosRepository {
         );
       }
 
+      // ✅ عقد الدفع (نظير booking_notes): {guestName} وحده لا يحمل
+      // القبورة فلا يصل الحذف للخادم/الأجهزة الأخرى.
       await _outboxDao.merge(
         entity: 'guest_infos',
         op: 'update',
         localUuid: existing.localUuid,
         serverId: existing.serverId,
-        payload: {'guestName': existing.guestName},
+        payload: {
+          'deleted_at': now,
+          'updated_at': now,
+          'last_modified': now,
+          'deleted_at_iso': nowIso,
+        },
         clientTs: now,
+        basePayload: existing.toJson(),
       );
     });
   }

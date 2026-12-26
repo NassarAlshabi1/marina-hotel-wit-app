@@ -1,4 +1,7 @@
+import 'package:drift/drift.dart' show BooleanExpressionOperators;
+
 import '../utils/booking_payment_matcher.dart';
+import '../utils/counted_payment.dart';
 import '../utils/id.dart';
 import '../utils/time.dart';
 import 'enhanced_booking_calculation_service.dart';
@@ -34,6 +37,9 @@ class CheckoutRefundResult {
 /// يخلق رداً ثانياً، ووجود ردّ فعّال سابق يمنع رداً مزدوجاً.
 class CheckoutRefundService {
   CheckoutRefundService(this.db);
+
+  /// مرجع حركة الرد النقدي عند المغادرة في سجل الدفعات.
+  static const String checkoutRefundReference = 'CHECKOUT_REFUND';
 
   final AppDatabase db;
 
@@ -88,6 +94,33 @@ class CheckoutRefundService {
       return const CheckoutRefundResult(updated: 0, refundAmount: 0);
     }
 
+    // ردّ فعّال سابق بأي هوية (جهاز آخر)؟ لا ردّ ثانٍ أبداً.
+    final bookingPayments =
+        await (db.select(db.payments)..where(
+              (p) =>
+                  p.bookingLocalId.equals(booking.id) |
+                  p.bookingUuidCache.isIn(
+                    BookingPaymentMatcher.uuidCandidates(booking.localUuid),
+                  ),
+            ))
+            .get();
+    final priorRefund = bookingPayments
+        .where(
+          (payment) =>
+              BookingPaymentMatcher.matches(payment, booking) &&
+              payment.isCheckoutRefund &&
+              !payment.isVoidedOrMarked &&
+              payment.deletedAt == null &&
+              !payment.isPendingBalance,
+        )
+        .firstOrNull;
+    if (priorRefund != null) {
+      return CheckoutRefundResult(
+        updated: 1,
+        refundAmount: priorRefund.amount.abs().truncate(),
+        refundPaymentUuid: priorRefund.localUuid,
+      );
+    }
     // ردّ فعّال سابق لنفس المغادرة؟ لا ردّ ثانٍ أبداً. الرد الملغى/
     // المحذوف يفتح جيلاً جديداً بهوية مختلفة لأن الرصيد عاد دائناً.
     for (var generation = 0; ; generation++) {
@@ -105,7 +138,7 @@ class CheckoutRefundService {
                 ..limit(1))
               .getSingleOrNull();
       if (existing != null &&
-          !existing.isVoided &&
+          !existing.isVoidedOrMarked &&
           existing.deletedAt == null) {
         return CheckoutRefundResult(
           updated: 1,
@@ -136,6 +169,7 @@ class CheckoutRefundService {
           notes: refundNote,
           paymentMethod: 'نقدي',
           revenueType: 'room',
+          referenceNumber: checkoutRefundReference,
         );
         return CheckoutRefundResult(
           updated: 1,

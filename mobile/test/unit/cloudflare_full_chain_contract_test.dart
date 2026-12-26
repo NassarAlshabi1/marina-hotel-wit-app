@@ -811,6 +811,10 @@ void main() {
         // 3) صفوف كيانات «سحب-فقط» بلا صانع محلي (أرض هبوط السحب):
         // booking_nights (اشتقاقي) + salary_cycles + salary_payments.
         final employeeWireId = wireIdByUuid['employees']!.values.first;
+        final employeeUuidOnWire =
+            (ops.firstWhere((o) => o.$1 == 'employees').$2['data']
+                    as Map)['local_uuid']
+                as String;
         final bookingWireId = wireIdByUuid['bookings']!.values.first;
         final bookingUuidOnWire =
             (ops.firstWhere((o) => o.$1 == 'bookings').$2['data']
@@ -846,6 +850,8 @@ void main() {
             'data': {
               'local_uuid': 'wire-cycle-1',
               'employee_id': employeeWireId,
+              // الرفيق العالمي كما يرسله المحوّل الحقيقي (فجوة #14).
+              'employee_uuid': employeeUuidOnWire,
               'cycle_key': '2026-09',
               'hotel_day_start': '2026-09-01',
               'hotel_day_end': '2026-09-30',
@@ -866,6 +872,8 @@ void main() {
             'data': {
               'local_uuid': 'wire-spay-1',
               'cycle_id': 1,
+              // ✅ فجوة #14: الدورة تُحل بالرفيق cycle_uuid حصراً.
+              'cycle_uuid': 'wire-cycle-1',
               'amount': 1500,
               'hotel_day_key': '2026-09-14',
               'payment_date_iso': '2026-09-14T10:00:00.000Z',
@@ -887,6 +895,7 @@ void main() {
             'data': {
               'local_uuid': 'wire-carry-1',
               'employee_id': employeeWireId,
+              'employee_uuid': employeeUuidOnWire,
               'amount': 250.0,
               'reason': 'ترحيل السلسلة',
               'carried_at': 1750000000,

@@ -66,10 +66,12 @@ Map<String, dynamic> _employeeRow(
 Map<String, dynamic> _salaryCycleRow(
   String uuid, {
   required int employeeId,
+  String employeeUuid = 'emp-1',
   int updatedAt = 1700000600,
 }) => {
   ..._syncFields(uuid, updatedAt),
   'employee_id': employeeId,
+  'employee_uuid': employeeUuid,
   'cycle_key': '2026-09',
   'expected_amount': 1000,
   'actual_paid': 0,
@@ -80,10 +82,12 @@ Map<String, dynamic> _salaryCycleRow(
 Map<String, dynamic> _withdrawalRow(
   String uuid, {
   required int employeeId,
+  String employeeUuid = 'emp-1',
   int updatedAt = 1700000800,
 }) => {
   ..._syncFields(uuid, updatedAt),
   'employee_id': employeeId,
+  'employee_uuid': employeeUuid,
   'amount': 250.0,
   'withdraw_date': '2026-09-09',
   'hotel_day_key': '2026-09-09',
@@ -397,7 +401,9 @@ void main() {
         // تُؤجل إلى الأبد لأن الموظف المستبعد لا يُعيد تعليم ظلّه.
         final client = _RecordingQueueClient([
           {
-            'changes': [_withdrawalRow('sw-1', employeeId: 55)],
+            'changes': [
+              _withdrawalRow('sw-1', employeeId: 55, employeeUuid: 'emp-own'),
+            ],
             'cursor': '1700000800',
             'has_more': true,
             'errors': <dynamic>[],

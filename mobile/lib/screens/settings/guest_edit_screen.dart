@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:drift/drift.dart' hide Column;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -10,14 +9,14 @@ import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
 import '../../services/booking_derived_fields_service.dart';
 import '../../services/booking_price_adjustment_service.dart';
+import '../../services/guest_settlement_engine.dart';
+import '../../services/transfer_decision_reminder_store.dart';
 import '../../services/local_db.dart' hide GuestInfo;
-import '../../services/repositories/payments_repository.dart';
-import '../../utils/booking_payment_matcher.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_time_engine.dart';
-import '../../utils/id.dart';
 import '../../utils/status_utils.dart';
 import 'guest_info.dart';
+import 'price_adjustment_settlement_section.dart';
 
 class GuestEditScreen extends ConsumerStatefulWidget {
   const GuestEditScreen({required this.guest, super.key});
@@ -42,8 +41,6 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
   final Map<int, TextEditingController> _discountStartDateControllers = {};
   final Map<int, String> _discountTypeSelections = {};
   final Map<int, TextEditingController> _checkinDateControllers = {};
-  final Map<int, AdjustmentType> _adjustmentTypeSelections = {};
-  final Map<int, AdjustmentMode> _adjustmentModeSelections = {};
 
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
@@ -95,16 +92,16 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     _idIssuePlaceController.addListener(_markUnsaved);
     _addressController.addListener(_markUnsaved);
 
-    // التخفيض يُعرض بحسب الصلاحية والزيادة تبقى للجميع؛ المدير/
-    // `all` عرض كامل (canDiscountPayments تشملهما).
+    // الخصم الإرثي يُعرض بحسب الصلاحية في قسمه الصريح فقط؛
+    // الجديد كله من قسم التسوية المؤرخة.
     final canDiscount =
         ref.read(authProvider).currentUser?.canDiscountPayments ?? false;
     for (final booking in widget.guest.bookings) {
       _roomSelections[booking.id] = booking.roomNumber;
       _originalRooms[booking.id] = booking.roomNumber;
       _discountControllers[booking.id] = TextEditingController(
-        // قيمة الخصم القديم لا تُعرض عمّن لا يملك صلاحية الخصم —
-        // الحقل عنده لإدخال زيادة فقط، والخصم القائم يبقى كما هو.
+        // قيمة الخصم الإرثي لا تُعرض عمّن لا يملك صلاحية الخصم،
+        // والخصم القائم يبقى كما هو حرفياً عند الحفظ.
         text: canDiscount && booking.discount > 0
             ? booking.discount.toStringAsFixed(0)
             : '',
@@ -116,10 +113,6 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
       _checkinDateControllers[booking.id] = TextEditingController(
         text: booking.checkinDate.split('T').first,
       );
-      _adjustmentTypeSelections[booking.id] = canDiscount
-          ? AdjustmentType.discount
-          : AdjustmentType.surcharge;
-      _adjustmentModeSelections[booking.id] = AdjustmentMode.perNight;
       _discountControllers[booking.id]?.addListener(_markUnsaved);
       _discountStartDateControllers[booking.id]?.addListener(_markUnsaved);
       _checkinDateControllers[booking.id]?.addListener(_markUnsaved);
@@ -168,11 +161,13 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
       (entry) => entry.value != _originalRooms[entry.key],
     );
 
+    var transferDecisions = const <int, TransferDecision?>{};
     if (hasRoomChanges) {
-      final confirmed = await _showRoomChangeConfirmation();
-      if (confirmed != true) {
+      final decisions = await _showRoomChangeConfirmation();
+      if (decisions == null) {
         return;
       }
+      transferDecisions = decisions;
     }
 
     setState(() {
@@ -180,8 +175,6 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     });
 
     final bookingsRepo = ref.read(bookingsRepoProvider);
-    final paymentsRepo = ref.read(paymentsRepoProvider);
-    final roomsRepo = ref.read(roomsRepoProvider);
     final db = ref.read(databaseProvider);
 
     final name = _nameController.text.trim();
@@ -198,25 +191,15 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         final oldRoomNumber = _originalRooms[booking.id]!;
         final newRoomNumber = _roomSelections[booking.id]!;
         final roomChanged = oldRoomNumber != newRoomNumber;
-        final discountText =
-            _discountControllers[booking.id]?.text.trim() ?? '';
-        // بلا payments.discount يبقى الخصم القديم كما هو حرفيًا —
-        // حقل المبلغ عندها للزيادة فقط ولا يتحول خصمًا عند الحفظ.
-        final canDiscount =
-            ref.read(authProvider).currentUser?.canDiscountPayments ?? false;
-        final discount = canDiscount
-            ? _parseAmount(discountText)
-            : booking.discount;
-        final discountType = canDiscount
-            ? (_discountTypeSelections[booking.id] ?? 'per_night')
-            : booking.discountType;
-        final discountStartDateText =
-            _discountStartDateControllers[booking.id]?.text.trim() ?? '';
-        final discountStartDate = !canDiscount
-            ? booking.discountStartDate
-            : discountStartDateText.isNotEmpty
-            ? discountStartDateText
-            : null;
+        // الخصم الإرثي لا يُحرَّر إلا في قسمه الصريح متى وُجد
+        // وبصلاحية الخصم؛ بلا خصم قائم لا يُكتب خصم جديد من
+        // حفظ الضيف — الجديد من قسم التسوية المؤرخة فقط.
+        // الإرثي للعرض والحساب فقط: الحفظ يبقي قيمه الأصلية
+        // حرفياً ولا يرسل تغييراً إرثياً — الجديد مؤرخ فقط،
+        // والمكتمل مجمّد حتى من هذا المسار.
+        final discount = booking.discount;
+        final discountType = booking.discountType;
+        final discountStartDate = booking.discountStartDate;
         final checkinDateText =
             _checkinDateControllers[booking.id]?.text.trim() ?? '';
         final checkinDateChanged =
@@ -250,48 +233,20 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
           discountType: discountType,
           discountStartDate: discountStartDate,
           checkinDate: checkinDateChanged ? checkinDateText : null,
+          transferDecision: transferDecisions[booking.id],
+          actorName: ref.read(authProvider).currentUser?.name,
         );
 
-        if (roomChanged) {
-          // ─── نقل آمن داخل معاملة واحدة (Transaction) ───
-          // يضمن عدم تلف البيانات عند حدوث خطأ أو انقطاع
-          await db.transaction(() async {
-            await _transferFinancialData(
-              db: db,
-              paymentsRepo: paymentsRepo,
-              bookingId: booking.id,
-              newRoomNumber: newRoomNumber,
-            );
-
-            if (StatusUtils.isActiveBooking(booking.status)) {
-              await roomsRepo.updateByRoomNumber(
-                oldRoomNumber,
-                status: 'شاغرة',
-              );
-              await roomsRepo.updateByRoomNumber(
-                newRoomNumber,
-                status: 'محجوزة',
-              );
-            }
-          });
-
-          // ─── سجل تدقيق للنقل ───
-          await _logRoomTransfer(
-            db: db,
-            bookingId: booking.id,
-            guestName: name,
-            oldRoomNumber: oldRoomNumber,
-            newRoomNumber: newRoomNumber,
+        // عند النقل أُعيد البناء ورُفعت الليالي المعدلة
+        // والإجماليات داخل معاملة المستودع؛ بلا نقل تُشتق
+        // الليالي محلياً بلا outbox (تحديث الحجز مُدرج أصلاً).
+        if (!roomChanged) {
+          final derivedService = BookingDerivedFieldsService(db);
+          await derivedService.refreshForBookingId(
+            booking.id,
+            enqueueOutbox: false,
           );
         }
-
-        // الليالي مشتقة: إعادة بنائها بلا outbox (تحديث الحجز نفسه
-        // مُدرج أصلاً، والماضي يبقى بسعره المخزّن بعد النقل).
-        final derivedService = BookingDerivedFieldsService(db);
-        await derivedService.refreshForBookingId(
-          booking.id,
-          enqueueOutbox: false,
-        );
       }
 
       // ✅ رفع فوري لتحديث بيانات الضيف (ونقل البيانات المالية إذا تغيرت الغرفة)
@@ -304,7 +259,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
           SnackBar(
             content: Text(
               hasRoomChanges
-                  ? 'تم تحديث بيانات الضيف ونقل البيانات المالية بنجاح'
+                  ? 'تم تحديث بيانات الضيف ونقل الغرفة بالمقاطع بنجاح'
                   : 'تم تحديث بيانات الضيف بنجاح',
             ),
             backgroundColor: Colors.green,
@@ -330,118 +285,49 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     }
   }
 
-  Future<void> _transferFinancialData({
-    required AppDatabase db,
-    required PaymentsRepository paymentsRepo,
-    required int bookingId,
-    required String newRoomNumber,
-  }) async {
-    // 1. نقل المدفوعات — تحديث roomNumber في كل دفعة مرتبطة بالحجز
-    final payments =
-        await (db.select(db.payments)
-              ..where((tbl) => tbl.bookingLocalId.equals(bookingId))
-              ..where((tbl) => tbl.deletedAt.isNull()))
-            .get();
-
-    for (final payment in payments) {
-      await paymentsRepo.update(payment.id, roomNumber: newRoomNumber);
-    }
-
-    // 2. نقل تعديلات السعر (التخفيضات والزيادات)
-    //    يُحدّث roomNumber + timestamps + outbox entries للمزامنة
-    //    ملاحظة: الديون لا تحتاج نقل — مرتبطة بالحجز عبر bookingLocalId فقط
-    final adjustmentService = BookingPriceAdjustmentService(db);
-    await adjustmentService.transferAdjustmentsToRoom(
-      bookingId: bookingId,
-      newRoomNumber: newRoomNumber,
-    );
-  }
-
-  /// سجل تدقيق لنقل الغرفة — يُخزّن في جدول CashTransactions
-  Future<void> _logRoomTransfer({
-    required AppDatabase db,
-    required int bookingId,
-    required String guestName,
-    required String oldRoomNumber,
-    required String newRoomNumber,
-  }) async {
-    try {
-      final now = DateTime.now().toUtc();
-      final nowIso = now.toIso8601String();
-      final nowEpoch = now.millisecondsSinceEpoch;
-      final localUuid = IdGen.uuid();
-      final description =
-          'نقل غرفة الضيف "$guestName" (حجز #$bookingId) '
-          'من "$oldRoomNumber" إلى "$newRoomNumber"';
-
-      await db
-          .into(db.cashTransactions)
-          .insert(
-            CashTransactionsCompanion.insert(
-              localUuid: localUuid,
-              createdAt: nowEpoch,
-              updatedAt: nowEpoch,
-              lastModified: nowEpoch,
-              transactionType: 'room_transfer',
-              amount: 0,
-              transactionTime: nowIso,
-              description: Value(description),
-              referenceType: const Value('booking'),
-              referenceId: Value(bookingId),
-              createdAtIso: Value(nowIso),
-              updatedAtIso: Value(nowIso),
-            ),
-          );
-    } catch (_) {
-      // سجل التدقيق غير حرج — لا نوقف العملية إذا فشل
-    }
-  }
-
-  Future<bool?> _showRoomChangeConfirmation() async {
-    // ─── جمع بيانات النقل لعرض تحذير ذكي ───
+  /// تأكيد نقل الغرفة: الماضي يُجمّد ويُرفع بسعر الغرفة
+  /// القديمة، والمدفوعات التاريخية تبقى منسوبة لغرفتها،
+  /// والتعديلات النشطة تحتاج قرار استمرار/إيقاف صريحاً بلا
+  /// افتراضي — التأكيد معطّل حتى يُختار لكل حجز معني.
+  /// يعيد null عند الإلغاء، وخريطة قرار لكل حجز متغير.
+  Future<Map<int, TransferDecision?>?> _showRoomChangeConfirmation() async {
     final db = ref.read(databaseProvider);
-    final changedRooms = <Map<String, String>>[];
-    int totalAdjustments = 0;
-    int totalPayments = 0;
+    final changed =
+        <
+          ({
+            Booking booking,
+            String oldRoom,
+            String newRoom,
+            bool needsDecision,
+            int adjustments,
+          })
+        >[];
     String? priceWarning;
+    final today = GuestSettlementEngine.parseDay(
+      HotelTimeEngine.getHotelDayKey(),
+    )!;
 
     for (final booking in widget.guest.bookings) {
       final oldRoom = _originalRooms[booking.id]!;
       final newRoom = _roomSelections[booking.id]!;
-      if (oldRoom == newRoom) {
-        continue;
-      }
-
-      changedRooms.add({'old': oldRoom, 'new': newRoom});
-
-      // عد التعديلات النشطة
-      final adjustments =
-          await (db.select(db.bookingPriceAdjustments)
-                ..where((a) => a.bookingLocalId.equals(booking.id))
-                ..where((a) => a.isActive.equals(true))
-                ..where((a) => a.deletedAt.isNull()))
-              .get();
-      totalAdjustments += adjustments.length;
-
-      // عد المدفوعات
-      final rawPayments =
-          await (db.select(db.payments)
-                // الربط بـ UUID الثابت + الرقم المحلي معًا لتجنّب تضارب bookingLocalId
-                ..where(
-                  (p) =>
-                      p.bookingLocalId.equals(booking.id) |
-                      p.bookingUuidCache.isIn(
-                        BookingPaymentMatcher.uuidCandidates(booking.localUuid),
-                      ),
-                )
-                ..where((p) => p.deletedAt.isNull()))
-              .get();
-      final payments = rawPayments
-          .where((payment) => BookingPaymentMatcher.matches(payment, booking))
-          .toList();
-      totalPayments += payments.length;
-
-      // مقارنة أسعار الغرف
+      if (oldRoom == newRoom) continue;
+      final adjustments = await BookingPriceAdjustmentService(
+        db,
+      ).getActiveAdjustments(booking.localUuid);
+      final checkoutRaw = booking.actualCheckout?.trim();
+      final completed =
+          checkoutRaw != null &&
+          checkoutRaw.isNotEmpty &&
+          (DateTime.tryParse(checkoutRaw)?.isAfter(DateTime.now()) == false);
+      changed.add((
+        booking: booking,
+        oldRoom: oldRoom,
+        newRoom: newRoom,
+        needsDecision:
+            !completed &&
+            GuestSettlementEngine.transferNeedsDecision(adjustments, today),
+        adjustments: adjustments.length,
+      ));
       if (priceWarning == null) {
         final oldRoomData =
             await (db.select(db.rooms)
@@ -453,106 +339,144 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                   ..where((r) => r.roomNumber.equals(newRoom))
                   ..where((r) => r.deletedAt.isNull()))
                 .getSingleOrNull();
-
         if (oldRoomData != null && newRoomData != null) {
-          final oldPrice = oldRoomData.price.toInt();
-          final newPrice = newRoomData.price.toInt();
+          final oldPrice = oldRoomData.price.truncate();
+          final newPrice = newRoomData.price.truncate();
           if (oldPrice != newPrice) {
             final diff = newPrice - oldPrice;
-            final sign = diff > 0 ? '+' : '';
             priceWarning =
-                'سعر الغرفة يتغير: $oldPrice → $newPrice ريال ($sign$diff)';
+                'سعر الغرفة يتغير من ليلة النقل: $oldPrice → $newPrice ريال '
+                '(${diff > 0 ? '+' : ''}$diff) — الماضي لا يُعاد تسعيره';
           }
         }
       }
     }
 
+    // تذكير بآخر اختيار فقط — لا افتراضي صامت لكل حجز.
+    final lastDecision = await TransferDecisionReminderStore.loadLastDecision();
     if (!mounted) return null;
-
-    return showDialog<bool>(
+    final decisions = <int, TransferDecision?>{};
+    final result = await showDialog<Map<int, TransferDecision?>>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('تأكيد تغيير الغرفة'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'سيتم نقل البيانات المالية إلى الغرفة (الغرف) الجديدة:',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              '• المدفوعات: $totalPayments عملية دفع',
-              style: const TextStyle(fontSize: 13),
-            ),
-            Text(
-              '• التعديلات النشطة (تخفيضات/زيادات): $totalAdjustments',
-              style: const TextStyle(fontSize: 13),
-            ),
-            const Text(
-              '• الديون: مرتبطة بالحجز تلقائياً',
-              style: TextStyle(fontSize: 13, color: Colors.grey),
-            ),
-            if (changedRooms.length == 1) ...[
-              const SizedBox(height: 8),
-              Text(
-                'من: ${changedRooms.first['old']} → إلى: ${changedRooms.first['new']}',
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-            if (priceWarning != null) ...[
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: Colors.orange.shade50,
-                  borderRadius: BorderRadius.circular(6),
-                  border: Border.all(color: Colors.orange.shade300),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.warning_amber,
-                      size: 18,
-                      color: Colors.orange.shade700,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final allDecided = changed
+              .where((entry) => entry.needsDecision)
+              .every((entry) => decisions[entry.booking.id] != null);
+          return AlertDialog(
+            title: const Text('تأكيد نقل الغرفة'),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final entry in changed) ...[
+                    Text(
+                      'من ${entry.oldRoom} إلى ${entry.newRoom}',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        priceWarning,
-                        style: TextStyle(
-                          fontSize: 12,
-                          color: Colors.orange.shade900,
+                    const Text(
+                      'ليالي ما قبل النقل تُجمّد وتُرفع بسعر الغرفة '
+                      'القديمة وتعديلاتها، وليلة النقل وما بعدها '
+                      'بسعر الجديدة. المدفوعات التاريخية تبقى '
+                      'منسوبة لغرفتها وقت قبضها.',
+                      style: TextStyle(fontSize: 13),
+                    ),
+                    if (entry.needsDecision) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        'توجد ${entry.adjustments} تعديلات سعر نشطة — '
+                        'ماذا يحدث لها عند النقل؟',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      if (lastDecision != null)
+                        Text(
+                          'تذكير: آخر مرة اخترت '
+                          '${lastDecision == TransferDecision.continueAdjustments ? 'استمرار التعديل' : 'إيقاف التعديل'}'
+                          ' — اختر صراحة لهذا النقل.',
                         ),
+                      RadioListTile<TransferDecision>(
+                        value: TransferDecision.continueAdjustments,
+                        // ignore: deprecated_member_use
+                        groupValue: decisions[entry.booking.id],
+                        // ignore: deprecated_member_use
+                        onChanged: (value) => setDialogState(
+                          () => decisions[entry.booking.id] = value,
+                        ),
+                        title: const Text(
+                          'استمرار التعديل على الغرفة الجديدة',
+                        ),
+                        subtitle: const Text(
+                          'تُغلق فترة القديمة عند أمس وتُفتح فترة '
+                          'جديدة من يوم النقل',
+                        ),
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                      ),
+                      RadioListTile<TransferDecision>(
+                        value: TransferDecision.stopAdjustments,
+                        // ignore: deprecated_member_use
+                        groupValue: decisions[entry.booking.id],
+                        // ignore: deprecated_member_use
+                        onChanged: (value) => setDialogState(
+                          () => decisions[entry.booking.id] = value,
+                        ),
+                        title: const Text('إيقاف التعديل عند النقل'),
+                        subtitle: const Text(
+                          'تبدأ الغرفة الجديدة بسعرها النظيف',
+                        ),
+                        contentPadding: EdgeInsets.zero,
+                        dense: true,
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                  ],
+                  if (priceWarning != null)
+                    Container(
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.tertiaryContainer,
+                        borderRadius: BorderRadius.circular(6),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.warning_amber, size: 18),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              priceWarning,
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('إلغاء'),
+              ),
+              FilledButton(
+                onPressed: allDecided
+                    ? () => Navigator.pop(context, decisions)
+                    : null,
+                child: const Text('تأكيد النقل'),
               ),
             ],
-            const SizedBox(height: 12),
-            const Text(
-              'هل تريد المتابعة؟',
-              style: TextStyle(fontWeight: FontWeight.bold),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop<bool>(context, false),
-            child: const Text('إلغاء'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop<bool>(context, true),
-            child: const Text('متابعة'),
-          ),
-        ],
+          );
+        },
       ),
     );
+    final chosen = result?.values.whereType<TransferDecision>().lastOrNull;
+    if (chosen != null) {
+      await TransferDecisionReminderStore.remember(chosen);
+    }
+    return result;
   }
 
   Future<void> _pickDate(TextEditingController controller) async {
@@ -580,31 +504,6 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     } catch (_) {
       return null;
     }
-  }
-
-  double _parseAmount(String value) {
-    final normalized = _normalizeNumericInput(value);
-    return double.tryParse(normalized) ?? 0;
-  }
-
-  String _normalizeNumericInput(String value) {
-    var output = value.trim();
-    const arabicDigits = <String, String>{
-      '٠': '0',
-      '١': '1',
-      '٢': '2',
-      '٣': '3',
-      '٤': '4',
-      '٥': '5',
-      '٦': '6',
-      '٧': '7',
-      '٨': '8',
-      '٩': '9',
-    };
-    arabicDigits.forEach((arabic, latin) {
-      output = output.replaceAll(arabic, latin);
-    });
-    return output.replaceAll('،', '').replaceAll(',', '').replaceAll(' ', '');
   }
 
   String _formatDate(DateTime dt) {
@@ -894,6 +793,10 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         _discountControllers[booking.id] ?? TextEditingController();
     final discountStartDateController =
         _discountStartDateControllers[booking.id] ?? TextEditingController();
+    final currentUser = ref.watch(authProvider).currentUser;
+    final canViewPriceAdjustments =
+        currentUser?.canViewPriceAdjustments ?? false;
+    final canDiscount = currentUser?.canDiscountPayments ?? false;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -1079,325 +982,125 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                         ),
                       ),
                     const SizedBox(height: 12),
-                    FutureBuilder<List<BookingPriceAdjustment>>(
-                      future: BookingPriceAdjustmentService(
-                        ref.read(databaseProvider),
-                      ).getActiveAdjustments(booking.localUuid),
-                      builder: (context, snapshot) {
-                        if (!snapshot.hasData || snapshot.data!.isEmpty) {
-                          return const SizedBox.shrink();
-                        }
-                        // ─── حماية: تصفية التعديلات الوهمية/اليتيمة ───
-                        final bookingDiscount = booking.discount;
-                        final canSeeDiscount =
-                            ref
-                                .watch(authProvider)
-                                .currentUser
-                                ?.canDiscountPayments ??
-                            false;
-                        final adjustments = snapshot.data!.where((adj) {
-                          // التخفيض يُعرض بحسب الصلاحية (المدير عرض
-                          // كامل) — الزيادة تبقى معروضة للجميع.
-                          if (!canSeeDiscount && adj.adjustmentType == 0) {
-                            return false;
-                          }
-                          // استبعاد سجلات legacy_discount دائماً (لا تُعرض في UI)
-                          // هي سجلات داخلية يديرها النظام ولا علاقة لها بالمستخدم
-                          if (adj.reason == 'legacy_discount') {
-                            return false;
-                          }
-                          // تخطي سجلات التخفيض بدون سبب إذا لم يكن هناك تخفيض
-                          if (bookingDiscount <= 0 &&
-                              adj.adjustmentType == 0 &&
-                              adj.reason == null) {
-                            return false;
-                          }
-
-                          // فلتر إضافي: تخطي التعديلات التي انتهت بالفعل
-                          // إذا كان endHotelDay محدداً وأقل من اليوم الفندقي الحالي،
-                          // فهذا يعني أن التخفيض/الزيادة انتهى ولا يجب عرض زر الإنهاء
-                          if (adj.endHotelDay != null &&
-                              adj.endHotelDay!.isNotEmpty) {
-                            final todayHotelDay =
-                                HotelTimeEngine.getHotelDayKey();
-                            if (adj.endHotelDay!.compareTo(todayHotelDay) < 0) {
-                              return false; // التعديل انتهى بالفعل
-                            }
-                          }
-
-                          return true;
-                        }).toList();
-
-                        if (adjustments.isEmpty) {
-                          return const SizedBox.shrink();
-                        }
-                        return Container(
-                          margin: const EdgeInsets.only(bottom: 12),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.shade50,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.amber.shade200),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.info_outline,
-                                    color: Colors.amber.shade700,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    'التعديلات الحالية (${adjustments.length})',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.amber.shade900,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 8),
-                              ...adjustments.map((adj) {
-                                final isDiscount = adj.adjustmentType == 0;
-                                final typeName = isDiscount ? 'تخفيض' : 'زيادة';
-                                return Container(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  padding: const EdgeInsets.all(8),
-                                  decoration: BoxDecoration(
-                                    color: Colors.white,
-                                    borderRadius: BorderRadius.circular(6),
-                                  ),
-                                  child: Row(
-                                    children: [
-                                      Icon(
-                                        isDiscount
-                                            ? Icons.discount
-                                            : Icons.trending_up,
-                                        size: 20,
-                                        color: isDiscount
-                                            ? Colors.green
-                                            : Colors.orange,
-                                      ),
-                                      const SizedBox(width: 8),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              '$typeName: ${adj.amount} ريال',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.w600,
-                                              ),
-                                            ),
-                                            Text(
-                                              'من ${adj.effectiveHotelDay}',
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: Colors.grey.shade600,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Wrap(
-                                        spacing: 6,
-                                        children: [
-                                          IconButton(
-                                            tooltip: 'تعديل $typeName',
-                                            onPressed: () =>
-                                                _editPriceAdjustment(adj),
-                                            icon: const Icon(
-                                              Icons.edit,
-                                              color: Colors.blue,
-                                            ),
-                                          ),
-                                          ElevatedButton.icon(
-                                            onPressed: () =>
-                                                _choosePriceAdjustmentAction(
-                                                  adj,
-                                                  typeName,
-                                                ),
-                                            style: ElevatedButton.styleFrom(
-                                              backgroundColor:
-                                                  Colors.red.shade400,
-                                              foregroundColor: Colors.white,
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    horizontal: 10,
-                                                    vertical: 6,
-                                                  ),
-                                            ),
-                                            icon: const Icon(
-                                              Icons.stop_circle,
-                                              size: 18,
-                                            ),
-                                            label: Text('إنهاء $typeName'),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                );
-                              }),
-                            ],
-                          ),
-                        );
+                    PriceAdjustmentSettlementSection(
+                      booking: booking,
+                      db: ref.read(databaseProvider),
+                      canViewPriceAdjustments: canViewPriceAdjustments,
+                      canDiscountPayments: canDiscount,
+                      canRetroactive:
+                          currentUser?.canRetroactivePriceCorrection ?? false,
+                      appliedBy: currentUser?.name ?? 'system',
+                      onChanged: () {
+                        if (mounted) setState(() {});
                       },
                     ),
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.grey.shade100,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.grey.shade300),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              Icon(
-                                _adjustmentTypeSelections[booking.id] ==
-                                        AdjustmentType.discount
-                                    ? Icons.discount
-                                    : Icons.trending_up,
-                                color:
-                                    _adjustmentTypeSelections[booking.id] ==
-                                        AdjustmentType.discount
-                                    ? Colors.green
-                                    : Colors.orange,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                (ref
-                                            .watch(authProvider)
-                                            .currentUser
-                                            ?.canDiscountPayments ??
-                                        false)
-                                    ? 'تعديل السعر (زيادة / تخفيض)'
-                                    : 'تعديل السعر (زيادة)',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 14,
+                    if (booking.discount > 0 && canViewPriceAdjustments) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.green.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(
+                            color: Colors.green.withValues(alpha: 0.35),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Row(
+                              children: [
+                                Icon(
+                                  Icons.history,
+                                  color: Colors.green,
+                                  size: 18,
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          DropdownButtonFormField<AdjustmentType>(
-                            initialValue: _adjustmentTypeSelections[booking.id],
-                            decoration: const InputDecoration(
-                              labelText: 'نوع التعديل',
-                              prefixIcon: Icon(Icons.swap_vert),
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                            ),
-                            items: [
-                              // التخفيض يختفي عمّن لا يملك
-                              // payments.discount — الزيادة تبقى.
-                              if (ref
-                                      .watch(authProvider)
-                                      .currentUser
-                                      ?.canDiscountPayments ??
-                                  false)
-                                const DropdownMenuItem(
-                                  value: AdjustmentType.discount,
-                                  child: Text('تخفيض'),
+                                SizedBox(width: 8),
+                                Text(
+                                  'خصم إداري إرثي قائم',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    color: Colors.green,
+                                  ),
                                 ),
-                              const DropdownMenuItem(
-                                value: AdjustmentType.surcharge,
-                                child: Text('زيادة'),
-                              ),
-                            ],
-                            onChanged: (value) {
-                              setState(() {
-                                _adjustmentTypeSelections[booking.id] = value!;
-                                _hasUnsavedChanges = true;
-                              });
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          DropdownButtonFormField<AdjustmentMode>(
-                            initialValue: _adjustmentModeSelections[booking.id],
-                            decoration: const InputDecoration(
-                              labelText: 'طريقة الحساب',
-                              prefixIcon: Icon(Icons.calculate),
-                              border: OutlineInputBorder(),
-                              isDense: true,
+                              ],
                             ),
-                            items: const [
-                              DropdownMenuItem(
-                                value: AdjustmentMode.perNight,
-                                child: Text('لكل ليلة'),
-                              ),
-                              DropdownMenuItem(
-                                value: AdjustmentMode.total,
-                                child: Text('على الإجمالي'),
-                              ),
-                            ],
-                            onChanged: (value) {
-                              setState(() {
-                                _adjustmentModeSelections[booking.id] = value!;
-                                _hasUnsavedChanges = true;
-                              });
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: discountController,
-                            keyboardType: TextInputType.number,
-                            inputFormatters: const [
-                              englishIntegerInputFormatter,
-                            ],
-                            decoration: const InputDecoration(
-                              labelText: 'المبلغ',
-                              prefixIcon: Icon(Icons.attach_money),
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                              hintText: 'مثال: 5000',
+                            const SizedBox(height: 6),
+                            Text(
+                              booking.discountType == 'total'
+                                  ? 'خصم إرثي على الإجمالي بمبلغ '
+                                        '${booking.discount.truncate()} ريال؛ '
+                                        'أثره المطبق فعلاً بعد حدّ ريال '
+                                        'لكل ليلة داخل بطاقة التسوية '
+                                        'أعلاه — للعرض فقط، والجديد '
+                                        'تعديل مؤرخ.'
+                                  : 'خصم إرثي لكل ليلة بمبلغ '
+                                        '${booking.discount.truncate()} ريال '
+                                        '${((booking.discountStartDate?.trim().length ?? 0) >= 10) ? 'من ${booking.discountStartDate!.trim().substring(0, 10)}' : 'من بداية الإقامة'}؛ '
+                                        'يُجمع مع تعديلات السعر المؤرخة '
+                                        'ولا يُستبدل صامتاً — للعرض '
+                                        'فقط، والجديد تعديل مؤرخ.',
+                              style: const TextStyle(fontSize: 12),
                             ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: discountStartDateController,
-                            readOnly: true,
-                            decoration: const InputDecoration(
-                              labelText: 'ابتداءً من تاريخ',
-                              prefixIcon: Icon(Icons.event),
-                              border: OutlineInputBorder(),
-                              isDense: true,
-                              helperText: 'يستمر حتى الإلغاء',
-                            ),
-                            onTap: () => _pickDate(discountStartDateController),
-                          ),
-                          const SizedBox(height: 12),
-                          SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton.icon(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor:
-                                    _adjustmentTypeSelections[booking.id] ==
-                                        AdjustmentType.discount
-                                    ? Colors.green
-                                    : Colors.orange,
-                                foregroundColor: Colors.white,
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: discountController,
+                              readOnly: true,
+                              enabled: false,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: const [
+                                englishIntegerInputFormatter,
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'قيمة الخصم الإرثي (ريال)',
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.discount),
                               ),
-                              icon: const Icon(Icons.add_circle_outline),
-                              label: Text(
-                                _adjustmentTypeSelections[booking.id] ==
-                                        AdjustmentType.discount
-                                    ? 'تطبيق التخفيض'
-                                    : 'تطبيق الزيادة',
-                              ),
-                              onPressed: () => _applyPriceAdjustment(booking),
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 12),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    initialValue:
+                                        _discountTypeSelections[booking.id] ??
+                                        'per_night',
+                                    items: const [
+                                      DropdownMenuItem(
+                                        value: 'per_night',
+                                        child: Text('لكل ليلة'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'total',
+                                        child: Text('إجمالي'),
+                                      ),
+                                    ],
+                                    onChanged: null,
+                                    decoration: const InputDecoration(
+                                      labelText: 'نوع الخصم الإرثي',
+                                      border: OutlineInputBorder(),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: TextFormField(
+                                    controller: discountStartDateController,
+                                    readOnly: true,
+                                    enabled: false,
+                                    decoration: const InputDecoration(
+                                      labelText: 'من تاريخ (اختياري)',
+                                      border: OutlineInputBorder(),
+                                      prefixIcon: Icon(Icons.calendar_today),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                    ],
                   ],
                 );
               },
@@ -1406,350 +1109,5 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
         ),
       ),
     );
-  }
-
-  Future<void> _applyPriceAdjustment(Booking booking) async {
-    final discountController = _discountControllers[booking.id];
-    final startDateController = _discountStartDateControllers[booking.id];
-
-    if (discountController == null || startDateController == null) {
-      return;
-    }
-
-    final amountText = discountController.text.trim();
-    if (amountText.isEmpty) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('الرجاء إدخال المبلغ')));
-      return;
-    }
-
-    final amount = _parseAmount(amountText).round();
-    if (amount <= 0) {
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(const SnackBar(content: Text('الرجاء إدخال مبلغ صالح')));
-      return;
-    }
-
-    var startDate = startDateController.text.trim();
-    if (startDate.isEmpty) {
-      startDate = _formatDate(DateTime.now());
-      startDateController.text = startDate;
-    }
-
-    final type =
-        _adjustmentTypeSelections[booking.id] ?? AdjustmentType.discount;
-    final mode =
-        _adjustmentModeSelections[booking.id] ?? AdjustmentMode.perNight;
-
-    if (type == AdjustmentType.discount &&
-        !(ref.read(authProvider).currentUser?.canDiscountPayments ?? false)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('ليست لديك صلاحية خصم مبلغ — راجع مدير النظام'),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
-
-    try {
-      setState(() => _saving = true);
-
-      final db = ref.read(databaseProvider);
-      await BookingPriceAdjustmentService(db).applyTemporaryAdjustment(
-        bookingLocalUuid: booking.localUuid,
-        amount: amount,
-        type: type,
-        mode: mode,
-        effectiveHotelDay: startDate,
-        reason:
-            '${type == AdjustmentType.discount ? 'تخفيض' : 'زيادة'} من شاشة تعديل الضيف',
-        appliedBy: 'admin',
-      );
-
-      if (!mounted) {
-        return;
-      }
-
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            type == AdjustmentType.discount
-                ? 'تم تطبيق التخفيض بنجاح'
-                : 'تم تطبيق الزيادة بنجاح',
-          ),
-          backgroundColor: Colors.green,
-        ),
-      );
-
-      discountController.clear();
-      startDateController.clear();
-    } catch (e) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('حدث خطأ: $e'), backgroundColor: Colors.red),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _saving = false);
-      }
-    }
-  }
-
-  /// تعديل تعديل سعري نشط: زيادة أو تخفيض. الزيادة التفاوضية (المتولدة
-  /// من شاشة الدفع) تظل محصورة في الحساب لكل ليلة ضمن السقف المعتمد.
-  Future<void> _editPriceAdjustment(BookingPriceAdjustment adjustment) async {
-    final isNegotiatedRateSurcharge =
-        adjustment.reason ==
-            BookingPriceAdjustmentService.negotiatedRateReason &&
-        adjustment.adjustmentType == AdjustmentType.surcharge.value;
-    final negotiatedModeIsLocked =
-        isNegotiatedRateSurcharge &&
-        adjustment.adjustmentMode == AdjustmentMode.perNight.value;
-    final amountController = TextEditingController(
-      text: adjustment.amount.toStringAsFixed(0),
-    );
-    var mode = AdjustmentMode.fromValue(adjustment.adjustmentMode);
-    final dateController = TextEditingController(
-      text: adjustment.effectiveHotelDay,
-    );
-    final formKey = GlobalKey<FormState>();
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: const Text('تعديل التخفيض / الزيادة'),
-          content: Form(
-            key: formKey,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextFormField(
-                    controller: amountController,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'قيمة التعديل',
-                    ),
-                    validator: (v) => (_parseAmount(v ?? '') <= 0)
-                        ? 'أدخل مبلغاً صحيحاً'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  DropdownButtonFormField<AdjustmentMode>(
-                    initialValue: mode,
-                    decoration: const InputDecoration(
-                      labelText: 'طريقة التطبيق',
-                    ),
-                    items: const [
-                      DropdownMenuItem(
-                        value: AdjustmentMode.perNight,
-                        child: Text('لكل ليلة'),
-                      ),
-                      DropdownMenuItem(
-                        value: AdjustmentMode.total,
-                        child: Text('إجمالي على الفترة'),
-                      ),
-                    ],
-                    onChanged: negotiatedModeIsLocked
-                        ? null
-                        : (v) {
-                            if (v != null) setDialogState(() => mode = v);
-                          },
-                  ),
-                  if (isNegotiatedRateSurcharge)
-                    const Padding(
-                      padding: EdgeInsets.only(top: 8),
-                      child: Text(
-                        'الزيادة التفاوضية تبقى محسوبة لكل ليلة ضمن الحد المعتمد.',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    controller: dateController,
-                    readOnly: true,
-                    decoration: const InputDecoration(
-                      labelText: 'تاريخ بداية التعديل',
-                      suffixIcon: Icon(Icons.calendar_today),
-                    ),
-                    onTap: () async {
-                      final initial =
-                          DateTime.tryParse(dateController.text) ??
-                          DateTime.now();
-                      final picked = await showDatePicker(
-                        context: context,
-                        initialDate: initial,
-                        firstDate: DateTime(2020),
-                        lastDate: DateTime(2100),
-                      );
-                      if (picked != null) {
-                        dateController.text =
-                            '${picked.year.toString().padLeft(4, '0')}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
-                      }
-                    },
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'سيُعاد احتساب الليالي المتأثرة بعد الحفظ.',
-                    style: TextStyle(fontSize: 12),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                if (formKey.currentState!.validate() &&
-                    dateController.text.isNotEmpty) {
-                  Navigator.pop(dialogContext, true);
-                }
-              },
-              child: const Text('حفظ التعديل'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (saved != true) {
-      amountController.dispose();
-      dateController.dispose();
-      return;
-    }
-    if (!mounted) {
-      amountController.dispose();
-      dateController.dispose();
-      return;
-    }
-    try {
-      setState(() => _saving = true);
-      await BookingPriceAdjustmentService(
-        ref.read(databaseProvider),
-      ).updateAdjustment(
-        adjustmentUuid: adjustment.localUuid,
-        amount: _parseAmount(amountController.text).round(),
-        mode: mode,
-        effectiveHotelDay: dateController.text,
-        updatedBy: 'admin',
-      );
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('تم تعديل التخفيض/الزيادة وإعادة احتساب الحساب بنجاح'),
-          backgroundColor: Colors.green,
-        ),
-      );
-      setState(() {});
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تعذر تعديل العملية: $e'),
-          backgroundColor: Colors.red,
-        ),
-      );
-    } finally {
-      amountController.dispose();
-      dateController.dispose();
-      if (mounted) setState(() => _saving = false);
-    }
-  }
-
-  Future<void> _choosePriceAdjustmentAction(
-    BookingPriceAdjustment adjustment,
-    String typeName,
-  ) async {
-    final action = await showDialog<String>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('إدارة التخفيض / الزيادة'),
-        content: Text('اختر الإجراء المطلوب للتعديل الحالي: $typeName'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext),
-            child: const Text('إلغاء'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(dialogContext, 'edit'),
-            child: const Text('تعديل'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(dialogContext, 'end'),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: Text('إنهاء $typeName'),
-          ),
-        ],
-      ),
-    );
-
-    if (!mounted || action == null) return;
-    if (action == 'edit') {
-      await _editPriceAdjustment(adjustment);
-    } else if (action == 'end') {
-      await _endPriceAdjustment(adjustment.localUuid, typeName);
-    }
-  }
-
-  Future<void> _endPriceAdjustment(String adjustmentUuid, String type) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('تأكيد الإنهاء'),
-        content: Text('هل تريد إنهاء $type من اليوم؟'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('إلغاء'),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('إنهاء'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true) {
-      return;
-    }
-
-    try {
-      setState(() => _saving = true);
-      final db = ref.read(databaseProvider);
-      await BookingPriceAdjustmentService(
-        db,
-      ).cancelAdjustment(adjustmentUuid: adjustmentUuid, cancelledBy: 'admin');
-
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('تم إنهاء $type بنجاح'),
-          backgroundColor: Colors.green,
-        ),
-      );
-    } catch (e) {
-      if (!mounted) {
-        return;
-      }
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('حدث خطأ: $e'), backgroundColor: Colors.red),
-      );
-    } finally {
-      if (mounted) {
-        setState(() => _saving = false);
-      }
-    }
   }
 }

@@ -126,14 +126,14 @@ void main() {
       expect(canView('employee', ['payments.discount']), isTrue);
     });
 
-    test('المدير عرض كامل ولو بلا مفتاح، ولا يمنحه ذلك التعديل', () {
+    test('المدير الكامل عرض وتعديل ولو بلا مفتاح', () {
       expect(canView('manager'), isTrue);
       expect(
         AuthLocalStore.canDiscountPayments(
           userType: 'manager',
           permissions: const [],
         ),
-        isFalse,
+        isTrue,
       );
     });
 
@@ -354,7 +354,7 @@ void main() {
     });
 
     test('تعديلات مستبعدة بفلترة المحرك لا تُحسب', () {
-      // غرفة مختلفة.
+      // غرفة مقطع قديمة بعد نقل: تاريخ محسوب بفترته لا مستبعد.
       expect(
         total(
           adjustments: [
@@ -365,7 +365,7 @@ void main() {
             ),
           ],
         ),
-        48000,
+        45000,
       );
       // سجل legacy_discount (يُطبق بمساره المخصص، لا مزدوجاً).
       expect(
@@ -381,7 +381,7 @@ void main() {
         ),
         48000,
       );
-      // خصم بلا سبب ولا خصم على الحجز: سجل يتيم محتمل.
+      // خصم بلا سبب: لا إسقاط صامت، يُحسب بفترته.
       expect(
         total(
           adjustments: [
@@ -392,7 +392,7 @@ void main() {
             ),
           ],
         ),
-        48000,
+        45000,
       );
     });
 

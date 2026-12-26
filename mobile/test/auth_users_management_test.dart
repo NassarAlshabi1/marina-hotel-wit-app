@@ -171,7 +171,10 @@ void main() {
       final perms = jsonDecode(after['permissions'] as String) as List;
       expect(perms, ['reports']);
       final ops = await outboxRows();
-      expect(ops.last['op'], 'update');
+      // ✅ تجميع فجوة #17: إنشاء معلّق لم يصل الخادم بعد لا يتحول
+      // update جزئياً بتعديل الصلاحيات — يبقى create بحمولة مدمجة
+      // تحمل الصلاحيات الجديدة (حماية create، نمط Kotlin).
+      expect(ops.last['op'], 'create');
       final payload =
           jsonDecode(ops.last['payload'] as String) as Map<String, dynamic>;
       expect(jsonDecode(payload['permissions'] as String), ['reports']);

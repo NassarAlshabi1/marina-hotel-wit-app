@@ -11,6 +11,7 @@ import '../appwrite_logger.dart';
 import '../appwrite_sync_manager.dart';
 import '../crashlytics_service.dart';
 import '../local_db.dart';
+import '../sync/fk_rules.dart';
 import '../sync/push_actor.dart';
 import '../sync/sync_closure_policy.dart';
 
@@ -314,6 +315,14 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       effectivePayload,
       await currentPushActor(),
     );
+    // ✅ (فجوة #14 — مطابقة Kotlin enrichUuidCompanions) رفقاء UUID
+    // للروابط الرقمية تُملأ هنا — نقطة واحدة لكل المنتجين — من
+    // الصف المحلي المرتبط، فلا يسافر رقم محلي وحده لجهاز آخر.
+    effectivePayload = await _enrichUuidCompanions(
+      entity,
+      localUuid,
+      effectivePayload,
+    );
     final payloadJson = jsonEncode(effectivePayload);
     final idempKey = _buildIdempotencyKey(entity, op, localUuid, clientTs);
 
@@ -377,18 +386,33 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         await _bumpVectorClockForLocalWrite(entity, localUuid);
       }
 
-      // ✅ البحث عن أي سجل موجود لنفس الكيان والـ UUID بغض النظر عن حالته
-      // ('pending' أو 'processing') — هذا يمنع إنشاء سجل مكرر
-      final existing =
+      // ✅ البحث عن سجل موجود لنفس الكيان والـ UUID في حالات
+      // قابلة للتجميع (pending/processing/failed) — تعديل جديد
+      // فوق فاشل يندمج في حمولته ويعيده pending بدل صف ثانٍ قد
+      // يسبقه جزئياً. dead-letter لا يُدمج ولا يُحيا صمتاً:
+      // إحياؤه قرار مراجعة يدوية، والتعديل الجديد صف مستقل.
+      final existingRows =
           await (select(outbox)
                 ..where(
                   (t) =>
                       t.entity.equals(entity) &
                       t.localUuid.equals(localUuid) &
-                      t.processingStatus.isIn(const ['pending', 'processing']),
+                      t.processingStatus.isIn(const [
+                        'pending',
+                        'processing',
+                        'failed',
+                      ]),
                 )
-                ..limit(1))
-              .getSingleOrNull();
+                ..orderBy([(t) => OrderingTerm.asc(t.id)]))
+              .get();
+      // صف خليفة غير مُنطلق (pending attempts=0) هو هدف
+      // التجميع؛ ما عداه مُنطلق/فاشل لا يُدمج فيه.
+      final existing = existingRows.isEmpty
+          ? null
+          : existingRows.firstWhere(
+              (row) => row.processingStatus == 'pending' && row.attempts == 0,
+              orElse: () => existingRows.first,
+            );
 
       if (existing != null) {
         // ✅ P0-D (دمج فرع perf مع تنقيح 2026-08): نكشف هل الحمولة/العملية
@@ -405,30 +429,18 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // لا يعيد رفع حقول credentials — auth_users_management_test).
         // لذلك لا دمج عميق في merge؛ الصانع الجزئي يجب أن يرسل لقطة
         // صف كاملة — أُصلح PaymentVoidService على هذا الأساس.
+        // ✅ (فجوة #17 — مطابقة Kotlin coalesceOrInsert) الحمولات
+        // تُدمج لا تُستبدل: حمولة جزئية (shift_notes is_read،
+        // blacklist active، حذف ناعم) فوق إنشاء معلّق لا تمحو
+        // لقطة الإنشاء الكاملة. null الصريح قصد مسح يغلب، وأساس
+        // الدمج الثلاثي الأقدم وactor المنشئ الأصلي يبقيان.
         var mergedPayload = effectivePayload;
         try {
           final prev = jsonDecode(existing.payload) as Map<String, dynamic>;
-          // عملية إجماليات تعديل سعر معلّقة لا تطمسها عملية لاحقة
-          // بلا علامتها (نظير mergePayloads في Kotlin).
-          if (entity == 'bookings') {
-            mergedPayload = preserveUploadTotalsMarker(prev, mergedPayload);
-          }
-          // نسبة العملية لمنشئها: ختم actor الأصلي يبقى ولو
-          // عدّلها مستخدم آخر فوق المعلّقة.
-          mergedPayload = preservePushActor(prev, mergedPayload);
-          if ((op == 'update' || op == 'edit') &&
-              !mergedPayload.containsKey(basePayloadKey)) {
-            final prevBase = prev[basePayloadKey];
-            if (prevBase is Map && prevBase.isNotEmpty) {
-              mergedPayload = <String, dynamic>{
-                ...mergedPayload,
-                basePayloadKey: prevBase,
-              };
-            }
-          }
+          mergedPayload = _coalescePayloads(entity, prev, effectivePayload);
         } catch (e) {
-          // حمولة سابقة تالفة — بلا أساس، لا نُفشل الحفظ المحلي،
-          // لكن لا نسقط basePayload بصمت: الدمج الثلاثي يفقد أساسه
+          // حمولة سابقة تالفة — لا نُفشل الحفظ المحلي، لكن لا
+          // نسقط basePayload بصمت: الدمج الثلاثي يفقد أساسه
           // ويهبط لحسم LWW، فيجب أن يظهر السبب في السجل.
           dlog(
             () =>
@@ -437,18 +449,69 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                 '(حسم LWW): $e',
           );
         }
+        final mergedOp = _coalescedOp(existing.op, op, effectivePayload);
+        if (_isCreateOp(mergedOp)) {
+          // إنشاء لم يره الخادم بعد: لا أساس دمج ثلاثي له.
+          mergedPayload = Map<String, dynamic>.from(mergedPayload)
+            ..remove(basePayloadKey);
+        }
+        // ✅ مطابقة Kotlin: صف لم يُرسل بعد (attempts=0، pending،
+        // غير مُسلَّم) يحتفظ بمفتاح idempotency وclient_ts الأصلي
+        // عند التجميع — الترتيب والهوية لا يتقدمان بتعديل لاحق.
+        final keepIdentity =
+            existing.attempts == 0 &&
+            existing.processingStatus == 'pending' &&
+            !existing.deliveredToPrimary;
         final mergedPayloadJson = jsonEncode(mergedPayload);
+        // بند 3: صف أُطلق (processing/attempts>0/failed) لا
+        // يُدمج فيه ولا تُصفَّر محاولاته — تعديل جديد صف
+        // خليفة مستقل بعدّاد انطلاقه ومفتاحه، حمولته مدمجة
+        // كاملة فلا يضيع إن دُفن السابق، وترتيب client_ts,id
+        // يرفع السابق أولاً.
+        final dispatched =
+            existing.attempts > 0 || existing.processingStatus != 'pending';
+        if (dispatched) {
+          if (existing.payload == mergedPayloadJson &&
+              existing.op == mergedOp) {
+            return existing.id;
+          }
+          return into(outbox).insert(
+            OutboxCompanion.insert(
+              entity: entity,
+              op: mergedOp,
+              localUuid: localUuid,
+              serverId: Value(serverId ?? existing.serverId),
+              payload: mergedPayloadJson,
+              clientTs: clientTs,
+              idempotencyKey: Value(idempKey),
+              source: Value(source),
+              deliveredToSecondary: const Value(deliveredToSecondary),
+            ),
+          );
+        }
         final payloadChanged = existing.payload != mergedPayloadJson;
-        final opChanged = existing.op != op && existing.op != 'delete';
+        final opChanged = existing.op != mergedOp;
         final contentChanged = payloadChanged || opChanged;
 
         await (update(outbox)..where((t) => t.id.equals(existing.id))).write(
           OutboxCompanion(
-            // ✅ P0-3 fix: لا نستبدل 'delete' بـ 'update'
-            op: existing.op == 'delete' ? const Value.absent() : Value(op),
+            // ✅ حماية create/delete (نظير coalescePendingRow في
+            // Kotlin): إنشاء معلّق لا يتحول update جزئياً، وحذف
+            // معلّق يتحول update بقبورة عند تعديل لاحق.
+            op: Value(mergedOp),
             payload: Value(mergedPayloadJson),
-            clientTs: Value(clientTs),
-            idempotencyKey: Value(idempKey),
+            clientTs: Value(
+              keepIdentity
+                  ? (existing.clientTs < clientTs
+                        ? existing.clientTs
+                        : clientTs)
+                  : clientTs,
+            ),
+            idempotencyKey:
+                keepIdentity &&
+                    (existing.idempotencyKey?.trim().isNotEmpty ?? false)
+                ? const Value.absent()
+                : Value(idempKey),
             serverId: Value(serverId),
             source: Value(source),
             // ✅ إصلاح P0-1 + Sync Safety (2026-08-10): إعادة ضبط delivery
@@ -458,8 +521,11 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             deliveredToPrimary: contentChanged
                 ? const Value(false)
                 : const Value.absent(),
-            // ✅ إذا كان السجل في حالة 'processing'، نعيده لـ 'pending'
-            processingStatus: existing.processingStatus == 'processing'
+            // ✅ processing/failed يعودان لـ 'pending' عند تجميع
+            // تعديل جديد فوقهما (المحتوى الجديد لم يُحاول بعد).
+            processingStatus:
+                existing.processingStatus == 'processing' ||
+                    existing.processingStatus == 'failed'
                 ? const Value('pending')
                 : const Value.absent(),
             processingStartedAt: existing.processingStatus == 'processing'
@@ -518,6 +584,261 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     });
   }
 
+  static bool _isCreateOp(String op) =>
+      op == 'create' || op == 'insert' || op == 'upsert';
+  static bool _isUpdateOp(String op) => op == 'update' || op == 'edit';
+  static bool _isDeleteOp(String op) =>
+      op == 'delete' || op == 'soft_delete' || op == 'softdelete';
+
+  /// عملية التجميع النهائية — نظير CASE في coalescePendingRow
+  /// (Kotlin): إنشاء+تحديث يبقى إنشاءً (الخادم لم يرَ الكيان)،
+  /// حذف+إنشاء/تحديث يصير تحديثاً (إحياء بقبورة ممسوحة في
+  /// الحمولة المدمجة)، وغيرها الوارد. انحراف مقصود واحد عن
+  /// Kotlin: تحديث+إنشاء يصير إنشاءً لا تحديثاً — منتجو Dart
+  /// (app_users) يعيدون إرسال create كاملاً فوق تحديث معلّق
+  /// لصف لم يصل الخادم بعد، وإبقاؤه update يرسل مسح null
+  /// لصف غير موجود خادمياً.
+  static String _coalescedOp(
+    String existingOp,
+    String incomingOp, [
+    Map<String, dynamic>? incomingPayload,
+  ]) {
+    if (_isCreateOp(existingOp) && _isUpdateOp(incomingOp)) {
+      return existingOp;
+    }
+    if (_isDeleteOp(existingOp) && _isCreateOp(incomingOp)) {
+      return 'update';
+    }
+    if (_isDeleteOp(existingOp) && _isUpdateOp(incomingOp)) {
+      // إحياء صريح فقط (deleted_at=null في الواردة) يصير
+      // update؛ update جزئي بلا مسح قبورة لا يستبدل delete.
+      final resurrects =
+          incomingPayload != null &&
+          incomingPayload.containsKey('deleted_at') &&
+          incomingPayload['deleted_at'] == null;
+      return resurrects ? 'update' : existingOp;
+    }
+    return incomingOp;
+  }
+
+  /// دمج حمولة واردة فوق معلّقة (الأحدث يغلب، null الصريح قصد
+  /// مسح) مع حفظ أساس الدمج الثلاثي الأقدم وactor المنشئ الأصلي
+  /// وعلامة إجماليات تعديل السعر — نظير mergePayloads في Kotlin.
+  /// عملية إجماليات معلّقة لا تطمسها عملية لاحقة بلا علامتها:
+  /// حقولها المحسوبة تُشطب من الواردة قبل الدمج فتبقى إجماليات
+  /// عملية التعديل وحدها مسافرة بالعلامة.
+  static Map<String, dynamic> _coalescePayloads(
+    String entity,
+    Map<String, dynamic> prev,
+    Map<String, dynamic> incoming,
+  ) {
+    var inc = incoming;
+    if (entity == 'bookings') {
+      if (isTruthySyncMarker(prev[uploadBookingTotalsKey]) &&
+          !isTruthySyncMarker(inc[uploadBookingTotalsKey])) {
+        inc = Map<String, dynamic>.from(inc)
+          ..removeWhere(
+            (key, _) => bookingComputedPayloadFields.contains(key),
+          );
+      }
+      inc = preserveUploadTotalsMarker(prev, inc);
+    }
+    final merged = <String, dynamic>{...prev, ...inc};
+    final prevBase = prev[basePayloadKey];
+    if (prevBase is Map && prevBase.isNotEmpty) {
+      merged[basePayloadKey] = prevBase;
+    }
+    return preservePushActor(prev, merged);
+  }
+
+  static String _camelKey(String snake) {
+    final parts = snake.split('_');
+    if (parts.length == 1) return snake;
+    return parts.first +
+        parts
+            .skip(1)
+            .map(
+              (part) => part.isEmpty
+                  ? part
+                  : '${part[0].toUpperCase()}${part.substring(1)}',
+            )
+            .join();
+  }
+
+  /// ✅ (فجوة #14) ملء رفقاء UUID الغائبة للروابط الرقمية المعروفة
+  /// (قواعد fk_rules ذات uuidCacheColumn) من الصف المحلي المرتبط:
+  /// الرقم في الحمولة أو في صف الابن المحلي يُترجم إلى local_uuid
+  /// الأب. الرفيق الحاضر لا يُمس؛ وnull الصريح (رفيقاً أو رقمياً)
+  /// قصد مسح لا يُملأ فوقه ويُصفَّر شقيقه حتى لا يُحيي التجميع
+  /// رابطاً ممسوحاً. الرقم بلا صف أب محلي يبقى بلا رفيق — لا
+  /// اختراع هوية. الرفيق المملوء/الحاضر يُحفظ في عمود صف الابن
+  /// المحلي أيضاً فلا يبقى NULL على جهاز المنشئ.
+  Future<Map<String, dynamic>> _enrichUuidCompanions(
+    String entity,
+    String localUuid,
+    Map<String, dynamic> payload,
+  ) async {
+    final rules = (fkRulesByEntity[entity] ?? const <FkRule>[])
+        .where(
+          (rule) =>
+              rule.kind == FkKind.numericPointer &&
+              rule.uuidCacheColumn != null,
+        )
+        .toList();
+    if (rules.isEmpty) return payload;
+    var out = payload;
+    Map<String, dynamic>? childRow;
+    var childRowLoaded = false;
+    Future<Map<String, dynamic>?> loadChildRow() async {
+      if (childRowLoaded) return childRow;
+      childRowLoaded = true;
+      final table = _entityTableMap[entity];
+      if (table == null) return null;
+      try {
+        final row = await attachedDatabase
+            .customSelect(
+              'SELECT * FROM $table WHERE local_uuid = ? LIMIT 1',
+              variables: [Variable<String>(localUuid)],
+            )
+            .getSingleOrNull();
+        childRow = row == null ? null : Map<String, dynamic>.from(row.data);
+      } catch (e) {
+        dlog(
+          () =>
+              '⚠️ [OutboxDao._enrichUuidCompanions] تعذّرت قراءة صف '
+              '$entity/$localUuid: $e',
+        );
+      }
+      return childRow;
+    }
+
+    Future<void> persistCompanion(String column, String value) async {
+      final table = _entityTableMap[entity];
+      if (table == null) return;
+      try {
+        await attachedDatabase.customStatement(
+          'UPDATE $table SET $column = ? WHERE local_uuid = ?',
+          [value, localUuid],
+        );
+      } catch (e) {
+        dlog(
+          () =>
+              '⚠️ [OutboxDao._enrichUuidCompanions] تعذّر حفظ رفيق '
+              '$entity/$localUuid/$column محلياً: $e',
+        );
+      }
+    }
+
+    for (final rule in rules) {
+      final companionKey = rule.uuidCacheColumn!;
+      final camelCompanion = _camelKey(companionKey);
+      final camelColumn = _camelKey(rule.column);
+      final presentCompanion = (out[companionKey] ?? out[camelCompanion])
+          ?.toString()
+          .trim();
+      if (presentCompanion != null && presentCompanion.isNotEmpty) {
+        await persistCompanion(companionKey, presentCompanion);
+        continue;
+      }
+      // نص فارغ صريح للرفيق إشارة مسح عند حد الرفع (employee_uuid
+      // '' → clear_employee_link) — يُحفظ كما هو ولا يُستبدل null.
+      final explicitEmptyCompanion =
+          (out[companionKey] is String &&
+              (out[companionKey] as String).trim().isEmpty) ||
+          (out[camelCompanion] is String &&
+              (out[camelCompanion] as String).trim().isEmpty);
+      if (explicitEmptyCompanion) {
+        out = Map<String, dynamic>.from(out);
+        out[rule.column] = null;
+        continue;
+      }
+      final explicitNullCompanion =
+          (out.containsKey(companionKey) && out[companionKey] == null) ||
+          (out.containsKey(camelCompanion) && out[camelCompanion] == null);
+      final explicitNullNumeric =
+          (out.containsKey(rule.column) && out[rule.column] == null) ||
+          (out.containsKey(camelColumn) && out[camelColumn] == null);
+      if (explicitNullCompanion || explicitNullNumeric) {
+        // قصد مسح صريح: صفّر الشقيق حتى لا يبقى رابط نصفي.
+        out = Map<String, dynamic>.from(out);
+        out[companionKey] = null;
+        out[rule.column] = null;
+        continue;
+      }
+      if (rule.companionOnly) continue; // register_uuid مسؤولية الكاتب
+
+      var numeric = out[rule.column] ?? out[camelColumn];
+      String? companion;
+      if (numeric == null) {
+        // حمولة جزئية بلا مؤشر: الرابط من صف الابن المحلي نفسه.
+        final child = await loadChildRow();
+        if (child == null) continue;
+        numeric = child[rule.column];
+        final childCompanion = child[companionKey]?.toString().trim();
+        if (childCompanion != null && childCompanion.isNotEmpty) {
+          companion = childCompanion;
+        }
+        if (numeric == null && companion == null) continue;
+        out = Map<String, dynamic>.from(out);
+        if (numeric != null) out[rule.column] = numeric;
+      }
+      if (companion == null && numeric != null) {
+        final typeValue = rule.typeColumn == null
+            ? null
+            : (out[rule.typeColumn] ??
+                      out[_camelKey(rule.typeColumn!)] ??
+                      (await loadChildRow())?[rule.typeColumn])
+                  ?.toString();
+        final parentTable = rule.typeColumn != null
+            ? fkParentTableForType(typeValue)
+            : rule.parentTable;
+        if (parentTable == null || parentTable.isEmpty) continue;
+        try {
+          final row = await attachedDatabase
+              .customSelect(
+                'SELECT local_uuid FROM $parentTable WHERE id = ? LIMIT 1',
+                variables: [Variable(numeric)],
+              )
+              .getSingleOrNull();
+          final uuid = row?.data['local_uuid']?.toString().trim();
+          if (uuid != null && uuid.isNotEmpty) companion = uuid;
+        } catch (e) {
+          dlog(
+            () =>
+                '⚠️ [OutboxDao._enrichUuidCompanions] تعذّر حل رفيق '
+                '$entity.${rule.column} من $parentTable#$numeric: $e',
+          );
+        }
+      }
+      if (companion == null) continue;
+      out = Map<String, dynamic>.from(out);
+      out[companionKey] = companion;
+      await persistCompanion(companionKey, companion);
+    }
+    return out;
+  }
+
+  /// ✅ إخفاء صفوف outbox الإرثية لـdevices والليالي بلا علامة
+  /// إجماليات — لا حذف فعلي (قاعدة المالك: «لا حذف إخفاء فقط»):
+  /// الحالة 'hidden' تخرجها من العدّادات واختيار الرفع والدمج
+  /// (كلها pending/processing/failed) وتبقى قابلة للفحص/الإحياء
+  /// يدوياً. ليالي إنشاء/تعديل/إلغاء تعديل سعر أو تفاوض أو حذف
+  /// حجز تحمل `__upload_booking_totals` فلا تُخفى.
+  /// يعيد عدد الصفوف المخفية.
+  Future<int> hideLegacyDevicesAndNights() async {
+    final rows = await attachedDatabase.customUpdate(
+      "UPDATE outbox SET processing_status = 'hidden', "
+      'processing_started_at = NULL, processing_worker = NULL '
+      "WHERE processing_status IN ('pending', 'processing', 'failed') "
+      "AND (entity = 'devices' OR (entity = 'booking_nights' "
+      "AND payload NOT LIKE '%\"__upload_booking_totals\":1%' "
+      "AND payload NOT LIKE '%\"__upload_booking_totals\":true%'))",
+      updates: {outbox},
+    );
+    if (rows > 0) markTablesUpdated([outbox]);
+    return rows;
+  }
+
   /// ✅ أداء: إدراج ذرّي بعبارة واحدة إن لم يوجد عنصر معلّق/قيد
   /// معالجة لنفس (entity, localUuid) — الحالة الغالبة في الإنشاء
   /// والاستيراد والاستعادة. يغني عن SELECT الوجود + INSERT
@@ -547,7 +868,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           'SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1 '
           'WHERE NOT EXISTS ('
           '  SELECT 1 FROM outbox WHERE entity = ? AND local_uuid = ? '
-          "  AND processing_status IN ('pending', 'processing') "
+          "  AND processing_status IN ('pending', 'processing', 'failed') "
           ') RETURNING id',
           variables: [
             Variable<String>(entity),
@@ -843,6 +1164,132 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
     );
   }
 
+  /// مطالبة ذرية بصفوف دفعة رفع (تكافؤ Kotlin claimProcessing +
+  /// recordPushDispatch): pending/failed → processing مع ختم
+  /// processingPayloadVersion وزيادة attempts قبل أي إرسال —
+  /// المفتاح قد يصل الخادم ولو ضاع الرد، فلا تجميع لحمولة جديدة
+  /// تحته بعد الآن (merge يرى processing/attempts>0 فيجدّد
+  /// المفتاح). تُعاد الصفوف المُطالب بها مقروءة حديثاً؛ صف
+  /// حُجز/تغيّر من مسار آخر يُتخطى بلا إرسال مكرر.
+  Future<List<OutboxData>> claimForPush(List<OutboxData> candidates) async {
+    final claimed = <OutboxData>[];
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    await transaction(() async {
+      for (final item in candidates) {
+        final changed =
+            await (update(outbox)..where(
+                  (t) =>
+                      t.id.equals(item.id) &
+                      t.processingStatus.isIn(const ['pending', 'failed']) &
+                      t.payloadVersion.equals(item.payloadVersion),
+                ))
+                .write(
+                  OutboxCompanion(
+                    processingStatus: const Value('processing'),
+                    processingStartedAt: Value(now),
+                    processingWorker: const Value('push'),
+                    processingPayloadVersion: Value(item.payloadVersion),
+                    attempts: Value(item.attempts + 1),
+                  ),
+                );
+        if (changed == 1) {
+          final fresh = await (select(
+            outbox,
+          )..where((t) => t.id.equals(item.id))).getSingleOrNull();
+          if (fresh != null) claimed.add(fresh);
+        }
+      }
+    });
+    return claimed;
+  }
+
+  /// حذف صف مُسلَّم فقط إن لم يتغير منذ المطالبة: تعديل اندمج
+  /// أثناء الطيران (payloadVersion أعلى/مفتاح جديد/حالة عادت
+  /// pending) لا يُحذف بتأكيد النسخة المرسلة — يبقى للدورة
+  /// التالية. يعيد true إن حُذف فعلاً.
+  Future<bool> deleteIfUnchanged(OutboxData sent) async {
+    final deleted =
+        await (delete(outbox)..where(
+              (t) =>
+                  t.id.equals(sent.id) &
+                  t.payloadVersion.equals(sent.payloadVersion) &
+                  t.processingStatus.equals('processing'),
+            ))
+            .go();
+    return deleted == 1;
+  }
+
+  /// setError محروس بنسخة المطالبة: حكم على نسخة مرسلة لا
+  /// يُطبَّق على تعديل أحدث اندمج أثناء الطيران.
+  Future<bool> setErrorIfUnchanged(
+    OutboxData sent,
+    String message,
+  ) async {
+    final changed =
+        await (update(outbox)..where(
+              (t) =>
+                  t.id.equals(sent.id) &
+                  t.payloadVersion.equals(sent.payloadVersion) &
+                  t.processingStatus.equals('processing'),
+            ))
+            .write(
+              OutboxCompanion(
+                lastError: Value(message),
+                processingStatus: const Value('failed'),
+                processingStartedAt: Value(
+                  DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                ),
+                processingWorker: const Value(null),
+                processingPayloadVersion: const Value(null),
+              ),
+            );
+    return changed == 1;
+  }
+
+  /// setDead محروس بنسخة المطالبة: رفض دائم لنسخة مرسلة لا
+  /// يدفن تعديلاً أحدث اندمج أثناء الطيران.
+  Future<bool> setDeadIfUnchanged(OutboxData sent, String message) async {
+    final changed =
+        await (update(outbox)..where(
+              (t) =>
+                  t.id.equals(sent.id) &
+                  t.payloadVersion.equals(sent.payloadVersion) &
+                  t.processingStatus.equals('processing'),
+            ))
+            .write(
+              OutboxCompanion(
+                lastError: Value(message),
+                processingStatus: const Value('dead'),
+                processingStartedAt: Value(
+                  DateTime.now().millisecondsSinceEpoch ~/ 1000,
+                ),
+                processingWorker: const Value(null),
+                processingPayloadVersion: const Value(null),
+              ),
+            );
+    return changed == 1;
+  }
+
+  /// إعادة صف مطالب به إلى pending محروسة بالنسخة (401/403).
+  Future<bool> releaseClaimIfUnchanged(OutboxData sent) async {
+    final changed =
+        await (update(outbox)..where(
+              (t) =>
+                  t.id.equals(sent.id) &
+                  t.payloadVersion.equals(sent.payloadVersion) &
+                  t.processingStatus.equals('processing'),
+            ))
+            .write(
+              const OutboxCompanion(
+                processingStatus: Value('pending'),
+                processingStartedAt: Value(null),
+                processingWorker: Value(null),
+                processingPayloadVersion: Value(null),
+              ),
+            );
+    return changed == 1;
+  }
+
   /// ✅ P0-2: عدد السجلات الـ dead (لعرضها في شاشة المراجعة اليدوية).
   Future<int> countDead() async {
     final countExp = outbox.id.count();
@@ -903,6 +1350,10 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         .customSelect(
           'SELECT * FROM outbox '
           "WHERE processing_status IN ('pending', 'failed') "
+          // مطابقة العدّادات: local/restore غير المسلَّم فقط —
+          // restore موثّق المصدر يُرفع كالمحلي، وhidden/dead خارج.
+          "AND source IN ('local', 'restore') "
+          'AND delivered_to_primary = 0 '
           'AND (? = 1 '
           '  OR processing_started_at IS NULL '
           '  OR processing_started_at <= 0 '
@@ -916,7 +1367,13 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           '       WHEN attempts = 6 THEN 960 '
           '       ELSE 1800 END) '
           '$excludeClause'
-          'ORDER BY client_ts ASC LIMIT ?',
+          // أب قبل ابن داخل الدفعة ثم client_ts,id حتمياً.
+          'ORDER BY CASE entity '
+          "WHEN 'rooms' THEN 0 WHEN 'employees' THEN 1 "
+          "WHEN 'app_users' THEN 1 WHEN 'bookings' THEN 2 "
+          "WHEN 'salary_cycles' THEN 2 WHEN 'inventory_items' THEN 2 "
+          "WHEN 'cash_transactions' THEN 3 ELSE 4 END, "
+          'client_ts ASC, id ASC LIMIT ?',
           variables: variables,
           readsFrom: {outbox},
         )
@@ -1150,7 +1607,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
   /// عدد السجلات غير المُسلّمة للرئيسي
   Future<int> countPendingForPrimary() async {
     final result = await customSelect(
-      "SELECT COUNT(*) AS cnt FROM outbox WHERE delivered_to_primary = 0 AND source = 'local'",
+      "SELECT COUNT(*) AS cnt FROM outbox WHERE delivered_to_primary = 0 AND source = 'local' AND processing_status != 'hidden'",
       readsFrom: {outbox},
     ).getSingle();
     return result.read<int>('cnt');
@@ -1632,6 +2089,12 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
         // نظير merge: ختم actor المنشئ وقت الإدراج.
         effectivePayload = stampPushActor(effectivePayload, batchActor);
         final localUuid = item['localUuid'] as String;
+        // نظير merge: ملء رفقاء UUID من الصف المحلي (فجوة #14).
+        effectivePayload = await _enrichUuidCompanions(
+          entity,
+          localUuid,
+          effectivePayload,
+        );
         final clientTs = item['clientTs'] as int;
         parsed.add(
           _OutboxBatchItem(
@@ -1694,24 +2157,15 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
           resultStates.add(created);
           continue;
         }
+        // نظير merge: دمج الحمولات لا استبدالها (فجوة #17).
         var mergedPayload = item.effectivePayload;
         try {
           final prev = jsonDecode(state.payloadJson) as Map<String, dynamic>;
-          if (item.entity == 'bookings') {
-            mergedPayload = preserveUploadTotalsMarker(prev, mergedPayload);
-          }
-          // نظير merge: ختم actor المنشئ الأصلي يبقى عند الدمج.
-          mergedPayload = preservePushActor(prev, mergedPayload);
-          if (item.needsAncestorBase &&
-              !mergedPayload.containsKey(basePayloadKey)) {
-            final prevBase = prev[basePayloadKey];
-            if (prevBase is Map && prevBase.isNotEmpty) {
-              mergedPayload = <String, dynamic>{
-                ...mergedPayload,
-                basePayloadKey: prevBase,
-              };
-            }
-          }
+          mergedPayload = _coalescePayloads(
+            item.entity,
+            prev,
+            item.effectivePayload,
+          );
         } catch (e) {
           // نظير merge: لا نسقط basePayload بصمت في مسار الدفعة.
           dlog(
@@ -1721,9 +2175,35 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                 '— سقط basePayload (حسم LWW): $e',
           );
         }
+        if (_isCreateOp(
+          _coalescedOp(state.op, item.op, item.effectivePayload),
+        )) {
+          mergedPayload = Map<String, dynamic>.from(mergedPayload)
+            ..remove(basePayloadKey);
+        }
         final payloadJson = jsonEncode(mergedPayload);
+        // بند 3 موحّد مع merge: موجود مُنطلق لا يُدمج فيه —
+        // خليفة إدراج مستقل بحمولة مدمجة كاملة.
+        if (state.existingId != null &&
+            (state.attempts > 0 || state.wasProcessing)) {
+          final successor = _OutboxBatchState.insert(
+            entity: item.entity,
+            localUuid: item.localUuid,
+            op: _coalescedOp(state.op, item.op, item.effectivePayload),
+            payloadJson: payloadJson,
+            clientTs: item.clientTs,
+            idempKey: item.idempKey,
+            serverId: item.serverId ?? state.serverId,
+            source: item.source,
+          );
+          states[key] = successor;
+          inserts.add(successor);
+          resultStates.add(successor);
+          continue;
+        }
         state.applyUpdate(
           op: item.op,
+          incomingPayload: item.effectivePayload,
           payloadJson: payloadJson,
           clientTs: item.clientTs,
           idempKey: item.idempKey,
@@ -1754,6 +2234,11 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                 serverId: Value(state.serverId),
                 source: Value(state.source),
                 deliveredToSecondary: const Value(true),
+                // نظير merge: محتوى مدمج جديد غير مُسلَّم ومحاولاته
+                // تُصفَّر (أخطاء النسخة السابقة لا تحبس الجديدة).
+                deliveredToPrimary: const Value(false),
+                attempts: const Value(0),
+                lastError: const Value(null),
                 processingStatus: state.wasProcessing
                     ? const Value('pending')
                     : const Value.absent(),
@@ -1860,9 +2345,10 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       final rows = await attachedDatabase
           .customSelect(
             'SELECT id, entity, local_uuid, op, payload, '
-            'processing_status, payload_version FROM outbox '
+            'processing_status, payload_version, attempts, '
+            'delivered_to_primary, client_ts, idempotency_key FROM outbox '
             'WHERE (entity, local_uuid) IN (VALUES $values) '
-            "AND processing_status IN ('pending', 'processing')",
+            "AND processing_status IN ('pending', 'processing', 'failed')",
             variables: [
               for (final pair in chunk) ...[
                 Variable<String>(pair.$1),
@@ -1885,8 +2371,12 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             op: row.read<String>('op'),
             payloadJson: row.read<String>('payload'),
             payloadVersion: row.read<int>('payload_version'),
-            wasProcessing:
-                row.read<String>('processing_status') == 'processing',
+            // processing/failed يحتاجان إعادة pending عند التجميع.
+            wasProcessing: row.read<String>('processing_status') != 'pending',
+            attempts: row.read<int>('attempts'),
+            deliveredToPrimary: row.read<bool>('delivered_to_primary'),
+            clientTs: row.read<int>('client_ts'),
+            idempKey: row.read<String?>('idempotency_key') ?? '',
           ),
         );
       }
@@ -2113,6 +2603,10 @@ class _OutboxBatchState {
     required this.payloadJson,
     required this.payloadVersion,
     required this.wasProcessing,
+    required this.attempts,
+    required this.deliveredToPrimary,
+    required this.clientTs,
+    required this.idempKey,
   }) : resolvedId = existingId ?? -1;
 
   _OutboxBatchState.insert({
@@ -2127,18 +2621,22 @@ class _OutboxBatchState {
   }) : existingId = null,
        payloadVersion = 1,
        wasProcessing = false,
+       attempts = 0,
+       deliveredToPrimary = false,
        resolvedId = -1;
 
   final int? existingId;
   final String entity;
   final String localUuid;
   final bool wasProcessing;
+  final int attempts;
+  final bool deliveredToPrimary;
 
   String op;
   String payloadJson;
   int payloadVersion;
-  int clientTs = 0;
-  String idempKey = '';
+  int clientTs;
+  String idempKey;
   int? serverId;
   String source = 'local';
   bool opChanged = false;
@@ -2146,21 +2644,30 @@ class _OutboxBatchState {
 
   void applyUpdate({
     required String op,
+    Map<String, dynamic>? incomingPayload,
     required String payloadJson,
     required int clientTs,
     required String idempKey,
     required int? serverId,
     required String source,
   }) {
-    // حماية P0-3: لا نستبدل delete بـ update.
-    if (this.op != 'delete') {
-      this.op = op;
+    // حماية create/delete عند التجميع (نظير merge/Kotlin).
+    final mergedOp = OutboxDao._coalescedOp(this.op, op, incomingPayload);
+    if (mergedOp != this.op) {
+      this.op = mergedOp;
       opChanged = true;
     }
     this.payloadJson = payloadJson;
     payloadVersion += 1;
-    this.clientTs = clientTs;
-    this.idempKey = idempKey;
+    // صف لم يُرسل بعد يحتفظ بمفتاحه وclient_ts الأصلي (Kotlin).
+    final keepIdentity = attempts == 0 && !wasProcessing && !deliveredToPrimary;
+    if (keepIdentity) {
+      if (clientTs < this.clientTs) this.clientTs = clientTs;
+      if (this.idempKey.isEmpty) this.idempKey = idempKey;
+    } else {
+      this.clientTs = clientTs;
+      this.idempKey = idempKey;
+    }
     this.serverId = serverId;
     this.source = source;
   }

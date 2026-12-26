@@ -31,6 +31,21 @@ class CurrencyFormatter {
   static int truncatePercent(num percent) =>
       percent.isFinite ? percent.truncate() : 0;
 
+  /// نسبة مئوية صحيحة بالتقريب لأقرب عدد — مطابقة Kotlin
+  /// `CurrencyFormatter.formatPercent` (%.0f): 99.6 ← «100%» لا
+  /// اقتطاع 99، وبلا كسور عشرية ولا «-0%».
+  static String formatPercent(num percent) =>
+      '${percent.isFinite ? percent.round() : 0}%';
+
+  /// [part] كنسبة صحيحة مقربة من [whole]؛ «0%» عند whole <= 0
+  /// (مطابقة Kotlin `formatPercentOf`).
+  static String formatPercentOf(num part, num whole) =>
+      whole > 0 ? formatPercent(part / whole * 100) : '0%';
+
+  /// نسبة/معدل صحيح مقرب بلا علامة % (Kotlin `formatRatio`).
+  static String formatRatio(num ratio) =>
+      '${ratio.isFinite ? ratio.round() : 0}';
+
   /// تنسيق المبلغ بالفواصل فقط (5,000)، وفق سياسة الفندق بدون كسور.
   ///
   /// `showDecimals` متروك للتوافق مع الاستدعاءات القديمة، لكنه لا يغيّر

@@ -117,6 +117,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                                       ? Icons.visibility
                                       : Icons.visibility_off,
                                 ),
+                                tooltip: _obscure
+                                    ? 'إظهار كلمة المرور'
+                                    : 'إخفاء كلمة المرور',
                                 onPressed: () =>
                                     setState(() => _obscure = !_obscure),
                               ),

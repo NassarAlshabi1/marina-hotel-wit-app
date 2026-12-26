@@ -60,10 +60,12 @@ Map<String, dynamic> _employeeRow(
 Map<String, dynamic> _withdrawalRow(
   String uuid, {
   required int employeeId,
+  String employeeUuid = 'emp-1',
   int updatedAt = 1700000800,
 }) => {
   ..._syncFields(uuid, updatedAt),
   'employee_id': employeeId,
+  'employee_uuid': employeeUuid,
   'amount': 250.0,
   'withdraw_date': '2026-09-15',
   'hotel_day_key': '2026-09-15',
@@ -212,7 +214,9 @@ void main() {
       final client = _MultiCycleQueueClient([
         // الدورة 1: السحوبة اليتيمة (بلا موظف أبداً).
         {
-          'changes': [_withdrawalRow('sw-late', employeeId: 77)],
+          'changes': [
+            _withdrawalRow('sw-late', employeeId: 77, employeeUuid: 'emp-late'),
+          ],
           'cursor': '1700000800',
           'has_more': false,
           'errors': <dynamic>[],
