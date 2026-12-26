@@ -797,26 +797,6 @@ object BookingFinancials {
             )
 
     /**
-     * آخر دفعة بحسب اليوم الفندقي لا التاريخ التقويمي: دفعة
-     * 2026-12-25 01:00 تنتمي لليوم الفندقي 2026-12-24 (حدّ 14:01)،
-     * فتتقدم دفعات ذلك اليوم ولا تتقدم دفعة اليوم الفندقي 2026-12-25.
-     * المفتاح المخزّن يغلب التاريخ، وداخل اليوم نفسه الأحدث وقتًا ثم
-     * الأحدث إنشاءً/معرّفًا. الملغاة والمعلّقة خارج الحساب.
-     */
-    fun lastPaymentByHotelDay(payments: List<Payment>): Payment? =
-        payments
-            .filter { !it.isVoided && !it.isPendingBalance }
-            .maxWithOrNull(
-                compareBy<Payment> {
-                    HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.paymentDate)
-                        .orEmpty()
-                }.thenBy {
-                    HotelTimeEngine.parseHotelDateTime(it.paymentDate) ?: Long.MIN_VALUE
-                }.thenBy { it.createdAt }
-                    .thenBy { it.id }
-            )
-
-    /**
      * Dart `_validateNightsIntegrity` (booking_payment_screen.dart
      * l.410-448, duplicated in booking_checkout_screen.dart l.94-132):
      * the stored ledger is trusted only when sequences are exactly 1..n

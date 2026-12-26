@@ -30,7 +30,6 @@ import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.components.MarinaCardVariant
-import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
 
