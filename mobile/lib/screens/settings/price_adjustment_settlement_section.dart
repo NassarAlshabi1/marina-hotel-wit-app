@@ -57,6 +57,7 @@ class _PriceAdjustmentSettlementSectionState
   List<BookingPriceAdjustment> _adjustments = const [];
   String? _error;
   bool _loading = true;
+  int _loadToken = 0;
 
   GuestPriceAdjustmentService get _service =>
       GuestPriceAdjustmentService(widget.db);
@@ -79,17 +80,28 @@ class _PriceAdjustmentSettlementSectionState
   @override
   void didUpdateWidget(PriceAdjustmentSettlementSection oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.booking.id != widget.booking.id ||
-        oldWidget.booking.discount != widget.booking.discount) {
+    // أي حقل يغيّر التسوية/التجميد يعيد التحميل: الحالة
+    // والمغادرة والغرفة ونوع/بداية الخصم الإرثي، لا الخصم وحده.
+    final old = oldWidget.booking;
+    final booking = widget.booking;
+    if (old.id != booking.id ||
+        old.discount != booking.discount ||
+        old.discountType != booking.discountType ||
+        old.discountStartDate != booking.discountStartDate ||
+        old.status != booking.status ||
+        old.actualCheckout != booking.actualCheckout ||
+        old.roomNumber != booking.roomNumber ||
+        old.checkinDate != booking.checkinDate) {
       unawaited(_load());
     }
   }
 
   Future<void> _load() async {
+    final token = ++_loadToken;
     try {
       final settlement = await _service.currentSettlement(widget.booking.id);
       final adjustments = await _service.activeAdjustments(widget.booking.id);
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
       setState(() {
         _settlement = settlement;
         _adjustments = adjustments;
@@ -97,7 +109,7 @@ class _PriceAdjustmentSettlementSectionState
         _loading = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _loadToken) return;
       setState(() {
         _error = '$e';
         _loading = false;
@@ -278,8 +290,8 @@ class _PriceAdjustmentSettlementSectionState
           Text(
             'تداخل من ${GuestSettlementEngine.formatDay(overlap.fromDay)}'
             '${overlap.toDay == null ? ' (مفتوح)' : ' إلى ${GuestSettlementEngine.formatDay(overlap.toDay!)}'}'
-            ': أسبق ${_fmt(byUuid(overlap.firstUuid)?.amount.truncate() ?? 0)} ريال'
-            ' • لاحق ${_fmt(byUuid(overlap.secondUuid)?.amount.truncate() ?? 0)} ريال'
+            ': أسبق ${_fmt(GuestSettlementEngine.wholeAmount(byUuid(overlap.firstUuid)?.amount ?? 0))} ريال'
+            ' • لاحق ${_fmt(GuestSettlementEngine.wholeAmount(byUuid(overlap.secondUuid)?.amount ?? 0))} ريال'
             ' — اللاحق لا يُجمع في أيام التداخل حتى يُحسم '
             'أو يُقرّ جمعه عند إنشائه.',
             style: theme.textTheme.bodySmall?.copyWith(
@@ -327,7 +339,9 @@ class _PriceAdjustmentSettlementSectionState
 
   Widget _adjustmentTile(BuildContext context, BookingPriceAdjustment adj) {
     final theme = Theme.of(context);
-    final isSurcharge = adj.adjustmentType == 1;
+    // دلالة المحرك: صفر تخفيض وأي قيمة أخرى زيادة — عرض
+    // نوع إرثي غير 0/1 تخفيضاً كان يعاكس حسابه الفعلي.
+    final isSurcharge = (adj.adjustmentType ?? 0) != 0;
     final range = (adj.endHotelDay == null || adj.endHotelDay!.isEmpty)
         ? 'من ${adj.effectiveHotelDay} (مفتوحة)'
         : 'من ${adj.effectiveHotelDay} إلى ${adj.endHotelDay}';
@@ -344,7 +358,7 @@ class _PriceAdjustmentSettlementSectionState
         children: [
           Text(
             '${isSurcharge ? 'زيادة' : 'تخفيض'} '
-            '${_fmt(adj.amount.truncate())} ريال • '
+            '${_fmt(GuestSettlementEngine.wholeAmount(adj.amount))} ريال • '
             '${adj.adjustmentMode == 'total' ? 'مبلغ مقطوع على الفترة' : 'لكل ليلة'}',
             style: const TextStyle(fontWeight: FontWeight.bold),
           ),
@@ -363,9 +377,11 @@ class _PriceAdjustmentSettlementSectionState
                     onPressed: () => _run(_Action(_ActionKind.changeFrom, adj)),
                     child: const Text('تغيير من تاريخ'),
                   ),
-                  if (isSurcharge &&
-                      (adj.adjustmentMode == null ||
-                          adj.adjustmentMode == 'per_night'))
+                  // خدمة التخفيض من الجاري تشترط نوع زيادة صريحاً
+                  // 1 ونمط لكل ليلة (أو فارغاً) — لا زر يرفضه الحفظ.
+                  if (adj.adjustmentType == 1 &&
+                      ((adj.adjustmentMode?.trim().isEmpty ?? true) ||
+                          adj.adjustmentMode!.trim() == 'per_night'))
                     TextButton(
                       onPressed: () => _run(_Action(_ActionKind.reduce, adj)),
                       child: const Text('تخفيض من السعر الجاري'),
@@ -603,17 +619,23 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
     _amountController = TextEditingController(
       text: switch (widget.action.kind) {
         _ActionKind.add || _ActionKind.reduce => '',
-        _ => adj?.amount.truncate().toString() ?? '',
+        // ريال كامل بدلالة المحرك: مبلغ سالب/كسري إرثي لا
+        // يظهر نصاً يرفضه التحقق فوراً.
+        _ =>
+          adj == null
+              ? ''
+              : GuestSettlementEngine.wholeAmount(adj.amount).toString(),
       },
     );
     _reasonController = TextEditingController();
     _scopeRoom = (adj?.roomNumber?.trim().isNotEmpty ?? false)
         ? adj!.roomNumber!.trim()
         : widget.booking.roomNumber;
-    _type = adj?.adjustmentType ?? 1;
-    _mode = (adj?.adjustmentMode?.trim().isNotEmpty ?? false)
-        ? adj!.adjustmentMode!.trim()
-        : 'per_night';
+    // تطبيع بدلالة المحرك حتى لا تنهار القوائم المنسدلة على
+    // قيمة إرثية خارج خياراتها (نوع غير 0/1 أو نمط غريب):
+    // صفر تخفيض وغيره زيادة، وtotal وحده مقطوع وغيره لكل ليلة.
+    _type = (adj?.adjustmentType ?? 1) == 0 ? 0 : 1;
+    _mode = adj?.adjustmentMode?.trim() == 'total' ? 'total' : 'per_night';
     _fromDay = widget.action.kind == _ActionKind.correct
         ? GuestSettlementEngine.parseDay(adj?.effectiveHotelDay) ?? _today
         : _today;
@@ -622,6 +644,19 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
             widget.action.kind == _ActionKind.changeFrom)
         ? GuestSettlementEngine.parseDay(adj?.endHotelDay)
         : null;
+    // مقطوع إرثي بلا نهاية: الحقل يعرض يوم السريان نهايةً،
+    // فاجعله قيمة فعلية وإلا بقي التأكيد معطلاً/مرفوضاً عند
+    // الحفظ رغم معاينة سليمة.
+    if (_mode == 'total' && _toDay == null) {
+      _toDay = _fromDay;
+    }
+    // تصحيح فترة مقرة الجمع: الإقرار محفوظ افتراضياً فلا
+    // يسقط صامتاً من السبب الجديد ويتغير الجمع بلا قصد.
+    if (widget.action.kind == _ActionKind.correct &&
+        adj != null &&
+        GuestSettlementEngine.isStackAcknowledged(adj)) {
+      _overlapAck = true;
+    }
     _amountController.addListener(_refreshPreview);
     _reasonController.addListener(_refreshPreview);
     _refreshPreview();
@@ -639,6 +674,22 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
     return (value != null && value > 0) ? value : null;
   }
 
+  DateTime? get _checkinDay {
+    final raw = widget.booking.checkinDate.trim();
+    if (raw.length == 10) return GuestSettlementEngine.parseDay(raw);
+    final parsed = DateTime.tryParse(raw.replaceFirst(' ', 'T'));
+    if (parsed == null) return null;
+    return GuestSettlementEngine.parseDay(
+      HotelTimeEngine.getHotelDayKey(dateTime: parsed),
+    );
+  }
+
+  /// غرفة مقطع سابق لا تُنسب لليلة اليوم/المستقبل: السريان
+  /// الحالي أو القادم في غرفة الحجز الحالية حتماً، والماضي
+  /// وحده يحتفظ بنطاق مقطعه التاريخي.
+  String get _effectiveScopeRoom =>
+      _fromDay.isBefore(_today) ? _scopeRoom : widget.booking.roomNumber;
+
   PriceAdjustmentDraft get _draft => PriceAdjustmentDraft(
     amount: _amount ?? 0,
     type: _type,
@@ -648,7 +699,7 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
     reason: _reasonController.text.trim().isEmpty
         ? null
         : _reasonController.text.trim(),
-    roomNumber: _scopeRoom,
+    roomNumber: _effectiveScopeRoom,
   );
 
   List<BookingPriceAdjustment>? get _afterWithAck {
@@ -656,7 +707,11 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
     if (after == null || !_overlapAck) return after;
     return [
       for (final item in after)
-        item.localUuid.startsWith('preview-')
+        // التصحيح يحتفظ بـUUID الصف نفسه لا preview- — إقراره
+        // يجب أن يظهر في المعاينة كما سيُكتب عند الحفظ تماماً.
+        item.localUuid.startsWith('preview-') ||
+                (widget.action.kind == _ActionKind.correct &&
+                    item.localUuid == widget.action.adjustment?.localUuid)
             ? item.copyWith(
                 reason: Value(
                   GuestSettlementEngine.withStackAcknowledgement(
@@ -717,8 +772,12 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
     if (mounted) setState(() {});
   }
 
-  Future<void> _pickDay(void Function(DateTime day) onPicked) async {
-    final initial = _fromDay;
+  Future<void> _pickDay(
+    void Function(DateTime day) onPicked, {
+    DateTime? initialDay,
+  }) async {
+    // منتقي كل حقل يبدأ من قيمة حقله لا من يوم السريان دائماً.
+    final initial = initialDay ?? _fromDay;
     final picked = await showDatePicker(
       context: context,
       initialDate: DateTime(initial.year, initial.month, initial.day),
@@ -733,8 +792,21 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
   }
 
   String _reductionLabel(ReductionMeaning option) {
-    final periods = _preview?.before.periods ?? const [];
-    if (periods.isEmpty) {
+    // فترة يوم السريان نفسه لا آخر فترة، والأساس بعد إيقاف
+    // الزيادة = الصافي الجاري ناقص حصة هذه الزيادة — أساس
+    // الغرفة وحده يتجاهل تخفيضات/زيادات أخرى سارية فيكذب
+    // الرقم المعروض (مطابقة Kotlin).
+    final periods = widget.settlement?.periods ?? const [];
+    SettlementPeriod? period;
+    for (final candidate in periods) {
+      if (!_fromDay.isBefore(candidate.fromDay) &&
+          !_fromDay.isAfter(candidate.toDay)) {
+        period = candidate;
+      }
+    }
+    period ??= periods.isEmpty ? null : periods.last;
+    final adj = widget.action.adjustment;
+    if (period == null || adj == null) {
       return switch (option) {
         ReductionMeaning.stopIncreaseToBase =>
           'إيقاف الزيادة والعودة إلى السعر الأصلي',
@@ -742,8 +814,8 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
         ReductionMeaning.lumpSum => 'خصم مقطوع مرة واحدة مع إيقاف الزيادة',
       };
     }
-    final running = periods.last.netPerNight;
-    final base = periods.last.basePerNight;
+    final running = period.netPerNight;
+    final base = running - GuestSettlementEngine.shareForDay(adj, _fromDay);
     final amount = _amount ?? 0;
     return switch (option) {
       ReductionMeaning.stopIncreaseToBase =>
@@ -780,11 +852,32 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                 ),
               )
               .toList(growable: false);
+    // يوم حارس الخدمة: الإلغاء الرجعي يمسّ من بداية الفترة
+    // لا من اليوم، وبقية المسارات من يوم سريانها.
+    final guardFromDay = kind == _ActionKind.retroCancel
+        ? GuestSettlementEngine.parseDay(
+                widget.action.adjustment?.effectiveHotelDay,
+              ) ??
+              _today
+        : _fromDay;
+    // نفس أفق حارس الخدمة (التوقع الممتد): ليلة مجانية في
+    // فترة مستقبلية مقترحة يجب أن تظهر هنا وإلا رفض الحفظ
+    // بعد معاينة سليمة (مطابقة Kotlin).
     final violations = preview == null
         ? const <DateTime>[]
-        : preview.after.freeNightViolations
-              .where((day) => !day.isBefore(_fromDay))
+        : preview.projectedAfter.freeNightViolations
+              .where((day) => !day.isBefore(guardFromDay))
               .toList(growable: false);
+    final unknownTouched = preview == null
+        ? const <DateTime>[]
+        : preview.after.unknownBaseDays
+              .where(
+                (day) => day.isBefore(_today) && !day.isBefore(guardFromDay),
+              )
+              .toList(growable: false);
+    final adjEnd = GuestSettlementEngine.parseDay(
+      widget.action.adjustment?.endHotelDay,
+    );
     final checkoutRaw = widget.booking.actualCheckout?.trim();
     final checkoutMoment = (checkoutRaw == null || checkoutRaw.isEmpty)
         ? null
@@ -797,15 +890,37 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
     final valid =
         _after != null &&
         preview != null &&
+        (_checkinDay == null || !_fromDay.isBefore(_checkinDay!)) &&
         !(dialogCompleted && ordinaryKind) &&
         violations.isEmpty &&
+        unknownTouched.isEmpty &&
         (kind == _ActionKind.stop ||
             kind == _ActionKind.retroCancel ||
             _amount != null) &&
         (!_needsReason || _reasonController.text.trim().isNotEmpty) &&
+        // فترة مقلوبة (نهاية قبل بداية) ترفضها الخدمة — لا
+        // تأكيد مفعّلاً بمعاينة ثم رفض عند الحفظ.
+        (_toDay == null || !_toDay!.isBefore(_fromDay)) &&
         (_mode != 'total' ||
-            (kind != _ActionKind.add && kind != _ActionKind.correct) ||
+            (kind != _ActionKind.add &&
+                kind != _ActionKind.changeFrom &&
+                kind != _ActionKind.correct) ||
             _toDay != null) &&
+        // إيقاف/تخفيض بعد انتهاء الفترة أصلاً لا يوقف شيئاً.
+        ((kind != _ActionKind.stop && kind != _ActionKind.reduce) ||
+            adjEnd == null ||
+            !_fromDay.isAfter(adjEnd)) &&
+        // «إيقاف الزيادة» بمبلغها الكامل فقط كما تشترط الخدمة.
+        (kind != _ActionKind.reduce ||
+            _meaning != ReductionMeaning.stopIncreaseToBase ||
+            _amount ==
+                GuestSettlementEngine.wholeAmount(
+                  widget.action.adjustment?.amount ?? 0,
+                )) &&
+        (kind != _ActionKind.reduce ||
+            _meaning != ReductionMeaning.lumpSum ||
+            _lumpToDay == null ||
+            !_lumpToDay!.isBefore(_fromDay)) &&
         (newOverlaps.isEmpty || _overlapAck) &&
         (widget.booking.discount <= 0 ||
             _legacyAck ||
@@ -904,7 +1019,15 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                   ],
                   onChanged: (value) {
                     if (value == null) return;
-                    setState(() => _mode = value);
+                    setState(() {
+                      _mode = value;
+                      // الحقل يعرض يوم السريان نهايةً افتراضية؛
+                      // اجعلها قيمة فعلية لا عرضاً بلا قيمة
+                      // يبقي التأكيد معطلاً حتى إعادة الاختيار.
+                      if (value == 'total' && _toDay == null) {
+                        _toDay = _fromDay;
+                      }
+                    });
                     _refreshPreview();
                   },
                 ),
@@ -914,21 +1037,27 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                   kind == _ActionKind.changeFrom) ...[
                 Builder(
                   builder: (context) {
-                    final scopeOptions = <String>{
-                      widget.booking.roomNumber,
-                      for (final period
-                          in widget.settlement?.periods ??
-                              const <SettlementPeriod>[])
-                        period.roomNumber,
-                      for (final adj in widget.adjustments)
-                        if (adj.roomNumber?.trim().isNotEmpty ?? false)
-                          adj.roomNumber!.trim(),
-                    }.where((room) => room.trim().isNotEmpty).toList();
-                    if (!scopeOptions.contains(_scopeRoom)) {
-                      scopeOptions.add(_scopeRoom);
+                    final scopeOptions = _fromDay.isBefore(_today)
+                        ? (<String>{
+                            widget.booking.roomNumber,
+                            for (final period
+                                in widget.settlement?.periods ??
+                                    const <SettlementPeriod>[])
+                              period.roomNumber,
+                            for (final adj in widget.adjustments)
+                              if (adj.roomNumber?.trim().isNotEmpty ?? false)
+                                adj.roomNumber!.trim(),
+                          }.where((room) => room.trim().isNotEmpty).toList())
+                        : [widget.booking.roomNumber];
+                    if (!scopeOptions.contains(_effectiveScopeRoom)) {
+                      scopeOptions.add(_effectiveScopeRoom);
                     }
                     return DropdownButtonFormField<String>(
-                      initialValue: _scopeRoom,
+                      key: ValueKey(
+                        'scope-$_effectiveScopeRoom-'
+                        '${_fromDay.isBefore(_today)}',
+                      ),
+                      initialValue: _effectiveScopeRoom,
                       decoration: const InputDecoration(
                         labelText: 'نطاق الغرفة / مقطع الإقامة',
                         border: OutlineInputBorder(),
@@ -962,6 +1091,56 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                 ),
                 const SizedBox(height: 12),
               ],
+              if (_checkinDay != null && _fromDay.isBefore(_checkinDay!)) ...[
+                _Warning(
+                  'يوم السريان قبل يوم دخول النزيل الفندقي '
+                  '(${GuestSettlementEngine.formatDay(_checkinDay!)}) — '
+                  'اختر يوم الدخول أو بعده.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (_toDay != null && _toDay!.isBefore(_fromDay)) ...[
+                const _Warning(
+                  'يوم نهاية الفترة قبل بدايتها — اختر نهاية في '
+                  'يوم السريان أو بعده.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              if ((kind == _ActionKind.stop || kind == _ActionKind.reduce) &&
+                  adjEnd != null &&
+                  _fromDay.isAfter(adjEnd)) ...[
+                _Warning(
+                  'هذا التعديل منتهٍ أصلاً في '
+                  '${GuestSettlementEngine.formatDay(adjEnd)} — '
+                  'اختر يوماً داخل فترته أو أضف تعديلاً جديداً.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (kind == _ActionKind.reduce &&
+                  _meaning == ReductionMeaning.stopIncreaseToBase &&
+                  _amount != null &&
+                  _amount !=
+                      GuestSettlementEngine.wholeAmount(
+                        widget.action.adjustment?.amount ?? 0,
+                      )) ...[
+                _Warning(
+                  'إيقاف الزيادة يكون بمبلغها الكامل '
+                  '${_fmt(GuestSettlementEngine.wholeAmount(widget.action.adjustment?.amount ?? 0))} '
+                  'ريال لليلة — لتخفيض جزئي اختر النزول تحت '
+                  'الأساس أو الخصم المقطوع.',
+                ),
+                const SizedBox(height: 12),
+              ],
+              if (kind == _ActionKind.reduce &&
+                  _meaning == ReductionMeaning.lumpSum &&
+                  _lumpToDay != null &&
+                  _lumpToDay!.isBefore(_fromDay)) ...[
+                const _Warning(
+                  'نهاية فترة الخصم المقطوع قبل بدايتها — اختر '
+                  'نهاية في يوم السريان أو بعده.',
+                ),
+                const SizedBox(height: 12),
+              ],
               if (kind == _ActionKind.reduce) ...[
                 const Text(
                   'ماذا تقصد بالتخفيض؟ الافتراضي العودة إلى السعر '
@@ -987,7 +1166,10 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                   _HotelDayField(
                     label: 'نهاية فترة الخصم المقطوع',
                     day: _lumpToDay ?? _fromDay,
-                    onPick: () => _pickDay((day) => _lumpToDay = day),
+                    onPick: () => _pickDay(
+                      (day) => _lumpToDay = day,
+                      initialDay: _lumpToDay ?? _fromDay,
+                    ),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -1011,7 +1193,10 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                 _HotelDayField(
                   label: 'إلى يوم فندقي (فترة المبلغ المقطوع)',
                   day: _toDay ?? _fromDay,
-                  onPick: () => _pickDay((day) => _toDay = day),
+                  onPick: () => _pickDay(
+                    (day) => _toDay = day,
+                    initialDay: _toDay ?? _fromDay,
+                  ),
                 ),
                 const SizedBox(height: 12),
               ] else if (kind == _ActionKind.add) ...[
@@ -1031,7 +1216,10 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                   _HotelDayField(
                     label: 'إلى يوم فندقي',
                     day: _toDay!,
-                    onPick: () => _pickDay((day) => _toDay = day),
+                    onPick: () => _pickDay(
+                      (day) => _toDay = day,
+                      initialDay: _toDay ?? _fromDay,
+                    ),
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -1269,6 +1457,9 @@ List<BookingPriceAdjustment>? _buildAfterAdjustments(
       bookingUuid: booking.localUuid,
       adjustmentType: draft.type,
       adjustmentMode: draft.mode,
+      // إنشاء جديد عند الحفظ بـappliedAt الآن — المعاينة
+      // بنفس الترتيب الزمني حتى لا يختلف إقرار الجمع.
+      appliedAt: DateTime.now().millisecondsSinceEpoch ~/ 1000,
     );
   }
 
@@ -1302,6 +1493,8 @@ List<BookingPriceAdjustment>? _buildAfterAdjustments(
                 ? opened.endHotelDay
                 : GuestSettlementEngine.formatDay(draft.toDay!),
           ),
+          // الخدمة تختم الفترة المفتوحة بـappliedAt الآن.
+          appliedAt: Value(DateTime.now().millisecondsSinceEpoch ~/ 1000),
         ),
       ];
     case _ActionKind.stop:
@@ -1316,6 +1509,8 @@ List<BookingPriceAdjustment>? _buildAfterAdjustments(
       if (adj == null || draft.amount <= 0) return null;
       final closed = GuestSettlementEngine.stopFrom(adj, draft.fromDay);
       if (closed == null) return null;
+      // الخدمة تفتح تخفيض الجاري في غرفة الحجز الحالية
+      // دائماً، لا نطاق مقطع الزيادة التاريخي.
       final opened = switch (meaning) {
         ReductionMeaning.stopIncreaseToBase => null,
         ReductionMeaning.belowBase =>
@@ -1323,6 +1518,7 @@ List<BookingPriceAdjustment>? _buildAfterAdjustments(
             adjustmentType: const Value(0),
             adjustmentMode: const Value('per_night'),
             endHotelDay: Value(adj.endHotelDay),
+            roomNumber: Value(booking.roomNumber),
           ),
         ReductionMeaning.lumpSum => draftAdjustment('preview-reduce').copyWith(
           adjustmentType: const Value(0),
@@ -1330,6 +1526,7 @@ List<BookingPriceAdjustment>? _buildAfterAdjustments(
           endHotelDay: Value(
             GuestSettlementEngine.formatDay(lumpToDay ?? draft.fromDay),
           ),
+          roomNumber: Value(booking.roomNumber),
         ),
       };
       return [
@@ -1342,7 +1539,12 @@ List<BookingPriceAdjustment>? _buildAfterAdjustments(
       return [
         for (final item in adjustments)
           item.localUuid == adj.localUuid
-              ? draftAdjustment(adj.localUuid)
+              // التصحيح في الخدمة يحفظ غرفة الصف وappliedAt
+              // الأصليين — المعاينة بنفسهما لا بغرفة اليوم.
+              ? draftAdjustment(adj.localUuid).copyWith(
+                  roomNumber: Value(adj.roomNumber),
+                  appliedAt: Value(adj.appliedAt),
+                )
               : item,
       ];
     case _ActionKind.retroCancel:

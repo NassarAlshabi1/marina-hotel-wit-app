@@ -196,6 +196,22 @@ void main() {
         ),
         throwsA(anything),
       );
+      // زيادة قبل يوم الدخول الفندقي لا تُنشأ صامتاً لتسري على
+      // كامل الإقامة من تاريخ لم يكن النزيل فيه موجوداً.
+      await expectLater(
+        service.add(
+          bookingId: booking.id,
+          draft: PriceAdjustmentDraft(
+            amount: 1000,
+            type: 1,
+            mode: 'per_night',
+            fromDay: _day(-10),
+            reason: 'قبل الدخول',
+          ),
+        ),
+        throwsA(anything),
+      );
+      expect(await service.activeAdjustments(booking.id), isEmpty);
     });
 
     test('تداخل وإرثي يحتاجان إقراراً صريحاً', () async {

@@ -2572,15 +2572,35 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // التفاوض يسري من اليوم الفندقي الحالي افتراضياً لا من
     // الدخول؛ السقوف والليالي المتأثرة تُحسب من يوم السريان.
     final todayHotelDay = HotelTimeEngine.getHotelDayKey();
-    int existingFor(String day, AdjustmentType type) => activeAdjustments
-        .where(
-          (adjustment) =>
-              adjustment.adjustmentType == type.value &&
-              adjustment.adjustmentMode == AdjustmentMode.perNight.value &&
-              (adjustment.endHotelDay == null ||
-                  adjustment.endHotelDay!.compareTo(day) >= 0),
-        )
-        .fold<int>(0, (sum, adjustment) => sum + adjustment.amount.round());
+    // الساري فعلاً في يوم السريان بحصة المحرك: بداية مستقبلية
+    // لا تُحسب، نمط فارغ لكل ليلة، ريال كامل بالقطع لا
+    // التقريب، والمتداخل المكبوت/الإرثي لا يضخّم السقف —
+    // نفس حساب خدمة التنفيذ عند فحص حد التفاوض.
+    int existingFor(String day, AdjustmentType type) {
+      final parsedDay = GuestSettlementEngine.parseDay(day);
+      if (parsedDay == null) return 0;
+      return activeAdjustments
+          .where(
+            (adjustment) =>
+                adjustment.adjustmentType == type.value &&
+                ((adjustment.adjustmentMode?.trim().isNotEmpty ?? false)
+                        ? adjustment.adjustmentMode!.trim()
+                        : AdjustmentMode.perNight.value) ==
+                    AdjustmentMode.perNight.value &&
+                GuestSettlementEngine.coversDay(adjustment, parsedDay),
+          )
+          .fold<int>(
+            0,
+            (sum, adjustment) =>
+                sum +
+                GuestSettlementEngine.effectiveShareForDay(
+                  adjustment,
+                  parsedDay,
+                  activeAdjustments,
+                ).abs(),
+          );
+    }
+
     int affectedFrom(String day) =>
         nights.where((night) => night.hotelDayKey.compareTo(day) >= 0).length;
     const maxIncrease =
@@ -2927,15 +2947,35 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     // التفاوض من اليوم الفندقي الحالي افتراضياً؛ السقوف
     // والليالي المتأثرة من يوم السريان المختار.
     final todayHotelDay = HotelTimeEngine.getHotelDayKey();
-    int existingFor(String day, AdjustmentType type) => activeAdjustments
-        .where(
-          (adjustment) =>
-              adjustment.adjustmentType == type.value &&
-              adjustment.adjustmentMode == AdjustmentMode.perNight.value &&
-              (adjustment.endHotelDay == null ||
-                  adjustment.endHotelDay!.compareTo(day) >= 0),
-        )
-        .fold<int>(0, (sum, adjustment) => sum + adjustment.amount.round());
+    // الساري فعلاً في يوم السريان بحصة المحرك: بداية مستقبلية
+    // لا تُحسب، نمط فارغ لكل ليلة، ريال كامل بالقطع لا
+    // التقريب، والمتداخل المكبوت/الإرثي لا يضخّم السقف —
+    // نفس حساب خدمة التنفيذ عند فحص حد التفاوض.
+    int existingFor(String day, AdjustmentType type) {
+      final parsedDay = GuestSettlementEngine.parseDay(day);
+      if (parsedDay == null) return 0;
+      return activeAdjustments
+          .where(
+            (adjustment) =>
+                adjustment.adjustmentType == type.value &&
+                ((adjustment.adjustmentMode?.trim().isNotEmpty ?? false)
+                        ? adjustment.adjustmentMode!.trim()
+                        : AdjustmentMode.perNight.value) ==
+                    AdjustmentMode.perNight.value &&
+                GuestSettlementEngine.coversDay(adjustment, parsedDay),
+          )
+          .fold<int>(
+            0,
+            (sum, adjustment) =>
+                sum +
+                GuestSettlementEngine.effectiveShareForDay(
+                  adjustment,
+                  parsedDay,
+                  activeAdjustments,
+                ).abs(),
+          );
+    }
+
     final nights =
         await (database.select(database.bookingNights)
               ..where((night) => night.bookingLocalId.equals(current.id))

@@ -298,7 +298,18 @@ class _Prepared {
     final value = share(day);
     if (value == 0 || ack) return value;
     for (final other in earlierOverlaps) {
-      if (other.covers(day)) return 0;
+      if (!other.covers(day)) continue;
+      // إقرار الجمع على فترة أسبق سرياناً لكنها أُنشئت بعد هذه
+      // الفترة (appliedAt أحدث) كان إقراراً بجمعها فوق هذه
+      // بعينها — كإضافة اليوم فوق زيادة تبدأ الشهر القادم.
+      // بلا هذا الشرط كان الإقرار بلا أثر ويُكبت القائم صامتاً
+      // فيُستبدل لا يُجمع. إقرار أقدم من هذه لا يرفع كبتها:
+      // جمعها يحتاج إقرارها هي.
+      final ackedAt = other.adj.appliedAt;
+      if (other.ack && ackedAt != null && ackedAt > (adj.appliedAt ?? -1)) {
+        continue;
+      }
+      return 0;
     }
     return value;
   }
@@ -537,19 +548,17 @@ abstract final class GuestSettlementEngine {
     DateTime day,
     List<BookingPriceAdjustment> all,
   ) {
-    final share = shareForDay(adjustment, day);
-    if (share == 0 || isStackAcknowledged(adjustment)) return share;
-    final suppressed = all.any(
-      (other) =>
-          other.localUuid != adjustment.localUuid &&
-          other.isActive &&
-          other.reason != 'legacy_discount' &&
-          (other.adjustmentType ?? 0) == (adjustment.adjustmentType ?? 0) &&
-          _modeOf(other) == _modeOf(adjustment) &&
-          coversDay(other, day) &&
-          _isEarlierOverlap(other, adjustment),
-    );
-    return suppressed ? 0 : share;
+    // نفس مسار _Prepared حرفياً (بما فيه إقرار جمع الأسبق
+    // سرياناً الأحدث إنشاءً) حتى لا تختلف الحصة المفردة عن
+    // حصة التسوية الكاملة.
+    final prepared = _prepare(all);
+    for (final item in prepared) {
+      if (item.adj.localUuid == adjustment.localUuid &&
+          identical(item.adj, adjustment)) {
+        return item.effectiveShare(day);
+      }
+    }
+    return _prepare([adjustment, ...all]).first.effectiveShare(day);
   }
 
   /// تقسيم مبلغ `total` عند يوم فاصل: حصة ما قبل الفاصل وحصة ما
@@ -624,10 +633,15 @@ abstract final class GuestSettlementEngine {
           to = a.end!.isBefore(b.end!) ? a.end : b.end;
         }
         if (to == null || !to.isBefore(from)) {
+          // first هو الأسبق سرياناً دائماً وsecond اللاحق
+          // المكبوت في أيام التداخل — ترتيب قائمة الإدخال
+          // (جلب بلا ORDER BY) لا يسمّي الأسبق، والواجهة تعرض
+          // «إيقاف اللاحق» على second فلا يجوز أن يكون الأسبق.
+          final aEarlier = _isEarlierOverlap(a.adj, b.adj);
           result.add(
             AdjustmentOverlap(
-              firstUuid: a.adj.localUuid,
-              secondUuid: b.adj.localUuid,
+              firstUuid: aEarlier ? a.adj.localUuid : b.adj.localUuid,
+              secondUuid: aEarlier ? b.adj.localUuid : a.adj.localUuid,
               fromDay: from,
               toDay: to,
             ),

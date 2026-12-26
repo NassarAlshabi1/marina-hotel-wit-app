@@ -981,130 +981,140 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                           ),
                         ),
                       ),
-                    const SizedBox(height: 12),
-                    PriceAdjustmentSettlementSection(
-                      booking: booking,
-                      db: ref.read(databaseProvider),
-                      canViewPriceAdjustments: canViewPriceAdjustments,
-                      canDiscountPayments: canDiscount,
-                      canRetroactive:
-                          currentUser?.canRetroactivePriceCorrection ?? false,
-                      appliedBy: currentUser?.name ?? 'system',
-                      onChanged: () {
-                        if (mounted) setState(() {});
-                      },
-                    ),
-                    if (booking.discount > 0 && canViewPriceAdjustments) ...[
-                      const SizedBox(height: 16),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: Colors.green.withValues(alpha: 0.08),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(
-                            color: Colors.green.withValues(alpha: 0.35),
-                          ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Row(
-                              children: [
-                                Icon(
-                                  Icons.history,
-                                  color: Colors.green,
-                                  size: 18,
-                                ),
-                                SizedBox(width: 8),
-                                Text(
-                                  'خصم إداري إرثي قائم',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: Colors.green,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              booking.discountType == 'total'
-                                  ? 'خصم إرثي على الإجمالي بمبلغ '
-                                        '${booking.discount.truncate()} ريال؛ '
-                                        'أثره المطبق فعلاً بعد حدّ ريال '
-                                        'لكل ليلة داخل بطاقة التسوية '
-                                        'أعلاه — للعرض فقط، والجديد '
-                                        'تعديل مؤرخ.'
-                                  : 'خصم إرثي لكل ليلة بمبلغ '
-                                        '${booking.discount.truncate()} ريال '
-                                        '${((booking.discountStartDate?.trim().length ?? 0) >= 10) ? 'من ${booking.discountStartDate!.trim().substring(0, 10)}' : 'من بداية الإقامة'}؛ '
-                                        'يُجمع مع تعديلات السعر المؤرخة '
-                                        'ولا يُستبدل صامتاً — للعرض '
-                                        'فقط، والجديد تعديل مؤرخ.',
-                              style: const TextStyle(fontSize: 12),
-                            ),
-                            const SizedBox(height: 12),
-                            TextFormField(
-                              controller: discountController,
-                              readOnly: true,
-                              enabled: false,
-                              keyboardType: TextInputType.number,
-                              inputFormatters: const [
-                                englishIntegerInputFormatter,
-                              ],
-                              decoration: const InputDecoration(
-                                labelText: 'قيمة الخصم الإرثي (ريال)',
-                                border: OutlineInputBorder(),
-                                prefixIcon: Icon(Icons.discount),
-                              ),
-                            ),
-                            const SizedBox(height: 12),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: DropdownButtonFormField<String>(
-                                    initialValue:
-                                        _discountTypeSelections[booking.id] ??
-                                        'per_night',
-                                    items: const [
-                                      DropdownMenuItem(
-                                        value: 'per_night',
-                                        child: Text('لكل ليلة'),
-                                      ),
-                                      DropdownMenuItem(
-                                        value: 'total',
-                                        child: Text('إجمالي'),
-                                      ),
-                                    ],
-                                    onChanged: null,
-                                    decoration: const InputDecoration(
-                                      labelText: 'نوع الخصم الإرثي',
-                                      border: OutlineInputBorder(),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: TextFormField(
-                                    controller: discountStartDateController,
-                                    readOnly: true,
-                                    enabled: false,
-                                    decoration: const InputDecoration(
-                                      labelText: 'من تاريخ (اختياري)',
-                                      border: OutlineInputBorder(),
-                                      prefixIcon: Icon(Icons.calendar_today),
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
                   ],
                 );
               },
             ),
+            const SizedBox(height: 12),
+            // قسم التسوية خارج فرع تحميل الغرف: زر الزيادة/
+            // التخفيض لا يختفي بتحميل/خطأ قائمة الغرف.
+            PriceAdjustmentSettlementSection(
+              booking: booking,
+              db: ref.read(databaseProvider),
+              canViewPriceAdjustments: canViewPriceAdjustments,
+              canDiscountPayments: canDiscount,
+              canRetroactive:
+                  currentUser?.canRetroactivePriceCorrection ?? false,
+              appliedBy: currentUser?.name ?? 'system',
+              onChanged: () {
+                // تسوية القسم تُعاد داخلياً، وقوائم الضيوف/
+                // الحجوزات تُحدّث فلا تبقى إجماليات قديمة عند
+                // الرجوع بلا حفظ بيانات الضيف.
+                ref.invalidate(activeBookingsForGuestsProvider);
+                ref.invalidate(bookingsListProvider);
+                if (mounted) setState(() {});
+              },
+            ),
+            if (booking.discount > 0 && canViewPriceAdjustments) ...[
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.green.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: Colors.green.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Row(
+                      children: [
+                        Icon(
+                          Icons.history,
+                          color: Colors.green,
+                          size: 18,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'خصم إداري إرثي قائم',
+                          style: TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.green,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      booking.discountType == 'total'
+                          ? 'خصم إرثي على الإجمالي بمبلغ '
+                                '${booking.discount.truncate()} ريال؛ '
+                                'أثره المطبق فعلاً بعد حدّ ريال '
+                                'لكل ليلة داخل بطاقة التسوية '
+                                'أعلاه — للعرض فقط، والجديد '
+                                'تعديل مؤرخ.'
+                          : 'خصم إرثي لكل ليلة بمبلغ '
+                                '${booking.discount.truncate()} ريال '
+                                '${((booking.discountStartDate?.trim().length ?? 0) >= 10) ? 'من ${booking.discountStartDate!.trim().substring(0, 10)}' : 'من بداية الإقامة'}؛ '
+                                'يُجمع مع تعديلات السعر المؤرخة '
+                                'ولا يُستبدل صامتاً — للعرض '
+                                'فقط، والجديد تعديل مؤرخ.',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: discountController,
+                      readOnly: true,
+                      enabled: false,
+                      keyboardType: TextInputType.number,
+                      inputFormatters: const [
+                        englishIntegerInputFormatter,
+                      ],
+                      decoration: const InputDecoration(
+                        labelText: 'قيمة الخصم الإرثي (ريال)',
+                        border: OutlineInputBorder(),
+                        prefixIcon: Icon(Icons.discount),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: DropdownButtonFormField<String>(
+                            // قيمة إرثية غريبة لا تنهار بها
+                            // القائمة: total وحده إجمالي.
+                            initialValue:
+                                _discountTypeSelections[booking.id] == 'total'
+                                ? 'total'
+                                : 'per_night',
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'per_night',
+                                child: Text('لكل ليلة'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'total',
+                                child: Text('إجمالي'),
+                              ),
+                            ],
+                            onChanged: null,
+                            decoration: const InputDecoration(
+                              labelText: 'نوع الخصم الإرثي',
+                              border: OutlineInputBorder(),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: TextFormField(
+                            controller: discountStartDateController,
+                            readOnly: true,
+                            enabled: false,
+                            decoration: const InputDecoration(
+                              labelText: 'من تاريخ (اختياري)',
+                              border: OutlineInputBorder(),
+                              prefixIcon: Icon(Icons.calendar_today),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ],
         ),
       ),

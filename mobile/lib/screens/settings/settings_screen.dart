@@ -195,7 +195,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                 ),
               ),
             ),
-          if (module('bookings'))
+          // المدير الكامل وصاحب مفتاح الخصم يصلان إدارة
+          // الضيوف لخيار الزيادة/التخفيض ولو بلا مفتاح وحدة
+          // الحجوزات؛ بقية أفعال الشاشة ببواباتها الداخلية.
+          if (module('bookings') || (currentUser?.canDiscountPayments ?? false))
             _SettingsItem(
               title: 'إدارة الضيوف',
               subtitle: 'عرض تاريخ وإحصائيات الضيوف',

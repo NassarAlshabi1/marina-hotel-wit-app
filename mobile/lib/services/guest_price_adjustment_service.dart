@@ -308,45 +308,81 @@ class GuestPriceAdjustmentService {
     if (reason == null || reason.trim().isEmpty) {
       throw ArgumentError('سبب التفاوض إلزامي');
     }
-    final active = await activeAdjustments(bookingId);
-    final existingDecrease = active
-        .where(
-          (adj) =>
-              adj.adjustmentType == 0 &&
-              ((adj.adjustmentMode?.trim().isNotEmpty ?? false)
-                      ? adj.adjustmentMode!.trim()
-                      : 'per_night') ==
-                  'per_night' &&
-              GuestSettlementEngine.coversDay(adj, fromDay),
-        )
-        .fold<int>(
-          0,
-          (sum, adj) =>
-              sum -
-              GuestSettlementEngine.effectiveShareForDay(adj, fromDay, active),
-        );
-    if (existingDecrease + decreasePerNight > maxNegotiatedPerNightDecrease) {
-      throw StateError(
-        'التعديل التراكمي يتجاوز الحد — التعديلات النشطة '
-        '($existingDecrease) + المُدخل ($decreasePerNight) = '
-        '${existingDecrease + decreasePerNight} > '
-        '$maxNegotiatedPerNightDecrease ريال لليلة',
+    // فحص السقف ومنع تكرار الضغطة والإنشاء في معاملة واحدة
+    // كتفاوض الزيادة: فحص خارج المعاملة كان يقرأ قائمة قد
+    // تتغير قبل الإنشاء، وضغطة مكررة خلال 10 ثوانٍ كانت
+    // تصنع تخفيضاً ثانياً مطابقاً بلا حارس.
+    return db.transaction(() async {
+      final context = await _loadContext(bookingId, const [], now: now);
+      if (fromDay.isBefore(context.checkinDay)) {
+        throw StateError('يوم سريان التفاوض قبل يوم دخول النزيل الفندقي');
+      }
+      await _requireOrdinaryAllowed(
+        context,
+        fromDay.isBefore(context.today),
+        reason,
       );
-    }
-    return add(
-      bookingId: bookingId,
-      draft: PriceAdjustmentDraft(
-        amount: decreasePerNight,
-        type: 0,
-        mode: 'per_night',
-        fromDay: fromDay,
-        reason: reason.trim(),
-      ),
-      appliedBy: appliedBy,
-      overlapAcknowledged: overlapAcknowledged,
-      legacyAcknowledged: legacyAcknowledged,
-      now: now,
-    );
+      final nowSeconds = context.moment == null
+          ? Time.nowEpoch()
+          : context.moment!.millisecondsSinceEpoch ~/ 1000;
+      for (final adj in context.adjustments) {
+        if (adj.adjustmentType == 0 &&
+            ((adj.adjustmentMode?.trim().isNotEmpty ?? false)
+                    ? adj.adjustmentMode!.trim()
+                    : 'per_night') ==
+                'per_night' &&
+            GuestSettlementEngine.wholeAmount(adj.amount) == decreasePerNight &&
+            adj.effectiveHotelDay == GuestSettlementEngine.formatDay(fromDay) &&
+            (adj.reason?.contains(reason.trim()) ?? false) &&
+            (adj.appliedAt ?? 0) >= nowSeconds - 10) {
+          return adj;
+        }
+      }
+      final existingDecrease = context.adjustments
+          .where(
+            (adj) =>
+                adj.adjustmentType == 0 &&
+                ((adj.adjustmentMode?.trim().isNotEmpty ?? false)
+                        ? adj.adjustmentMode!.trim()
+                        : 'per_night') ==
+                    'per_night' &&
+                GuestSettlementEngine.coversDay(adj, fromDay),
+          )
+          .fold<int>(
+            0,
+            (sum, adj) =>
+                sum -
+                GuestSettlementEngine.effectiveShareForDay(
+                  adj,
+                  fromDay,
+                  context.adjustments,
+                ),
+          );
+      if (existingDecrease + decreasePerNight > maxNegotiatedPerNightDecrease) {
+        throw StateError(
+          'التعديل التراكمي يتجاوز الحد — التعديلات النشطة '
+          '($existingDecrease) + المُدخل ($decreasePerNight) = '
+          '${existingDecrease + decreasePerNight} > '
+          '$maxNegotiatedPerNightDecrease ريال لليلة',
+        );
+      }
+      return _addInTransaction(
+        context,
+        PriceAdjustmentDraft(
+          amount: decreasePerNight,
+          type: 0,
+          mode: 'per_night',
+          fromDay: fromDay,
+          reason: reason.trim(),
+        ),
+        appliedBy: appliedBy,
+        overlapAcknowledged: overlapAcknowledged,
+        legacyAcknowledged: legacyAcknowledged,
+        operationType: 'price_adjustment_add',
+        allowRetroactiveDiscount: false,
+        alreadyGuarded: true,
+      );
+    });
   }
 
   /// خصم مبلغ من شاشة الدفع كتعديل مؤرخ `total` على الليالي
@@ -370,9 +406,13 @@ class GuestPriceAdjustmentService {
     }
     return db.transaction(() async {
       final context = await _loadContext(bookingId, const []);
-      final toDay = context.nights.isEmpty
-          ? context.today
-          : context.nights.last.day;
+      if (context.nights.isEmpty) {
+        // حجز مستقبلي/بلا ليالٍ منقضية: فترة total من الدخول
+        // إلى اليوم كانت تنقلب (نهاية قبل بداية) أو تُحمّل على
+        // ليالٍ لم تنقضِ — الخصم المقطوع على منقضٍ فقط.
+        throw StateError('لا ليالٍ منقضية بعد ليُخصم عليها مبلغ مقطوع');
+      }
+      final toDay = context.nights.last.day;
       return _addInTransaction(
         context,
         PriceAdjustmentDraft(
@@ -433,6 +473,9 @@ class GuestPriceAdjustmentService {
     required bool alreadyGuarded,
   }) async {
     _validateDraft(draft);
+    if (draft.fromDay.isBefore(context.checkinDay)) {
+      throw StateError('يوم سريان التعديل قبل يوم دخول النزيل الفندقي');
+    }
     if (!alreadyGuarded) {
       final retroactive =
           draft.fromDay.isBefore(context.today) &&
@@ -490,6 +533,9 @@ class GuestPriceAdjustmentService {
     _validateDraft(draft.copyWith(fromDay: changeDay));
     await db.transaction(() async {
       final (context, current) = await _loadAdjustmentContext(adjustmentUuid);
+      if (changeDay.isBefore(context.checkinDay)) {
+        throw StateError('يوم تغيير السعر قبل يوم دخول النزيل الفندقي');
+      }
       final retroactive = changeDay.isBefore(context.today);
       await _requireOrdinaryAllowed(context, retroactive, draft.reason);
       final result = GuestSettlementEngine.closeAndOpen(
@@ -604,6 +650,19 @@ class GuestPriceAdjustmentService {
             'لتخفيض جزئي اختر النزول تحت الأساس أو الخصم المقطوع',
           );
         }
+      }
+      if (fromDay.isBefore(context.checkinDay)) {
+        throw StateError('يوم سريان التخفيض قبل يوم دخول النزيل الفندقي');
+      }
+      // تخفيض بعد انتهاء الزيادة أصلاً لا يوقف شيئاً: كان يمرّ
+      // صامتاً كتخفيض جديد بمعنى مضلّل (stopFrom يعيد الصف
+      // كما هو). المعنى يقتضي يوماً داخل فترة الزيادة نفسها.
+      final currentEnd = GuestSettlementEngine.parseDay(current.endHotelDay);
+      if (currentEnd != null && fromDay.isAfter(currentEnd)) {
+        throw StateError(
+          'الزيادة منتهية أصلاً قبل يوم التخفيض — '
+          'للتخفيض الجديد استخدم إضافة تخفيض مؤرخة',
+        );
       }
       await _requireOrdinaryAllowed(
         context,
@@ -803,6 +862,9 @@ class GuestPriceAdjustmentService {
         adjustmentUuid,
         now: now,
       );
+      if (draft.fromDay.isBefore(context.checkinDay)) {
+        throw StateError('يوم سريان التصحيح قبل يوم دخول النزيل الفندقي');
+      }
       final corrected = current.copyWith(
         amount: draft.amount.toDouble(),
         effectiveHotelDay: GuestSettlementEngine.formatDay(draft.fromDay),
