@@ -1918,7 +1918,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
       final item = r as Map<String, dynamic>;
       final key = item['idempotencyKey'] as String?;
       final success = item['success'] as bool? ?? false;
-      final opStatus = item['status'] as String?; // ✅ P0-G: 'ok','not_found','conflict','validation_error'
+      final opStatus =
+          item['status']
+              as String?; // ✅ P0-G: 'ok','not_found','conflict','validation_error'
       final errorMsg = item['error'] as String?;
 
       if (key == null) continue;
@@ -5542,8 +5544,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
     final db = _db;
     if (db != null) {
       try {
-        final pending = await OutboxDao(db)
-            .countUndeliveredToPrimary(sources: const ['local']);
+        final pending = await OutboxDao(
+          db,
+        ).countUndeliveredToPrimary(sources: const ['local']);
         stats['outboxCount'] = pending;
       } catch (e) {
         debugPrint('⚠️ getSyncStatistics outbox count failed: $e');
