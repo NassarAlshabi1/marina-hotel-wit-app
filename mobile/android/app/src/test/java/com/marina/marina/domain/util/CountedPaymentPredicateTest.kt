@@ -84,7 +84,7 @@ class CountedPaymentPredicateTest {
     @Test
     fun `predicate excludes voided marked and active refund only`() {
         val predicate = CountedPaymentPredicate(listOf(activeBooking, leftBooking))
-        val counted = payments.filter(predicate)
+        val counted = payments.filter { predicate(it) }
         assertEquals(
             listOf("pay-normal", "pay-left-refund"),
             counted.map { it.localUuid }
@@ -107,7 +107,7 @@ class CountedPaymentPredicateTest {
         assertEquals(193_000.0, summary.revenue, 0.0)
         assertEquals(2, summary.paymentCount)
         assertEquals(-134_000.0, summary.voidedPaymentsToday, 0.0)
-        assertEquals(1, summary.voidedPaymentCount)
+        assertEquals(1, summary.voidedPaymentCountToday)
         assertEquals(9_000.0, summary.pendingPayments, 0.0)
     }
 
