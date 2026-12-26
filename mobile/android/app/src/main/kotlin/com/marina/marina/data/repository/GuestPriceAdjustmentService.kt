@@ -1,7 +1,7 @@
 package com.marina.marina.data.repository
 
 import androidx.room.withTransaction
-import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.AuditLogsDao
 import com.marina.marina.data.local.entity.AuditLogEntity
@@ -877,6 +877,9 @@ class GuestPriceAdjustmentService @Inject constructor(
             enqueueOutbox = !unknownPast,
             uploadBookingTotals = !unknownPast
         )
+        // null الصريح جزء من عقد التدقيق (فترة مفتوحة بلا نهاية):
+        // Gson الافتراضي يحذف المفتاح فيبدو الحقل ناقصاً.
+        val auditGson = GsonBuilder().serializeNulls().create()
         val nowMillis = System.currentTimeMillis()
         val now = SyncEpochs.nowSeconds()
         val auditUuid = UUID.randomUUID().toString()
@@ -886,8 +889,8 @@ class GuestPriceAdjustmentService @Inject constructor(
             entityType = "booking_price_adjustments",
             entityUuid = entityUuid,
             entityId = null,
-            previousState = Gson().toJson(previous),
-            newState = Gson().toJson(
+            previousState = auditGson.toJson(previous),
+            newState = auditGson.toJson(
                 newState + mapOf(
                     "booking_uuid" to context.booking.localUuid,
                     "room_number" to context.booking.roomNumber,
@@ -919,7 +922,7 @@ class GuestPriceAdjustmentService @Inject constructor(
                     "overlaps_after" to preview.after.overlaps.size
                 )
             ),
-            changedFields = Gson().toJson(
+            changedFields = auditGson.toJson(
                 (previous.keys + newState.keys).distinct()
                     .filter { previous[it] != newState[it] }
             ),

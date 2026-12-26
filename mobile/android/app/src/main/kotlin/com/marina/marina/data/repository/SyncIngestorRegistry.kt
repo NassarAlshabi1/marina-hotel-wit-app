@@ -1083,6 +1083,29 @@ class SyncIngestorRegistry @Inject constructor(
         // happens to match, silently destroying offline-first data.
         mapped.remove("id")
         com.marina.marina.data.sync.SyncWireFields.applyLocalAliases(entity, mapped)
+        // ✅ حمولة جزئية (تحديث إجماليات رقيق مثلاً) تُركَّب فوق الصف
+        // القائم: غياب الحقل لا يعني مسحه. بلا هذا كانت الافتراضيات
+        // أدناه تمحو room_number/checkin_date/status بفراغات عند
+        // تطبيق تحديث إجماليات وحده — فقدان بيانات صامت. الحقل
+        // الحاضر (شاملاً null الصريح قصدَ المسح) يغلب دائماً، وغياب
+        // deleted_at وحده يبقى بمعناه القائم: صف حي.
+        asString(mapped["local_uuid"])?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { incomingUuid ->
+                fetchExisting(entity, incomingUuid)?.let { existing ->
+                    val merged = entityPayloadMap(existing).toMutableMap()
+                    merged.remove("id")
+                    if (!mapped.containsKey("deleted_at")) {
+                        merged.remove("deleted_at")
+                    }
+                    if (!mapped.containsKey("deleted_at_iso")) {
+                        merged.remove("deleted_at_iso")
+                    }
+                    merged.putAll(mapped)
+                    mapped.clear()
+                    @Suppress("UNCHECKED_CAST")
+                    mapped.putAll(merged as Map<String, Any>)
+                }
+            }
         // ✅ (2026-10-06) افتراضيات الحقول الناقصة/الفارغة — نظير `?? fallback`
         // في محوّلات Dart. بلا هذا: حقل Kotlin غير قابل للـnull يصل null
         // (Gson لا يستدعي قيم المُنشئ) ⇒ Room يرفض الصف كاملاً لقيد NOT NULL

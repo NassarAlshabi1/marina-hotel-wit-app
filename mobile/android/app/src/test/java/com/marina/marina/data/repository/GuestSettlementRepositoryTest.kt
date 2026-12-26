@@ -703,7 +703,10 @@ class GuestSettlementRepositoryTest {
             // الجهاز الثاني فعلياً هو صف السلك بعد PushWireContract
             // (snake_case) ثم ختم الخادم last_modified. تغذية الحمولة
             // الخام للمستوعب كانت تمحو حقول الحجز بالافتراضيات.
-            val records = pending.map { row ->
+            // الخادم يطبّق العمليات بترتيبها ويختم كل كتابة بطابع
+            // ونسخة متقدمين؛ بلا تقدم الطابع تُحسم العمليات المتعاقبة
+            // على الصف نفسه بتعادل LWW فيُتخطى النقل بعد الإجماليات.
+            val records = pending.mapIndexed { index, row ->
                 val operation = PushWireContract.buildOperation(
                     row, "device-a"
                 )
@@ -711,7 +714,7 @@ class GuestSettlementRepositoryTest {
                 (operation.data + mapOf(
                     "_entity" to operation.entity,
                     "_op" to operation.operation,
-                    "last_modified" to operation.updatedAt
+                    "last_modified" to operation.updatedAt + index
                 )) as Map<String, Any>
             }
             val report = registry2.ingestPage(records)
