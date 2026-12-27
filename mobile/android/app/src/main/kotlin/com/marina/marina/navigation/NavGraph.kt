@@ -413,7 +413,6 @@ fun MarinaNavGraph(
                 isAdmin = authState.currentUser?.isAdmin ?: false,
                 canVoidPayments = authState.currentUser?.canVoidPayments ?: false,
                 canDiscountPayments = authState.currentUser?.canDiscountPayments ?: false,
-                canViewPriceAdjustments = authState.currentUser?.canViewPriceAdjustments ?: false,
                 canCreatePayment = authState.currentUser?.canPerform("payments", "create") ?: false,
                 canCheckoutBookings = authState.currentUser?.canCheckoutBookings ?: false,
                 canCreateDebt = authState.currentUser?.canPerform("debts", "create") ?: false

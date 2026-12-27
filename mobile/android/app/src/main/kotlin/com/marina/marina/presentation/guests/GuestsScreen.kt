@@ -172,7 +172,6 @@ fun GuestsScreen(
             canDiscountPayments = canDiscount,
             adjustmentSubmitNonce = state.adjustmentSubmitNonce,
             adjustmentSubmitFailed = state.adjustmentSubmitFailed,
-            canViewPriceAdjustments = currentUser?.canViewPriceAdjustments == true,
             canRetroactivePriceCorrection =
                 currentUser?.canRetroactivePriceCorrection == true,
             onAddAdjustment = { booking, draft, overlapAck, legacyAck,

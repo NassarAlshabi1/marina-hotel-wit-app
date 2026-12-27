@@ -59,9 +59,8 @@ data class AuthUser(
         get() = isSettlementManager ||
             PermissionCatalog.PAYMENTS_DISCOUNT in permissions
 
-    /** عرض التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل. */
-    val canViewPriceAdjustments: Boolean
-        get() = canDiscountPayments
+    // عرض التخفيض/الزيادة لكل المستخدمين بلا استثناء — لا
+    // بوابة عرض؛ [canDiscountPayments] للتحرير/الإضافة فقط.
 
     /**
      * الوصول إلى إدارة الضيوف لقسم تعديلات السعر: دخول وحدة

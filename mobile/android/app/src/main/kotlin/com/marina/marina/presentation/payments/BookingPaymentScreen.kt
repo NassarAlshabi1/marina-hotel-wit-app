@@ -208,7 +208,6 @@ fun BookingPaymentScreen(
     isAdmin: Boolean = false,
     canVoidPayments: Boolean = false,
     canDiscountPayments: Boolean = false,
-    canViewPriceAdjustments: Boolean = false,
     canCreatePayment: Boolean = false,
     canCheckoutBookings: Boolean = false,
     canCreateDebt: Boolean = false,
@@ -395,7 +394,6 @@ fun BookingPaymentScreen(
                     Column(modifier = Modifier.fillMaxSize().padding(padding)) {
                         PaymentSummaryCard(
                             state = state,
-                            canViewPriceAdjustments = canViewPriceAdjustments,
                             onAddBalancePayment = {
                                 if (canCreatePayment) {
                                     payRequest = PayDialogRequest(
@@ -878,7 +876,6 @@ fun BookingPaymentScreen(
     if (showStatement) {
         StatementDialog(
             state = state,
-            canViewPriceAdjustments = canViewPriceAdjustments,
             onBuildStatement = { viewModel.buildAccountStatement() },
             onShareText = { message ->
                 val phone = BookingFinancials.cleanAndFormatPhone(state.booking?.guestPhone ?: "")
@@ -889,7 +886,7 @@ fun BookingPaymentScreen(
                 scope.launch {
                     try {
                         val file = withContext(Dispatchers.IO) {
-                            buildGuestStatementFile(context, state, canViewPriceAdjustments)
+                            buildGuestStatementFile(context, state)
                         }
                         PdfExporter.sharePdf(
                             context, file,
@@ -930,7 +927,6 @@ fun BookingPaymentScreen(
 @Composable
 private fun PaymentSummaryCard(
     state: BookingPaymentUiState,
-    canViewPriceAdjustments: Boolean = false,
     onAddBalancePayment: () -> Unit
 ) {
     val booking = state.booking ?: return
@@ -1028,21 +1024,21 @@ private fun PaymentSummaryCard(
                         icon = Icons.Filled.Warning
                     )
                 }
-                // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
-                if (canViewPriceAdjustments && booking.discount > 0) {
+                // التخفيض/الزيادة لكل المستخدمين بلا استثناء.
+                if (booking.discount > 0) {
                     SummaryDetailChip(Icons.Filled.Discount, "التخفيض", CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(booking.discount)), PurplePrimary)
                 }
                 if (summary.normalNights > 0) {
                     SummaryDetailChip(Icons.Filled.NightsStay, "ليالي عادية", "${summary.normalNights}", BlueGrey)
                 }
-                if (canViewPriceAdjustments && summary.discountedNights > 0) {
+                if (summary.discountedNights > 0) {
                     SummaryDetailChip(
                         Icons.AutoMirrored.Filled.TrendingDown, "ليالي مخفضة",
                         "${summary.discountedNights} (-${CurrencyFormatter.formatAmount(summary.totalDiscount)})",
                         PurplePrimary
                     )
                 }
-                if (canViewPriceAdjustments && summary.surchargeNights > 0) {
+                if (summary.surchargeNights > 0) {
                     SummaryDetailChip(
                         Icons.AutoMirrored.Filled.TrendingUp, "ليالي مزادة",
                         "${summary.surchargeNights} (+${CurrencyFormatter.formatAmount(summary.totalSurcharge)})",

@@ -8,6 +8,7 @@ import com.marina.marina.data.mapper.toEntity
 import com.marina.marina.domain.model.GuestInfo
 import com.marina.marina.domain.repository.GuestInfosRepository
 import com.marina.marina.data.sync.SyncEpochs
+import com.marina.marina.domain.util.ArabicQuery
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -25,7 +26,7 @@ class GuestInfosRepositoryImpl @Inject constructor(
         dao.getAll().map { list -> list.map { it.toDomain() } }
 
     override fun search(query: String): Flow<List<GuestInfo>> =
-        dao.search("%$query%").map { list -> list.map { it.toDomain() } }
+        dao.search("%${ArabicQuery.escapeLike(query)}%").map { list -> list.map { it.toDomain() } }
 
     override suspend fun getByRoom(roomNumber: String): List<GuestInfo> =
         dao.getByRoom(roomNumber).map { it.toDomain() }

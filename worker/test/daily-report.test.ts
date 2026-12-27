@@ -11,7 +11,7 @@
 import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { handleAiRequest, type AiBinding } from '../src/ai';
-import { buildDailyReport, formatDailyReportText } from '../src/daily-report';
+import { buildDailyReport, formatDailyReportText, hotelDayKeyAden } from '../src/daily-report';
 import { resetDb, uniqueUuid } from './helpers';
 
 beforeEach(async () => {
@@ -197,5 +197,36 @@ describe('ai daily_summary path', () => {
       revenue: 80000, expenses_cash: 30000, salary_cash: 15000, net: 50000,
       occupied_rooms: 2, arrivals: 1, unsettled_debts: 12000,
     });
+  });
+});
+
+describe('hotel day boundary 14:01 Asia/Aden', () => {
+  it('hotelDayKeyAden with injected instants on both sides', () => {
+    // عدن UTC+3: 01:00 عدن = 22:00Z من اليوم السابق.
+    expect(hotelDayKeyAden(Date.parse('2026-12-24T22:00:00Z'))).toBe('2026-12-24');
+    // 14:00 عدن قبل الحد بدقيقة → اليوم الفندقي السابق.
+    expect(hotelDayKeyAden(Date.parse('2026-12-25T11:00:00Z'))).toBe('2026-12-24');
+    // 14:01 عدن = بداية اليوم الفندقي الجديد.
+    expect(hotelDayKeyAden(Date.parse('2026-12-25T11:01:00Z'))).toBe('2026-12-25');
+    expect(hotelDayKeyAden(Date.parse('2026-12-25T20:59:00Z'))).toBe('2026-12-25');
+  });
+
+  it('derives hotel day from recording time when key is absent', async () => {
+    // دفعة 01:00 بعد منتصف الليل بلا مفتاح: يومها الفندقي DAY لا NEXT.
+    await seedPayment({ amount: 11000, date: `${NEXT}T01:00:00` });
+    // 14:00 بلا مفتاح: قبل الحد بدقيقة → اليوم السابق.
+    await seedPayment({ amount: 22000, date: `${NEXT} 14:00:00` });
+    // 14:01 بلا مفتاح: اليوم الجديد.
+    await seedPayment({ amount: 33000, date: `${NEXT}T14:01:00` });
+    // تاريخ وحده بلا وقت: يومه كما هو.
+    await seedExpense({ type: 'ديزل', amount: 4400, date: DAY });
+    // مصروف 01:00 بلا مفتاح ينتمي لليوم السابق.
+    await seedExpense({ type: 'ديزل', amount: 5500, date: `${DAY}T01:00:00` });
+
+    const dayReport = await buildDailyReport(env.DB, DAY, DAY);
+    expect(dayReport.finance.revenue).toBe(33000);
+    expect(dayReport.finance.operatingExpenses).toBe(4400);
+    const nextReport = await buildDailyReport(env.DB, NEXT, NEXT);
+    expect(nextReport.finance.revenue).toBe(33000);
   });
 });

@@ -115,7 +115,6 @@ fun GuestEditScreen(
     canEditGuestFields: Boolean = true,
     adjustmentsByBooking: Map<Long, List<BookingPriceAdjustment>> = emptyMap(),
     canDiscountPayments: Boolean = false,
-    canViewPriceAdjustments: Boolean = false,
     canRetroactivePriceCorrection: Boolean = false,
     onAddAdjustment: (
         Booking,
@@ -574,7 +573,6 @@ fun GuestEditScreen(
                         },
                         adjustments = adjustmentsByBooking[booking.id].orEmpty(),
                         canDiscountPayments = canDiscountPayments,
-                        canViewPriceAdjustments = canViewPriceAdjustments,
                         canRetroactivePriceCorrection =
                             canRetroactivePriceCorrection,
                         onAddAdjustment = onAddAdjustment,
@@ -919,7 +917,6 @@ private fun BookingRoomCard(
     priceAdjustmentEnabled: Boolean = true,
     adjustments: List<BookingPriceAdjustment> = emptyList(),
     canDiscountPayments: Boolean = false,
-    canViewPriceAdjustments: Boolean = false,
     canRetroactivePriceCorrection: Boolean = false,
     onAddAdjustment: (
         Booking,
@@ -1076,98 +1073,96 @@ private fun BookingRoomCard(
                     )
                 }
             }
-            // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل:
-            // بلا صلاحية عرض لا تظهر الحقول ولا قسم التعديلات،
-            // والقيم الأصلية محفوظة كما هي عند الحفظ.
-            if (canViewPriceAdjustments) {
-                Spacer(Modifier.height(12.dp))
-                if (booking.discount > 0) {
-                    // خصم إرثي قائم فقط يظهر بحقوله وتاريخه وأثره؛
-                    // لا يُستبدل صامتاً بتعديل جديد.
-                    Text(
-                        "خصم إداري إرثي قائم — يُجمع مع تعديلات السعر " +
-                            "ويبقى محسوباً بلا ازدواج. حقوله للعرض فقط؛ " +
-                            "أي خصم/تصحيح جديد بتعديل مؤرخ أدناه بمعاينة " +
-                            "وتدقيق، لا تعديل مباشر بلا معاينة",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Bold,
-                        color = AppColors.TextPrimary
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    GuestDropdown(
-                        label = "نوع الخصم الإرثي",
-                        icon = null,
-                        value = discountType,
-                        options = listOf(
-                            "per_night" to "لكل ليلة",
-                            "total" to "على الإجمالي"
-                        ),
-                        enabled = false,
-                        onSelect = onDiscountTypeSelect
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = discountText,
-                        onValueChange = onDiscountChange,
-                        enabled = false,
-                        label = { Text("مبلغ الخصم الإرثي") },
-                        placeholder = { Text("خصم إرثي قائم — عرض فقط") },
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Number
-                        ),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = discountStart,
-                        onValueChange = {},
-                        readOnly = true,
-                        enabled = false,
-                        label = { Text("ابتداءً من يوم فندقي (اختياري)") },
-                        trailingIcon = {
-                            androidx.compose.material3.IconButton(
-                                onClick = onPickDiscountStart
-                            ) {
-                                Icon(
-                                    Icons.Filled.CalendarToday,
-                                    contentDescription = "اختيار التاريخ"
-                                )
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(16.dp))
-                }
-                // بلا خصم إرثي لا يظهر قسمه أصلاً؛ الجديد كله من
-                // زر «إضافة زيادة / تخفيض مؤرخة» في قسم التسوية.
-                PriceAdjustmentSettlementSection(
-                    booking = booking,
-                    adjustments = adjustments,
-                    canDiscountPayments =
-                        canDiscountPayments && priceAdjustmentEnabled,
-                    canRetroactive =
-                        canRetroactivePriceCorrection && priceAdjustmentEnabled,
-                    hotelDayKey = hotelDayKey,
-                    submitNonce = adjustmentSubmitNonce,
-                    submitFailed = adjustmentSubmitFailed,
-                    isBusy = isSaving,
-                    previewProvider = previewSettlement,
-                    currentProvider = currentSettlement,
-                    onAdd = { draft, overlapAck, legacyAck,
-                        previewDay, crossingAck ->
-                        onAddAdjustment(
-                            booking, draft, overlapAck, legacyAck,
-                            previewDay, crossingAck
-                        )
-                    },
-                    onChangeFrom = onChangeAdjustmentFrom,
-                    onStop = onStopAdjustment,
-                    onReduce = onReduceAdjustment,
-                    onCorrect = onCorrectAdjustment,
-                    onRetroCancel = onRetroCancelAdjustment
+            // التخفيض/الزيادة والتسوية لكل المستخدمين بلا
+            // استثناء؛ حقول الإرثي للعرض فقط، والتحرير/الإضافة
+            // بصلاحية الخصم أو المدير الكامل وحدهما.
+            Spacer(Modifier.height(12.dp))
+            if (booking.discount > 0) {
+                // خصم إرثي قائم فقط يظهر بحقوله وتاريخه وأثره؛
+                // لا يُستبدل صامتاً بتعديل جديد.
+                Text(
+                    "خصم إداري إرثي قائم — يُجمع مع تعديلات السعر " +
+                        "ويبقى محسوباً بلا ازدواج. حقوله للعرض فقط؛ " +
+                        "أي خصم/تصحيح جديد بتعديل مؤرخ أدناه بمعاينة " +
+                        "وتدقيق، لا تعديل مباشر بلا معاينة",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold,
+                    color = AppColors.TextPrimary
                 )
+                Spacer(Modifier.height(8.dp))
+                GuestDropdown(
+                    label = "نوع الخصم الإرثي",
+                    icon = null,
+                    value = discountType,
+                    options = listOf(
+                        "per_night" to "لكل ليلة",
+                        "total" to "على الإجمالي"
+                    ),
+                    enabled = false,
+                    onSelect = onDiscountTypeSelect
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = discountText,
+                    onValueChange = onDiscountChange,
+                    enabled = false,
+                    label = { Text("مبلغ الخصم الإرثي") },
+                    placeholder = { Text("خصم إرثي قائم — عرض فقط") },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number
+                    ),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = discountStart,
+                    onValueChange = {},
+                    readOnly = true,
+                    enabled = false,
+                    label = { Text("ابتداءً من يوم فندقي (اختياري)") },
+                    trailingIcon = {
+                        androidx.compose.material3.IconButton(
+                            onClick = onPickDiscountStart
+                        ) {
+                            Icon(
+                                Icons.Filled.CalendarToday,
+                                contentDescription = "اختيار التاريخ"
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(16.dp))
             }
+            // بلا خصم إرثي لا يظهر قسمه أصلاً؛ الجديد كله من
+            // زر «إضافة زيادة / تخفيض مؤرخة» في قسم التسوية.
+            PriceAdjustmentSettlementSection(
+                booking = booking,
+                adjustments = adjustments,
+                canDiscountPayments =
+                    canDiscountPayments && priceAdjustmentEnabled,
+                canRetroactive =
+                    canRetroactivePriceCorrection && priceAdjustmentEnabled,
+                hotelDayKey = hotelDayKey,
+                submitNonce = adjustmentSubmitNonce,
+                submitFailed = adjustmentSubmitFailed,
+                isBusy = isSaving,
+                previewProvider = previewSettlement,
+                currentProvider = currentSettlement,
+                onAdd = { draft, overlapAck, legacyAck,
+                    previewDay, crossingAck ->
+                    onAddAdjustment(
+                        booking, draft, overlapAck, legacyAck,
+                        previewDay, crossingAck
+                    )
+                },
+                onChangeFrom = onChangeAdjustmentFrom,
+                onStop = onStopAdjustment,
+                onReduce = onReduceAdjustment,
+                onCorrect = onCorrectAdjustment,
+                onRetroCancel = onRetroCancelAdjustment
+            )
         }
     }
 }

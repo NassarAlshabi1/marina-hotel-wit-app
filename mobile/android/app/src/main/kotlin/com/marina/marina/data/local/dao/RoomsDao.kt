@@ -39,7 +39,7 @@ interface RoomsDao {
     @Query("SELECT * FROM rooms WHERE room_number = :roomNumber")
     suspend fun getByNumberIncludingDeleted(roomNumber: String): RoomEntity?
 
-    @Query("SELECT * FROM rooms WHERE deleted_at IS NULL AND (room_number LIKE :search OR type LIKE :search OR status LIKE :search) ORDER BY room_number")
+    @Query("SELECT * FROM rooms WHERE deleted_at IS NULL AND (room_number LIKE :search ESCAPE '\' OR type LIKE :search ESCAPE '\' OR status LIKE :search ESCAPE '\') ORDER BY room_number")
     fun search(search: String): Flow<List<RoomEntity>>
 
     // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.

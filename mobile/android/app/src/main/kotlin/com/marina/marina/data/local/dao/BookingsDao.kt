@@ -36,7 +36,7 @@ interface BookingsDao {
     @Query("SELECT * FROM bookings WHERE status = :status AND deleted_at IS NULL ORDER BY checkin_date DESC")
     fun getByStatus(status: String): Flow<List<BookingEntity>>
 
-    @Query("SELECT * FROM bookings WHERE (guest_name LIKE :search OR guest_phone LIKE :search) AND deleted_at IS NULL ORDER BY checkin_date DESC")
+    @Query("SELECT * FROM bookings WHERE (guest_name LIKE :search ESCAPE '\' OR guest_phone LIKE :search ESCAPE '\') AND deleted_at IS NULL ORDER BY checkin_date DESC")
     fun search(search: String): Flow<List<BookingEntity>>
 
     /**

@@ -12,6 +12,7 @@ import com.marina.marina.data.mapper.toEntity
 import com.marina.marina.domain.model.BlacklistAcknowledgement
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.repository.BlacklistRepository
+import com.marina.marina.domain.util.ArabicQuery
 import com.marina.marina.domain.util.BlacklistContactNormalizer
 import com.marina.marina.domain.util.BlacklistNameMatcher
 import com.marina.marina.domain.util.HotelTimeEngine
@@ -35,7 +36,7 @@ class BlacklistRepositoryImpl @Inject constructor(
         dao.getActive().map { list -> list.map { it.toDomain() } }
 
     override fun searchActive(query: String): Flow<List<BlacklistEntry>> =
-        dao.searchActive("%$query%").map { list -> list.map { it.toDomain() } }
+        dao.searchActive("%${ArabicQuery.escapeLike(query)}%").map { list -> list.map { it.toDomain() } }
 
     override suspend fun getById(id: Long): BlacklistEntry? = dao.getById(id)?.toDomain()
 

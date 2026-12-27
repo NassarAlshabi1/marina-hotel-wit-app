@@ -331,7 +331,7 @@ internal fun PriceAdjustmentSettlementSection(
     } else if (!canDiscountPayments) {
         Spacer(Modifier.height(4.dp))
         Text(
-            "العرض بحسب الصلاحية؛ التعديل بصلاحية الخصم فقط",
+            "العرض للجميع؛ التعديل بصلاحية الخصم فقط",
             style = MaterialTheme.typography.bodySmall,
             color = AppColors.TextSecondary
         )
@@ -579,7 +579,7 @@ private fun SettlementActionDialog(
     // فالسحب أثناء الحوار يعطّل التأكيد فوراً.
     val crossing = rememberHotelDayCrossing(hotelDayKey)
     val liveUser = rememberCurrentUser()
-    val liveCanDiscount = liveUser?.canDiscountPayments ?: true
+    val liveCanDiscount = liveUser?.canDiscountPayments == true
     val liveCanRetroactive = liveUser?.canRetroactivePriceCorrection
         ?: canRetroactive
     val adj = action.adjustment

@@ -1217,18 +1217,16 @@ class BookingPaymentViewModel @Inject constructor(
         sb.append("المغادرة: $checkoutText\n")
         sb.append("━━━━━━━━━━━\n")
         sb.append("الإجمالي: ${CurrencyFormatter.formatAmount(summary.totalAmount)} ريال\n")
-        // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
-        if (userSessionManager.currentUser.value?.canViewPriceAdjustments == true) {
-            if (booking.discount > 0) {
-                val unit = if (booking.discountType == "per_night") "/ليلة" else ""
-                sb.append("الخصم: -${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(booking.discount))} ريال$unit\n")
-            }
-            if (summary.totalDiscount > 0) {
-                sb.append("إجمالي التخفيض: -${CurrencyFormatter.formatAmount(summary.totalDiscount)} ريال\n")
-            }
-            if (summary.totalSurcharge > 0) {
-                sb.append("إجمالي الزيادة: +${CurrencyFormatter.formatAmount(summary.totalSurcharge)} ريال\n")
-            }
+        // التخفيض/الزيادة لكل المستخدمين بلا استثناء.
+        if (booking.discount > 0) {
+            val unit = if (booking.discountType == "per_night") "/ليلة" else ""
+            sb.append("الخصم: -${CurrencyFormatter.formatAmount(BookingFinancials.wholeAmount(booking.discount))} ريال$unit\n")
+        }
+        if (summary.totalDiscount > 0) {
+            sb.append("إجمالي التخفيض: -${CurrencyFormatter.formatAmount(summary.totalDiscount)} ريال\n")
+        }
+        if (summary.totalSurcharge > 0) {
+            sb.append("إجمالي الزيادة: +${CurrencyFormatter.formatAmount(summary.totalSurcharge)} ريال\n")
         }
         sb.append("المدفوع: ${CurrencyFormatter.formatAmount(summary.paidAmount)} ريال\n")
         sb.append("المتبقي: ${CurrencyFormatter.formatAmount(summary.displayRemainingAmount)} ريال\n")

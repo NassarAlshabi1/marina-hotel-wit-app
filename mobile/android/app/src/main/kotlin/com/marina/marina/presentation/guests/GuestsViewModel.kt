@@ -34,6 +34,7 @@ import com.marina.marina.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -874,6 +875,10 @@ class GuestsViewModel @Inject constructor(
                 onAdjustmentResult?.invoke(false)
                 pushToCloud()
                 _state.update { it.copy(events = it.events.enqueue(AppSnackbar(success, successColor))) }
+            } catch (e: CancellationException) {
+                // إلغاء النطاق ليس فشل عملية: لا رسالة خطأ ولا إشارة
+                // فشل للحوار — يُعاد رميه كما هو.
+                throw e
             } catch (e: Exception) {
                 onAdjustmentResult?.invoke(true)
                 showMessage("$failurePrefix: ${e.message}", isError = true)
@@ -888,6 +893,8 @@ class GuestsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 syncRepository.pushOnlyOutcome(silent = true)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // الرفع الفاشل يبقى في outbox للمحاولة التلقائية التالية.
                 Log.w(TAG, "فشل الرفع الفوري بعد كتابة الضيوف/تعديلات السعر", e)

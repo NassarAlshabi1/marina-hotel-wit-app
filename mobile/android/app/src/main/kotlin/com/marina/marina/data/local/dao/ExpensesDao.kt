@@ -19,7 +19,7 @@ interface ExpensesDao {
     @Query("SELECT * FROM expenses WHERE id = :id AND deleted_at IS NULL")
     suspend fun getById(id: Long): ExpenseEntity?
 
-    @Query("SELECT * FROM expenses WHERE expense_type LIKE :search AND deleted_at IS NULL ORDER BY date DESC")
+    @Query("SELECT * FROM expenses WHERE expense_type LIKE :search ESCAPE '\' AND deleted_at IS NULL ORDER BY date DESC")
     fun search(search: String): Flow<List<ExpenseEntity>>
 
     // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.
@@ -62,8 +62,8 @@ interface ExpensesDao {
                OR (:isSalaryType = 0 AND expense_type = :expenseType))
           AND (:excludeAdvance = 0 OR (COALESCE(expense_kind, '') != 'salary_advance' AND (expense_kind IS NOT NULL OR expense_type != 'سلفة')))
           AND (:search IS NULL
-               OR description LIKE '%' || :search || '%'
-               OR expense_type LIKE '%' || :search || '%')
+               OR description LIKE '%' || :search || '%' ESCAPE '\'
+               OR expense_type LIKE '%' || :search || '%' ESCAPE '\')
         ORDER BY date DESC
         """
     )

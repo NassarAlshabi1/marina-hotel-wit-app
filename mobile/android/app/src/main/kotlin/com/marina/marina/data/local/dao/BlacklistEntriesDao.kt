@@ -25,7 +25,7 @@ interface BlacklistEntriesDao {
     @Query("SELECT * FROM blacklist_entries WHERE deleted_at IS NULL AND active = 1 ORDER BY id DESC")
     fun getActive(): Flow<List<BlacklistEntryEntity>>
 
-    @Query("SELECT * FROM blacklist_entries WHERE deleted_at IS NULL AND active = 1 AND (name LIKE :pattern OR phone LIKE :pattern OR national_id LIKE :pattern OR nationality LIKE :pattern) ORDER BY id DESC")
+    @Query("SELECT * FROM blacklist_entries WHERE deleted_at IS NULL AND active = 1 AND (name LIKE :pattern ESCAPE '\' OR phone LIKE :pattern ESCAPE '\' OR national_id LIKE :pattern ESCAPE '\' OR nationality LIKE :pattern ESCAPE '\') ORDER BY id DESC")
     fun searchActive(pattern: String): Flow<List<BlacklistEntryEntity>>
 
     // إدراج صارم (ABORT) لا REPLACE: تعارض الهوية/القيد الفريد يرمي صراحة بدل حذف صف آخر صامتاً أو تغيير id المحلي وتيتيم أبنائه.

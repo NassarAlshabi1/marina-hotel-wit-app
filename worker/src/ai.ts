@@ -2,7 +2,7 @@
 // The model may classify a request, but never supplies executable SQL.
 
 import { Database } from './database';
-import { buildDailyReport, dailyReportRow, formatDailyReportText } from './daily-report';
+import { buildDailyReport, dailyReportRow, formatDailyReportText, hotelDayKeyAden } from './daily-report';
 
 export interface AiBinding {
   run(model: string, input: unknown): Promise<unknown>;
@@ -216,7 +216,15 @@ function extractJson(raw: unknown): AiPlan {
 }
 
 function validDate(value: unknown): value is string {
-  return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`));
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = Date.parse(`${value}T00:00:00Z`);
+  // Date.parse يُدوّر 2026-02-31 إلى مارس بصمت — الرحلة العكسية ترفضه.
+  return !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
+}
+
+/** نمط LIKE حرفي: % و_ و\ في مدخل المستخدم نص لا wildcards. */
+function likeContains(raw: string): string {
+  return `%${raw.replace(/[%_\\]/g, (c) => `\\${c}`)}%`;
 }
 
 /// ✅ (2026-09-20) حارس التواريخ الحتمي — نماذج 2026 ترجع تواريخ
@@ -229,7 +237,7 @@ function validDate(value: unknown): value is string {
 /// - «1970-MM-DD» بغير 01-01 = مدى المستخدم بلا سنة → سنة العام الحالي
 ///   («من 15 الى 18 سبتمبر» → العام الحالي-09-15..18).
 function sanitizeModelDates(plan: AiPlan): AiPlan {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hotelDayKeyAden(Date.now());
   const currentYear = today.slice(0, 4);
   const isEpochJunk = (d: string) => parseInt(d.slice(0, 4), 10) < 2015;
   const fix = (d: string): string | undefined => {
@@ -397,7 +405,7 @@ export async function withAiTimeout<T>(
 }
 
 async function classify(env: { AI: AiBinding; AI_TOKEN?: string; CLOUDFLARE_ACCOUNT_ID?: string }, prompt: string): Promise<AiPlan> {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = hotelDayKeyAden(Date.now());
   const instruction = buildAiClassificationPrompt(today, prompt);
   const input = {
     messages: [
@@ -913,7 +921,7 @@ async function recordPayment(env: AiEnv, plan: AiPlan): Promise<Response> {
   const method = plan.paymentMethod ?? 'نقدي';
   const { dates, amounts, total } = plan.amountMode
     ? dailyAmountsFor(plan)
-    : { dates: [utcDate()], amounts: [plan.amount!], total: plan.amount! };
+    : { dates: [hotelDayKeyAden(Date.now())], amounts: [plan.amount!], total: plan.amount! };
   const nowMs = Date.now();
   const statements = [];
   for (let i = 0; i < dates.length; i += 1) {
@@ -939,7 +947,7 @@ async function recordDebt(env: AiEnv, plan: AiPlan): Promise<Response> {
   }
   const { dates, amounts, total } = plan.amountMode
     ? dailyAmountsFor(plan)
-    : { dates: [utcDate()], amounts: [plan.amount!], total: plan.amount! };
+    : { dates: [hotelDayKeyAden(Date.now())], amounts: [plan.amount!], total: plan.amount! };
   const nowMs = Date.now();
   const statements = [];
   for (let i = 0; i < dates.length; i += 1) {
@@ -979,7 +987,7 @@ async function addSalaryPayout(env: AiEnv, plan: AiPlan): Promise<Response> {
     return jsonResponse({ plan, requires_confirmation: false, answer: `الاسم «${name}» يطابق أكثر من موظف (${names}) — حدّد الاسم الكامل. لم يُسجَّل شيء.` });
   }
   const db = new Database(env.DB);
-  const today = utcDate();
+  const today = hotelDayKeyAden(Date.now());
   const nowSec = await db.allocateUpdatedAt();
   const nowMs = Date.now();
   const description = plan.description?.trim() || `${plan.payoutType} عبر المساعد`;
@@ -1043,9 +1051,9 @@ async function runQuery(
            COUNT(x.id) AS entries
          FROM employees e
          ${EMPLOYEE_SALARY_EXPENSE_JOIN} AND x.date >= ? AND x.date <= ?
-         WHERE e.deleted_at IS NULL AND e.status IN ${sqlList(ACTIVE_EMPLOYEE_STATUSES)} AND e.name LIKE ?
+         WHERE e.deleted_at IS NULL AND e.status IN ${sqlList(ACTIVE_EMPLOYEE_STATUSES)} AND e.name LIKE ? ESCAPE '\\'
          GROUP BY e.id, e.name LIMIT 20`,
-      ).bind(dateFrom, dateTo, `%${plan.employeeName ?? ''}%`).all();
+      ).bind(dateFrom, dateTo, likeContains(plan.employeeName ?? '')).all();
       return { rows: result.results, answer: result.results.length > 0 ? undefined : 'لم أجد موظفاً بهذا الاسم.' };
     }
     case 'employee_salary': {
@@ -1058,9 +1066,9 @@ async function runQuery(
            THEN x.amount END),0),0) AS total_deductions
          FROM employees e
          ${EMPLOYEE_SALARY_EXPENSE_JOIN}
-         WHERE e.deleted_at IS NULL AND e.status IN ${sqlList(ACTIVE_EMPLOYEE_STATUSES)} AND e.name LIKE ?
+         WHERE e.deleted_at IS NULL AND e.status IN ${sqlList(ACTIVE_EMPLOYEE_STATUSES)} AND e.name LIKE ? ESCAPE '\\'
          GROUP BY e.id, e.name, e.basic_salary, e.hire_date LIMIT 20`,
-      ).bind(`%${plan.employeeName ?? ''}%`)
+      ).bind(likeContains(plan.employeeName ?? ''))
         .all<{ name: string; basic_salary: number; hire_date: string; total_withdrawn: number; total_advances: number; total_deductions: number }>();
       const rows = result.results.map((r) => {
         const months = calendarMonthsBetween(r.hire_date, utcDate(0));
@@ -1121,9 +1129,9 @@ async function runQuery(
       const result = await env.DB.prepare(
         `SELECT room_number, guest_name, guest_phone, guest_nationality, guest_id_number,
          substr(checkin_date,1,10) AS checkin_date, substr(checkout_date,1,10) AS checkout_date, status, notes
-         FROM bookings WHERE deleted_at IS NULL AND (guest_name LIKE ? OR room_number LIKE ?)
+         FROM bookings WHERE deleted_at IS NULL AND (guest_name LIKE ? ESCAPE '\\' OR room_number LIKE ? ESCAPE '\\')
          ORDER BY checkin_date DESC LIMIT 50`,
-      ).bind(`%${needle}%`, `%${needle}%`).all();
+      ).bind(likeContains(needle), likeContains(needle)).all();
       return { rows: result.results };
     }
     case 'daily_summary': {
@@ -1132,7 +1140,7 @@ async function runQuery(
       // أرصدة/تنبيهات، بريالات كاملة وأرقام إنجليزية. مدى صالح
       // كامل يُحترم (بحد 366 يوماً)، وحدّ واحد صالح = ذلك اليوم،
       // وغيابهما = اليوم الحالي — لا مدى مقلوب صامت.
-      const today = utcDate(0);
+      const today = hotelDayKeyAden(Date.now());
       const hasRange = validDate(plan.dateFrom) && validDate(plan.dateTo) && plan.dateFrom! <= plan.dateTo!;
       const single = validDate(plan.dateFrom) ? plan.dateFrom! : validDate(plan.dateTo) ? plan.dateTo! : today;
       const from = hasRange ? plan.dateFrom! : single;
@@ -1149,7 +1157,7 @@ async function runQuery(
       return queryOccupancyTrend(env, from, to);
     }
     case 'booking_analysis': {
-      const { from, to } = resolveWindow(plan, undefined, `${utcDate(0).slice(0, 7)}-01`);
+      const { from, to } = resolveWindow(plan, undefined, `${hotelDayKeyAden(Date.now()).slice(0, 7)}-01`);
       return queryBookingAnalysis(env, from, to);
     }
     case 'overdue_bookings':
@@ -1163,9 +1171,9 @@ async function runQuery(
 
 /** Resolve an optional date window; falls back to a default and clamps to 366 days. */
 function resolveWindow(plan: AiPlan, defaultFromOffset?: number, defaultFrom?: string): { from: string; to: string } {
-  const today = utcDate(0);
+  const today = hotelDayKeyAden(Date.now());
   const hasValid = validDate(plan.dateFrom) && validDate(plan.dateTo) && plan.dateFrom! <= plan.dateTo!;
-  let from = hasValid ? plan.dateFrom! : (defaultFrom ?? utcDate(defaultFromOffset ?? -29));
+  let from = hasValid ? plan.dateFrom! : (defaultFrom ?? offsetDate(today, defaultFromOffset ?? -29));
   const to = hasValid ? plan.dateTo! : today;
   if (daysBetween(from, to).length > 366) from = daysBetween(to, to).length ? offsetDate(to, -365) : from;
   return { from, to };
@@ -1201,7 +1209,7 @@ async function queryOccupancySummary(env: { DB: D1Database }): Promise<{ rows: u
     `SELECT COUNT(*) AS active_bookings,
        COALESCE(SUM(CASE WHEN substr(checkin_date,1,10) = ? THEN 1 ELSE 0 END),0) AS arrivals_today
      FROM bookings WHERE deleted_at IS NULL AND status IN ${inList(ACTIVE_BOOKING_STATUSES)}`,
-  ).bind(utcDate(0), ...ACTIVE_BOOKING_STATUSES)
+  ).bind(hotelDayKeyAden(Date.now()), ...ACTIVE_BOOKING_STATUSES)
     .first<{ active_bookings: number; arrivals_today: number }>();
   const total = rooms?.total_rooms ?? 0;
   const occupied = rooms?.occupied_rooms ?? 0;
@@ -1239,7 +1247,7 @@ async function queryOccupancyTrend(
           AND substr(b.checkin_date,1,10) <= d
           AND (b.checkout_date IS NULL OR substr(b.checkout_date,1,10) > d OR d <= ?)) AS occupied_rooms
      FROM days ORDER BY d`,
-  ).bind(from, to, ...ACTIVE_BOOKING_STATUSES, utcDate(0), ...ACTIVE_BOOKING_STATUSES, utcDate(0))
+  ).bind(from, to, ...ACTIVE_BOOKING_STATUSES, hotelDayKeyAden(Date.now()), ...ACTIVE_BOOKING_STATUSES, hotelDayKeyAden(Date.now()))
     .all<{ date: string; bookings: number; occupied_rooms: number }>();
   const revenue = await env.DB.prepare(
     `SELECT substr(payment_date,1,10) AS date, ROUND(COALESCE(SUM(amount),0),0) AS revenue
@@ -1302,7 +1310,7 @@ async function queryBookingAnalysis(
 }
 
 async function queryOverdueBookings(env: { DB: D1Database }): Promise<{ rows: unknown[]; answer: string }> {
-  const today = utcDate(0);
+  const today = hotelDayKeyAden(Date.now());
   const result = await env.DB.prepare(
     `SELECT room_number, guest_name, substr(checkin_date,1,10) AS checkin_date,
        substr(checkout_date,1,10) AS checkout_date, ROUND(COALESCE(remaining_balance_cached,0),0) AS remaining_balance, status

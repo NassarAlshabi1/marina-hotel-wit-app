@@ -2,6 +2,7 @@ package com.marina.marina.domain.util
 
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
+import com.marina.marina.domain.model.BookingPriceAdjustment
 import com.marina.marina.domain.model.Payment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -660,5 +661,86 @@ class BookingFinancialsAccountsTest {
         assertEquals(2, early.actualNights)
         assertEquals(10_000.0, early.actualNightsCost, 0.0)
         assertEquals(30_000.0, early.refundAmount, 0.0)
+    }
+
+    // الفاتورة الشاملة: التخفيض صراحة قبل − مبلغ = صافي،
+    // وبلا تخفيض/زيادة لا صفوف تفصيل مضللة.
+    @Test
+    fun invoiceBreakdownShowsDiscountExplicitly() {
+        val oneNight = booking(
+            checkout = "2026-09-02 14:00", expectedNights = 1
+        )
+        val datedDiscount = BookingPriceAdjustment(
+            bookingLocalUuid = "booking-1",
+            amount = 3_000.0,
+            effectiveHotelDay = "2026-09-01",
+            adjustmentType = 0,
+            adjustmentMode = "per_night",
+            reason = "تخفيض مؤرخ",
+            localUuid = "adj-discount"
+        )
+        val summary = BookingFinancials.calculate(
+            oneNight, roomRate = 18_000.0, payments = emptyList(),
+            nowMillis = millis(2026, 9, 2, 14, 0),
+            adjustments = listOf(datedDiscount)
+        )
+        assertEquals(15_000.0, summary.totalAmount, 0.0)
+        assertEquals(18_000.0, summary.grossAmountBeforeAdjustments, 0.0)
+        assertEquals(3_000.0, summary.appliedDiscountAmount, 0.0)
+        assertEquals(0.0, summary.appliedSurchargeAmount, 0.0)
+        assertEquals(
+            listOf(
+                "الإجمالي قبل التخفيض" to "18,000",
+                "التخفيض" to "−3,000",
+                "الصافي" to "18,000 − 3,000 = 15,000"
+            ),
+            BookingFinancials.invoicePriceBreakdownRows(summary) {
+                CurrencyFormatter.formatAmount(it)
+            }
+        )
+
+        // بلا تخفيض ولا زيادة: لا تفصيل.
+        val plain = BookingFinancials.calculate(
+            oneNight, roomRate = 18_000.0, payments = emptyList(),
+            nowMillis = millis(2026, 9, 2, 14, 0)
+        )
+        assertEquals(18_000.0, plain.totalAmount, 0.0)
+        assertTrue(
+            BookingFinancials.invoicePriceBreakdownRows(plain) {
+                CurrencyFormatter.formatAmount(it)
+            }.isEmpty()
+        )
+    }
+
+    @Test
+    fun invoiceBreakdownCombinesSurchargeAndLegacyTotalOnce() {
+        val oneNight = booking(
+            checkout = "2026-09-02 14:00", expectedNights = 1,
+            discount = 3_000.0, discountType = "total"
+        )
+        val surcharge = BookingPriceAdjustment(
+            bookingLocalUuid = "booking-1",
+            amount = 2_000.0,
+            effectiveHotelDay = "2026-09-01",
+            adjustmentType = 1,
+            adjustmentMode = "per_night",
+            reason = "زيادة مؤرخة",
+            localUuid = "adj-surcharge"
+        )
+        val summary = BookingFinancials.calculate(
+            oneNight, roomRate = 18_000.0, payments = emptyList(),
+            nowMillis = millis(2026, 9, 2, 14, 0),
+            adjustments = listOf(surcharge)
+        )
+        // 18,000 + 2,000 − 3,000 (إرثي كلي مرة واحدة) = 17,000.
+        assertEquals(17_000.0, summary.totalAmount, 0.0)
+        assertEquals(3_000.0, summary.totalDiscount, 0.0)
+        assertEquals(2_000.0, summary.totalSurcharge, 0.0)
+        assertEquals(
+            "18,000 + 2,000 − 3,000 = 17,000",
+            BookingFinancials.invoicePriceBreakdownRows(summary) {
+                CurrencyFormatter.formatAmount(it)
+            }.last().second
+        )
     }
 }

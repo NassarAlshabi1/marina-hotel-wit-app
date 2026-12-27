@@ -348,7 +348,7 @@ private fun DateRangeFilterRow(
     onClear: () -> Unit
 ) {
     val context = LocalContext.current
-    val todayKey = HotelTimeEngine.currentHotelDayKey()
+    val todayKey = rememberHotelDayKey()
     val fromDisplay = if (filterActive) range.fromHotelDayKey else todayKey
     val toDisplay = if (filterActive) range.toHotelDayKey else todayKey
 

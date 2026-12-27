@@ -387,14 +387,14 @@ class GuestSettlementEngineTest {
         assertEquals("2026-04-30", stopped.endHotelDay)
     }
 
-    // 15) صلاحيات: المدير كامل ولو بلا مفتاح، صاحب المفتاح يعدّل
-    // بلا رجعي، والمشرف وحده لا يرث الخصم.
+    // 15) صلاحيات: العرض لكل المستخدمين بلا بوابة، والتحرير
+    // للمدير كاملاً ولو بلا مفتاح أو صاحب المفتاح بلا رجعي،
+    // والمشرف وحده لا يرث الخصم.
     @Test
     fun permissionsViewDoesNotGrantEdit() {
         val managerWithoutKey = AuthUser(
             username = "manager", userType = "manager", permissions = emptyList()
         )
-        assertTrue(managerWithoutKey.canViewPriceAdjustments)
         assertTrue(managerWithoutKey.canDiscountPayments)
         assertTrue(managerWithoutKey.canRetroactivePriceCorrection)
         val supervisor = AuthUser(
@@ -402,7 +402,6 @@ class GuestSettlementEngineTest {
             permissions = emptyList()
         )
         assertFalse(supervisor.canDiscountPayments)
-        assertFalse(supervisor.canViewPriceAdjustments)
         assertFalse(supervisor.canRetroactivePriceCorrection)
 
         val employeeWithKey = AuthUser(

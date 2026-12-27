@@ -53,8 +53,7 @@ fun BookingCheckoutScreen(
     // نفس شاشة مدفوعات الحجز؛ الحارس في BookingCheckoutViewModel.
     val currentUser = rememberCurrentUser()
     val canCheckoutBookings = currentUser?.canCheckoutBookings == true
-    // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
-    val canViewPriceAdjustments = currentUser?.canViewPriceAdjustments == true
+    // عرض التخفيض/الزيادة لكل المستخدمين بلا استثناء.
     var showAddPayment by remember { mutableStateOf(false) }
     var showCompleteConfirm by remember { mutableStateOf(false) }
 
@@ -181,7 +180,7 @@ fun BookingCheckoutScreen(
                                     )
                                 }
                                 CheckoutDetailRow("سعر الليلة", CurrencyFormatter.formatAmount(state.roomPrice))
-                                if (canViewPriceAdjustments && booking.discount > 0) {
+                                if (booking.discount > 0) {
                                     CheckoutDetailRow("التخفيض", CurrencyFormatter.formatAmount(booking.discount), AppColors.PrimaryColor)
                                 }
                                 if (state.unknownBaseDays.isNotEmpty()) {

@@ -68,7 +68,6 @@ import java.util.Locale
 @Composable
 internal fun StatementDialog(
     state: BookingPaymentUiState,
-    canViewPriceAdjustments: Boolean = false,
     onBuildStatement: () -> String?,
     onShareText: (String) -> Unit,
     onSharePdf: () -> Unit,
@@ -105,14 +104,14 @@ internal fun StatementDialog(
                             "الإجمالي",
                             "${CurrencyFormatter.formatAmount(summary.totalAmount)} ريال"
                         )
-                        // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
-                        if (canViewPriceAdjustments && summary.totalDiscount > 0) {
+                        // التخفيض/الزيادة لكل المستخدمين بلا استثناء.
+                        if (summary.totalDiscount > 0) {
                             StatementPreviewRow(
                                 "إجمالي التخفيض",
                                 "-${CurrencyFormatter.formatAmount(summary.totalDiscount)} ريال"
                             )
                         }
-                        if (canViewPriceAdjustments && summary.totalSurcharge > 0) {
+                        if (summary.totalSurcharge > 0) {
                             StatementPreviewRow(
                                 "إجمالي الزيادة",
                                 "+${CurrencyFormatter.formatAmount(summary.totalSurcharge)} ريال"
@@ -451,8 +450,7 @@ internal fun buildReceiptFile(
  */
 internal fun buildGuestStatementFile(
     context: android.content.Context,
-    state: BookingPaymentUiState,
-    canViewPriceAdjustments: Boolean = false
+    state: BookingPaymentUiState
 ): java.io.File {
     val booking = requireNotNull(state.booking)
     val summary = requireNotNull(state.summary)
@@ -525,9 +523,9 @@ internal fun buildGuestStatementFile(
                     PdfExporter.InfoRow.KeyValue(
                         "إجمالي تكلفة الإقامة", fmt(summary.totalAmount)
                     ),
-                    // التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
+                    // التخفيض/الزيادة لكل المستخدمين بلا استثناء.
                     *(
-                        if (canViewPriceAdjustments && summary.totalDiscount > 0) {
+                        if (summary.totalDiscount > 0) {
                             arrayOf<PdfExporter.InfoRow>(
                                 PdfExporter.InfoRow.KeyValue(
                                     "إجمالي التخفيض", "-${fmt(summary.totalDiscount)}"
@@ -538,9 +536,7 @@ internal fun buildGuestStatementFile(
                         }
                         ),
                     *(
-                        if (canViewPriceAdjustments &&
-                            summary.excessDiscountAmount > 0
-                        ) {
+                        if (summary.excessDiscountAmount > 0) {
                             arrayOf<PdfExporter.InfoRow>(
                                 PdfExporter.InfoRow.KeyValue(
                                     "فائض خصم محفوظ",
@@ -552,7 +548,7 @@ internal fun buildGuestStatementFile(
                         }
                         ),
                     *(
-                        if (canViewPriceAdjustments && summary.totalSurcharge > 0) {
+                        if (summary.totalSurcharge > 0) {
                             arrayOf<PdfExporter.InfoRow>(
                                 PdfExporter.InfoRow.KeyValue(
                                     "إجمالي الزيادة", "+${fmt(summary.totalSurcharge)}"
@@ -704,7 +700,9 @@ internal fun buildInvoiceFile(
                     }
                 )
             },
-            generatedDateText = generatedText
+            generatedDateText = generatedText,
+            priceBreakdownRows = BookingFinancials
+                .invoicePriceBreakdownRows(summary) { fmt(it) }
         ),
         fileName = PdfExporter.generateFileName(
             "فاتورة-${booking.guestName}-${booking.roomNumber}"

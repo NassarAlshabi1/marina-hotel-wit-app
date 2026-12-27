@@ -92,7 +92,16 @@ object BookingFinancials {
          * فائض خصم قائم تجاوز المستحق/حدّ ريال لليلة: مرئي محفوظ
          * لا مقصوص صامتاً، وليس رصيداً نقدياً بلا مدفوع مقابل.
          */
-        val excessDiscountAmount: Double = 0.0
+        val excessDiscountAmount: Double = 0.0,
+        /**
+         * تفصيل الفاتورة الشاملة: الإجمالي قبل التخفيض/الزيادة
+         * والمطبق منهما فعلاً على [totalAmount] الصافي، بريالات
+         * كاملة. صفر يعني لا تفصيل يُعرض (بلا تخفيض ولا زيادة
+         * أو بلا أساس موثوق) فلا سطر مضلل.
+         */
+        val grossAmountBeforeAdjustments: Double = 0.0,
+        val appliedDiscountAmount: Double = 0.0,
+        val appliedSurchargeAmount: Double = 0.0
     ) {
         val isFullyPaid: Boolean get() = remainingAmount <= 0
         /** Positive when the guest overpaid (credit in the guest's favour). */
@@ -416,10 +425,21 @@ object BookingFinancials {
         } else if (discount > 0 && discountType == "total") {
             totalDiscount = (nightTotal - totalAmount).coerceAtLeast(0.0)
         }
-        if (useLedger && discount > 0 && discountType == "total") {
-            // الخصم الكلي الفعلي بعد حدّ ريال/ليلة، لا المخزّن الخام.
-            totalDiscount = (nightTotal - totalAmount).coerceAtLeast(0.0)
-            discountedNights = maxOf(nightsCount, actualNights)
+        if (discount > 0 && discountType == "total") {
+            // الخصم الكلي الفعلي بعد حدّ ريال/ليلة، لا المخزّن
+            // الخام، ويُجمع مع التخفيض المؤرخ/الدفتري القائم
+            // مرة واحدة لا يستبدله ولا يزدوج معه.
+            val legacyTotalApplied =
+                (nightTotal - totalAmount).coerceAtLeast(0.0)
+            totalDiscount = if (adjustments.isNotEmpty() || useLedger) {
+                wholeMoney(totalDiscount + legacyTotalApplied)
+            } else {
+                // بلا دفتر وبلا تعديلات حُسب أصلاً مطبقاً أعلاه.
+                totalDiscount
+            }
+            if (useLedger) {
+                discountedNights = maxOf(nightsCount, actualNights)
+            }
         }
         // Dart bases normalNights on nightsCount (stored count when clean),
         // not on the live actualNights; the legacy guard resets it to the
@@ -458,6 +478,35 @@ object BookingFinancials {
         // `enhanced_booking_calculation_service.dart:586`.
         val remainingAmount = wholeMoney(totalAmount - paidAmount)
 
+        // تفصيل الفاتورة الشاملة من مصدر الحساب نفسه: أساس كل
+        // ليلة قبل تعديلها (المخزن التاريخي أو سعر الغرفة)،
+        // والزيادة المسجلة، والتخفيض المطبق فعلاً على الصافي
+        // (فائض الخصم وحدّ ريال/ليلة خارج المعادلة). بلا دليل
+        // تخفيض مؤرخ/إرثي لا يُسمّى فرق سعر يدوي تخفيضاً.
+        val grossAmount = wholeMoney(
+            if (useLedger) {
+                nights.sumOf { storedBaseRate(it) } +
+                    (actualNights - nights.size).coerceAtLeast(0) *
+                    roomRateWhole
+            } else {
+                actualNights.coerceAtLeast(0) * roomRateWhole
+            }
+        )
+        val appliedSurcharge = wholeMoney(totalSurcharge).coerceAtLeast(0.0)
+        val appliedDiscountRaw =
+            grossAmount + appliedSurcharge - totalAmount
+        val hasDiscountEvidence = totalDiscount > 0 || discount > 0
+        val appliedDiscount = if (
+            hasDiscountEvidence && appliedDiscountRaw > 0
+        ) {
+            wholeMoney(appliedDiscountRaw)
+        } else {
+            0.0
+        }
+        val showBreakdown = grossAmount > 0 &&
+            appliedDiscountRaw >= 0 &&
+            (appliedDiscount > 0 || appliedSurcharge > 0)
+
         return Summary(
             roomRate = roomRateWhole,
             actualNights = actualNights,
@@ -479,8 +528,54 @@ object BookingFinancials {
             hasDebt = debtWhole > 0,
             debtAmount = debtWhole,
             futureNightlyRate = futureRate,
-            excessDiscountAmount = excessDiscountAmount
+            excessDiscountAmount = excessDiscountAmount,
+            grossAmountBeforeAdjustments =
+                if (showBreakdown) grossAmount else 0.0,
+            appliedDiscountAmount =
+                if (showBreakdown) appliedDiscount else 0.0,
+            appliedSurchargeAmount =
+                if (showBreakdown) appliedSurcharge else 0.0
         )
+    }
+
+    /**
+     * صفوف تفصيل الفاتورة الشاملة (قبل التخفيض/الزيادة، ثم كل
+     * مبلغ، ثم الصافي بمعادلته الصريحة مثل
+     * `18,000 − 3,000 = 15,000`)، أو قائمة فارغة بلا تخفيض
+     * ولا زيادة أو بمعادلة غير متحققة — لا سطر مضلل. القيم
+     * بلا كلمة «ريال»؛ يضيفها عارض PDF. العرض لكل المستخدمين.
+     */
+    fun invoicePriceBreakdownRows(
+        summary: Summary,
+        format: (Double) -> String
+    ): List<Pair<String, String>> {
+        val gross = wholeMoney(summary.grossAmountBeforeAdjustments)
+        val discount = wholeMoney(summary.appliedDiscountAmount)
+        val surcharge = wholeMoney(summary.appliedSurchargeAmount)
+        val net = wholeMoney(summary.totalAmount)
+        if (discount <= 0 && surcharge <= 0) return emptyList()
+        if (gross <= 0 || discount < 0 || surcharge < 0 || net < 0) {
+            return emptyList()
+        }
+        if (gross + surcharge - discount != net) return emptyList()
+        val grossLabel = when {
+            discount > 0 && surcharge > 0 ->
+                "الإجمالي قبل التخفيض والزيادة"
+            discount > 0 -> "الإجمالي قبل التخفيض"
+            else -> "الإجمالي قبل الزيادة"
+        }
+        val equation = buildString {
+            append(format(gross))
+            if (surcharge > 0) append(" + ").append(format(surcharge))
+            if (discount > 0) append(" − ").append(format(discount))
+            append(" = ").append(format(net))
+        }
+        return buildList {
+            add(grossLabel to format(gross))
+            if (surcharge > 0) add("الزيادة" to "+${format(surcharge)}")
+            if (discount > 0) add("التخفيض" to "−${format(discount)}")
+            add("الصافي" to equation)
+        }
     }
 
     /**

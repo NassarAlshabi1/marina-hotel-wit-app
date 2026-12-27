@@ -70,20 +70,23 @@ class AuthUserPermissionGatesTest {
     }
 
     @Test
-    fun `price adjustments shown by permission and manager sees full`() {
-        // المدير كامل عرضاً وتعديلاً ولو بلا مفتاح الخصم.
+    fun `price adjustments shown to everyone edited by permission`() {
+        // قرار المالك: بطاقة التخفيض/الزيادة تظهر لكل المستخدمين
+        // بلا استثناء (لا بوابة عرض أصلاً)، والتحرير/الإضافة
+        // وحدهما بصلاحية payments.discount أو المدير الكامل.
         val manager = user("manager", "payments.view")
-        assertTrue(manager.canViewPriceAdjustments)
         assertTrue(manager.canDiscountPayments)
-        // صاحب مفتاح الخصم يرى بأي دور.
-        assertTrue(user("accountant", "payments.discount").canViewPriceAdjustments)
-        assertTrue(user("admin").canViewPriceAdjustments)
-        assertTrue(user("employee", "all").canViewPriceAdjustments)
-        // بلا مفتاح: موظف/مشرف/مفتاح وحدة قديم لا يرون التخفيض أو الزيادة.
-        assertFalse(user("employee", "payments.view").canViewPriceAdjustments)
-        assertFalse(user("supervisor", "payments.view").canViewPriceAdjustments)
-        assertFalse(user("employee", "payments").canViewPriceAdjustments)
-        assertFalse(user("employee").canViewPriceAdjustments)
+        assertTrue(user("accountant", "payments.discount").canDiscountPayments)
+        assertTrue(user("admin").canDiscountPayments)
+        assertTrue(user("employee", "all").canDiscountPayments)
+        // بلا مفتاح: موظف/مشرف يريان البطاقة ولا يحرران،
+        // والمشرف لا يرث، والمفتاح القديم لا يمنح التحرير.
+        assertFalse(user("employee", "payments.view").canDiscountPayments)
+        assertFalse(user("supervisor", "payments.view").canDiscountPayments)
+        assertFalse(user("supervisor", "payments.discount").canRetroactivePriceCorrection)
+        assertTrue(user("supervisor", "payments.discount").canDiscountPayments)
+        assertFalse(user("employee", "payments").canDiscountPayments)
+        assertFalse(user("employee").canDiscountPayments)
     }
 
     @Test
@@ -107,7 +110,6 @@ class AuthUserPermissionGatesTest {
         val supervisorBookings = user("supervisor", "bookings.view")
         assertTrue(supervisorBookings.canReachGuestManagement)
         assertFalse(supervisorBookings.canDiscountPayments)
-        assertFalse(supervisorBookings.canViewPriceAdjustments)
         // موظف عرض حجوزات فقط: قائمة بلا فتح محرر وبلا تعديل سعر.
         val viewer = user("employee", "bookings.view")
         assertTrue(viewer.canReachGuestManagement)

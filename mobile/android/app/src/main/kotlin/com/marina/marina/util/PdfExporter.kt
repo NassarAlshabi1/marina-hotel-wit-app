@@ -1604,7 +1604,13 @@ object PdfExporter {
         val remainingAmount: Double,
         val remainingText: String,
         val payments: List<InvoicePayment>,
-        val generatedDateText: String
+        val generatedDateText: String,
+        /**
+         * صفوف تفصيل التخفيض/الزيادة (قبل، المبلغ، الصافي
+         * بمعادلته) — فارغة بلا تخفيض ولا زيادة فيبقى سطر
+         * إجمالي الفاتورة وحده. تُعرض لكل المستخدمين.
+         */
+        val priceBreakdownRows: List<Pair<String, String>> = emptyList()
     )
 
     /**
@@ -1852,9 +1858,23 @@ object PdfExporter {
 
     private fun drawInvoiceSummary(cur: PageCursor, data: InvoiceData) {
         val fonts = cur.fonts
-        val rows = listOf(
-            Triple("إجمالي الفاتورة", amountWithRiyal(data.totalText), INVOICE_TEXT_DARK),
-            Triple("المدفوع", amountWithRiyal(data.paidText), INVOICE_GREEN)
+        // عند وجود تخفيض/زيادة: قبل، ثم المبلغ، ثم الصافي
+        // بمعادلته الصريحة (18,000 − 3,000 = 15,000).
+        val totalRows = if (data.priceBreakdownRows.isNotEmpty()) {
+            data.priceBreakdownRows.map { (label, value) ->
+                Triple(label, amountWithRiyal(value), INVOICE_TEXT_DARK)
+            }
+        } else {
+            listOf(
+                Triple(
+                    "إجمالي الفاتورة",
+                    amountWithRiyal(data.totalText),
+                    INVOICE_TEXT_DARK
+                )
+            )
+        }
+        val rows = totalRows + Triple(
+            "المدفوع", amountWithRiyal(data.paidText), INVOICE_GREEN
         )
         val rowLayouts = rows.map { (label, value, color) ->
             layout(label, fonts.paint(11f, color = INVOICE_TEXT_LIGHT), cur.contentWidth / 2) to

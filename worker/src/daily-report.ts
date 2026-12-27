@@ -10,8 +10,8 @@
 //  كان يقتصر على مصروفات بالتاريخ التقويمي بلا ملخص نصي.
 //
 //  قواعد الأرقام (مطابقة لعقود التطبيق القائمة):
-//  - اليوم الفندقي: hotel_day_key إن وُجد، وإلا تاريخ القيد نفسه
-//    (نفس fallback بطاقة المصروفات في التطبيق).
+//  - اليوم الفندقي: hotel_day_key إن وُجد، وإلا يُشتق من وقت
+//    القيد بحدّ 14:01 Asia/Aden (resolvePaymentHotelDayKey).
 //  - الدفعة المحسوبة: حية، غير مبطلة، غير معلّقة
 //    (is_voided=0 وis_pending_balance=0 — كما في إعادة حساب
 //    كاش الحجوزات في database.ts)؛ المبطل/المعلّق يُعرض تنبيهاً
@@ -37,9 +37,44 @@ function sqlList(values: readonly string[]): string {
   return `(${values.map((v) => `'${v.replace(/'/g, "''")}'`).join(',')})`;
 }
 
-/** مفتاح اليوم الفندقي لقيد مالي: الصريح إن وُجد وإلا تاريخ القيد. */
+/**
+ * مفتاح اليوم الفندقي الحالي (حدّ 14:01 Asia/Aden) للحظة معطاة —
+ * نفس عقد HotelTimeEngine في العميلين: قبل 14:01 بتوقيت عدن
+ * ينتمي الوقت لليوم الفندقي السابق. الساعة محقونة للاختبار.
+ */
+export function hotelDayKeyAden(nowMs: number): string {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Aden',
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(nowMs));
+  const get = (t: string) => parts.find((x) => x.type === t)?.value ?? '00';
+  const day = `${get('year')}-${get('month')}-${get('day')}`;
+  const minutes = Number(get('hour')) * 60 + Number(get('minute'));
+  if (minutes >= 14 * 60 + 1) return day;
+  const prev = new Date(`${day}T00:00:00Z`);
+  prev.setUTCDate(prev.getUTCDate() - 1);
+  return prev.toISOString().slice(0, 10);
+}
+
+/**
+ * مفتاح اليوم الفندقي لقيد مالي: الصريح إن وُجد وإلا يُشتق من
+ * وقت القيد بحدّ 14:01 (نفس resolvePaymentHotelDayKey في
+ * العميل): قيد بلا مفتاح الساعة 01:00 ينتمي لليوم السابق لا
+ * لتاريخه التقويمي. التاريخ وحده بلا وقت = يومه كما هو،
+ * والنصوص ذات إزاحة منطقة (Z/±hh:mm) لا تُزاح هنا لأن وقتها
+ * ليس جدارياً محلياً — يبقى تاريخها المكتوب.
+ */
 function hotelDayExpr(keyCol: string, dateCol: string): string {
-  return `COALESCE(NULLIF(TRIM(${keyCol}), ''), substr(${dateCol}, 1, 10))`;
+  return `COALESCE(NULLIF(TRIM(${keyCol}), ''), CASE
+    WHEN length(${dateCol}) >= 16
+      AND substr(${dateCol}, 11, 1) IN (' ', 'T')
+      AND substr(${dateCol}, 12, 5) < '14:01'
+      AND instr(${dateCol}, 'Z') = 0
+      AND instr(substr(${dateCol}, 11), '+') = 0
+      AND instr(substr(${dateCol}, 11), '-') = 0
+    THEN date(substr(${dateCol}, 1, 10), '-1 day')
+    ELSE substr(${dateCol}, 1, 10) END)`;
 }
 
 /** expense_kind المحسوم: الصريح، وإلا تصنيف legacy (expense-kind.ts). */
