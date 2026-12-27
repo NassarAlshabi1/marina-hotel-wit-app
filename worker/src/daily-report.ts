@@ -65,7 +65,7 @@ export function hotelDayKeyAden(nowMs: number): string {
  * والنصوص ذات إزاحة منطقة (Z/±hh:mm) لا تُزاح هنا لأن وقتها
  * ليس جدارياً محلياً — يبقى تاريخها المكتوب.
  */
-function hotelDayExpr(keyCol: string, dateCol: string): string {
+export function hotelDayExpr(keyCol: string, dateCol: string): string {
   return `COALESCE(NULLIF(TRIM(${keyCol}), ''), CASE
     WHEN length(${dateCol}) >= 16
       AND substr(${dateCol}, 11, 1) IN (' ', 'T')
@@ -157,14 +157,14 @@ export async function buildDailyReport(
        COALESCE(SUM(CASE WHEN status NOT IN ${sqlList(CANCELLED_BOOKING_STATUSES)}
          AND ${hotelDayExpr('hotel_day_checkin', 'checkin_date')} BETWEEN ?1 AND ?2 THEN 1 ELSE 0 END), 0) AS arrivals,
        COALESCE(SUM(CASE WHEN actual_checkout IS NOT NULL AND TRIM(actual_checkout) <> ''
-         AND substr(actual_checkout, 1, 10) BETWEEN ?1 AND ?2 THEN 1 ELSE 0 END), 0) AS departures_actual,
+         AND ${hotelDayExpr("''", 'actual_checkout')} BETWEEN ?1 AND ?2 THEN 1 ELSE 0 END), 0) AS departures_actual,
        COALESCE(SUM(CASE WHEN status IN ${sqlList(ACTIVE_BOOKING_STATUSES)}
          AND (actual_checkout IS NULL OR TRIM(actual_checkout) = '')
          AND checkout_date IS NOT NULL
-         AND COALESCE(NULLIF(TRIM(hotel_day_checkout), ''), substr(checkout_date, 1, 10)) BETWEEN ?1 AND ?2
+         AND ${hotelDayExpr('hotel_day_checkout', 'checkout_date')} BETWEEN ?1 AND ?2
          THEN 1 ELSE 0 END), 0) AS departures_scheduled,
        COALESCE(SUM(CASE WHEN status IN ${sqlList(ACTIVE_BOOKING_STATUSES)}
-         AND checkout_date IS NOT NULL AND substr(checkout_date, 1, 10) < ?2
+         AND checkout_date IS NOT NULL AND ${hotelDayExpr('hotel_day_checkout', 'checkout_date')} < ?2
          AND (actual_checkout IS NULL OR TRIM(actual_checkout) = '') THEN 1 ELSE 0 END), 0) AS overdue,
        COALESCE(SUM(CASE WHEN status IN ${sqlList(ACTIVE_BOOKING_STATUSES)}
          THEN MAX(ROUND(COALESCE(remaining_balance_cached, 0)), 0) ELSE 0 END), 0) AS remaining_balance,

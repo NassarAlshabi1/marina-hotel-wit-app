@@ -11,6 +11,7 @@ import {
   sanitizeRecordForRole,
 } from './access';
 import type { PushActor } from './actor-access';
+import { hotelDayKeyAden } from './daily-report';
 
 // ─── Types ────────────────────────────────────────────────────
 
@@ -1475,10 +1476,41 @@ export class Database {
         data.applied_at = normalizeAppliedAtSeconds(data.applied_at);
       }
     } else if (table === 'price_adjustments') {
-      // ✅ 0019 (gap #23): hotel_day_key is non-nullable with ''
-      // default; adjustment_mode defaults to 'per_night'.
-      if ('hotel_day_key' in data && data.hotel_day_key === null) {
-        data.hotel_day_key = '';
+      // ✅ 0019 (gap #23): hotel_day_key is non-nullable; derive from
+      // effective_date or applied_at (14:01 Asia/Aden) when omitted/null.
+      if (
+        'hotel_day_key' in data &&
+        (data.hotel_day_key === null ||
+          (typeof data.hotel_day_key === 'string' &&
+            data.hotel_day_key.trim() === ''))
+      ) {
+        const eff =
+          typeof data.effective_date === 'string'
+            ? data.effective_date.trim()
+            : '';
+        const appliedSec =
+          typeof data.applied_at === 'number' && Number.isFinite(data.applied_at)
+            ? normalizeAppliedAtSeconds(data.applied_at)
+            : NaN;
+        if (/^\d{4}-\d{2}-\d{2}$/.test(eff)) {
+          // Date-only denotes that hotel day itself (do not shift 00:00Z back a day).
+          data.hotel_day_key = eff;
+        } else {
+          const effMs = eff ? Date.parse(eff) : NaN;
+          if (!Number.isNaN(effMs)) {
+            data.hotel_day_key = hotelDayKeyAden(effMs);
+          } else if (/^\d{4}-\d{2}-\d{2}/.test(eff)) {
+            data.hotel_day_key = eff.slice(0, 10);
+          } else if (
+            typeof appliedSec === 'number' &&
+            Number.isFinite(appliedSec) &&
+            appliedSec > 0
+          ) {
+            data.hotel_day_key = hotelDayKeyAden(appliedSec * 1000);
+          } else {
+            data.hotel_day_key = '';
+          }
+        }
       }
       if (
         'adjustment_mode' in data &&

@@ -201,26 +201,38 @@ class RestoreFixService @Inject constructor(
             }
         }
 
-        // ── تحديث حالات الغرف من الحجوزات النشطة (نظير _updateRoomStatusesFromBookings) ──
-        val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(nowMillis))
-        // مقارنة بالتاريخ فقط: checkin_date يحمل وقتاً
-        // ("2026-12-22T09:00") فمقارنته نصياً بيوم مجرد كانت
-        // تستبعد دخول اليوم نفسه وتحرّر غرفة مشغولة، وخروج فارغ
-        // ('') كان يفشل شرط > فيحرّرها أيضاً.
+        // ── تحديث حالات الغرف من الحجوزات النشطة باليوم الفندقي (14:01 Asia/Aden) ──
+        val todayHotelDay = HotelTimeEngine.hotelDayKey(nowMillis)
+        val checkinDayExpr = "COALESCE(NULLIF(TRIM(hotel_day_checkin), ''), CASE " +
+            "WHEN length(checkin_date) >= 16 AND substr(checkin_date, 11, 1) IN (' ', 'T') " +
+            "AND substr(checkin_date, 12, 5) < '14:01' " +
+            "AND instr(checkin_date, 'Z') = 0 " +
+            "AND instr(substr(checkin_date, 11), '+') = 0 " +
+            "AND instr(substr(checkin_date, 11), '-') = 0 " +
+            "THEN date(substr(checkin_date, 1, 10), '-1 day') " +
+            "ELSE substr(checkin_date, 1, 10) END)"
+        val checkoutDayExpr = "COALESCE(NULLIF(TRIM(hotel_day_checkout), ''), CASE " +
+            "WHEN length(checkout_date) >= 16 AND substr(checkout_date, 11, 1) IN (' ', 'T') " +
+            "AND substr(checkout_date, 12, 5) < '14:01' " +
+            "AND instr(checkout_date, 'Z') = 0 " +
+            "AND instr(substr(checkout_date, 11), '+') = 0 " +
+            "AND instr(substr(checkout_date, 11), '-') = 0 " +
+            "THEN date(substr(checkout_date, 1, 10), '-1 day') " +
+            "ELSE substr(checkout_date, 1, 10) END)"
         val activeCondition = "SELECT room_number FROM bookings WHERE deleted_at IS NULL " +
-            "AND actual_checkout IS NULL AND substr(checkin_date, 1, 10) <= ? " +
+            "AND (actual_checkout IS NULL OR TRIM(actual_checkout) = '') AND $checkinDayExpr <= ? " +
             "AND (checkout_date IS NULL OR TRIM(checkout_date) = '' " +
-            "OR substr(checkout_date, 1, 10) > ?) " +
+            "OR $checkoutDayExpr > ?) " +
             "AND status IN ('محجوزة','محجوز','نشط','active','confirmed','قيد الحجز','in_progress','مؤقت','provisional')"
         val updated = updateCount(
             "UPDATE rooms SET status = 'محجوزة' WHERE status NOT IN ('صيانة','maintenance','under_maintenance','under maintenance') " +
                 "AND room_number IN (" + activeCondition + ")",
-            listOf(todayIso, todayIso)
+            listOf(todayHotelDay, todayHotelDay)
         )
         val freed = updateCount(
             "UPDATE rooms SET status = 'شاغرة' WHERE status NOT IN ('صيانة','maintenance','under_maintenance','under maintenance') " +
                 "AND room_number NOT IN (" + activeCondition + ")",
-            listOf(todayIso, todayIso)
+            listOf(todayHotelDay, todayHotelDay)
         )
         val roomsUpdated = updated + freed
 

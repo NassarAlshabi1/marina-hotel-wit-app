@@ -414,6 +414,14 @@ class PaymentsRepositoryImpl @Inject constructor(
                 localUuid = old.localUuid, serverId = old.serverId,
                 createdAt = old.createdAt, updatedAt = nowSeconds)
             // Keep fields absent from the domain model (UUID caches, audit and sync metadata).
+            val incomingKey = prepared.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
+            val dateChanged = prepared.paymentDate.trim() != old.paymentDate.trim()
+            val resolvedHotelDayKey = when {
+                incomingKey != null && (!dateChanged || incomingKey != old.hotelDayKey?.trim()) -> incomingKey
+                else -> HotelTimeEngine.computeHotelDayKey(prepared.paymentDate)
+                    ?: old.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: HotelTimeEngine.currentHotelDayKey()
+            }
             val updated = old.copy(
                 lastModified = nowSeconds,
                 lastModifiedEpoch = nowSeconds,
@@ -425,7 +433,7 @@ class PaymentsRepositoryImpl @Inject constructor(
                 amount = prepared.amount, paymentDate = prepared.paymentDate,
                 paymentMethod = prepared.paymentMethod, revenueType = prepared.revenueType,
                 notes = prepared.notes, referenceNumber = prepared.referenceNumber,
-                hotelDayKey = prepared.hotelDayKey, isPendingBalance = prepared.isPendingBalance,
+                hotelDayKey = resolvedHotelDayKey, isPendingBalance = prepared.isPendingBalance,
                 isVoided = prepared.isVoided, voidedAt = prepared.voidedAt,
                 voidedBy = prepared.voidedBy, voidReason = prepared.voidReason,
                 receivedByName = prepared.receivedByName, receivedByUserId = prepared.receivedByUserId,
@@ -515,7 +523,9 @@ class PaymentsRepositoryImpl @Inject constructor(
                 voidedBy = voidedBy,
                 voidedAt = now,
                 voidedAtIso = HotelTimeEngine.formatIso(nowMillis),
-                hotelDayKey = domain.hotelDayKey ?: HotelTimeEngine.currentHotelDayKey(),
+                hotelDayKey = domain.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: HotelTimeEngine.resolvePaymentHotelDayKey(null, domain.paymentDate)
+                    ?: HotelTimeEngine.currentHotelDayKey(),
                 localUuid = UUID.randomUUID().toString()
             )
             // نظير Dart (`payment_void_service.dart` l.132-152): سجل الإلغاء نفسه

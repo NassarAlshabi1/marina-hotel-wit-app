@@ -2,7 +2,7 @@
 // The model may classify a request, but never supplies executable SQL.
 
 import { Database } from './database';
-import { buildDailyReport, dailyReportRow, formatDailyReportText, hotelDayKeyAden } from './daily-report';
+import { buildDailyReport, dailyReportRow, formatDailyReportText, hotelDayExpr, hotelDayKeyAden } from './daily-report';
 
 export interface AiBinding {
   run(model: string, input: unknown): Promise<unknown>;
@@ -1207,7 +1207,7 @@ async function queryOccupancySummary(env: { DB: D1Database }): Promise<{ rows: u
     .first<{ total_rooms: number; available_rooms: number; occupied_rooms: number }>();
   const bookings = await env.DB.prepare(
     `SELECT COUNT(*) AS active_bookings,
-       COALESCE(SUM(CASE WHEN substr(checkin_date,1,10) = ? THEN 1 ELSE 0 END),0) AS arrivals_today
+       COALESCE(SUM(CASE WHEN ${hotelDayExpr('hotel_day_checkin', 'checkin_date')} = ? THEN 1 ELSE 0 END),0) AS arrivals_today
      FROM bookings WHERE deleted_at IS NULL AND status IN ${inList(ACTIVE_BOOKING_STATUSES)}`,
   ).bind(hotelDayKeyAden(Date.now()), ...ACTIVE_BOOKING_STATUSES)
     .first<{ active_bookings: number; arrivals_today: number }>();
@@ -1241,21 +1241,31 @@ async function queryOccupancyTrend(
     `WITH RECURSIVE days(d) AS (SELECT ? UNION ALL SELECT date(d,'+1 day') FROM days WHERE d < ?)
      SELECT d AS date,
        (SELECT COUNT(*) FROM bookings b WHERE b.deleted_at IS NULL AND b.status IN ${inList(ACTIVE_BOOKING_STATUSES)}
-          AND substr(b.checkin_date,1,10) <= d
-          AND (b.checkout_date IS NULL OR substr(b.checkout_date,1,10) > d OR d <= ?)) AS bookings,
+          AND ${hotelDayExpr('b.hotel_day_checkin', 'b.checkin_date')} <= d
+          AND (b.checkout_date IS NULL OR ${hotelDayExpr('b.hotel_day_checkout', 'b.checkout_date')} > d OR d <= ?)) AS bookings,
        (SELECT COUNT(DISTINCT b.room_number) FROM bookings b WHERE b.deleted_at IS NULL AND b.status IN ${inList(ACTIVE_BOOKING_STATUSES)}
-          AND substr(b.checkin_date,1,10) <= d
-          AND (b.checkout_date IS NULL OR substr(b.checkout_date,1,10) > d OR d <= ?)) AS occupied_rooms
+          AND ${hotelDayExpr('b.hotel_day_checkin', 'b.checkin_date')} <= d
+          AND (b.checkout_date IS NULL OR ${hotelDayExpr('b.hotel_day_checkout', 'b.checkout_date')} > d OR d <= ?)) AS occupied_rooms
      FROM days ORDER BY d`,
   ).bind(from, to, ...ACTIVE_BOOKING_STATUSES, hotelDayKeyAden(Date.now()), ...ACTIVE_BOOKING_STATUSES, hotelDayKeyAden(Date.now()))
     .all<{ date: string; bookings: number; occupied_rooms: number }>();
+  const payDayExpr = hotelDayExpr('hotel_day_key', 'payment_date');
   const revenue = await env.DB.prepare(
-    `SELECT substr(payment_date,1,10) AS date, ROUND(COALESCE(SUM(amount),0),0) AS revenue
-     FROM payments WHERE deleted_at IS NULL AND substr(payment_date,1,10) >= ? AND substr(payment_date,1,10) <= ? GROUP BY 1`,
+    `SELECT ${payDayExpr} AS date, ROUND(COALESCE(SUM(amount),0),0) AS revenue
+     FROM payments
+     WHERE deleted_at IS NULL
+       AND COALESCE(is_voided, 0) = 0
+       AND COALESCE(is_pending_balance, 0) = 0
+       AND ${payDayExpr} >= ? AND ${payDayExpr} <= ?
+     GROUP BY 1`,
   ).bind(from, to).all<{ date: string; revenue: number }>();
+  const expDayExpr = hotelDayExpr('hotel_day_key', 'date');
   const expenses = await env.DB.prepare(
-    `SELECT date, ROUND(COALESCE(SUM(amount),0),0) AS expenses
-     FROM expenses WHERE deleted_at IS NULL AND date >= ? AND date <= ? GROUP BY 1`,
+    `SELECT ${expDayExpr} AS date, ROUND(COALESCE(SUM(amount),0),0) AS expenses
+     FROM expenses
+     WHERE deleted_at IS NULL
+       AND ${expDayExpr} >= ? AND ${expDayExpr} <= ?
+     GROUP BY 1`,
   ).bind(from, to).all<{ date: string; expenses: number }>();
   const revMap = new Map(revenue.results.map((r) => [r.date, r.revenue ?? 0]));
   const expMap = new Map(expenses.results.map((r) => [r.date, r.expenses ?? 0]));

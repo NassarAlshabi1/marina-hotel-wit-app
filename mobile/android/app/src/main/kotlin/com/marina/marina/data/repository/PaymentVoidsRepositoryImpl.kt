@@ -7,6 +7,7 @@ import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.mapper.toEntity
 import com.marina.marina.domain.model.PaymentVoid
 import com.marina.marina.domain.repository.PaymentVoidsRepository
+import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.data.sync.SyncEpochs
 import java.util.UUID
 import javax.inject.Inject
@@ -36,6 +37,7 @@ class PaymentVoidsRepositoryImpl @Inject constructor(
         // outbox يرفعه أبداً. الآن داخل db.withTransaction.
         val now = SyncEpochs.nowSeconds()
         val prepared = void.copy(
+            hotelDayKey = void.hotelDayKey.trim().ifEmpty { HotelTimeEngine.currentHotelDayKey() },
             localUuid = void.localUuid.ifBlank { UUID.randomUUID().toString() }
         )
         return db.withTransaction {

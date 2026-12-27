@@ -356,42 +356,30 @@ private fun DateRangeFilterRow(
         // حدود اليوم الفندقي بتوقيت عدن لا منطقة الجهاز.
         val hotelZone = java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)
         val initialCal = Calendar.getInstance(hotelZone).apply {
-            timeInMillis = if (isFrom) range.from else range.to
+            timeInMillis = if (isFrom) range.from else HotelTimeEngine.hotelDayStart(range.to)
         }
         android.app.DatePickerDialog(
             context,
             { _, y, m, d ->
-                val picked = Calendar.getInstance(hotelZone).apply {
-                    clear()
-                    set(y, m, d, HotelTimeEngine.BOUNDARY_HOUR, HotelTimeEngine.BOUNDARY_MINUTE, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
+                val pickedStart = HotelTimeEngine.atHotelTime(
+                    y, m + 1, d,
+                    HotelTimeEngine.BOUNDARY_HOUR,
+                    HotelTimeEngine.BOUNDARY_MINUTE
+                )
                 if (isFrom) {
-                    // "من" = بداية اليوم الفندقي (14:01) — Dart l.319-346.
-                    val newFrom = picked.timeInMillis
+                    // "من" = بداية اليوم الفندقي (14:01).
+                    val newFrom = pickedStart
                     val newTo = if (newFrom > range.to) {
-                        picked.add(Calendar.DAY_OF_YEAR, 1)
-                        picked.set(Calendar.HOUR_OF_DAY, HotelTimeEngine.BOUNDARY_HOUR)
-                        picked.set(Calendar.MINUTE, HotelTimeEngine.BOUNDARY_MINUTE - 1)
-                        picked.set(Calendar.SECOND, 59)
-                        picked.timeInMillis
+                        HotelTimeEngine.hotelDayEnd(pickedStart) - 1L
                     } else {
                         range.to
                     }
                     onPick(ReportDateRange(newFrom, newTo))
                 } else {
-                    // "إلى" = نهاية اليوم الفندقي (14:00:59) — Dart l.347-374.
-                    picked.set(Calendar.MINUTE, HotelTimeEngine.BOUNDARY_MINUTE - 1)
-                    picked.set(Calendar.SECOND, 59)
-                    picked.set(Calendar.MILLISECOND, 999)
-                    val newTo = picked.timeInMillis
+                    // "إلى" = نهاية اليوم الفندقي المختار: (d + 1) 14:00:59.999.
+                    val newTo = HotelTimeEngine.hotelDayEnd(pickedStart) - 1L
                     val newFrom = if (newTo < range.from) {
-                        picked.add(Calendar.DAY_OF_YEAR, -1)
-                        picked.set(Calendar.HOUR_OF_DAY, HotelTimeEngine.BOUNDARY_HOUR)
-                        picked.set(Calendar.MINUTE, HotelTimeEngine.BOUNDARY_MINUTE)
-                        picked.set(Calendar.SECOND, 0)
-                        picked.set(Calendar.MILLISECOND, 0)
-                        picked.timeInMillis
+                        pickedStart
                     } else {
                         range.from
                     }
@@ -631,7 +619,7 @@ private fun ExpenseDialog(
         android.app.DatePickerDialog(
             context,
             { _, y, m, d ->
-                pickedDateKey = "%04d-%02d-%02d".format(y, m + 1, d)
+                pickedDateKey = "%04d-%02d-%02d".format(java.util.Locale.US, y, m + 1, d)
                 pickedDateManual = true
             },
             cal.get(Calendar.YEAR),

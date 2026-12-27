@@ -1100,7 +1100,10 @@ describe('ai: occupancy and booking analytics', () => {
     // Tomorrow: schedule says checkout passed → not occupied
     expect(byDate.get(dayAt(1))?.occupied_rooms).toBe(0);
     expect(byDate.get(dayAt(-2))?.occupancy_pct).toBe(50);
-    expect(byDate.get(dayAt(-1))?.revenue).toBe(15000);
+    // A 10:00:00 payment on dayAt(-1) is before the 14:01 cutoff,
+    // so it belongs to hotel day dayAt(-2), not dayAt(-1).
+    expect(byDate.get(dayAt(-2))?.revenue).toBe(15000);
+    expect(byDate.get(dayAt(-1))?.revenue).toBe(0);
     expect(byDate.get(dayAt(-1))?.expenses).toBe(5000);
     expect(body.answer).toContain('اتجاه الإشغال');
   });

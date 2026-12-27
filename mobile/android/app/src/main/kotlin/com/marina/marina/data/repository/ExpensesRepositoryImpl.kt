@@ -67,8 +67,20 @@ class ExpensesRepositoryImpl @Inject constructor(
             // Read the old row while unlinking, not the edited (possibly cleared) relationship.
             if (!isLinked) withdrawals.deleteByExpenseId(old.id, old.relatedId, old.employeeUuid)
             val nowSeconds = SyncEpochs.nowSeconds()
+            val incomingKey = linkedExpense.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
+            val dateChanged = linkedExpense.date.trim() != old.date.trim()
+            val resolvedHotelDayKey = when {
+                incomingKey != null && (!dateChanged || incomingKey != old.hotelDayKey?.trim()) -> incomingKey
+                else -> HotelTimeEngine.computeHotelDayKey(linkedExpense.date)
+                    ?: old.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: HotelTimeEngine.currentHotelDayKey()
+            }
             val prepared = (if (isLinked) linkedExpense else linkedExpense.copy(relatedId = null, employeeUuid = ""))
-                .copy(updatedAt = nowSeconds, version = old.version.coerceIn(0, 999_999) + 1)
+                .copy(
+                    hotelDayKey = resolvedHotelDayKey,
+                    updatedAt = nowSeconds,
+                    version = old.version.coerceIn(0, 999_999) + 1
+                )
             expensesDao.update(
                 prepared.toEntity().copy(
                     localUuid = prepared.localUuid.ifBlank { old.localUuid },

@@ -487,7 +487,7 @@ describe('0019 #23/#24 employees defaults + employee_i_d mirror', () => {
     ]);
     expect(created.summary.success).toBe(1);
     const row = await rowOf('price_adjustments', uuid);
-    expect(row?.hotel_day_key).toBe('');
+    expect(row?.hotel_day_key).toBe('2026-12-13');
     expect(row?.adjustment_mode).toBe('per_night');
     expect(row?.applied_at).toBe(1700000000);
   });

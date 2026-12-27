@@ -11,6 +11,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 import type { FinanceInput } from './finance';
+import { hotelDayExpr } from './daily-report';
 
 // ─── تحميل مدخل التمويل من D1 ───────────────────────────────────
 
@@ -64,8 +65,10 @@ export async function loadFinanceInput(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(sinceKey)) {
     throw new Error('invalid finance window start');
   }
-  const payValid = validDayKeySql('payment_date');
-  const expValid = validDayKeySql('date');
+  const payDay = hotelDayExpr('hotel_day_key', 'payment_date');
+  const expDay = hotelDayExpr('hotel_day_key', 'date');
+  const payValid = validDayKeySql(payDay);
+  const expValid = validDayKeySql(expDay);
   const [roomsRes, bookingsRes, paymentsRes, expensesRes, employeesRes, cashRes, payAggRes, expAggRes] =
     await db.batch<
       | { c: number }[]
@@ -101,9 +104,11 @@ export async function loadFinanceInput(
              OR (COALESCE(TRIM(checkout_date),'') <> '' AND NOT ${validDayKeySql('checkout_date')})
              OR local_uuid IN (
                SELECT booking_uuid_cache FROM payments
-               WHERE deleted_at IS NULL AND is_voided = 0
+               WHERE deleted_at IS NULL
+                 AND COALESCE(is_voided, 0) = 0
+                 AND COALESCE(is_pending_balance, 0) = 0
                  AND booking_uuid_cache IS NOT NULL
-                 AND ${payValid} AND substr(payment_date,1,10) >= ?1
+                 AND ${payValid} AND ${payDay} >= ?1
              )
            )`
         )
@@ -112,15 +117,17 @@ export async function loadFinanceInput(
         .prepare(
           `SELECT booking_uuid_cache, amount, payment_date, payment_method, revenue_type
            FROM payments
-           WHERE deleted_at IS NULL AND is_voided = 0
-             AND ${payValid} AND substr(payment_date,1,10) >= ?1`
+           WHERE deleted_at IS NULL
+             AND COALESCE(is_voided, 0) = 0
+             AND COALESCE(is_pending_balance, 0) = 0
+             AND ${payValid} AND ${payDay} >= ?1`
         )
         .bind(sinceKey),
       db
         .prepare(
           `SELECT expense_type, amount, date FROM expenses
            WHERE deleted_at IS NULL
-             AND ${expValid} AND substr(date,1,10) >= ?1`
+             AND ${expValid} AND ${expDay} >= ?1`
         )
         .bind(sinceKey),
       db
@@ -144,8 +151,10 @@ export async function loadFinanceInput(
           `SELECT COALESCE(SUM(amount),0) AS total,
                   COALESCE(SUM(CASE WHEN ${payValid} THEN amount ELSE 0 END),0) AS dated_total
            FROM payments
-           WHERE deleted_at IS NULL AND is_voided = 0
-             AND NOT (${payValid} AND substr(payment_date,1,10) >= ?1)`
+           WHERE deleted_at IS NULL
+             AND COALESCE(is_voided, 0) = 0
+             AND COALESCE(is_pending_balance, 0) = 0
+             AND NOT (${payValid} AND ${payDay} >= ?1)`
         )
         .bind(sinceKey),
       db
@@ -154,7 +163,7 @@ export async function loadFinanceInput(
                   COALESCE(SUM(CASE WHEN ${expValid} THEN amount ELSE 0 END),0) AS dated_total
            FROM expenses
            WHERE deleted_at IS NULL
-             AND NOT (${expValid} AND substr(date,1,10) >= ?1)`
+             AND NOT (${expValid} AND ${expDay} >= ?1)`
         )
         .bind(sinceKey),
     ]);

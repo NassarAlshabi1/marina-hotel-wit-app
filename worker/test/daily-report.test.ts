@@ -90,7 +90,7 @@ async function seedScenario(): Promise<void> {
   // متأخر عن المغادرة + رصيد دائن
   await seedBooking({ room: '102', status: 'محجوزة', checkin: '2026-12-20', checkout: '2026-12-23', remaining: -5000 });
   // مغادرة فعلية في المدى
-  await seedBooking({ room: '103', status: 'مكتمل', checkin: '2026-12-22', checkout: DAY, actualCheckout: `${DAY}T12:00:00` });
+  await seedBooking({ room: '103', status: 'مكتمل', checkin: '2026-12-22', checkout: DAY, actualCheckout: `${NEXT}T12:00:00` });
   // ملغي لا يُحسب وصولاً
   await seedBooking({ room: '104', status: 'ملغي', checkin: DAY, checkout: NEXT });
 

@@ -32,7 +32,7 @@ fun ReportDateFilter(
         // حدود اليوم الفندقي بتوقيت عدن لا منطقة الجهاز.
         val hotelZone = java.util.TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID)
         val cal = Calendar.getInstance(hotelZone).apply {
-            timeInMillis = if (isFrom) range.from else range.to
+            timeInMillis = if (isFrom) range.from else HotelTimeEngine.hotelDayStart(range.to)
         }
         android.app.DatePickerDialog(
             context,
@@ -49,27 +49,19 @@ fun ReportDateFilter(
                     picked.set(Calendar.MILLISECOND, 0)
                     val newFrom = picked.timeInMillis
                     val newTo = if (newFrom > range.to) {
-                        picked.add(Calendar.DAY_OF_YEAR, 1)
-                        picked.set(Calendar.HOUR_OF_DAY, HotelTimeEngine.BOUNDARY_HOUR)
-                        picked.set(Calendar.MINUTE, HotelTimeEngine.BOUNDARY_MINUTE - 1)
-                        picked.set(Calendar.SECOND, 59)
-                        picked.timeInMillis
+                        HotelTimeEngine.hotelDayEnd(newFrom) - 1L
                     } else range.to
                     onChange(ReportDateRange(newFrom, newTo))
                 } else {
-                    // To-date snaps to 14:00:59.
-                    picked.set(Calendar.HOUR_OF_DAY, HotelTimeEngine.BOUNDARY_HOUR)
-                    picked.set(Calendar.MINUTE, HotelTimeEngine.BOUNDARY_MINUTE - 1)
-                    picked.set(Calendar.SECOND, 59)
-                    picked.set(Calendar.MILLISECOND, 999)
-                    val newTo = picked.timeInMillis
+                    // To-date ends the selected hotel day: (d + 1) 14:00:59.999.
+                    val pickedStart = HotelTimeEngine.atHotelTime(
+                        y, m + 1, d,
+                        HotelTimeEngine.BOUNDARY_HOUR,
+                        HotelTimeEngine.BOUNDARY_MINUTE
+                    )
+                    val newTo = HotelTimeEngine.hotelDayEnd(pickedStart) - 1L
                     val newFrom = if (newTo < range.from) {
-                        picked.add(Calendar.DAY_OF_YEAR, -1)
-                        picked.set(Calendar.HOUR_OF_DAY, HotelTimeEngine.BOUNDARY_HOUR)
-                        picked.set(Calendar.MINUTE, HotelTimeEngine.BOUNDARY_MINUTE)
-                        picked.set(Calendar.SECOND, 0)
-                        picked.set(Calendar.MILLISECOND, 0)
-                        picked.timeInMillis
+                        pickedStart
                     } else range.from
                     onChange(ReportDateRange(newFrom, newTo))
                 }
