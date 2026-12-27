@@ -12,7 +12,9 @@ import '../../services/stay_balance_calculator.dart';
 import '../../src/pdf/report_templates/guest_statement_pdf.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/hotel_timezone.dart';
 import '../../utils/status_utils.dart';
 import '../../utils/time.dart';
 
@@ -59,7 +61,7 @@ class _GuestPaymentsDetailReportScreenState
   Map<int, Booking> _recomputedById = const {};
 
   /// ✅ إصلاح: نسخة احتياطية آمنة من StayBalanceResult للاستخدام عند الخطأ
-  /// عند فشل تحليل تاريخ الدخول، نستخدم تاريخ اليوم الفندقي بدلاً من DateTime.now()
+  /// عند فشل تحليل تاريخ الدخول، نستخدم تاريخ اليوم الفندقي بدلاً من HotelTimezone.now()
   /// الذي يُنتج نتائج خاطئة (0 أيام، تاريخ خروج خاطئ)
   static StayBalanceResult _safeFallback(Booking b) {
     final checkin = DateTime.tryParse(b.checkinDate);
@@ -67,8 +69,8 @@ class _GuestPaymentsDetailReportScreenState
         ? DateTime.tryParse(b.checkoutDate!)
         : null;
     // ✅ إصلاح: إذا فشل تحليل تاريخ الدخول، نستخدم بداية اليوم الفندقي الحالي
-    // بدلاً من DateTime.now() الذي يُسبب حسابات خاطئة
-    final hotelDay = HotelTimeEngine.getHotelDay(DateTime.now());
+    // بدلاً من HotelTimezone.now() الذي يُسبب حسابات خاطئة
+    final hotelDay = HotelTimeEngine.getHotelDay(HotelTimezone.now());
     final safeCheckin =
         checkin ??
         DateTime(
@@ -101,13 +103,13 @@ class _GuestPaymentsDetailReportScreenState
   static final _dateFormatter = DateFormat('yyyy/MM/dd');
 
   /// حساب الأيام المقضية فعلياً بناءً على قاعدة الساعة 14:00
-  /// ✅ إصلاح: عند فشل تحليل تاريخ الدخول، نستخدم اليوم الفندقي بدلاً من DateTime.now()
+  /// ✅ إصلاح: عند فشل تحليل تاريخ الدخول، نستخدم اليوم الفندقي بدلاً من HotelTimezone.now()
   int _getActualDaysSpent(Booking b) {
     final checkin = DateTime.tryParse(b.checkinDate);
     if (checkin == null) return 0; // لا يمكن حساب بدون تاريخ دخول صالح
     final end = (b.actualCheckout != null && b.actualCheckout!.isNotEmpty)
         ? DateTime.tryParse(b.actualCheckout!)
-        : DateTime.now();
+        : HotelTimezone.now();
     return Time.nightsWithCutoff(checkin, checkout: end);
   }
 
@@ -121,7 +123,7 @@ class _GuestPaymentsDetailReportScreenState
     if (checkout == null) {
       return 0;
     }
-    final now = DateTime.now();
+    final now = HotelTimezone.now();
     if (checkout.isBefore(now)) {
       return 0;
     }
@@ -196,7 +198,7 @@ class _GuestPaymentsDetailReportScreenState
     if (checkout == null) {
       return 0;
     }
-    return Time.nightsWithCutoff(checkout, checkout: DateTime.now());
+    return Time.nightsWithCutoff(checkout, checkout: HotelTimezone.now());
   }
 
   /// تكلفة أيام التأخير
@@ -209,10 +211,27 @@ class _GuestPaymentsDetailReportScreenState
     return _getAverageNightlyRate(b) * days;
   }
 
+  StreamSubscription<String>? _hotelDaySub;
+  String? _loadedHotelDayKey;
+
   @override
   void initState() {
     super.initState();
+    _loadedHotelDayKey = HotelDayTicker.instance.currentDayKey;
     unawaited(_refreshData());
+    // عبور 14:01: إعادة جلب (لا نطاق يدوي هنا؛ البحث/الفلتر
+    // النصي يبقيان كما هما).
+    _hotelDaySub = HotelDayTicker.instance.dayChanges.listen((day) {
+      if (!mounted || day == _loadedHotelDayKey) return;
+      _loadedHotelDayKey = day;
+      unawaited(_refreshData());
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_hotelDaySub?.cancel());
+    super.dispose();
   }
 
   Future<void> _refreshData() async {
@@ -811,9 +830,9 @@ class _GuestPaymentsDetailReportScreenState
         : _getAverageNightlyRate(b);
     final plannedCheckout = coverage.autoCheckoutDate;
     final isAutoOverdue =
-        DateTime.now().isAfter(plannedCheckout) && coverage.hasPayments;
+        HotelTimezone.now().isAfter(plannedCheckout) && coverage.hasPayments;
     final autoOverdueDays = isAutoOverdue
-        ? Time.nightsWithCutoff(plannedCheckout, checkout: DateTime.now())
+        ? Time.nightsWithCutoff(plannedCheckout, checkout: HotelTimezone.now())
         : 0;
     final autoOverdueCost = autoOverdueDays * nightlyRate;
 
@@ -968,9 +987,9 @@ class _GuestPaymentsDetailReportScreenState
   Widget _buildDatesSection(Booking b, StayBalanceResult coverage) {
     final plannedCheckout = coverage.autoCheckoutDate;
     final isAutoOverdue =
-        DateTime.now().isAfter(plannedCheckout) && coverage.hasPayments;
+        HotelTimezone.now().isAfter(plannedCheckout) && coverage.hasPayments;
     final autoOverdueDays = isAutoOverdue
-        ? Time.nightsWithCutoff(plannedCheckout, checkout: DateTime.now())
+        ? Time.nightsWithCutoff(plannedCheckout, checkout: HotelTimezone.now())
         : 0;
 
     return Column(
@@ -1095,13 +1114,13 @@ class _GuestPaymentsDetailReportScreenState
   ) {
     final plannedCheckout = coverage.autoCheckoutDate;
     final isAutoOverdue =
-        DateTime.now().isAfter(plannedCheckout) && coverage.hasPayments;
+        HotelTimezone.now().isAfter(plannedCheckout) && coverage.hasPayments;
     final autoOverdueDays = isAutoOverdue
-        ? Time.nightsWithCutoff(plannedCheckout, checkout: DateTime.now())
+        ? Time.nightsWithCutoff(plannedCheckout, checkout: HotelTimezone.now())
         : 0;
     final nightsUntilPlanned =
-        !isAutoOverdue && plannedCheckout.isAfter(DateTime.now())
-        ? Time.nightsWithCutoff(DateTime.now(), checkout: plannedCheckout)
+        !isAutoOverdue && plannedCheckout.isAfter(HotelTimezone.now())
+        ? Time.nightsWithCutoff(HotelTimezone.now(), checkout: plannedCheckout)
         : 0;
 
     return Row(
@@ -1351,9 +1370,9 @@ class _GuestPaymentsDetailReportScreenState
     // قسم المغادرة المخططة (محسوبة من المدفوعات) + التمديد عند التجاوز.
     final plannedCheckout = coverage.autoCheckoutDate;
     final isAutoOverdue =
-        DateTime.now().isAfter(plannedCheckout) && coverage.hasPayments;
+        HotelTimezone.now().isAfter(plannedCheckout) && coverage.hasPayments;
     final autoOverdueDays = isAutoOverdue
-        ? Time.nightsWithCutoff(plannedCheckout, checkout: DateTime.now())
+        ? Time.nightsWithCutoff(plannedCheckout, checkout: HotelTimezone.now())
         : 0;
     final autoOverdueCost = autoOverdueDays * nightlyRate;
 
@@ -1434,7 +1453,7 @@ class _GuestPaymentsDetailReportScreenState
           s + (b.remainingBalanceCached < 0 ? -b.remainingBalanceCached : 0),
     );
 
-    final now = DateTime.now();
+    final now = HotelTimezone.now();
     final dateStr = DateFormat('yyyy/MM/dd HH:mm').format(now);
 
     // ✅ الشاشة تُمرّر بيانات فقط — التصميم بالكامل في القالب المستقل

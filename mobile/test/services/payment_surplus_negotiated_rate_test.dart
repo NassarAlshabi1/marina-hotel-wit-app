@@ -254,7 +254,8 @@ void main() {
         expect(adj.adjustmentType, 1, reason: 'surcharge');
         expect(adj.adjustmentMode, 'per_night');
         expect(adj.amount, 3000);
-        expect(adj.appliedBy, 'اختبار');
+        // appliedBy من الجلسة لا ادعاء المستدعي.
+        expect(adj.appliedBy, 'tester');
         expect(adj.createdAt, greaterThan(0), reason: 'تاريخ ووقت الزيادة');
         expect(adj.bookingLocalUuid, booking.localUuid);
         expect(adj.bookingLocalId, booking.id);

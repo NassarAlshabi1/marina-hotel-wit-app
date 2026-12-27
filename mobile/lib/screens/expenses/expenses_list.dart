@@ -19,6 +19,7 @@ import '../../services/whatsapp_service.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
+import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/root_save_notifications.dart';
 
@@ -76,6 +77,8 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
   String? _selectedFilterType;
   late Stream<List<Expense>> _expensesStream;
   int _streamVersion = 0;
+  StreamSubscription<String>? _hotelDaySub;
+  String? _streamHotelDayKey;
 
   /// قفل إرسال واحد لإضافة/تعديل/حذف المصروف: حواران متوازيان
   /// كانا يحفظان العملية نفسها مرتين.
@@ -106,7 +109,15 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         screenClass: 'ExpensesListScreen',
       ),
     );
+    _streamHotelDayKey = HotelDayTicker.instance.currentDayKey;
     _expensesStream = _buildExpensesStream();
+    // عبور 14:01: النطاق الافتراضي (اليوم الحالي) يعيد الجلب،
+    // والفلتر اليدوي لا يُمس.
+    _hotelDaySub = HotelDayTicker.instance.dayChanges.listen((day) {
+      if (!mounted || day == _streamHotelDayKey) return;
+      _streamHotelDayKey = day;
+      if (!_filterActive) _refreshExpensesStream();
+    });
   }
 
   /// أنواع المصروفات تُقرأ من القائمة الديناميكية (مباشرة من Provider)
@@ -1091,10 +1102,14 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
         // ✅ إصلاح: مصروف جديد — التاريخ حسب اليوم الفندقي
         // قبل 14:01 → التاريخ = اليوم السابق (اليوم الفندقي الحالي)
         // بعد 14:01 → التاريخ = اليوم الحالي (اليوم الفندقي الحالي)
-        selectedDate = HotelTimeEngine.getHotelDay(DateTime.now());
+        selectedDate = DateTime.parse(
+          HotelDayTicker.instance.currentDayKey,
+        );
       }
     } catch (_) {
-      selectedDate = HotelTimeEngine.getHotelDay(DateTime.now());
+      selectedDate = DateTime.parse(
+        HotelDayTicker.instance.currentDayKey,
+      );
     }
 
     try {
@@ -1785,6 +1800,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
 
   @override
   void dispose() {
+    unawaited(_hotelDaySub?.cancel());
     _debounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();

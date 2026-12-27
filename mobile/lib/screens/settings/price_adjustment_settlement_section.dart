@@ -1,4 +1,4 @@
-import 'dart:async' show unawaited;
+import 'dart:async' show StreamSubscription, unawaited;
 
 import 'package:drift/drift.dart' show Value;
 import 'package:flutter/material.dart';
@@ -9,7 +9,9 @@ import '../../services/guest_settlement_engine.dart';
 import '../../services/local_db.dart' hide GuestInfo;
 import '../../utils/currency_formatter.dart';
 import '../../utils/english_digits_input_formatter.dart';
+import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../widgets/hotel_day_crossing_banner.dart';
 import '../../utils/status_utils.dart';
 
 /// قسم تعديلات السعر والتسوية في إدارة الضيوف (خطة التسوية
@@ -58,6 +60,8 @@ class _PriceAdjustmentSettlementSectionState
   String? _error;
   bool _loading = true;
   int _loadToken = 0;
+  StreamSubscription<String>? _hotelDaySub;
+  String? _loadedHotelDayKey;
 
   GuestPriceAdjustmentService get _service =>
       GuestPriceAdjustmentService(widget.db);
@@ -74,7 +78,20 @@ class _PriceAdjustmentSettlementSectionState
   @override
   void initState() {
     super.initState();
+    _loadedHotelDayKey = HotelDayTicker.instance.currentDayKey;
     unawaited(_load());
+    // سطح تسوية مفتوح عند العبور يعيد الجلب لليوم الجديد.
+    _hotelDaySub = HotelDayTicker.instance.dayChanges.listen((day) {
+      if (day == _loadedHotelDayKey) return;
+      _loadedHotelDayKey = day;
+      if (mounted) unawaited(_load());
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_hotelDaySub?.cancel());
+    super.dispose();
   }
 
   @override
@@ -137,6 +154,7 @@ class _PriceAdjustmentSettlementSectionState
             bookingId: widget.booking.id,
             draft: result.draft,
             appliedBy: widget.appliedBy,
+            expectedHotelDayKey: result.previewHotelDayKey,
             overlapAcknowledged: result.overlapAck,
             legacyAcknowledged: result.legacyAck,
           );
@@ -146,6 +164,7 @@ class _PriceAdjustmentSettlementSectionState
             changeDay: result.draft.fromDay,
             draft: result.draft,
             appliedBy: widget.appliedBy,
+            expectedHotelDayKey: result.previewHotelDayKey,
             overlapAcknowledged: result.overlapAck,
             legacyAcknowledged: result.legacyAck,
           );
@@ -155,6 +174,7 @@ class _PriceAdjustmentSettlementSectionState
             stopDay: result.draft.fromDay,
             reason: result.draft.reason,
             appliedBy: widget.appliedBy,
+            expectedHotelDayKey: result.previewHotelDayKey,
           );
         case _ActionKind.reduce:
           await _service.reduceFromSurcharge(
@@ -165,6 +185,7 @@ class _PriceAdjustmentSettlementSectionState
             reason: result.draft.reason,
             lumpToDay: result.lumpToDay,
             appliedBy: widget.appliedBy,
+            expectedHotelDayKey: result.previewHotelDayKey,
             overlapAcknowledged: result.overlapAck,
             legacyAcknowledged: result.legacyAck,
           );
@@ -173,6 +194,7 @@ class _PriceAdjustmentSettlementSectionState
             adjustmentUuid: adj!.localUuid,
             draft: result.draft,
             appliedBy: widget.appliedBy,
+            expectedHotelDayKey: result.previewHotelDayKey,
             overlapAcknowledged: result.overlapAck,
             legacyAcknowledged: result.legacyAck,
           );
@@ -181,6 +203,7 @@ class _PriceAdjustmentSettlementSectionState
             adjustmentUuid: adj!.localUuid,
             reason: result.draft.reason,
             appliedBy: widget.appliedBy,
+            expectedHotelDayKey: result.previewHotelDayKey,
           );
       }
       if (!mounted) return;
@@ -563,6 +586,7 @@ class _DialogResult {
     required this.lumpToDay,
     required this.overlapAck,
     required this.legacyAck,
+    required this.previewHotelDayKey,
   });
 
   final PriceAdjustmentDraft draft;
@@ -570,6 +594,7 @@ class _DialogResult {
   final DateTime? lumpToDay;
   final bool overlapAck;
   final bool legacyAck;
+  final String previewHotelDayKey;
 }
 
 class _SettlementActionDialog extends StatefulWidget {
@@ -608,6 +633,20 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
   SettlementPreview? _preview;
   String? _previewError;
   int _previewToken = 0;
+  late String _previewHotelDayKey;
+  bool _fromDayTouched = false;
+  bool _toDayTouched = false;
+  bool _lumpToDayTouched = false;
+  bool _crossedDay = false;
+  bool _retroAck = false;
+  StreamSubscription<String>? _hotelDaySub;
+
+  bool get _previewStale =>
+      _previewHotelDayKey != HotelDayTicker.instance.currentDayKey;
+  bool get _needsRetroAck =>
+      _crossedDay &&
+      _fromDay.isBefore(_today) &&
+      widget.action.kind != _ActionKind.retroCancel;
 
   DateTime get _today =>
       GuestSettlementEngine.parseDay(HotelTimeEngine.getHotelDayKey())!;
@@ -615,6 +654,13 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
   @override
   void initState() {
     super.initState();
+    _previewHotelDayKey = HotelDayTicker.instance.currentDayKey;
+    _hotelDaySub = HotelDayTicker.instance.dayChanges.listen((day) {
+      if (!mounted || day == _previewHotelDayKey) return;
+      // عبور أثناء حوار مفتوح: التأكيد يتعطل (valid) والبانر
+      // يطلب إعادة معاينة — الإدخال واليدوي لا يُمسان.
+      setState(() => _crossedDay = true);
+    });
     final adj = widget.action.adjustment;
     _amountController = TextEditingController(
       text: switch (widget.action.kind) {
@@ -664,9 +710,33 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
 
   @override
   void dispose() {
+    unawaited(_hotelDaySub?.cancel());
     _amountController.dispose();
     _reasonController.dispose();
     super.dispose();
+  }
+
+  /// إعادة معاينة لليوم الجديد: الافتراضي غير الملموس يتحدث
+  /// لليوم الحالي، واليدوي يبقى (مع تحذير رجعي وإقرار إن صار
+  /// ماضياً)، والمبلغ/السبب/الإقرارات الأخرى محفوظة.
+  void _repreviewForNewDay() {
+    final oldFromDay = _fromDay;
+    setState(() {
+      if (!_fromDayTouched && widget.action.kind != _ActionKind.correct) {
+        _fromDay = _today;
+      }
+      if (_toDay != null && !_toDayTouched && _toDay == oldFromDay) {
+        _toDay = _fromDay;
+      }
+      if (_lumpToDay != null &&
+          !_lumpToDayTouched &&
+          _lumpToDay == oldFromDay) {
+        _lumpToDay = _fromDay;
+      }
+      _previewHotelDayKey = HotelDayTicker.instance.currentDayKey;
+      _retroAck = false;
+    });
+    _refreshPreview();
   }
 
   int? get _amount {
@@ -775,6 +845,7 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
   Future<void> _pickDay(
     void Function(DateTime day) onPicked, {
     DateTime? initialDay,
+    void Function()? markTouched,
   }) async {
     // منتقي كل حقل يبدأ من قيمة حقله لا من يوم السريان دائماً.
     final initial = initialDay ?? _fromDay;
@@ -786,6 +857,7 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
     );
     if (picked == null || !mounted) return;
     setState(() {
+      markTouched?.call();
       onPicked(DateTime.utc(picked.year, picked.month, picked.day));
     });
     _refreshPreview();
@@ -888,6 +960,8 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
     final ordinaryKind =
         kind != _ActionKind.correct && kind != _ActionKind.retroCancel;
     final valid =
+        !_previewStale &&
+        (!_needsRetroAck || _retroAck) &&
         _after != null &&
         preview != null &&
         (_checkinDay == null || !_fromDay.isBefore(_checkinDay!)) &&
@@ -936,6 +1010,21 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              HotelDayCrossingBanner(
+                previewHotelDayKey: _previewHotelDayKey,
+                onRepreview: _repreviewForNewDay,
+              ),
+              if (_needsRetroAck)
+                CheckboxListTile(
+                  value: _retroAck,
+                  onChanged: (v) => setState(() => _retroAck = v ?? false),
+                  title: const Text(
+                    'أقرّ أن يوم السريان صار رجعياً بعد عبور اليوم '
+                    'الفندقي وسيُعاد حساب ليالٍ ماضية (للمدير فقط)',
+                  ),
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                ),
               if (kind == _ActionKind.stop)
                 const Text(
                   'يُغلق التعديل عند اليوم السابق ليوم الإيقاف، '
@@ -1169,6 +1258,7 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                     onPick: () => _pickDay(
                       (day) => _lumpToDay = day,
                       initialDay: _lumpToDay ?? _fromDay,
+                      markTouched: () => _lumpToDayTouched = true,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1182,7 +1272,10 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                     _ => 'اعتباراً من يوم فندقي',
                   },
                   day: _fromDay,
-                  onPick: () => _pickDay((day) => _fromDay = day),
+                  onPick: () => _pickDay(
+                    (day) => _fromDay = day,
+                    markTouched: () => _fromDayTouched = true,
+                  ),
                 ),
                 const SizedBox(height: 12),
               ],
@@ -1196,6 +1289,7 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                   onPick: () => _pickDay(
                     (day) => _toDay = day,
                     initialDay: _toDay ?? _fromDay,
+                    markTouched: () => _toDayTouched = true,
                   ),
                 ),
                 const SizedBox(height: 12),
@@ -1203,9 +1297,10 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                 CheckboxListTile(
                   value: _toDay != null,
                   onChanged: (checked) {
-                    setState(
-                      () => _toDay = (checked ?? false) ? _fromDay : null,
-                    );
+                    setState(() {
+                      _toDayTouched = true;
+                      _toDay = (checked ?? false) ? _fromDay : null;
+                    });
                     _refreshPreview();
                   },
                   title: const Text('فترة مغلقة بيوم نهاية (وإلا مفتوحة)'),
@@ -1219,6 +1314,7 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                     onPick: () => _pickDay(
                       (day) => _toDay = day,
                       initialDay: _toDay ?? _fromDay,
+                      markTouched: () => _toDayTouched = true,
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -1375,6 +1471,7 @@ class _SettlementActionDialogState extends State<_SettlementActionDialog> {
                     lumpToDay: _lumpToDay,
                     overlapAck: _overlapAck,
                     legacyAck: _legacyAck,
+                    previewHotelDayKey: _previewHotelDayKey,
                   ),
                 )
               : null,

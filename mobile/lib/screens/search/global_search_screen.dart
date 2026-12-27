@@ -193,6 +193,8 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // عبور اليوم الفندقي يعيد بناء السطح لليوم الجديد.
+    ref.watch(hotelDayTickerProvider);
     return AppScaffold(
       title: 'البحث الشامل',
       actions: [

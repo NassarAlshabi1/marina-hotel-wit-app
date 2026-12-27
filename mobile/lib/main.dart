@@ -48,6 +48,7 @@ import 'services/auto_outbox_sync_watcher.dart';
 import 'services/background_sync_service.dart';
 import 'services/battery_optimizer.dart';
 import 'services/blacklist_alert_service.dart';
+import 'services/booking_derived_fields_service.dart';
 import 'services/booking_child_uuid_backfill_service.dart';
 import 'services/bootstrap_full_pull.dart';
 import 'services/central_sync_coordinator.dart';
@@ -411,11 +412,24 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
   bool _localAutoSyncRunning = false;
   AppDatabase? _pendingDatabase;
   late final ProviderSubscription<AppDatabase> _databaseSub;
+  StreamSubscription<String>? _hotelDaySub;
+  String? _lastHotelDayHandled;
+  bool _hotelDayHandling = false;
+  String? _lastSkewWarningShown;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // مصدر اليوم الفندقي الوحيد: فحص إقلاع + نبضة لكل مستمع +
+    // عبور 14:01 عدن. عند كل يوم جديد: ترقية المؤقت وبناء
+    // الليالي محلياً مرة واحدة (لا عبر السحب — H7).
+    HotelDayTicker.instance.start();
+    HotelDayTicker.instance.checkNow();
+    _hotelDaySub = HotelDayTicker.instance.dayChanges.listen(
+      _onHotelDayChanged,
+    );
+    HotelDayTicker.instance.clockSkewWarning.addListener(_onClockSkew);
     // ✅ (2026-09-17) طلب المستخدم: «عند فتح التطبيق يفترض يفحص تلقائيا
     // الاتصال مع cloudflare worker d1» — تفعيل مراقب فحص الاتصال لحظة
     // الإقلاع (keepAlive لجلسة التطبيق كاملة): فحص فوري /health ثم
@@ -474,6 +488,9 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
         await BookingChildUuidBackfillService.instance.runIfNeeded(database);
         await AppSessionManager.onAppOpen();
         _sessionConfigured = true;
+        unawaited(
+          _onHotelDayChanged(HotelDayTicker.instance.checkNow()),
+        );
         _startRealtimeSync();
         _startLocalAutoSync(database);
         _listenForSyncConflicts();
@@ -841,8 +858,49 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     }
   }
 
+  void _onClockSkew() {
+    final warning = HotelDayTicker.instance.clockSkewWarning.value;
+    if (warning == null || warning == _lastSkewWarningShown) return;
+    _lastSkewWarningShown = warning;
+    RootSaveNotifications.instance.showMessage(
+      scope: 'hotel_clock_skew',
+      message: warning,
+      backgroundColor: Colors.orange.shade900,
+      duration: const Duration(seconds: 6),
+    );
+  }
+
+  /// عبور/إقلاع/عودة: ترقية «مؤقت» وإعادة بناء الليالي محلياً
+  /// مرة واحدة لكل يوم فندقي (idempotent)، بلا سحب وبلا رفع
+  /// ليالٍ عادية — الترقية وحدها تغيير دلالي يُرفع من خدمتها.
+  Future<void> _onHotelDayChanged(String hotelDayKey) async {
+    if (!_sessionConfigured || _hotelDayHandling) return;
+    if (_lastHotelDayHandled == hotelDayKey) return;
+    _hotelDayHandling = true;
+    try {
+      await BookingDerivedFieldsService(
+        DatabaseManager.instance,
+      ).refreshAllActiveBookings(
+        enqueueOutbox: false,
+        promoteProvisional: true,
+      );
+      _lastHotelDayHandled = hotelDayKey;
+    } catch (e) {
+      debugPrint('⚠️ hotel day rollover refresh failed: $e');
+    } finally {
+      _hotelDayHandling = false;
+      // عبور آخر أثناء المعالجة لا يضيع: عالج اليوم الأحدث.
+      final current = HotelDayTicker.instance.currentDayKey;
+      if (current != _lastHotelDayHandled && current != hotelDayKey) {
+        unawaited(_onHotelDayChanged(current));
+      }
+    }
+  }
+
   @override
   void dispose() {
+    unawaited(_hotelDaySub?.cancel());
+    HotelDayTicker.instance.clockSkewWarning.removeListener(_onClockSkew);
     _databaseSub.close();
     // Realtime sync stopped
     _localAutoSyncSub?.cancel();
@@ -938,6 +996,11 @@ class _AppState extends ConsumerState<App> with WidgetsBindingObserver {
     // فوري (Worker + D1) غير مشروط بجلسة قاعدة بيانات — تحديث المؤشر
     // فور عودة المستخدم قبل أي مزامنة.
     if (state == AppLifecycleState.resumed) {
+      // عودة من الخلفية قد تعبر 14:01: فحص فوري يبث للشاشات
+      // المفتوحة والحوارات، ويرقّي المؤقت محلياً مرة واحدة.
+      unawaited(
+        _onHotelDayChanged(HotelDayTicker.instance.checkNow()),
+      );
       unawaited(
         ref.read(appwrite.connectionStatusProvider.notifier).checkConnection(),
       );

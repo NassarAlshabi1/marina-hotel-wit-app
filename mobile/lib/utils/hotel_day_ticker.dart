@@ -1,154 +1,271 @@
 import 'dart:async';
 
-/// تيار تفاعلي عالمي لبداية اليوم الفندقي الجديد.
+import 'package:flutter/foundation.dart';
+
+import 'hotel_time_engine.dart';
+import 'hotel_timezone.dart';
+
+/// استثناء رفض تنفيذ اختلف يوم معاينته عن يوم الالتزام الفندقي.
+/// الإدخال لا يضيع: الواجهة تبقي الحوار وتطلب إعادة معاينة.
+class HotelDayChangedException implements Exception {
+  const HotelDayChangedException({
+    required this.previewHotelDayKey,
+    required this.commitHotelDayKey,
+  });
+
+  final String previewHotelDayKey;
+  final String commitHotelDayKey;
+
+  @override
+  String toString() =>
+      'تغيّر اليوم الفندقي أثناء المعاينة '
+      '($previewHotelDayKey ← $commitHotelDayKey) — '
+      'أعد المعاينة لليوم الحالي قبل التأكيد، إدخالك محفوظ';
+}
+
+/// مصدر اليوم الفندقي الحالي التفاعلي الوحيد (Asia/Aden، حدّ 14:01).
 ///
-/// يُصدر حدث (event) تلقائياً عند عبور الساعة 14:01
-/// لتحديث جميع الشاشات المفتوحة ديناميكياً بدون إعادة فتحها.
-///
-/// ## الاستخدام
-///
-/// ### في StatefulWidget (طريقة مباشرة):
-/// ```dart
-/// StreamSubscription<void>? _tickerSub;
-///
-/// @override
-/// void initState() {
-///   super.initState();
-///   _tickerSub = HotelDayTicker.instance.stream.listen((_) {
-///     if (mounted) setState(() {});
-///   });
-/// }
-///
-/// @override
-/// void dispose() {
-///   _tickerSub?.cancel();
-///   super.dispose();
-/// }
-/// ```
-///
-/// ### في StreamBuilder (طريقة تفاعلية):
-/// ```dart
-/// StreamBuilder(
-///   stream: HotelDayTicker.instance.stream,
-///   builder: (_, __) {
-///     return StreamBuilder<List<Booking>>(
-///       stream: bookingsRepo.watchAll(),
-///       builder: (context, snapshot) => YourWidget(snapshot.data),
-///     );
-///   },
-/// )
-/// ```
-///
-/// ### لدمج تيارين معاً:
-/// ```dart
-/// import 'package:async/async.dart' show StreamGroup;
-///
-/// final merged = StreamGroup.merge([
-///   db.watchBookings(),
-///   HotelDayTicker.instance.stream,
-/// ]);
-/// ```
+/// عقد العبور:
+/// - كل مستمع يستلم نبضة فورية بمفتاح اليوم الحالي عند الاشتراك،
+///   ثم نبضة عند كل عبور — لا شاشة تنتظر إعادة فتحها.
+/// - مؤقّت دقيق لحدّ 14:01 بتوقيت عدن (لا ساعة/منطقة الجهاز) +
+///   فحص دوري قصير يكشف قفزات ساعة الجهاز، و[checkNow] عند
+///   الإقلاع والعودة من الخلفية (resumed) من جذر التطبيق.
+/// - حارس رتابة: مفتاح اليوم لا يرجع للخلف داخل الجلسة لو أُرجعت
+///   ساعة الجهاز؛ يُسجَّل تحذير انحراف بدل تحويل كتابة جديدة إلى
+///   رجعية صامتة. إعادة تشغيل التطبيق تعيد التقييم من الصفر.
+/// - انحراف خادمي: [noteServerTimeEpoch] يقارن server_time من
+///   ردود المزامنة بساعة الجهاز ويعلن تحذيراً عند فرق مؤثر،
+///   دون تغيير أي حساب (التنبيه لا يزوّر الوقت).
 class HotelDayTicker {
   HotelDayTicker._();
   static final HotelDayTicker instance = HotelDayTicker._();
 
-  static const int _hotelStartHour = 14;
-  static const int _hotelStartMinute = 1;
+  static const int _hotelStartHour = HotelTimeEngine.boundaryHour;
+  static const int _hotelStartMinute = HotelTimeEngine.boundaryMinute;
 
-  StreamController<void>? _controller;
-  Timer? _timer;
+  /// فرق ساعة جهاز/خادم يستحق تنبيهاً مرئياً.
+  static const Duration skewWarningThreshold = Duration(minutes: 5);
 
-  /// تيار يُصدر `null` عند كل بداية يوم فندقي جديد (14:01).
-  /// لا يُصدر قيمة عند الاشتراك — فقط عند الحدث.
-  Stream<void> get stream {
-    _ensureStarted();
-    return _controller!.stream;
+  StreamController<String>? _controller;
+  Timer? _boundaryTimer;
+  Timer? _safetyTimer;
+  bool _timersEnabled = false;
+  String? _currentDayKey;
+  DateTime? _lastWallClock;
+  final Stopwatch _monotonic = Stopwatch();
+
+  /// مفتاح اليوم الحالي تفاعلياً لمن يفضّل ValueListenable.
+  final ValueNotifier<String> dayKeyNotifier = ValueNotifier<String>(
+    HotelTimeEngine.getHotelDayKey(),
+  );
+
+  /// تحذير انحراف ساعة (قفزة جهاز أو فرق خادمي) — null = سليم.
+  final ValueNotifier<String?> clockSkewWarning = ValueNotifier<String?>(
+    null,
+  );
+
+  DateTime Function()? _nowOverride;
+
+  /// الآن بتوقيت الفندق — بساعة محقونة في الاختبارات إن ضُبطت.
+  DateTime now() {
+    final override = _nowOverride;
+    if (override != null) {
+      return HotelTimezone.toHotelDateTime(override());
+    }
+    return HotelTimezone.now();
   }
 
-  /// إصدار حدث يدوي (للاختبار أو للاستخدام الخارجي).
+  /// مفتاح اليوم الفندقي الحالي (مع حارس الرتابة).
+  String get currentDayKey => checkNow();
+
+  /// تيار مفتاح اليوم: نبضة فورية لكل مستمع + نبضة عند العبور.
+  Stream<String> get stream => dayChanges;
+
+  Stream<String> get dayChanges {
+    _ensureStarted();
+    return Stream<String>.multi((listener) {
+      listener.add(checkNow());
+      final sub = _controller!.stream.listen(
+        listener.add,
+        onError: listener.addError,
+      );
+      listener.onCancel = () => sub.cancel();
+    });
+  }
+
+  /// فحص فوري (إقلاع/resumed/قبل التزام مالي): يعيد المفتاح
+  /// الحالي ويُصدر نبضة إن تغيّر منذ آخر فحص.
+  String checkNow() {
+    _ensureStarted();
+    final wall = now();
+    _detectClockJump(wall);
+    final computed = HotelTimeEngine.getHotelDayKey(dateTime: wall);
+    final previous = _currentDayKey;
+    if (previous == null) {
+      _currentDayKey = computed;
+      dayKeyNotifier.value = computed;
+      return computed;
+    }
+    if (computed.compareTo(previous) < 0) {
+      clockSkewWarning.value =
+          'ساعة الجهاز رجعت إلى يوم فندقي سابق ($computed) — '
+          'أُبقي اليوم الحالي $previous حتى تُصحَّح الساعة';
+      return previous;
+    }
+    if (computed != previous) {
+      _currentDayKey = computed;
+      dayKeyNotifier.value = computed;
+      if (_controller != null && !_controller!.isClosed) {
+        _controller!.add(computed);
+      }
+      _scheduleNext();
+    }
+    return _currentDayKey!;
+  }
+
+  bool isPreviewStale(String previewHotelDayKey) =>
+      previewHotelDayKey != checkNow();
+
+  void requirePreviewDay(String previewHotelDayKey) {
+    final commitDay = checkNow();
+    if (previewHotelDayKey != commitDay) {
+      throw HotelDayChangedException(
+        previewHotelDayKey: previewHotelDayKey,
+        commitHotelDayKey: commitDay,
+      );
+    }
+  }
+
   void manualTick() {
     _ensureStarted();
-    _controller?.add(null);
+    final key = checkNow();
+    if (_controller != null && !_controller!.isClosed) {
+      _controller!.add(key);
+    }
+  }
+
+  Duration? noteServerTimeEpoch(int? serverEpochSeconds) {
+    if (serverEpochSeconds == null || serverEpochSeconds <= 0) return null;
+    final deviceEpoch = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final drift = Duration(seconds: deviceEpoch - serverEpochSeconds);
+    if (drift.abs() >= skewWarningThreshold) {
+      clockSkewWarning.value =
+          'ساعة الجهاز تختلف عن الخادم بمقدار '
+          '${drift.inMinutes.abs()} دقيقة — تحقق من ساعة الجهاز '
+          'حتى لا ينزاح اليوم الفندقي';
+    } else if (clockSkewWarning.value?.contains('الخادم') ?? false) {
+      clockSkewWarning.value = null;
+    }
+    return drift;
+  }
+
+  void _detectClockJump(DateTime wall) {
+    final last = _lastWallClock;
+    if (last != null && _monotonic.isRunning) {
+      final expected = last.add(_monotonic.elapsed);
+      final drift = wall.difference(expected);
+      if (drift.abs() >= const Duration(minutes: 2)) {
+        clockSkewWarning.value =
+            'قفزت ساعة الجهاز بمقدار ${drift.inMinutes} دقيقة — '
+            'أُعيد فحص اليوم الفندقي بتوقيت عدن';
+      }
+    }
+    _lastWallClock = wall;
+    _monotonic
+      ..reset()
+      ..start();
+  }
+
+  /// تشغيل مؤقّتات العبور من جذر التطبيق مرة واحدة. الاشتراك
+  /// وحده لا يبدأ مؤقّتات (شاشات/حوارات قد تُبنى في اختبارات
+  /// ويدجت بلا جذر) — لكن checkNow/النبضة الفورية يعملان دائماً،
+  /// وفي الإنتاج الجذر يشغّل المؤقّتات قبل أي شاشة.
+  void start() {
+    _timersEnabled = true;
+    _ensureStarted();
+    _scheduleNext();
+    _safetyTimer?.cancel();
+    _safetyTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) => checkNow(),
+    );
   }
 
   void _ensureStarted() {
-    if (_controller != null && !_controller!.isClosed) {
-      return;
-    }
-    _controller = StreamController<void>.broadcast();
-    // ✅ OCR FIX (2026-08-06): فحص فوري إذا فات الحدث عند بدء التطبيق.
-    // سابقاً، لو فُتح التطبيق بعد 14:01 (مثلاً 14:05)، كان ينتظر حتى 14:01
-    // غداً — يفوّت تنبيه اليوم الفندقي. الآن نُصدر tick فوري إذا فات الحدث
-    // خلال آخر ساعة (لتفادي false positives عند إعادة تشغيل التطبيق).
-    _emitMissedTickIfNeeded();
-    _scheduleNext();
-  }
-
-  /// ✅ OCR FIX: يُصدر tick فوري إذا فات الحدث عند بدء التطبيق.
-  ///
-  /// السيناريو: التطبيق كان مغلقاً عند 14:01، وفُتح عند 14:05.
-  /// بدون هذا الفحص، الشاشات لن تعرف أن اليوم الفندقي تغيّر حتى غداً.
-  ///
-  /// القيود: نُصدر tick فقط إذا كان الوقت الحالي ضمن ساعة من 14:01
-  /// (14:01 - 15:01) لتجنب إصدار ticks خاطئة عند فتح التطبيق في منتصف
-  /// الليل بعد يوم كامل من الإغلاق.
-  void _emitMissedTickIfNeeded() {
-    final now = DateTime.now();
-    final todayHotelDayStart = DateTime(
-      now.year,
-      now.month,
-      now.day,
-      _hotelStartHour,
-      _hotelStartMinute,
-    );
-
-    // إذا كنا خلال ساعة بعد 14:01 اليوم، نُصدر tick فوري
-    final oneHourAfterStart = todayHotelDayStart.add(const Duration(hours: 1));
-    if (now.isAfter(todayHotelDayStart) && now.isBefore(oneHourAfterStart)) {
-      // استخدام scheduleMicrotask لتجنب استدعاء listeners متزامن أثناء init
-      scheduleMicrotask(() {
-        if (_controller != null && !_controller!.isClosed) {
-          _controller!.add(null);
-        }
-      });
+    if (_controller != null && !_controller!.isClosed) return;
+    _controller = StreamController<String>.broadcast();
+    _currentDayKey = HotelTimeEngine.getHotelDayKey(dateTime: now());
+    dayKeyNotifier.value = _currentDayKey!;
+    _lastWallClock = now();
+    _monotonic
+      ..reset()
+      ..start();
+    if (_timersEnabled) {
+      _scheduleNext();
+      _safetyTimer?.cancel();
+      _safetyTimer = Timer.periodic(
+        const Duration(seconds: 30),
+        (_) => checkNow(),
+      );
     }
   }
 
   void _scheduleNext() {
-    _timer?.cancel();
-    final now = DateTime.now();
-    var next = DateTime(
-      now.year,
-      now.month,
-      now.day,
+    if (!_timersEnabled) return;
+    _boundaryTimer?.cancel();
+    final wall = now();
+    var next = HotelTimezone.atHotelTime(
+      wall.year,
+      wall.month,
+      wall.day,
       _hotelStartHour,
       _hotelStartMinute,
     );
-    // ✅ OCR FIX: توضيح أوضح للحالة الحافة.
-    // إذا تجاوزنا 14:01 اليوم (now >= next)، الهدف هو 14:01 غداً.
-    // ملاحظة: isBefore يُرجع true فقط إذا كان now < next بدقة millisecond.
-    // لذا إذا كان now == next بالضبط، isBefore يُرجع false وننتقل لليوم التالي
-    // — وهو صحيح لأن الحدث أُصدر بالفعل في _emitMissedTickIfNeeded.
-    if (!now.isBefore(next)) {
-      next = next.add(const Duration(days: 1));
+    if (!wall.isBefore(next)) {
+      next = HotelTimezone.atHotelTime(
+        wall.year,
+        wall.month,
+        wall.day + 1,
+        _hotelStartHour,
+        _hotelStartMinute,
+      );
     }
-    final delay = next.difference(now);
-    _timer = Timer(delay, () {
-      _controller?.add(null);
-      _scheduleNext(); // جدولة اليوم التالي
+    final delay = next.difference(wall);
+    _boundaryTimer = Timer(delay, () {
+      checkNow();
+      _scheduleNext();
     });
   }
 
-  /// إيقاف التقر وتحرير الموارد.
-  /// لا تحتاج لاستدعائه عادةً لأن الـ singleton يعيش طوال عمر التطبيق.
-  ///
-  /// ✅ OCR FIX (2026-08-06): تأكيد إلغاء كل الموارد لمنع memory leaks.
+  void resetForTesting({DateTime Function()? nowProvider}) {
+    _boundaryTimer?.cancel();
+    _safetyTimer?.cancel();
+    _timersEnabled = nowProvider != null;
+    final controller = _controller;
+    _controller = null;
+    if (controller != null && !controller.isClosed) {
+      unawaited(controller.close());
+    }
+    _nowOverride = nowProvider;
+    HotelTimezone.nowOverrideForTesting = nowProvider;
+    _currentDayKey = null;
+    _lastWallClock = null;
+    clockSkewWarning.value = null;
+    _ensureStarted();
+  }
+
   void dispose() {
-    _timer?.cancel();
-    _timer = null;
+    _timersEnabled = false;
+    _boundaryTimer?.cancel();
+    _boundaryTimer = null;
+    _safetyTimer?.cancel();
+    _safetyTimer = null;
+    _monotonic.stop();
     if (_controller != null && !_controller!.isClosed) {
       unawaited(_controller!.close());
     }
     _controller = null;
+    _currentDayKey = null;
   }
 }

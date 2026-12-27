@@ -27,6 +27,8 @@ import '../../services/repositories/blacklist_repository.dart';
 import '../../services/repositories/rooms_repository.dart';
 import '../../services/screen_sync_controller.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/hotel_day_ticker.dart';
+import '../../utils/hotel_timezone.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/root_save_notifications.dart';
 import '../../utils/status_utils.dart';
@@ -63,6 +65,11 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
   final _notes = TextEditingController();
 
   String _status = 'محجوزة';
+  bool _checkinTouched = false;
+  bool _statusTouched = false;
+  bool _crossingNotice = false;
+  String? _defaultHotelDayKey;
+  StreamSubscription<String>? _hotelDaySub;
   String _idType = 'بطاقة شخصية';
   bool _roomInitialized = false;
   bool _isSaving = false;
@@ -184,11 +191,34 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
         _roomNumber.text = widget.initialRoomNumber!;
         _roomInitialized = true;
       }
-      _checkin.text = _formatDateTime(DateTime.now());
-      final hour = DateTime.now().hour;
-      if (hour >= 9 && hour < 14) {
+      // افتراضي بتوقيت عدن لا الجهاز: دخول الآن وحالة مؤقت
+      // بين 09:00 و14:00 عدن.
+      final adenNow = HotelTimezone.now();
+      _checkin.text = _formatDateTime(adenNow);
+      _defaultHotelDayKey = HotelDayTicker.instance.currentDayKey;
+      if (adenNow.hour >= 9 && adenNow.hour < 14) {
         _status = 'مؤقت';
       }
+      // عبور 14:01 أثناء تحرير حجز جديد: الافتراضي غير الملموس
+      // يتحدث (دخول + حالة)، واليدوي يبقى، مع تنبيه ظاهر.
+      _hotelDaySub = HotelDayTicker.instance.dayChanges.listen((day) {
+        if (!mounted || widget.existing != null) return;
+        if (day == _defaultHotelDayKey) return;
+        _defaultHotelDayKey = day;
+        setState(() {
+          _crossingNotice = true;
+          final nowAden = HotelTimezone.now();
+          if (!_checkinTouched) {
+            _checkin.text = _formatDateTime(nowAden);
+          }
+          if (!_statusTouched) {
+            _status = (nowAden.hour >= 9 && nowAden.hour < 14)
+                ? 'مؤقت'
+                : 'محجوزة';
+          }
+        });
+        _recalculateExpectedNights();
+      });
     }
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => _recalculateExpectedNights(),
@@ -197,6 +227,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
 
   @override
   void dispose() {
+    unawaited(_hotelDaySub?.cancel());
     _guestName.removeListener(markDataChanged);
     _guestPhone.removeListener(markDataChanged);
     _guestNationality.removeListener(markDataChanged);
@@ -440,9 +471,12 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                           fontSize: 12,
                           fontWeight: FontWeight.bold,
                         ),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           labelText: 'تاريخ الوصول *',
-                          helperText: 'التنسيق: YYYY-MM-DD HH:MM:SS',
+                          helperText: _crossingNotice
+                              ? 'عبر اليوم الفندقي 14:01 عدن — حُدّث '
+                                    'الافتراضي غير المعدّل يدوياً'
+                              : 'التنسيق: YYYY-MM-DD HH:MM:SS',
                           suffixIcon: Icon(Icons.event_available),
                         ),
                         validator: _req,
@@ -466,14 +500,17 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                       ),
                       const SizedBox(height: 6),
                       DropdownButtonFormField<String>(
+                        key: ValueKey('status-$_status'),
                         initialValue: _status,
                         items: _statusOptions
                             .map(
                               (s) => DropdownMenuItem(value: s, child: Text(s)),
                             )
                             .toList(),
-                        onChanged: (value) =>
-                            setState(() => _status = value ?? _status),
+                        onChanged: (value) => setState(() {
+                          _statusTouched = true;
+                          _status = value ?? _status;
+                        }),
                         decoration: const InputDecoration(
                           labelText: 'حالة الحجز',
                         ),
@@ -651,6 +688,25 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                           final idIssuePlace = _optionalText(
                             _guestIdIssuePlace.text,
                           );
+                          // لا حفظ صامت لافتراضي قديم: إن عبر اليوم
+                          // أثناء التحرير/الخلفية حدّث غير الملموس.
+                          if (widget.existing == null) {
+                            final currentDay = HotelDayTicker.instance
+                                .checkNow();
+                            if (currentDay != _defaultHotelDayKey) {
+                              _defaultHotelDayKey = currentDay;
+                              final nowAden = HotelTimezone.now();
+                              if (!_checkinTouched) {
+                                _checkin.text = _formatDateTime(nowAden);
+                              }
+                              if (!_statusTouched) {
+                                _status =
+                                    (nowAden.hour >= 9 && nowAden.hour < 14)
+                                    ? 'مؤقت'
+                                    : 'محجوزة';
+                              }
+                            }
+                          }
                           final roomNumber = _roomNumber.text.trim();
                           final checkin = _checkin.text.trim();
                           final checkout = _optionalText(_checkout.text);
@@ -1302,7 +1358,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
     TextEditingController controller, {
     bool onlyDate = false,
   }) async {
-    final initial = _parseDateTime(controller.text) ?? DateTime.now();
+    final initial = _parseDateTime(controller.text) ?? HotelTimezone.now();
     final date = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -1333,6 +1389,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
       time.minute,
     );
     setState(() {
+      if (controller == _checkin) _checkinTouched = true;
       controller.text = _formatDateTime(selected);
     });
     if (controller == _checkout || controller == _checkin) {
@@ -1349,7 +1406,7 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
 
     // استخدام الوقت الحالي كمرجع للمغادرة إذا لم يتم تحديد موعد خروج مخطط له
     // لضمان تطبيق قاعدة الساعة 14:00 بشكل ديناميكي
-    final effectiveCheckout = checkoutDt ?? DateTime.now();
+    final effectiveCheckout = checkoutDt ?? HotelTimezone.now();
 
     final nights = Time.nightsWithCutoff(
       checkinDt,

@@ -260,6 +260,8 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
 
   @override
   Widget build(BuildContext context) {
+    // عبور اليوم الفندقي يعيد بناء السطح لليوم الجديد.
+    ref.watch(hotelDayTickerProvider);
     // ✅ إعادة هيكلة: استبدال 4 StreamBuilders متداخلة بـ Riverpod providers مسطحة.
     final roomAsync = ref.watch(
       liveRoomByNumberProvider(widget.booking.roomNumber),

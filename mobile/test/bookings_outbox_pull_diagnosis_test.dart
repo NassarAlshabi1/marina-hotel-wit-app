@@ -49,6 +49,7 @@ import 'package:http/http.dart' as http;
 import 'package:marina_hotel_mobile/services/booking_derived_fields_service.dart';
 import 'package:marina_hotel_mobile/services/cloudflare_sync_manager.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/utils/hotel_day_ticker.dart';
 import 'package:marina_hotel_mobile/utils/hotel_time_engine.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -213,6 +214,8 @@ void main() {
   });
 
   tearDown(() async {
+    HotelDayTicker.instance.resetForTesting();
+    HotelDayTicker.instance.dispose();
     await db.close();
   });
 
@@ -255,6 +258,11 @@ void main() {
     test(
       'T6: سحب حجز «مؤقت» → لا ترقية من السحب (H7) والليالي تُبنى',
       () async {
+        // ساعة محقونة بعد الحد: 15:30 عدن = 12:30 UTC — إثبات
+        // H7 لا يعتمد على ساعة حائط CI.
+        HotelDayTicker.instance.resetForTesting(
+          nowProvider: () => DateTime.utc(2026, 9, 28, 12, 30),
+        );
         worker.seedServerBooking('bk-pull-001', 'مؤقت', 1750000100);
         await seedLocalRoom('101'); // الأب قبل الابن — ترتيب السحب الإنتاجي
         final manager = await makeManager();
@@ -388,6 +396,13 @@ void main() {
           isNot('{}'),
           reason: 'merge رفع ساعة متجه الصف → الدفع لن يُرفض كقديم',
         );
+
+        // إعادة تشغيل نفس اليوم idempotent: لا outbox ثانٍ.
+        await BookingDerivedFieldsService(db).refreshAllActiveBookings(
+          now: DateTime(2026, 9, 28, 16),
+          enqueueOutbox: false,
+        );
+        expect(await outboxCount(db), 1);
       },
     );
 

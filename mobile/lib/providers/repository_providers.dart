@@ -34,6 +34,7 @@ import '../services/salary_expense_service.dart';
 import '../services/sync_guardian.dart';
 import '../services/whatsapp_service.dart';
 import '../utils/env.dart';
+import '../utils/hotel_day_ticker.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/safe_prefs.dart';
 import '../utils/status_utils.dart';
@@ -451,23 +452,11 @@ final employeesCountProvider = StreamProvider.autoDispose<int>((ref) {
       .map((row) => row.read<int>('c'));
 });
 
-/// يبث مفتاح اليوم الفندقي الحالي فوراً ثم عند عبور وقت بداية
-/// اليوم الفندقي. يستخدم فقط لإعادة بناء مؤشرات Dashboard التي
-/// تعتمد على اليوم الحالي. autoDispose: المؤقّت يعيش ما دام
-/// مستهلك حيّاً فقط، بدل مؤقّت 30 ثانية طوال عمر التطبيق.
-final hotelDayTickerProvider = StreamProvider.autoDispose<String>((
-  ref,
-) async* {
-  var lastEmitted = HotelTimeEngine.getHotelDayKey();
-  yield lastEmitted;
-  while (true) {
-    await Future<void>.delayed(const Duration(seconds: 30));
-    final current = HotelTimeEngine.getHotelDayKey();
-    if (current != lastEmitted) {
-      lastEmitted = current;
-      yield current;
-    }
-  }
+/// يبث مفتاح اليوم الفندقي الحالي فوراً ثم عند عبور 14:01 عدن —
+/// من مصدر اليوم التفاعلي الوحيد (لا استطلاع 30 ثانية منفصل لكل
+/// مزوّد، ولا ساعة جهاز). نبضة لكل مستمع + فحص resumed/إقلاع.
+final hotelDayTickerProvider = StreamProvider.autoDispose<String>((ref) {
+  return HotelDayTicker.instance.dayChanges;
 });
 
 // Daily Statistics Providers — تحديث فوري عبر Stream من قاعدة البيانات

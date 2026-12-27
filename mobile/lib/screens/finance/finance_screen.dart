@@ -86,6 +86,8 @@ class _FinanceScreenState extends ConsumerState<FinanceScreen>
 
   @override
   Widget build(BuildContext context) {
+    // عبور اليوم الفندقي يعيد بناء السطح لليوم الجديد.
+    ref.watch(hotelDayTickerProvider);
     return wrapWithSyncOnExit(
       child: AppScaffold(
         title: 'الصندوق والمالية',

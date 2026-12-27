@@ -76,20 +76,22 @@ class PaymentVoidService {
     // استثناء مسمّى: حذف حجز/ضيف كاملاً يلغي دفعاته مهما كان يومها.
     bool allowOutsideCurrentHotelDayForBookingDeletion = false,
   }) async {
-    // بوابة payments.void في الخدمة نفسها — لا اعتماد على إخفاء
-    // الزر أو فحص المستودع وحده. الرفض يعود false كعقد الدالة.
-    try {
-      await AuthLocalStore().requireSessionPermission(
-        'payments',
-        'void',
-        'ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام',
-      );
-    } on StateError catch (e) {
-      dlog(() => '⚠️ PaymentVoid: ${e.message}');
-      return false;
-    }
     try {
       return await _db.transaction(() async {
+        // بوابة payments.void داخل المعاملة لحظة الالتزام — إلغاء
+        // الصلاحية أثناء حوار مفتوح لا يمرّ. الرفض false كعقد الدالة.
+        try {
+          await AuthLocalStore().requireSessionPermission(
+            'payments',
+            'void',
+            'ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام',
+          );
+        } on StateError catch (e) {
+          dlog(() => '⚠️ PaymentVoid: ${e.message}');
+          return false;
+        }
+        // المنفّذ من الجلسة لا ادعاء المستدعي.
+        voidedBy = await AuthLocalStore().sessionActorName() ?? voidedBy;
         // 1) جلب الدفعة الأصلية
         final payment =
             await (_db.select(_db.payments)

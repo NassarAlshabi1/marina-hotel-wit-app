@@ -74,7 +74,7 @@ class HotelTimeEngine {
     if (hotelDate.hour < boundaryHour ||
         (hotelDate.hour == boundaryHour && hotelDate.minute < boundaryMinute)) {
       // اليوم الفندقي بدأ أمس الساعة 14:01
-      hotelDayStart = DateTime(
+      hotelDayStart = HotelTimezone.atHotelTime(
         hotelDate.year,
         hotelDate.month,
         hotelDate.day - 1,
@@ -82,7 +82,7 @@ class HotelTimeEngine {
         boundaryMinute,
       );
       // وينتهي اليوم الساعة 14:00:59
-      hotelDayEnd = DateTime(
+      hotelDayEnd = HotelTimezone.atHotelTime(
         hotelDate.year,
         hotelDate.month,
         hotelDate.day,
@@ -94,7 +94,7 @@ class HotelTimeEngine {
     } else {
       // إذا كان الوقت الحالي بعد أو يساوي الساعة 14:01
       // اليوم الفندقي بدأ اليوم الساعة 14:01
-      hotelDayStart = DateTime(
+      hotelDayStart = HotelTimezone.atHotelTime(
         hotelDate.year,
         hotelDate.month,
         hotelDate.day,
@@ -102,7 +102,7 @@ class HotelTimeEngine {
         boundaryMinute,
       );
       // وينتهي غداً الساعة 14:00:59
-      hotelDayEnd = DateTime(
+      hotelDayEnd = HotelTimezone.atHotelTime(
         hotelDate.year,
         hotelDate.month,
         hotelDate.day + 1,
@@ -364,17 +364,21 @@ class HotelTimeEngine {
       return calculateDays(checkIn, checkOut: checkOut);
     }
 
-    final discountDayStart = DateTime(
-      discountStartDate.year,
-      discountStartDate.month,
-      discountStartDate.day,
+    final hotelDiscountStart = HotelTimezone.toHotelDateTime(
+      discountStartDate,
+    );
+    final discountDayStart = HotelTimezone.atHotelTime(
+      hotelDiscountStart.year,
+      hotelDiscountStart.month,
+      hotelDiscountStart.day,
       boundaryHour,
       boundaryMinute,
     );
-    final effectiveStart = discountDayStart.isAfter(checkIn)
+    final hotelCheckIn = HotelTimezone.toHotelDateTime(checkIn);
+    final effectiveStart = discountDayStart.isAfter(hotelCheckIn)
         ? discountDayStart
-        : checkIn;
-    if (!checkOut.isAfter(effectiveStart)) {
+        : hotelCheckIn;
+    if (!HotelTimezone.toHotelDateTime(checkOut).isAfter(effectiveStart)) {
       return 0;
     }
     return calculateDays(effectiveStart, checkOut: checkOut);
@@ -480,9 +484,14 @@ class HotelTimeEngine {
   }
 
   /// الفترة المتبقية حتى بداية اليوم الفندقي التالي (14:01 بتوقيت الفندق).
-  static Duration timeUntilNextHotelDay() {
-    final now = HotelTimezone.now();
-    var next = DateTime(
+  static Duration timeUntilNextHotelDay([DateTime? asOf]) {
+    // كلا الطرفين بتوقيت عدن: مدة صحيحة مهما كانت منطقة الجهاز
+    // (كان الطرف الثاني DateTime محلياً فاختلطت المنطقتان وانزاحت
+    // مدة مؤقّت استلامات الغرف بمقدار فرق المنطقة).
+    final now = asOf == null
+        ? HotelTimezone.now()
+        : HotelTimezone.toHotelDateTime(asOf);
+    var next = HotelTimezone.atHotelTime(
       now.year,
       now.month,
       now.day,
@@ -490,9 +499,23 @@ class HotelTimeEngine {
       boundaryMinute,
     );
     if (!now.isBefore(next)) {
-      next = next.add(const Duration(days: 1));
+      next = HotelTimezone.atHotelTime(
+        now.year,
+        now.month,
+        now.day + 1,
+        boundaryHour,
+        boundaryMinute,
+      );
     }
     return next.difference(now);
+  }
+
+  /// لحظة حدّ اليوم الفندقي التالي (14:01 عدن) كلحظة مطلقة.
+  static DateTime nextHotelDayBoundary([DateTime? asOf]) {
+    final now = asOf == null
+        ? HotelTimezone.now()
+        : HotelTimezone.toHotelDateTime(asOf);
+    return now.add(timeUntilNextHotelDay(now));
   }
 
   // ═══════════════════════════════════════════════════════════════

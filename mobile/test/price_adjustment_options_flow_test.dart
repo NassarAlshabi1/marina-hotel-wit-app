@@ -9,6 +9,7 @@ import 'package:marina_hotel_mobile/screens/settings/price_adjustment_settlement
 import 'package:marina_hotel_mobile/services/guest_price_adjustment_service.dart';
 import 'package:marina_hotel_mobile/services/guest_settlement_engine.dart';
 import 'package:marina_hotel_mobile/services/local_db.dart';
+import 'package:marina_hotel_mobile/utils/hotel_day_ticker.dart';
 import 'package:marina_hotel_mobile/utils/id.dart';
 import 'package:marina_hotel_mobile/utils/time.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -315,6 +316,7 @@ void main() {
       settlement = await service.currentSettlement(booking.id);
       expect(settlement.totalDue, 151000);
       expect(await service.activeAdjustments(booking.id), hasLength(2));
+      HotelDayTicker.instance.dispose();
     });
   });
 }

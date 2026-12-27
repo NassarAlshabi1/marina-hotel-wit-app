@@ -1563,6 +1563,19 @@ class AuthLocalStore {
     await prefs.setString(_kCurrentUser, jsonEncode(userJson));
   }
 
+  /// اسم منفّذ الجلسة الحالية (full_name ثم username) — مصدر
+  /// appliedBy/performed_by الموثوق، لا ادعاء المستدعي. null
+  /// بلا جلسة محفوظة (مسار نظام/اختبار).
+  Future<String?> sessionActorName() async {
+    final user = await loadCurrentUser();
+    if (user == null) return null;
+    for (final key in ['full_name', 'name', 'username']) {
+      final value = user[key]?.toString().trim() ?? '';
+      if (value.isNotEmpty) return value;
+    }
+    return null;
+  }
+
   Future<Map<String, dynamic>?> loadCurrentUser() async {
     final prefs = await SharedPreferences.getInstance();
     final raw = prefs.safeString(_kCurrentUser);

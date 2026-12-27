@@ -37,6 +37,8 @@ class _RoomsDashboardState extends ConsumerState<RoomsDashboard> {
 
   @override
   Widget build(BuildContext context) {
+    // عبور اليوم الفندقي يعيد بناء السطح لليوم الجديد.
+    ref.watch(hotelDayTickerProvider);
     ref.listen(roomsWithPaymentStatusProvider, (prev, next) {
       _roomsNotifier.value = next;
     });

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../utils/hotel_day_ticker.dart';
+
 /// حماية موحّدة لعمليات تصدير/طباعة/مشاركة PDF في شاشات التقارير.
 ///
 /// كانت شاشات التقارير تستدعي دوال تصدير PDF مباشرة (غالباً عبر
@@ -33,10 +35,24 @@ mixin PdfExportGuardMixin<T extends StatefulWidget> on State<T> {
     String errorPrefix = 'تعذر تصدير التقرير',
   }) async {
     if (_pdfExporting) return;
+    // لقطة موسومة بنطاقها: إن عبر اليوم أثناء البناء يبقى الملف
+    // بيانات يوم بدئه كما في عنوانه، وننبّه بدل وسم مضلل.
+    final exportHotelDayKey = HotelDayTicker.instance.currentDayKey;
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _pdfExporting = true);
     try {
       await action();
+      if (HotelDayTicker.instance.currentDayKey != exportHotelDayKey) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              'عبر اليوم الفندقي أثناء التصدير — الملف لقطة '
+              'لليوم $exportHotelDayKey كما في عنوانه',
+            ),
+            duration: const Duration(seconds: 4),
+          ),
+        );
+      }
     } catch (e) {
       if (mounted) {
         messenger.showSnackBar(

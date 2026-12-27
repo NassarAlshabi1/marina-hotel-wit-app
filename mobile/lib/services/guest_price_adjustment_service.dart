@@ -5,9 +5,9 @@ import 'package:drift/drift.dart';
 
 import '../utils/booking_payment_matcher.dart';
 import '../utils/counted_payment.dart';
+import '../utils/hotel_day_ticker.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/id.dart';
-import '../utils/time.dart';
 import 'adapters/source.dart';
 import 'auth_local_store.dart';
 import 'booking_price_adjustment_service.dart'
@@ -68,7 +68,7 @@ class _Context {
     required this.futureBaseRate,
     required this.futureStartDay,
     required this.today,
-    this.moment,
+    required this.moment,
   });
 
   final Booking booking;
@@ -85,7 +85,7 @@ class _Context {
   final int futureBaseRate;
   final DateTime futureStartDay;
   final DateTime today;
-  final DateTime? moment;
+  final DateTime moment;
 }
 
 /// خدمة تعديلات سعر الضيف المؤرخة (خطة التسوية مراحل 1–4) — المسار
@@ -163,6 +163,7 @@ class GuestPriceAdjustmentService {
     bool overlapAcknowledged = false,
     bool legacyAcknowledged = false,
     DateTime? now,
+    String? expectedHotelDayKey,
   }) => _addInternal(
     bookingId: bookingId,
     draft: draft,
@@ -172,6 +173,7 @@ class GuestPriceAdjustmentService {
     operationType: 'price_adjustment_add',
     allowRetroactiveDiscount: false,
     now: now,
+    expectedHotelDayKey: expectedHotelDayKey,
   );
 
   /// تفاوض شاشة الدفع داخل عقد التسوية نفسه لا مسار خاص: صلاحية
@@ -188,6 +190,7 @@ class GuestPriceAdjustmentService {
     bool overlapAcknowledged = false,
     bool legacyAcknowledged = false,
     DateTime? now,
+    String? expectedHotelDayKey,
   }) async {
     await _requireEditor();
     if (increasePerNight < 1 ||
@@ -202,7 +205,12 @@ class GuestPriceAdjustmentService {
     }
     var created = true;
     await db.transaction(() async {
-      final context = await _loadContext(bookingId, const [], now: now);
+      final (moment, actor) = await _commitGuard(
+        appliedBy,
+        now: now,
+        expectedHotelDayKey: expectedHotelDayKey,
+      );
+      final context = await _loadContext(bookingId, const [], now: moment);
       if (fromDay.isBefore(context.checkinDay)) {
         throw StateError('يوم سريان التفاوض قبل يوم دخول النزيل الفندقي');
       }
@@ -211,9 +219,7 @@ class GuestPriceAdjustmentService {
         fromDay.isBefore(context.today),
         reason,
       );
-      final nowSeconds = context.moment == null
-          ? Time.nowEpoch()
-          : context.moment!.millisecondsSinceEpoch ~/ 1000;
+      final nowSeconds = context.moment.millisecondsSinceEpoch ~/ 1000;
       final duplicate = context.adjustments.any(
         (adj) =>
             adj.adjustmentType == 1 &&
@@ -267,7 +273,7 @@ class GuestPriceAdjustmentService {
           fromDay: fromDay,
           reason: reason.trim(),
         ),
-        appliedBy: appliedBy,
+        appliedBy: actor,
         overlapAcknowledged: overlapAcknowledged,
         legacyAcknowledged: legacyAcknowledged,
         operationType: 'price_adjustment_negotiated',
@@ -296,6 +302,7 @@ class GuestPriceAdjustmentService {
     bool overlapAcknowledged = false,
     bool legacyAcknowledged = false,
     DateTime? now,
+    String? expectedHotelDayKey,
   }) async {
     await _requireEditor();
     if (decreasePerNight < 1 ||
@@ -313,7 +320,12 @@ class GuestPriceAdjustmentService {
     // تتغير قبل الإنشاء، وضغطة مكررة خلال 10 ثوانٍ كانت
     // تصنع تخفيضاً ثانياً مطابقاً بلا حارس.
     return db.transaction(() async {
-      final context = await _loadContext(bookingId, const [], now: now);
+      final (moment, actor) = await _commitGuard(
+        appliedBy,
+        now: now,
+        expectedHotelDayKey: expectedHotelDayKey,
+      );
+      final context = await _loadContext(bookingId, const [], now: moment);
       if (fromDay.isBefore(context.checkinDay)) {
         throw StateError('يوم سريان التفاوض قبل يوم دخول النزيل الفندقي');
       }
@@ -322,9 +334,7 @@ class GuestPriceAdjustmentService {
         fromDay.isBefore(context.today),
         reason,
       );
-      final nowSeconds = context.moment == null
-          ? Time.nowEpoch()
-          : context.moment!.millisecondsSinceEpoch ~/ 1000;
+      final nowSeconds = context.moment.millisecondsSinceEpoch ~/ 1000;
       for (final adj in context.adjustments) {
         if (adj.adjustmentType == 0 &&
             ((adj.adjustmentMode?.trim().isNotEmpty ?? false)
@@ -375,7 +385,7 @@ class GuestPriceAdjustmentService {
           fromDay: fromDay,
           reason: reason.trim(),
         ),
-        appliedBy: appliedBy,
+        appliedBy: actor,
         overlapAcknowledged: overlapAcknowledged,
         legacyAcknowledged: legacyAcknowledged,
         operationType: 'price_adjustment_add',
@@ -396,6 +406,7 @@ class GuestPriceAdjustmentService {
     String? appliedBy,
     bool overlapAcknowledged = false,
     bool legacyAcknowledged = false,
+    String? expectedHotelDayKey,
   }) async {
     await _requireEditor();
     if (amount <= 0) {
@@ -405,7 +416,11 @@ class GuestPriceAdjustmentService {
       throw ArgumentError('سبب الخصم إلزامي');
     }
     return db.transaction(() async {
-      final context = await _loadContext(bookingId, const []);
+      final (moment, actor) = await _commitGuard(
+        appliedBy,
+        expectedHotelDayKey: expectedHotelDayKey,
+      );
+      final context = await _loadContext(bookingId, const [], now: moment);
       if (context.nights.isEmpty) {
         // حجز مستقبلي/بلا ليالٍ منقضية: فترة total من الدخول
         // إلى اليوم كانت تنقلب (نهاية قبل بداية) أو تُحمّل على
@@ -423,7 +438,7 @@ class GuestPriceAdjustmentService {
           toDay: toDay,
           reason: reason.trim(),
         ),
-        appliedBy: appliedBy,
+        appliedBy: actor,
         overlapAcknowledged: overlapAcknowledged,
         legacyAcknowledged: legacyAcknowledged,
         operationType: 'price_adjustment_settlement_discount',
@@ -444,15 +459,21 @@ class GuestPriceAdjustmentService {
     required String operationType,
     required bool allowRetroactiveDiscount,
     DateTime? now,
+    String? expectedHotelDayKey,
   }) async {
     await _requireEditor();
     _validateDraft(draft);
     return db.transaction(() async {
-      final context = await _loadContext(bookingId, const [], now: now);
+      final (moment, actor) = await _commitGuard(
+        appliedBy,
+        now: now,
+        expectedHotelDayKey: expectedHotelDayKey,
+      );
+      final context = await _loadContext(bookingId, const [], now: moment);
       return _addInTransaction(
         context,
         draft,
-        appliedBy: appliedBy,
+        appliedBy: actor,
         overlapAcknowledged: overlapAcknowledged,
         legacyAcknowledged: legacyAcknowledged,
         operationType: operationType,
@@ -505,7 +526,7 @@ class GuestPriceAdjustmentService {
       overlapAcknowledged,
       legacyAcknowledged,
     );
-    await _insertAdjustment(opened);
+    await _insertAdjustment(opened, moment: context.moment);
     await _finishWrite(
       context,
       preview,
@@ -528,11 +549,20 @@ class GuestPriceAdjustmentService {
     String? appliedBy,
     bool overlapAcknowledged = false,
     bool legacyAcknowledged = false,
+    String? expectedHotelDayKey,
   }) async {
     await _requireEditor();
     _validateDraft(draft.copyWith(fromDay: changeDay));
     await db.transaction(() async {
-      final (context, current) = await _loadAdjustmentContext(adjustmentUuid);
+      final (moment, actor) = await _commitGuard(
+        appliedBy,
+        expectedHotelDayKey: expectedHotelDayKey,
+      );
+      appliedBy = actor;
+      final (context, current) = await _loadAdjustmentContext(
+        adjustmentUuid,
+        now: moment,
+      );
       if (changeDay.isBefore(context.checkinDay)) {
         throw StateError('يوم تغيير السعر قبل يوم دخول النزيل الفندقي');
       }
@@ -573,7 +603,7 @@ class GuestPriceAdjustmentService {
                 )
               : openedBase.reason,
         ),
-        appliedAt: Value(Time.nowEpoch()),
+        appliedAt: Value(context.moment.millisecondsSinceEpoch ~/ 1000),
       );
       final after = [
         for (final adj in context.adjustments)
@@ -588,8 +618,8 @@ class GuestPriceAdjustmentService {
         overlapAcknowledged,
         legacyAcknowledged,
       );
-      await _persistClosed(closed, appliedBy);
-      await _insertAdjustment(opened);
+      await _persistClosed(closed, appliedBy, moment: context.moment);
+      await _insertAdjustment(opened, moment: context.moment);
       await _finishWrite(
         context,
         preview,
@@ -620,6 +650,7 @@ class GuestPriceAdjustmentService {
     String? appliedBy,
     bool overlapAcknowledged = false,
     bool legacyAcknowledged = false,
+    String? expectedHotelDayKey,
   }) async {
     await _requireEditor();
     if (amount <= 0) {
@@ -629,7 +660,15 @@ class GuestPriceAdjustmentService {
       throw ArgumentError('سبب التخفيض إلزامي');
     }
     await db.transaction(() async {
-      final (context, current) = await _loadAdjustmentContext(adjustmentUuid);
+      final (moment, actor) = await _commitGuard(
+        appliedBy,
+        expectedHotelDayKey: expectedHotelDayKey,
+      );
+      appliedBy = actor;
+      final (context, current) = await _loadAdjustmentContext(
+        adjustmentUuid,
+        now: moment,
+      );
       if (current.adjustmentType != 1) {
         throw StateError('التخفيض من السعر الجاري يبدأ من زيادة نشطة');
       }
@@ -726,8 +765,9 @@ class GuestPriceAdjustmentService {
         overlapAcknowledged,
         legacyAcknowledged,
       );
-      await _persistClosed(closed, appliedBy);
-      if (opened != null) await _insertAdjustment(opened);
+      await _persistClosed(closed, appliedBy, moment: context.moment);
+      if (opened != null)
+        await _insertAdjustment(opened, moment: context.moment);
       await _finishWrite(
         context,
         preview,
@@ -752,10 +792,19 @@ class GuestPriceAdjustmentService {
     required DateTime stopDay,
     String? reason,
     String? appliedBy,
+    String? expectedHotelDayKey,
   }) async {
     await _requireEditor();
     await db.transaction(() async {
-      final (context, current) = await _loadAdjustmentContext(adjustmentUuid);
+      final (moment, actor) = await _commitGuard(
+        appliedBy,
+        expectedHotelDayKey: expectedHotelDayKey,
+      );
+      appliedBy = actor;
+      final (context, current) = await _loadAdjustmentContext(
+        adjustmentUuid,
+        now: moment,
+      );
       await _requireOrdinaryAllowed(
         context,
         stopDay.isBefore(context.today),
@@ -777,7 +826,7 @@ class GuestPriceAdjustmentService {
       final preview = _previewIn(context, after);
       _guardFreeNights(preview, stopDay);
       _guardUnknownBase(context, preview, stopDay);
-      await _persistClosed(closed, appliedBy);
+      await _persistClosed(closed, appliedBy, moment: context.moment);
       await _finishWrite(
         context,
         preview,
@@ -800,13 +849,23 @@ class GuestPriceAdjustmentService {
     required String adjustmentUuid,
     required String? reason,
     String? appliedBy,
+    String? expectedHotelDayKey,
   }) async {
     await _requireRetroactiveManager();
     if (reason == null || reason.trim().isEmpty) {
       throw ArgumentError('سبب الإلغاء الرجعي إلزامي');
     }
     await db.transaction(() async {
-      final (context, current) = await _loadAdjustmentContext(adjustmentUuid);
+      final (moment, actor) = await _commitGuard(
+        appliedBy,
+        retroactiveManager: true,
+        expectedHotelDayKey: expectedHotelDayKey,
+      );
+      appliedBy = actor;
+      final (context, current) = await _loadAdjustmentContext(
+        adjustmentUuid,
+        now: moment,
+      );
       final after = context.adjustments
           .where((adj) => adj.localUuid != current.localUuid)
           .toList(growable: false);
@@ -817,16 +876,16 @@ class GuestPriceAdjustmentService {
           context.today;
       _guardFreeNights(preview, effectiveDay);
       _guardUnknownBase(context, preview, effectiveDay);
-      final now = Time.nowEpoch();
+      final now = context.moment.millisecondsSinceEpoch ~/ 1000;
       final deactivated = current.copyWith(
         isActive: false,
-        cancelledAt: Value(DateTime.now().toUtc().toIso8601String()),
+        cancelledAt: Value(context.moment.toUtc().toIso8601String()),
         cancelledBy: Value(appliedBy),
         updatedAt: now,
         lastModified: now,
         lastModifiedEpoch: now,
       );
-      await _updateAdjustmentRow(deactivated);
+      await _updateAdjustmentRow(deactivated, moment: context.moment);
       await _finishWrite(
         context,
         preview,
@@ -851,6 +910,7 @@ class GuestPriceAdjustmentService {
     bool overlapAcknowledged = false,
     bool legacyAcknowledged = false,
     DateTime? now,
+    String? expectedHotelDayKey,
   }) async {
     await _requireRetroactiveManager();
     _validateDraft(draft);
@@ -858,9 +918,16 @@ class GuestPriceAdjustmentService {
       throw ArgumentError('سبب التصحيح الرجعي إلزامي');
     }
     await db.transaction(() async {
+      final (moment, actor) = await _commitGuard(
+        appliedBy,
+        retroactiveManager: true,
+        now: now,
+        expectedHotelDayKey: expectedHotelDayKey,
+      );
+      appliedBy = actor;
       final (context, current) = await _loadAdjustmentContext(
         adjustmentUuid,
-        now: now,
+        now: moment,
       );
       if (draft.fromDay.isBefore(context.checkinDay)) {
         throw StateError('يوم سريان التصحيح قبل يوم دخول النزيل الفندقي');
@@ -894,7 +961,7 @@ class GuestPriceAdjustmentService {
         overlapAcknowledged,
         legacyAcknowledged,
       );
-      await _updateAdjustmentRow(corrected);
+      await _updateAdjustmentRow(corrected, moment: context.moment);
       await _finishWrite(
         context,
         preview,
@@ -919,6 +986,35 @@ class GuestPriceAdjustmentService {
       AuthLocalStore().requireRetroactivePriceCorrection(
         'التصحيح/الإلغاء/السريان بأثر رجعي للمدير فقط',
       );
+
+  /// حارس الالتزام داخل المعاملة: لحظة حساب واحدة، إعادة فحص
+  /// الصلاحية لحظة الكتابة (إلغاء أثناء حوار مفتوح لا يمرّ)،
+  /// appliedBy من الجلسة لا ادعاء المستدعي، ورفض تنفيذ اختلف
+  /// يوم التزامه عن يوم معاينته. يعيد (اللحظة، المنفّذ).
+  Future<(DateTime, String?)> _commitGuard(
+    String? claimedAppliedBy, {
+    bool retroactiveManager = false,
+    DateTime? now,
+    String? expectedHotelDayKey,
+  }) async {
+    final moment = now ?? HotelTimeEngine.calculationMoment();
+    if (expectedHotelDayKey != null) {
+      final commitDay = HotelTimeEngine.getHotelDayKey(dateTime: moment);
+      if (commitDay != expectedHotelDayKey) {
+        throw HotelDayChangedException(
+          previewHotelDayKey: expectedHotelDayKey,
+          commitHotelDayKey: commitDay,
+        );
+      }
+    }
+    if (retroactiveManager) {
+      await _requireRetroactiveManager();
+    } else {
+      await _requireEditor();
+    }
+    final sessionActor = await AuthLocalStore().sessionActorName();
+    return (moment, sessionActor ?? claimedAppliedBy);
+  }
 
   void _validateDraft(PriceAdjustmentDraft draft) {
     if (draft.amount <= 0) {
@@ -955,7 +1051,7 @@ class GuestPriceAdjustmentService {
         : DateTime.tryParse(checkoutRaw);
     final completed =
         StatusUtils.isBookingCompleted(context.booking.status) ||
-        (checkout != null && !checkout.isAfter(DateTime.now()));
+        (checkout != null && !checkout.isAfter(context.moment));
     if (completed) {
       throw StateError(
         'الحجز مكتمل ومجمّد — أي تصحيح بعده بمسار المدير الرجعي فقط',
@@ -972,22 +1068,24 @@ class GuestPriceAdjustmentService {
   /// إغلاق بحصة منقضية صفر: تعطيل موثّق لا حذف ولا مبلغ صفر.
   Future<void> _persistClosed(
     BookingPriceAdjustment closed,
-    String? appliedBy,
-  ) async {
+    String? appliedBy, {
+    required DateTime moment,
+  }) async {
     if (closed.amount <= 0) {
-      final now = Time.nowEpoch();
+      final now = moment.millisecondsSinceEpoch ~/ 1000;
       await _updateAdjustmentRow(
         closed.copyWith(
           isActive: false,
-          cancelledAt: Value(DateTime.now().toUtc().toIso8601String()),
+          cancelledAt: Value(moment.toUtc().toIso8601String()),
           cancelledBy: Value(appliedBy),
           updatedAt: now,
           lastModified: now,
           lastModifiedEpoch: now,
         ),
+        moment: moment,
       );
     } else {
-      await _updateAdjustmentRow(closed);
+      await _updateAdjustmentRow(closed, moment: moment);
     }
   }
 
@@ -1119,9 +1217,7 @@ class GuestPriceAdjustmentService {
     required String? appliedBy,
     String? roomNumber,
   }) {
-    final now = context.moment == null
-        ? Time.nowEpoch()
-        : context.moment!.millisecondsSinceEpoch ~/ 1000;
+    final now = context.moment.millisecondsSinceEpoch ~/ 1000;
     return BookingPriceAdjustment(
       localUuid: IdGen.uuid(),
       createdAt: now,
@@ -1175,7 +1271,10 @@ class GuestPriceAdjustmentService {
     return payload;
   }
 
-  Future<void> _insertAdjustment(BookingPriceAdjustment row) async {
+  Future<void> _insertAdjustment(
+    BookingPriceAdjustment row, {
+    required DateTime moment,
+  }) async {
     await db
         .into(db.bookingPriceAdjustments)
         .insert(row.toCompanion(false).copyWith(id: const Value.absent()));
@@ -1188,12 +1287,15 @@ class GuestPriceAdjustmentService {
       op: 'create',
       localUuid: row.localUuid,
       payload: _adjustmentPayload(outboxDao, fresh),
-      clientTs: Time.nowEpoch(),
+      clientTs: moment.millisecondsSinceEpoch ~/ 1000,
     );
   }
 
-  Future<void> _updateAdjustmentRow(BookingPriceAdjustment row) async {
-    final now = Time.nowEpoch();
+  Future<void> _updateAdjustmentRow(
+    BookingPriceAdjustment row, {
+    required DateTime moment,
+  }) async {
+    final now = moment.millisecondsSinceEpoch ~/ 1000;
     final stamped = row.copyWith(
       updatedAt: now,
       lastModified: now,
@@ -1241,7 +1343,7 @@ class GuestPriceAdjustmentService {
       enqueueOutbox: !unknownPast,
       now: context.moment,
     );
-    final now = Time.nowEpoch();
+    final now = context.moment.millisecondsSinceEpoch ~/ 1000;
     final auditUuid = IdGen.uuid();
     final newStateFull = <String, Object?>{
       ...newState,
@@ -1301,9 +1403,9 @@ class GuestPriceAdjustmentService {
       performedBy: (appliedBy == null || appliedBy.trim().isEmpty)
           ? 'unknown'
           : appliedBy.trim(),
-      hotelDayKey: HotelTimeEngine.getHotelDayKey(),
+      hotelDayKey: GuestSettlementEngine.formatDay(context.today),
       timestamp: now,
-      timestampIso: DateTime.now().toUtc().toIso8601String(),
+      timestampIso: context.moment.toUtc().toIso8601String(),
       isFinancial: true,
       amountImpact: preview.dueDifference,
     );
@@ -1387,12 +1489,13 @@ class GuestPriceAdjustmentService {
     if (booking.localUuid.trim().isEmpty) {
       throw StateError('لا يمكن تعديل سعر حجز بلا local_uuid');
     }
+    final moment = now ?? HotelTimeEngine.calculationMoment();
     final today = GuestSettlementEngine.parseDay(
-      HotelTimeEngine.getHotelDayKey(dateTime: now),
+      HotelTimeEngine.getHotelDayKey(dateTime: moment),
     )!;
     final breakdown = await _calculation.buildNightlyBreakdown(
       booking,
-      now: now,
+      now: moment,
     );
     final inputs = await _calculation.settlementInputs(booking);
     final adjustments = inputs.adjustments;
@@ -1545,7 +1648,7 @@ class GuestPriceAdjustmentService {
         const Duration(days: 1),
       ),
       today: today,
-      moment: now,
+      moment: moment,
     );
   }
 

@@ -146,6 +146,8 @@ class FinanceDataBundle {
 final financeDataBundleProvider = FutureProvider<FinanceDataBundle>((
   ref,
 ) async {
+  // عبور اليوم الفندقي يعيد حساب KPI/التوقعات لليوم الجديد.
+  ref.watch(hotelDayTickerProvider);
   final database = ref.watch(databaseProvider);
 
   final rooms = await database.select(database.rooms).get();

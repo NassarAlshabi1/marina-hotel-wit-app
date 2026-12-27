@@ -41,6 +41,7 @@ import '../../utils/hotel_date_helper.dart';
 import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/hotel_timezone.dart';
+import '../../widgets/hotel_day_crossing_banner.dart';
 import '../../utils/loading_snackbar.dart';
 import '../../utils/root_save_notifications.dart';
 import '../../utils/safe_file_name.dart';
@@ -1539,8 +1540,8 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
   /// التحقق من وجود ليالي إضافية
   bool _shouldShowExtendedStayOptions(BookingPaymentSummary summary) {
     final checkin =
-        DateTime.tryParse(widget.booking.checkinDate) ?? DateTime.now();
-    final now = DateTime.now();
+        DateTime.tryParse(widget.booking.checkinDate) ?? HotelTimezone.now();
+    final now = HotelTimezone.now();
     final currentStay = Time.nightsWithCutoff(checkin, checkout: now);
     final expectedNights = widget.booking.expectedNights;
 
@@ -2089,7 +2090,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     _isSavingPayment = true;
 
     try {
-      final paymentMoment = DateTime.now();
+      final paymentMoment = HotelTimeEngine.calculationMoment();
       final totals = await _calculateCurrentTotals(
         asOf: paymentMoment,
         roomsRepo: roomsRepo,
@@ -2264,7 +2265,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             )!,
             appliedBy: PaymentSessionContext.userName ?? 'admin',
             reason: negotiatedPreview.reason,
-            now: paymentMoment,
+            expectedHotelDayKey: negotiatedPreview.previewHotelDayKey,
             overlapAcknowledged: negotiatedPreview.overlapAcknowledged,
             legacyAcknowledged: negotiatedPreview.legacyAcknowledged,
           );
@@ -2571,7 +2572,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     ).getActiveAdjustments(widget.booking.localUuid);
     // التفاوض يسري من اليوم الفندقي الحالي افتراضياً لا من
     // الدخول؛ السقوف والليالي المتأثرة تُحسب من يوم السريان.
-    final todayHotelDay = HotelTimeEngine.getHotelDayKey();
+    var todayHotelDay = HotelTimeEngine.getHotelDayKey();
     // الساري فعلاً في يوم السريان بحصة المحرك: بداية مستقبلية
     // لا تُحسب، نمط فارغ لكل ليلة، ريال كامل بالقطع لا
     // التقريب، والمتداخل المكبوت/الإرثي لا يضخّم السقف —
@@ -2631,6 +2632,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           var effectiveDay = todayHotelDay;
           var overlapAck = false;
           var legacyAck = false;
+          var previewHotelDayKey = todayHotelDay;
+          var effectiveTouched = false;
+          var crossedDay = false;
+          var retroAck = false;
 
           int availableFor(String day) =>
               (maxIncrease - existingFor(day, AdjustmentType.surcharge)).clamp(
@@ -2658,226 +2663,266 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
           validate();
 
-          return StatefulBuilder(
-            builder: (ctx, setDialogState) {
-              final increase = parsed;
-              final inputValid = increase != null && errorText == null;
-              final affected = affectedFrom(effectiveDay);
-              final existingNet =
-                  existingFor(effectiveDay, AdjustmentType.surcharge) -
-                  existingFor(effectiveDay, AdjustmentType.discount);
-              final currentRate = baseRoomRate + existingNet;
-              final newNightlyRate = inputValid
-                  ? currentRate + increase
-                  : currentRate;
-              final newStayTotal = inputValid
-                  ? totals.total + increase * affected
-                  : totals.total;
-              final rawRemainingAfter = inputValid
-                  ? totals.remaining + increase * affected - amount
-                  : totals.remaining - amount;
-              final hasOverlap =
-                  existingFor(effectiveDay, AdjustmentType.surcharge) > 0;
-              final hasLegacy = widget.booking.discount > 0;
-              final canConfirm =
-                  inputValid &&
-                  rawRemainingAfter >= 0 &&
-                  reasonController.text.trim().isNotEmpty &&
-                  (!hasOverlap || overlapAck) &&
-                  (!hasLegacy || legacyAck);
-              final remainingAfter = rawRemainingAfter < 0
-                  ? 0.0
-                  : rawRemainingAfter;
+          return StreamBuilder<String>(
+            stream: HotelDayTicker.instance.dayChanges,
+            builder: (ctx, daySnap) {
+              final stale =
+                  previewHotelDayKey != HotelDayTicker.instance.currentDayKey;
+              if (stale) crossedDay = true;
+              final needsRetroAck =
+                  crossedDay && effectiveDay.compareTo(todayHotelDay) < 0;
+              return StatefulBuilder(
+                builder: (ctx, setDialogState) {
+                  final increase = parsed;
+                  final inputValid = increase != null && errorText == null;
+                  final affected = affectedFrom(effectiveDay);
+                  final existingNet =
+                      existingFor(effectiveDay, AdjustmentType.surcharge) -
+                      existingFor(effectiveDay, AdjustmentType.discount);
+                  final currentRate = baseRoomRate + existingNet;
+                  final newNightlyRate = inputValid
+                      ? currentRate + increase
+                      : currentRate;
+                  final newStayTotal = inputValid
+                      ? totals.total + increase * affected
+                      : totals.total;
+                  final rawRemainingAfter = inputValid
+                      ? totals.remaining + increase * affected - amount
+                      : totals.remaining - amount;
+                  final hasOverlap =
+                      existingFor(effectiveDay, AdjustmentType.surcharge) > 0;
+                  final hasLegacy = widget.booking.discount > 0;
+                  final canConfirm =
+                      !stale &&
+                      (!needsRetroAck || retroAck) &&
+                      inputValid &&
+                      rawRemainingAfter >= 0 &&
+                      reasonController.text.trim().isNotEmpty &&
+                      (!hasOverlap || overlapAck) &&
+                      (!hasLegacy || legacyAck);
+                  final remainingAfter = rawRemainingAfter < 0
+                      ? 0.0
+                      : rawRemainingAfter;
 
-              return AlertDialog(
-                title: const Row(
-                  children: [
-                    Icon(Icons.price_change, color: Colors.indigo),
-                    SizedBox(width: 8),
-                    Text('التفاوض على سعر الغرفة'),
-                  ],
-                ),
-                content: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('أدخل قيمة الزيادة المتفق عليها لكل ليلة:'),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: controller,
-                      autofocus: true,
-                      keyboardType: TextInputType.number,
-                      inputFormatters: [
-                        const EnglishDigitsInputFormatter(),
-                        FilteringTextInputFormatter.digitsOnly,
-                      ],
-                      decoration: InputDecoration(
-                        labelText: 'الزيادة لكل ليلة (ريال)',
-                        errorText: errorText,
-                        border: const OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => setDialogState(validate),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: reasonController,
-                      decoration: const InputDecoration(
-                        labelText: 'سبب التفاوض (إلزامي)',
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (_) => setDialogState(() {}),
-                    ),
-                    if (hasOverlap)
-                      CheckboxListTile(
-                        value: overlapAck,
-                        onChanged: (v) =>
-                            setDialogState(() => overlapAck = v ?? false),
-                        title: const Text(
-                          'أقرّ بجمع هذه الزيادة مع الزيادة السارية '
-                          'في أيام التداخل',
-                        ),
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    if (hasLegacy)
-                      CheckboxListTile(
-                        value: legacyAck,
-                        onChanged: (v) =>
-                            setDialogState(() => legacyAck = v ?? false),
-                        title: const Text(
-                          'أقرّ بوجود خصم إرثي قائم محسوب مرة واحدة',
-                        ),
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                      ),
-                    const SizedBox(height: 8),
-                    Row(
+                  return AlertDialog(
+                    title: const Row(
                       children: [
-                        const Expanded(
-                          child: Text('اعتباراً من أي يوم فندقي؟'),
-                        ),
-                        TextButton.icon(
-                          onPressed: () async {
-                            final initial = GuestSettlementEngine.parseDay(
-                              effectiveDay,
-                            )!;
-                            final picked = await showDatePicker(
-                              context: ctx,
-                              initialDate: DateTime(
-                                initial.year,
-                                initial.month,
-                                initial.day,
-                              ),
-                              firstDate: DateTime(2020),
-                              lastDate: DateTime(2100),
-                            );
-                            if (picked == null) return;
-                            setDialogState(() {
-                              effectiveDay = GuestSettlementEngine.formatDay(
-                                DateTime.utc(
-                                  picked.year,
-                                  picked.month,
-                                  picked.day,
-                                ),
-                              );
-                              validate();
-                            });
-                          },
-                          icon: const Icon(Icons.calendar_today, size: 16),
-                          label: Text(effectiveDay),
-                        ),
+                        Icon(Icons.price_change, color: Colors.indigo),
+                        SizedBox(width: 8),
+                        Text('التفاوض على سعر الغرفة'),
                       ],
                     ),
-                    const Text(
-                      'اليوم الفندقي يبدأ 14:01 بتوقيت عدن؛ '
-                      'الافتراضي اليوم الحالي لا يوم الدخول.',
-                      style: TextStyle(color: Colors.grey, fontSize: 12),
-                    ),
-                    if (effectiveDay.compareTo(todayHotelDay) < 0)
-                      const Text(
-                        'تحذير: يوم السريان رجعي — سيُعاد حساب '
-                        'ليالٍ ماضية وتُرفع معدلة.',
-                        style: TextStyle(
-                          color: Colors.orange,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 12,
+                    content: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        HotelDayCrossingBanner(
+                          previewHotelDayKey: previewHotelDayKey,
+                          onRepreview: () => setDialogState(() {
+                            previewHotelDayKey =
+                                HotelDayTicker.instance.currentDayKey;
+                            todayHotelDay = previewHotelDayKey;
+                            if (!effectiveTouched) {
+                              effectiveDay = todayHotelDay;
+                            }
+                            retroAck = false;
+                            validate();
+                          }),
                         ),
-                      ),
-                    if (inputValid) ...[
-                      const SizedBox(height: 12),
-                      Text(
-                        'سعر الليلة الأصلي: ${_currencyFmt.format(baseRoomRate)}',
-                      ),
-                      if (existingNet != 0)
-                        Text(
-                          'صافي التعديلات النشطة: '
-                          '${_currencyFmt.format(existingNet)}',
-                        ),
-                      Text('الزيادة: ${_currencyFmt.format(increase)}'),
-                      Text(
-                        'السعر الجديد لليلة: ${_currencyFmt.format(newNightlyRate)}',
-                        style: const TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.indigo,
-                        ),
-                      ),
-                      Text('الليالي المتأثرة من يوم السريان: $affected'),
-                      Text(
-                        'إجمالي الإقامة بعد التعديل: '
-                        '${_currencyFmt.format(newStayTotal)}',
-                        style: const TextStyle(fontWeight: FontWeight.bold),
-                      ),
-                      Text(
-                        'المتبقي بعد هذه الدفعة: '
-                        '${_currencyFmt.format(remainingAfter)}',
-                      ),
-                      if (rawRemainingAfter < 0)
-                        Text(
-                          'فائض غير مغطى بعد: '
-                          '${_currencyFmt.format(-rawRemainingAfter)}. '
-                          'خفّض مبلغ الدفعة أو اختر تمديد الإقامة.',
-                          style: const TextStyle(
-                            color: Colors.red,
-                            fontWeight: FontWeight.bold,
+                        if (needsRetroAck)
+                          CheckboxListTile(
+                            value: retroAck,
+                            onChanged: (v) =>
+                                setDialogState(() => retroAck = v ?? false),
+                            title: const Text(
+                              'أقرّ أن يوم السريان صار رجعياً بعد عبور '
+                              'اليوم الفندقي (للمدير فقط)',
+                            ),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
                           ),
+                        const Text('أدخل قيمة الزيادة المتفق عليها لكل ليلة:'),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: controller,
+                          autofocus: true,
+                          keyboardType: TextInputType.number,
+                          inputFormatters: [
+                            const EnglishDigitsInputFormatter(),
+                            FilteringTextInputFormatter.digitsOnly,
+                          ],
+                          decoration: InputDecoration(
+                            labelText: 'الزيادة لكل ليلة (ريال)',
+                            errorText: errorText,
+                            border: const OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => setDialogState(validate),
                         ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'التعديل مالي فقط — لا يتغير تاريخ المغادرة '
-                        'ولا عدد الليالي',
-                        style: TextStyle(color: Colors.grey, fontSize: 12),
+                        const SizedBox(height: 8),
+                        TextField(
+                          controller: reasonController,
+                          decoration: const InputDecoration(
+                            labelText: 'سبب التفاوض (إلزامي)',
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => setDialogState(() {}),
+                        ),
+                        if (hasOverlap)
+                          CheckboxListTile(
+                            value: overlapAck,
+                            onChanged: (v) =>
+                                setDialogState(() => overlapAck = v ?? false),
+                            title: const Text(
+                              'أقرّ بجمع هذه الزيادة مع الزيادة السارية '
+                              'في أيام التداخل',
+                            ),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        if (hasLegacy)
+                          CheckboxListTile(
+                            value: legacyAck,
+                            onChanged: (v) =>
+                                setDialogState(() => legacyAck = v ?? false),
+                            title: const Text(
+                              'أقرّ بوجود خصم إرثي قائم محسوب مرة واحدة',
+                            ),
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                          ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            const Expanded(
+                              child: Text('اعتباراً من أي يوم فندقي؟'),
+                            ),
+                            TextButton.icon(
+                              onPressed: () async {
+                                final initial = GuestSettlementEngine.parseDay(
+                                  effectiveDay,
+                                )!;
+                                final picked = await showDatePicker(
+                                  context: ctx,
+                                  initialDate: DateTime(
+                                    initial.year,
+                                    initial.month,
+                                    initial.day,
+                                  ),
+                                  firstDate: DateTime(2020),
+                                  lastDate: DateTime(2100),
+                                );
+                                if (picked == null) return;
+                                setDialogState(() {
+                                  effectiveTouched = true;
+                                  effectiveDay =
+                                      GuestSettlementEngine.formatDay(
+                                        DateTime.utc(
+                                          picked.year,
+                                          picked.month,
+                                          picked.day,
+                                        ),
+                                      );
+                                  validate();
+                                });
+                              },
+                              icon: const Icon(Icons.calendar_today, size: 16),
+                              label: Text(effectiveDay),
+                            ),
+                          ],
+                        ),
+                        const Text(
+                          'اليوم الفندقي يبدأ 14:01 بتوقيت عدن؛ '
+                          'الافتراضي اليوم الحالي لا يوم الدخول.',
+                          style: TextStyle(color: Colors.grey, fontSize: 12),
+                        ),
+                        if (effectiveDay.compareTo(todayHotelDay) < 0)
+                          const Text(
+                            'تحذير: يوم السريان رجعي — سيُعاد حساب '
+                            'ليالٍ ماضية وتُرفع معدلة.',
+                            style: TextStyle(
+                              color: Colors.orange,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
+                          ),
+                        if (inputValid) ...[
+                          const SizedBox(height: 12),
+                          Text(
+                            'سعر الليلة الأصلي: ${_currencyFmt.format(baseRoomRate)}',
+                          ),
+                          if (existingNet != 0)
+                            Text(
+                              'صافي التعديلات النشطة: '
+                              '${_currencyFmt.format(existingNet)}',
+                            ),
+                          Text('الزيادة: ${_currencyFmt.format(increase)}'),
+                          Text(
+                            'السعر الجديد لليلة: ${_currencyFmt.format(newNightlyRate)}',
+                            style: const TextStyle(
+                              fontWeight: FontWeight.bold,
+                              color: Colors.indigo,
+                            ),
+                          ),
+                          Text('الليالي المتأثرة من يوم السريان: $affected'),
+                          Text(
+                            'إجمالي الإقامة بعد التعديل: '
+                            '${_currencyFmt.format(newStayTotal)}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          Text(
+                            'المتبقي بعد هذه الدفعة: '
+                            '${_currencyFmt.format(remainingAfter)}',
+                          ),
+                          if (rawRemainingAfter < 0)
+                            Text(
+                              'فائض غير مغطى بعد: '
+                              '${_currencyFmt.format(-rawRemainingAfter)}. '
+                              'خفّض مبلغ الدفعة أو اختر تمديد الإقامة.',
+                              style: const TextStyle(
+                                color: Colors.red,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'التعديل مالي فقط — لا يتغير تاريخ المغادرة '
+                            'ولا عدد الليالي',
+                            style: TextStyle(color: Colors.grey, fontSize: 12),
+                          ),
+                        ],
+                      ],
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('إلغاء'),
+                      ),
+                      ElevatedButton.icon(
+                        onPressed: canConfirm
+                            ? () => Navigator.pop(
+                                ctx,
+                                _NegotiatedRatePreview(
+                                  increase: increase,
+                                  nights: affected,
+                                  remainingAfter: remainingAfter,
+                                  effectiveHotelDay: effectiveDay,
+                                  reason: reasonController.text.trim(),
+                                  previewHotelDayKey: previewHotelDayKey,
+                                  overlapAcknowledged: overlapAck,
+                                  legacyAcknowledged: legacyAck,
+                                ),
+                              )
+                            : null,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.indigo,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.check),
+                        label: const Text('اعتماد السعر الجديد والدفع'),
                       ),
                     ],
-                  ],
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(ctx),
-                    child: const Text('إلغاء'),
-                  ),
-                  ElevatedButton.icon(
-                    onPressed: canConfirm
-                        ? () => Navigator.pop(
-                            ctx,
-                            _NegotiatedRatePreview(
-                              increase: increase,
-                              nights: affected,
-                              remainingAfter: remainingAfter,
-                              effectiveHotelDay: effectiveDay,
-                              reason: reasonController.text.trim(),
-                              overlapAcknowledged: overlapAck,
-                              legacyAcknowledged: legacyAck,
-                            ),
-                          )
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.indigo,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.check),
-                    label: const Text('اعتماد السعر الجديد والدفع'),
-                  ),
-                ],
+                  );
+                },
               );
             },
           );
@@ -2932,7 +2977,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       return;
     }
 
-    final now = DateTime.now();
+    final now = HotelTimeEngine.calculationMoment();
     final totals = await _calculateCurrentTotals(
       asOf: now,
       roomsRepo: roomsRepo,
@@ -2946,7 +2991,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     );
     // التفاوض من اليوم الفندقي الحالي افتراضياً؛ السقوف
     // والليالي المتأثرة من يوم السريان المختار.
-    final todayHotelDay = HotelTimeEngine.getHotelDayKey();
+    var todayHotelDay = HotelTimeEngine.getHotelDayKey();
     // الساري فعلاً في يوم السريان بحصة المحرك: بداية مستقبلية
     // لا تُحسب، نمط فارغ لكل ليلة، ريال كامل بالقطع لا
     // التقريب، والمتداخل المكبوت/الإرثي لا يضخّم السقف —
@@ -3011,6 +3056,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
           String? errorText;
           var overlapAck = false;
           var legacyAck = false;
+          var previewHotelDayKey = todayHotelDay;
+          var effectiveTouched = false;
+          var crossedDay = false;
+          var retroAck = false;
 
           int affectedFrom(String day) => nights
               .where((night) => night.hotelDayKey.compareTo(day) >= 0)
@@ -3044,225 +3093,272 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             }
           }
 
-          return StatefulBuilder(
-            builder: (dialogContext, setDialogState) {
-              final value = parsedAmount;
-              final hasOverlap = existingFor(effectiveDay, selectedType) > 0;
-              final hasLegacy = current.discount > 0;
-              final valid =
-                  value != null &&
-                  errorText == null &&
-                  reasonController.text.trim().isNotEmpty &&
-                  (!hasOverlap || overlapAck) &&
-                  (!hasLegacy || legacyAck);
-              final isIncrease = selectedType == AdjustmentType.surcharge;
-              final sign = isIncrease ? 1 : -1;
-              final affected = affectedFrom(effectiveDay);
-              final newAverageRate =
-                  currentAverageRate + (valid ? sign * value : 0);
-              final adjustedTotal =
-                  totals.total + (valid ? sign * value * affected : 0);
-              final adjustedRemaining = adjustedTotal - paidAmount;
+          return StreamBuilder<String>(
+            stream: HotelDayTicker.instance.dayChanges,
+            builder: (dialogContext, daySnap) {
+              final stale =
+                  previewHotelDayKey != HotelDayTicker.instance.currentDayKey;
+              if (stale) crossedDay = true;
+              final needsRetroAck =
+                  crossedDay && effectiveDay.compareTo(todayHotelDay) < 0;
+              return StatefulBuilder(
+                builder: (dialogContext, setDialogState) {
+                  final value = parsedAmount;
+                  final hasOverlap =
+                      existingFor(effectiveDay, selectedType) > 0;
+                  final hasLegacy = current.discount > 0;
+                  final valid =
+                      !stale &&
+                      (!needsRetroAck || retroAck) &&
+                      value != null &&
+                      errorText == null &&
+                      reasonController.text.trim().isNotEmpty &&
+                      (!hasOverlap || overlapAck) &&
+                      (!hasLegacy || legacyAck);
+                  final isIncrease = selectedType == AdjustmentType.surcharge;
+                  final sign = isIncrease ? 1 : -1;
+                  final affected = affectedFrom(effectiveDay);
+                  final newAverageRate =
+                      currentAverageRate + (valid ? sign * value : 0);
+                  final adjustedTotal =
+                      totals.total + (valid ? sign * value * affected : 0);
+                  final adjustedRemaining = adjustedTotal - paidAmount;
 
-              return AlertDialog(
-                title: const Text('تعديل سعر الغرفة'),
-                content: SingleChildScrollView(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      DropdownButtonFormField<AdjustmentType>(
-                        initialValue: selectedType,
-                        decoration: const InputDecoration(
-                          labelText: 'نوع التفاوض',
-                          border: OutlineInputBorder(),
-                        ),
-                        items: const [
-                          DropdownMenuItem(
-                            value: AdjustmentType.surcharge,
-                            child: Text('زيادة على سعر الليلة (حد 5,000)'),
-                          ),
-                          DropdownMenuItem(
-                            value: AdjustmentType.discount,
-                            child: Text('تخفيض من سعر الليلة (حد 3,000)'),
-                          ),
-                        ],
-                        onChanged: (type) {
-                          if (type == null) return;
-                          setDialogState(() {
-                            selectedType = type;
-                            validate();
-                          });
-                        },
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: controller,
-                        autofocus: true,
-                        keyboardType: TextInputType.number,
-                        inputFormatters: [
-                          const EnglishDigitsInputFormatter(),
-                          FilteringTextInputFormatter.digitsOnly,
-                        ],
-                        decoration: InputDecoration(
-                          labelText: isIncrease
-                              ? 'الزيادة لكل ليلة (ريال)'
-                              : 'التخفيض لكل ليلة (ريال)',
-                          errorText: errorText,
-                          border: const OutlineInputBorder(),
-                        ),
-                        onChanged: (_) => setDialogState(validate),
-                      ),
-                      const SizedBox(height: 8),
-                      TextField(
-                        controller: reasonController,
-                        decoration: const InputDecoration(
-                          labelText: 'سبب التفاوض (إلزامي)',
-                          border: OutlineInputBorder(),
-                        ),
-                        onChanged: (_) => setDialogState(() {}),
-                      ),
-                      if (hasOverlap)
-                        CheckboxListTile(
-                          value: overlapAck,
-                          onChanged: (v) =>
-                              setDialogState(() => overlapAck = v ?? false),
-                          title: const Text(
-                            'أقرّ بجمع هذا التعديل مع الساري من نوعه '
-                            'في أيام التداخل',
-                          ),
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      if (hasLegacy)
-                        CheckboxListTile(
-                          value: legacyAck,
-                          onChanged: (v) =>
-                              setDialogState(() => legacyAck = v ?? false),
-                          title: const Text(
-                            'أقرّ بوجود خصم إرثي قائم محسوب مرة واحدة',
-                          ),
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                        ),
-                      const SizedBox(height: 8),
-                      Row(
+                  return AlertDialog(
+                    title: const Text('تعديل سعر الغرفة'),
+                    content: SingleChildScrollView(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Expanded(
-                            child: Text('اعتباراً من أي يوم فندقي؟'),
+                          HotelDayCrossingBanner(
+                            previewHotelDayKey: previewHotelDayKey,
+                            onRepreview: () => setDialogState(() {
+                              previewHotelDayKey =
+                                  HotelDayTicker.instance.currentDayKey;
+                              todayHotelDay = previewHotelDayKey;
+                              if (!effectiveTouched) {
+                                effectiveDay = todayHotelDay;
+                              }
+                              retroAck = false;
+                              validate();
+                            }),
                           ),
-                          TextButton.icon(
-                            onPressed: () async {
-                              final initial = GuestSettlementEngine.parseDay(
-                                effectiveDay,
-                              )!;
-                              final picked = await showDatePicker(
-                                context: dialogContext,
-                                initialDate: DateTime(
-                                  initial.year,
-                                  initial.month,
-                                  initial.day,
-                                ),
-                                firstDate: DateTime(2020),
-                                lastDate: DateTime(2100),
-                              );
-                              if (picked == null) return;
+                          if (needsRetroAck)
+                            CheckboxListTile(
+                              value: retroAck,
+                              onChanged: (v) =>
+                                  setDialogState(() => retroAck = v ?? false),
+                              title: const Text(
+                                'أقرّ أن يوم السريان صار رجعياً بعد عبور '
+                                'اليوم الفندقي (للمدير فقط)',
+                              ),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          DropdownButtonFormField<AdjustmentType>(
+                            initialValue: selectedType,
+                            decoration: const InputDecoration(
+                              labelText: 'نوع التفاوض',
+                              border: OutlineInputBorder(),
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: AdjustmentType.surcharge,
+                                child: Text('زيادة على سعر الليلة (حد 5,000)'),
+                              ),
+                              DropdownMenuItem(
+                                value: AdjustmentType.discount,
+                                child: Text('تخفيض من سعر الليلة (حد 3,000)'),
+                              ),
+                            ],
+                            onChanged: (type) {
+                              if (type == null) return;
                               setDialogState(() {
-                                effectiveDay = GuestSettlementEngine.formatDay(
-                                  DateTime.utc(
-                                    picked.year,
-                                    picked.month,
-                                    picked.day,
-                                  ),
-                                );
+                                selectedType = type;
                                 validate();
                               });
                             },
-                            icon: const Icon(Icons.calendar_today, size: 16),
-                            label: Text(effectiveDay),
                           ),
-                        ],
-                      ),
-                      const Text(
-                        'اليوم الفندقي يبدأ 14:01 بتوقيت عدن؛ '
-                        'الافتراضي اليوم الحالي لا يوم الدخول.',
-                        style: TextStyle(color: Colors.grey, fontSize: 12),
-                      ),
-                      if (effectiveDay.compareTo(todayHotelDay) < 0)
-                        const Text(
-                          'تحذير: يوم السريان رجعي — سيُعاد حساب '
-                          'ليالٍ ماضية وتُرفع معدلة.',
-                          style: TextStyle(
-                            color: Colors.orange,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 12,
+                          const SizedBox(height: 10),
+                          TextField(
+                            controller: controller,
+                            autofocus: true,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              const EnglishDigitsInputFormatter(),
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            decoration: InputDecoration(
+                              labelText: isIncrease
+                                  ? 'الزيادة لكل ليلة (ريال)'
+                                  : 'التخفيض لكل ليلة (ريال)',
+                              errorText: errorText,
+                              border: const OutlineInputBorder(),
+                            ),
+                            onChanged: (_) => setDialogState(validate),
                           ),
-                        ),
-                      if (valid) ...[
-                        const SizedBox(height: 12),
-                        Text(
-                          'سعر الغرفة الأساسي: ${_currencyFmt.format(baseRoomRate)}',
-                        ),
-                        Text(
-                          'متوسط السعر الحالي لليلة: '
-                          '${_currencyFmt.format(currentAverageRate)}',
-                        ),
-                        Text(
-                          '${isIncrease ? 'الزيادة' : 'التخفيض'}: '
-                          '${_currencyFmt.format(value)} لكل ليلة',
-                        ),
-                        Text(
-                          'متوسط السعر بعد التعديل: '
-                          '${_currencyFmt.format(newAverageRate)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        Text('الليالي المتأثرة من يوم السريان: $affected'),
-                        Text(
-                          'إجمالي الإقامة بعد التعديل: '
-                          '${_currencyFmt.format(adjustedTotal)}',
-                        ),
-                        Text(
-                          'المتبقي بعد الدفعات المسجلة: '
-                          '${_currencyFmt.format(adjustedRemaining)}',
-                        ),
-                        if (!isIncrease)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 8),
-                            child: Text(
-                              'لا يُنشئ هذا الإجراء دفعة أو استردادًا؛ '
-                              'لا يُسمح بتخفيض يجعل المدفوع أعلى من إجمالي الإقامة.',
+                          const SizedBox(height: 8),
+                          TextField(
+                            controller: reasonController,
+                            decoration: const InputDecoration(
+                              labelText: 'سبب التفاوض (إلزامي)',
+                              border: OutlineInputBorder(),
+                            ),
+                            onChanged: (_) => setDialogState(() {}),
+                          ),
+                          if (hasOverlap)
+                            CheckboxListTile(
+                              value: overlapAck,
+                              onChanged: (v) =>
+                                  setDialogState(() => overlapAck = v ?? false),
+                              title: const Text(
+                                'أقرّ بجمع هذا التعديل مع الساري من نوعه '
+                                'في أيام التداخل',
+                              ),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          if (hasLegacy)
+                            CheckboxListTile(
+                              value: legacyAck,
+                              onChanged: (v) =>
+                                  setDialogState(() => legacyAck = v ?? false),
+                              title: const Text(
+                                'أقرّ بوجود خصم إرثي قائم محسوب مرة واحدة',
+                              ),
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                            ),
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              const Expanded(
+                                child: Text('اعتباراً من أي يوم فندقي؟'),
+                              ),
+                              TextButton.icon(
+                                onPressed: () async {
+                                  final initial =
+                                      GuestSettlementEngine.parseDay(
+                                        effectiveDay,
+                                      )!;
+                                  final picked = await showDatePicker(
+                                    context: dialogContext,
+                                    initialDate: DateTime(
+                                      initial.year,
+                                      initial.month,
+                                      initial.day,
+                                    ),
+                                    firstDate: DateTime(2020),
+                                    lastDate: DateTime(2100),
+                                  );
+                                  if (picked == null) return;
+                                  setDialogState(() {
+                                    effectiveTouched = true;
+                                    effectiveDay =
+                                        GuestSettlementEngine.formatDay(
+                                          DateTime.utc(
+                                            picked.year,
+                                            picked.month,
+                                            picked.day,
+                                          ),
+                                        );
+                                    validate();
+                                  });
+                                },
+                                icon: const Icon(
+                                  Icons.calendar_today,
+                                  size: 16,
+                                ),
+                                label: Text(effectiveDay),
+                              ),
+                            ],
+                          ),
+                          const Text(
+                            'اليوم الفندقي يبدأ 14:01 بتوقيت عدن؛ '
+                            'الافتراضي اليوم الحالي لا يوم الدخول.',
+                            style: TextStyle(color: Colors.grey, fontSize: 12),
+                          ),
+                          if (effectiveDay.compareTo(todayHotelDay) < 0)
+                            const Text(
+                              'تحذير: يوم السريان رجعي — سيُعاد حساب '
+                              'ليالٍ ماضية وتُرفع معدلة.',
                               style: TextStyle(
                                 color: Colors.orange,
+                                fontWeight: FontWeight.bold,
                                 fontSize: 12,
                               ),
                             ),
-                          ),
-                      ],
-                    ],
-                  ),
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(dialogContext),
-                    child: const Text('إلغاء'),
-                  ),
-                  ElevatedButton(
-                    onPressed: valid
-                        ? () => Navigator.pop(
-                            dialogContext,
-                            _NegotiatedRateInput(
-                              type: selectedType,
-                              amount: value,
-                              effectiveHotelDay: effectiveDay,
-                              reason: reasonController.text.trim(),
-                              overlapAcknowledged: overlapAck,
-                              legacyAcknowledged: legacyAck,
+                          if (valid) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              'سعر الغرفة الأساسي: ${_currencyFmt.format(baseRoomRate)}',
                             ),
-                          )
-                        : null,
-                    child: const Text('تأكيد تعديل السعر'),
-                  ),
-                ],
+                            Text(
+                              'متوسط السعر الحالي لليلة: '
+                              '${_currencyFmt.format(currentAverageRate)}',
+                            ),
+                            Text(
+                              '${isIncrease ? 'الزيادة' : 'التخفيض'}: '
+                              '${_currencyFmt.format(value)} لكل ليلة',
+                            ),
+                            Text(
+                              'متوسط السعر بعد التعديل: '
+                              '${_currencyFmt.format(newAverageRate)}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            Text('الليالي المتأثرة من يوم السريان: $affected'),
+                            Text(
+                              'إجمالي الإقامة بعد التعديل: '
+                              '${_currencyFmt.format(adjustedTotal)}',
+                            ),
+                            Text(
+                              'المتبقي بعد الدفعات المسجلة: '
+                              '${_currencyFmt.format(adjustedRemaining)}',
+                            ),
+                            if (!isIncrease)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 8),
+                                child: Text(
+                                  'لا يُنشئ هذا الإجراء دفعة أو استردادًا؛ '
+                                  'لا يُسمح بتخفيض يجعل المدفوع أعلى من إجمالي الإقامة.',
+                                  style: TextStyle(
+                                    color: Colors.orange,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(dialogContext),
+                        child: const Text('إلغاء'),
+                      ),
+                      ElevatedButton(
+                        onPressed: valid
+                            ? () => Navigator.pop(
+                                dialogContext,
+                                _NegotiatedRateInput(
+                                  type: selectedType,
+                                  amount: value,
+                                  effectiveHotelDay: effectiveDay,
+                                  reason: reasonController.text.trim(),
+                                  previewHotelDayKey: previewHotelDayKey,
+                                  overlapAcknowledged: overlapAck,
+                                  legacyAcknowledged: legacyAck,
+                                ),
+                              )
+                            : null,
+                        child: const Text('تأكيد تعديل السعر'),
+                      ),
+                    ],
+                  );
+                },
               );
             },
           );
@@ -3292,7 +3388,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             fromDay: fromDay,
             appliedBy: PaymentSessionContext.userName ?? 'admin',
             reason: input.reason,
-            now: now,
+            expectedHotelDayKey: input.previewHotelDayKey,
             overlapAcknowledged: input.overlapAcknowledged,
             legacyAcknowledged: input.legacyAcknowledged,
           );
@@ -3304,7 +3400,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
             fromDay: fromDay,
             appliedBy: PaymentSessionContext.userName ?? 'admin',
             reason: input.reason,
-            now: now,
+            expectedHotelDayKey: input.previewHotelDayKey,
             overlapAcknowledged: input.overlapAcknowledged,
             legacyAcknowledged: input.legacyAcknowledged,
           );
@@ -3517,86 +3613,111 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       effectiveNightTotal,
     );
     final hasRemaining = effectiveRemaining > 0;
+    final previewHotelDayKey = HotelDayTicker.instance.currentDayKey;
 
     // عرض نافذة التأكيد
     unawaited(
       showDialog<void>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: Row(
-            children: [
-              Icon(
-                hasRemaining ? Icons.warning : Icons.check_circle,
-                color: hasRemaining ? Colors.red : Colors.green,
-              ),
-              const SizedBox(width: 8),
-              Text(
-                hasRemaining ? 'تحذير!' : 'تأكيد المغادرة',
-                style: TextStyle(color: hasRemaining ? Colors.red : null),
-              ),
-            ],
-          ),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (hasRemaining) ...[
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.red.shade50,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.red.shade200),
+        builder: (context) => StreamBuilder<String>(
+          stream: HotelDayTicker.instance.dayChanges,
+          builder: (context, daySnap) {
+            final stale =
+                previewHotelDayKey != HotelDayTicker.instance.currentDayKey;
+            return AlertDialog(
+              title: Row(
+                children: [
+                  Icon(
+                    hasRemaining ? Icons.warning : Icons.check_circle,
+                    color: hasRemaining ? Colors.red : Colors.green,
                   ),
-                  child: Column(
-                    children: [
-                      Row(
+                  const SizedBox(width: 8),
+                  Text(
+                    hasRemaining ? 'تحذير!' : 'تأكيد المغادرة',
+                    style: TextStyle(color: hasRemaining ? Colors.red : null),
+                  ),
+                ],
+              ),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  HotelDayCrossingBanner(
+                    previewHotelDayKey: previewHotelDayKey,
+                    onRepreview: () {
+                      Navigator.pop(context);
+                      unawaited(
+                        _showCheckoutConfirmation(
+                          summary,
+                          booking: booking,
+                          nights: nights,
+                        ),
+                      );
+                    },
+                  ),
+                  if (hasRemaining) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.red.shade50,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: Colors.red.shade200),
+                      ),
+                      child: Column(
                         children: [
-                          const Icon(Icons.money_off, color: Colors.red),
-                          const SizedBox(width: 8),
-                          Text(
-                            'المبلغ المتبقي: ${_currencyFmt.format(effectiveRemaining)}',
-                            style: const TextStyle(
+                          Row(
+                            children: [
+                              const Icon(Icons.money_off, color: Colors.red),
+                              const SizedBox(width: 8),
+                              Text(
+                                'المبلغ المتبقي: ${_currencyFmt.format(effectiveRemaining)}',
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.red,
+                                  fontSize: 16,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            '⚠️ سيتم خصم المبلغ من راتبكم',
+                            style: TextStyle(
                               fontWeight: FontWeight.bold,
                               color: Colors.red,
-                              fontSize: 16,
+                              fontSize: 14,
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      const Text(
-                        '⚠️ سيتم خصم المبلغ من راتبكم',
-                        style: TextStyle(
-                          fontWeight: FontWeight.bold,
-                          color: Colors.red,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ],
+                    ),
+                    const SizedBox(height: 16),
+                  ],
+                  const Text('هل تريد تسجيل مغادرة العميل وتحرير الغرفة؟'),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('إلغاء'),
+                ),
+                ElevatedButton(
+                  onPressed: stale
+                      ? null
+                      : () {
+                          Navigator.pop(context);
+                          unawaited(_processCheckout());
+                        },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: hasRemaining ? Colors.red : Colors.green,
+                  ),
+                  child: Text(
+                    hasRemaining ? 'متابعة رغم ذلك' : 'تأكيد المغادرة',
                   ),
                 ),
-                const SizedBox(height: 16),
               ],
-              const Text('هل تريد تسجيل مغادرة العميل وتحرير الغرفة؟'),
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء'),
-            ),
-            ElevatedButton(
-              onPressed: () {
-                Navigator.pop(context);
-                unawaited(_processCheckout());
-              },
-              style: ElevatedButton.styleFrom(
-                backgroundColor: hasRemaining ? Colors.red : Colors.green,
-              ),
-              child: Text(hasRemaining ? 'متابعة رغم ذلك' : 'تأكيد المغادرة'),
-            ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -3678,125 +3799,154 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
 
     final dateFmt = DateFormat('dd/MM/yyyy');
+    final previewHotelDayKey = HotelDayTicker.instance.currentDayKey;
     unawaited(
       showDialog<void>(
         context: context,
-        builder: (context) => AlertDialog(
-          title: const Row(
-            children: [
-              Icon(Icons.currency_exchange, color: Colors.amber),
-              SizedBox(width: 8),
-              Text('مغادرة مبكرة — حساب المردود'),
-            ],
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _buildRefundInfoRow('الوصول', dateFmt.format(checkin)),
-                _buildRefundInfoRow(
-                  'المغادرة المخططة',
-                  dateFmt.format(plannedCheckout),
-                ),
-                _buildRefundInfoRow(
-                  'تاريخ المغادرة الفعلي',
-                  dateFmt.format(now),
-                ),
-                const Divider(height: 20),
-                _buildRefundInfoRow('الليالي المدفوعة', '$plannedNights ليلة'),
-                _buildRefundInfoRow('الليالي المستخدمة', '$actualNights ليلة'),
-                _buildRefundInfoRow(
-                  'الليالي غير المستخدمة',
-                  '$unusedNights ليلة',
-                  valueColor: Colors.orange,
-                ),
-                const Divider(height: 20),
-                _buildRefundInfoRow(
-                  'إجمالي المدفوع',
-                  _currencyFmt.format(totalPaid),
-                ),
-                _buildRefundInfoRow(
-                  'تكلفة الليالي المستخدمة',
-                  _currencyFmt.format(actualNightsCost),
-                ),
-                if (refundAmount > 0)
-                  Container(
-                    margin: const EdgeInsets.only(top: 12),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.green.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.green.shade300),
+        builder: (context) => StreamBuilder<String>(
+          stream: HotelDayTicker.instance.dayChanges,
+          builder: (context, daySnap) {
+            final stale =
+                previewHotelDayKey != HotelDayTicker.instance.currentDayKey;
+            return AlertDialog(
+              title: const Row(
+                children: [
+                  Icon(Icons.currency_exchange, color: Colors.amber),
+                  SizedBox(width: 8),
+                  Text('مغادرة مبكرة — حساب المردود'),
+                ],
+              ),
+              content: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    HotelDayCrossingBanner(
+                      previewHotelDayKey: previewHotelDayKey,
+                      onRepreview: () {
+                        Navigator.pop(context);
+                        unawaited(_showEarlyCheckoutDialog(summary));
+                      },
                     ),
-                    child: Row(
-                      children: [
-                        const Icon(Icons.money_off, color: Colors.green),
-                        const SizedBox(width: 8),
-                        Text(
-                          'المبلغ المردود: ${_currencyFmt.format(refundAmount.round())}',
-                          style: const TextStyle(
+                    _buildRefundInfoRow('الوصول', dateFmt.format(checkin)),
+                    _buildRefundInfoRow(
+                      'المغادرة المخططة',
+                      dateFmt.format(plannedCheckout),
+                    ),
+                    _buildRefundInfoRow(
+                      'تاريخ المغادرة الفعلي',
+                      dateFmt.format(now),
+                    ),
+                    const Divider(height: 20),
+                    _buildRefundInfoRow(
+                      'الليالي المدفوعة',
+                      '$plannedNights ليلة',
+                    ),
+                    _buildRefundInfoRow(
+                      'الليالي المستخدمة',
+                      '$actualNights ليلة',
+                    ),
+                    _buildRefundInfoRow(
+                      'الليالي غير المستخدمة',
+                      '$unusedNights ليلة',
+                      valueColor: Colors.orange,
+                    ),
+                    const Divider(height: 20),
+                    _buildRefundInfoRow(
+                      'إجمالي المدفوع',
+                      _currencyFmt.format(totalPaid),
+                    ),
+                    _buildRefundInfoRow(
+                      'تكلفة الليالي المستخدمة',
+                      _currencyFmt.format(actualNightsCost),
+                    ),
+                    if (refundAmount > 0)
+                      Container(
+                        margin: const EdgeInsets.only(top: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.green.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.green.shade300),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.money_off, color: Colors.green),
+                            const SizedBox(width: 8),
+                            Text(
+                              'المبلغ المردود: ${_currencyFmt.format(refundAmount.round())}',
+                              style: const TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: Colors.green,
+                                fontSize: 16,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (refundAmount <= 0)
+                      Container(
+                        margin: const EdgeInsets.only(top: 12),
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.orange.shade50,
+                          borderRadius: BorderRadius.circular(8),
+                          border: Border.all(color: Colors.orange.shade300),
+                        ),
+                        child: const Text(
+                          'لا يوجد مردود — المدفوع يساوي تكلفة الليالي المستخدمة',
+                          style: TextStyle(
                             fontWeight: FontWeight.bold,
-                            color: Colors.green,
-                            fontSize: 16,
+                            color: Colors.orange,
+                            fontSize: 13,
                           ),
                         ),
-                      ],
+                      ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text('إلغاء'),
+                ),
+                if (refundAmount > 0)
+                  ElevatedButton.icon(
+                    onPressed: stale
+                        ? null
+                        : () {
+                            Navigator.pop(context);
+                            unawaited(
+                              _processEarlyCheckout(
+                                refundAmount.round(),
+                                unusedNights,
+                                actualNights,
+                              ),
+                            );
+                          },
+                    icon: const Icon(Icons.check_circle, size: 18),
+                    label: const Text('تأكيد المغادرة والمردود'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
                     ),
                   ),
                 if (refundAmount <= 0)
-                  Container(
-                    margin: const EdgeInsets.only(top: 12),
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: Colors.orange.shade50,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: Colors.orange.shade300),
-                    ),
-                    child: const Text(
-                      'لا يوجد مردود — المدفوع يساوي تكلفة الليالي المستخدمة',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: Colors.orange,
-                        fontSize: 13,
-                      ),
+                  ElevatedButton.icon(
+                    onPressed: stale
+                        ? null
+                        : () {
+                            Navigator.pop(context);
+                            unawaited(_processCheckout());
+                          },
+                    icon: const Icon(Icons.check_circle, size: 18),
+                    label: const Text('تأكيد المغادرة فقط'),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.orange,
                     ),
                   ),
               ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('إلغاء'),
-            ),
-            if (refundAmount > 0)
-              ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.pop(context);
-                  unawaited(
-                    _processEarlyCheckout(
-                      refundAmount.round(),
-                      unusedNights,
-                      actualNights,
-                    ),
-                  );
-                },
-                icon: const Icon(Icons.check_circle, size: 18),
-                label: const Text('تأكيد المغادرة والمردود'),
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-              ),
-            if (refundAmount <= 0)
-              ElevatedButton.icon(
-                onPressed: () {
-                  Navigator.pop(context);
-                  unawaited(_processCheckout());
-                },
-                icon: const Icon(Icons.check_circle, size: 18),
-                label: const Text('تأكيد المغادرة فقط'),
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
-              ),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -3870,6 +4020,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final whatsappService = ref.read(whatsappServiceProvider);
     final guestPhone = _currentGuestPhone;
     try {
+      if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ?? false)) {
+        throw StateError('ليست لديك صلاحية تسجيل مغادرة');
+      }
       // ✅ P1: قراءة الحالة الحية — لا مغادرة لحجز مكتمل مسبقاً.
       final current = await bookingsRepo.watchOne(booking.id).first;
       if (current == null) {
@@ -4234,7 +4387,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final database = ref.read(databaseProvider);
     final syncManager = ref.read(appwriteSyncManagerProvider);
     final adjustmentService = BookingPriceAdjustmentService(database);
-    final plan = await adjustmentService.planAdminTotalDiscount(booking);
+    var plan = await adjustmentService.planAdminTotalDiscount(booking);
     if (plan.maxAmount <= 0) {
       RootSaveNotifications.instance.showMessageOnce(
         eventId: '$saveEventId:no_room',
@@ -4244,7 +4397,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       );
       return;
     }
-    final maxAllowed = plan.maxAmount < summary.remainingAmount
+    var maxAllowed = plan.maxAmount < summary.remainingAmount
         ? plan.maxAmount
         : summary.remainingAmount.floor();
     if (maxAllowed <= 0) {
@@ -4263,7 +4416,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final activeAdjustments = await adjustmentService.getActiveAdjustments(
       booking.localUuid,
     );
-    final overlappingDiscounts = activeAdjustments.where((adjustment) {
+    var overlappingDiscounts = activeAdjustments.where((adjustment) {
       if (adjustment.adjustmentType != AdjustmentType.discount.value) {
         return false;
       }
@@ -4275,150 +4428,208 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final hasLegacyDiscount = booking.discount > 0;
     var legacyAcknowledged = false;
     var overlapAcknowledged = false;
+    var previewHotelDayKey = HotelDayTicker.instance.currentDayKey;
 
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
         textDirection: ui.TextDirection.rtl,
-        child: StatefulBuilder(
-          builder: (ctx, setDialogState) => AlertDialog(
-            title: const Row(
-              children: [
-                Icon(Icons.discount, color: Colors.green),
-                SizedBox(width: 8),
-                Text('خصم مبلغ من الليالي الفعلية'),
-              ],
-            ),
-            content: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'النزيل: ${booking.guestName} (غرفة ${booking.roomNumber})',
-                    style: const TextStyle(fontWeight: FontWeight.bold),
+        child: StreamBuilder<String>(
+          stream: HotelDayTicker.instance.dayChanges,
+          builder: (ctx, daySnap) {
+            final stale =
+                previewHotelDayKey != HotelDayTicker.instance.currentDayKey;
+            return StatefulBuilder(
+              builder: (ctx, setDialogState) => AlertDialog(
+                title: const Row(
+                  children: [
+                    Icon(Icons.discount, color: Colors.green),
+                    SizedBox(width: 8),
+                    Text('خصم مبلغ من الليالي الفعلية'),
+                  ],
+                ),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      HotelDayCrossingBanner(
+                        previewHotelDayKey: previewHotelDayKey,
+                        onRepreview: () async {
+                          // إعادة حساب كاملة: خطة/حد/تداخلات لليوم
+                          // الجديد، والإدخال محفوظ.
+                          final newPlan = await adjustmentService
+                              .planAdminTotalDiscount(booking);
+                          final freshActive = await adjustmentService
+                              .getActiveAdjustments(booking.localUuid);
+                          setDialogState(() {
+                            plan = newPlan;
+                            maxAllowed =
+                                plan.maxAmount < summary.remainingAmount
+                                ? plan.maxAmount
+                                : summary.remainingAmount.floor();
+                            overlappingDiscounts = freshActive.where((
+                              adjustment,
+                            ) {
+                              if (adjustment.adjustmentType !=
+                                  AdjustmentType.discount.value) {
+                                return false;
+                              }
+                              final start = adjustment.effectiveHotelDay;
+                              final end =
+                                  adjustment.endHotelDay ?? '9999-12-31';
+                              return start.compareTo(plan.endHotelDay) <= 0 &&
+                                  end.compareTo(plan.effectiveHotelDay) >= 0;
+                            }).toList();
+                            overlapAcknowledged = false;
+                            previewHotelDayKey =
+                                HotelDayTicker.instance.currentDayKey;
+                          });
+                        },
+                      ),
+                      Text(
+                        'النزيل: ${booking.guestName} (غرفة ${booking.roomNumber})',
+                        style: const TextStyle(fontWeight: FontWeight.bold),
+                      ),
+                      const SizedBox(height: 8),
+                      _infoRow(
+                        'إجمالي الفاتورة',
+                        _currencyFmt.format(summary.totalAmount),
+                      ),
+                      _infoRow(
+                        'المدفوع',
+                        _currencyFmt.format(summary.paidAmount),
+                      ),
+                      _infoRow(
+                        'المتبقي',
+                        _currencyFmt.format(summary.remainingAmount),
+                      ),
+                      if (booking.discount > 0)
+                        _infoRow(
+                          booking.discountType == 'total'
+                              ? 'خصم إداري كلي حالي (يبقى كما هو)'
+                              : 'خصم ليلي حالي (يبقى كما هو)',
+                          booking.discountType == 'total'
+                              ? _currencyFmt.format(booking.discount)
+                              : '${_currencyFmt.format(booking.discount)} / ليلة',
+                        ),
+                      _infoRow(
+                        'الحد الأقصى للخصم الإضافي',
+                        _currencyFmt.format(maxAllowed),
+                      ),
+                      const Divider(),
+                      const Text(
+                        'مبلغ الخصم الكلي الإضافي:',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      TextField(
+                        controller: amountController,
+                        keyboardType: TextInputType.number,
+                        inputFormatters: const [englishIntegerInputFormatter],
+                        decoration: const InputDecoration(
+                          hintText: '0',
+                          suffixText: 'ريال',
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                          prefixIcon: Icon(Icons.attach_money, size: 18),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      TextField(
+                        controller: reasonController,
+                        decoration: const InputDecoration(
+                          labelText: 'سبب الخصم (إلزامي)',
+                          border: OutlineInputBorder(),
+                          contentPadding: EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 8,
+                          ),
+                        ),
+                        onChanged: (_) => setDialogState(() {}),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'يُسجَّل تعديلاً مؤرخاً بمبلغ كلي على الليالي الفعلية '
+                        'دون تغيير حقل خصم الحجز، والمستحق قبل الخصم '
+                        '${_currencyFmt.format(summary.totalAmount)} وبعده '
+                        'ينقص بمبلغ الخصم المدخل.',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'يُسجَّل خصماً كلياً مستقلاً على الليالي الفعلية دون تغيير '
+                        'الخصم الحالي، وبسقف يبقي ريالاً واحداً على الأقل لكل ليلة.',
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: Colors.grey.shade700,
+                        ),
+                      ),
+                      if (hasLegacyDiscount)
+                        CheckboxListTile(
+                          value: legacyAcknowledged,
+                          onChanged: (value) => setDialogState(
+                            () => legacyAcknowledged = value ?? false,
+                          ),
+                          title: const Text(
+                            'أقرّ بوجود خصم إداري إرثي قائم يبقى كما هو، '
+                            'وهذا خصم إضافي فوقه لا استبدال له',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                        ),
+                      if (overlappingDiscounts.isNotEmpty)
+                        CheckboxListTile(
+                          value: overlapAcknowledged,
+                          onChanged: (value) => setDialogState(
+                            () => overlapAcknowledged = value ?? false,
+                          ),
+                          title: Text(
+                            'أقرّ بوجود ${overlappingDiscounts.length} تخفيضات '
+                            'مؤرخة متداخلة مع فترة هذا الخصم وستتراكب معه',
+                            style: const TextStyle(fontSize: 12),
+                          ),
+                          contentPadding: EdgeInsets.zero,
+                          dense: true,
+                          controlAffinity: ListTileControlAffinity.leading,
+                        ),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  _infoRow(
-                    'إجمالي الفاتورة',
-                    _currencyFmt.format(summary.totalAmount),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop<bool>(ctx, false),
+                    child: const Text('إلغاء'),
                   ),
-                  _infoRow('المدفوع', _currencyFmt.format(summary.paidAmount)),
-                  _infoRow(
-                    'المتبقي',
-                    _currencyFmt.format(summary.remainingAmount),
-                  ),
-                  if (booking.discount > 0)
-                    _infoRow(
-                      booking.discountType == 'total'
-                          ? 'خصم إداري كلي حالي (يبقى كما هو)'
-                          : 'خصم ليلي حالي (يبقى كما هو)',
-                      booking.discountType == 'total'
-                          ? _currencyFmt.format(booking.discount)
-                          : '${_currencyFmt.format(booking.discount)} / ليلة',
+                  ElevatedButton(
+                    onPressed:
+                        !stale &&
+                            reasonController.text.trim().isNotEmpty &&
+                            (!hasLegacyDiscount || legacyAcknowledged) &&
+                            (overlappingDiscounts.isEmpty ||
+                                overlapAcknowledged)
+                        ? () => Navigator.pop<bool>(ctx, true)
+                        : null,
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: Colors.green,
                     ),
-                  _infoRow(
-                    'الحد الأقصى للخصم الإضافي',
-                    _currencyFmt.format(maxAllowed),
+                    child: const Text('تطبيق الخصم'),
                   ),
-                  const Divider(),
-                  const Text(
-                    'مبلغ الخصم الكلي الإضافي:',
-                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-                  ),
-                  const SizedBox(height: 4),
-                  TextField(
-                    controller: amountController,
-                    keyboardType: TextInputType.number,
-                    inputFormatters: const [englishIntegerInputFormatter],
-                    decoration: const InputDecoration(
-                      hintText: '0',
-                      suffixText: 'ريال',
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                      prefixIcon: Icon(Icons.attach_money, size: 18),
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    controller: reasonController,
-                    decoration: const InputDecoration(
-                      labelText: 'سبب الخصم (إلزامي)',
-                      border: OutlineInputBorder(),
-                      contentPadding: EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
-                      ),
-                    ),
-                    onChanged: (_) => setDialogState(() {}),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'يُسجَّل تعديلاً مؤرخاً بمبلغ كلي على الليالي الفعلية '
-                    'دون تغيير حقل خصم الحجز، والمستحق قبل الخصم '
-                    '${_currencyFmt.format(summary.totalAmount)} وبعده '
-                    'ينقص بمبلغ الخصم المدخل.',
-                    style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
-                  ),
-                  const SizedBox(height: 4),
-                  Text(
-                    'يُسجَّل خصماً كلياً مستقلاً على الليالي الفعلية دون تغيير '
-                    'الخصم الحالي، وبسقف يبقي ريالاً واحداً على الأقل لكل ليلة.',
-                    style: TextStyle(fontSize: 10, color: Colors.grey.shade700),
-                  ),
-                  if (hasLegacyDiscount)
-                    CheckboxListTile(
-                      value: legacyAcknowledged,
-                      onChanged: (value) => setDialogState(
-                        () => legacyAcknowledged = value ?? false,
-                      ),
-                      title: const Text(
-                        'أقرّ بوجود خصم إداري إرثي قائم يبقى كما هو، '
-                        'وهذا خصم إضافي فوقه لا استبدال له',
-                        style: TextStyle(fontSize: 12),
-                      ),
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      controlAffinity: ListTileControlAffinity.leading,
-                    ),
-                  if (overlappingDiscounts.isNotEmpty)
-                    CheckboxListTile(
-                      value: overlapAcknowledged,
-                      onChanged: (value) => setDialogState(
-                        () => overlapAcknowledged = value ?? false,
-                      ),
-                      title: Text(
-                        'أقرّ بوجود ${overlappingDiscounts.length} تخفيضات '
-                        'مؤرخة متداخلة مع فترة هذا الخصم وستتراكب معه',
-                        style: const TextStyle(fontSize: 12),
-                      ),
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      controlAffinity: ListTileControlAffinity.leading,
-                    ),
                 ],
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop<bool>(ctx, false),
-                child: const Text('إلغاء'),
-              ),
-              ElevatedButton(
-                onPressed:
-                    reasonController.text.trim().isNotEmpty &&
-                        (!hasLegacyDiscount || legacyAcknowledged) &&
-                        (overlappingDiscounts.isEmpty || overlapAcknowledged)
-                    ? () => Navigator.pop<bool>(ctx, true)
-                    : null,
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-                child: const Text('تطبيق الخصم'),
-              ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
@@ -4467,6 +4678,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         amount: amount,
         reason: discountReason,
         appliedBy: currentUser.username,
+        expectedHotelDayKey: previewHotelDayKey,
         overlapAcknowledged: overlapAcknowledged,
         legacyAcknowledged: legacyAcknowledged,
       );
@@ -4557,6 +4769,10 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final database = ref.read(databaseProvider);
     final syncManager = ref.read(appwriteSyncManagerProvider);
     try {
+      // إعادة فحص صلاحية المغادرة لحظة الالتزام لا فتح الحوار.
+      if (!(ref.read(authProvider).currentUser?.canCheckoutBookings ?? false)) {
+        throw StateError('ليست لديك صلاحية تسجيل مغادرة');
+      }
       // ✅ P1: قراءة الحالة الحية من قاعدة البيانات (لا نسخة widget القديمة).
       final current = await bookingsRepo.watchOne(booking.id).first;
       if (current == null) {
@@ -4679,160 +4895,182 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
 
     final paymentsRepo = ref.read(paymentsRepoProvider);
-    final hotelDay = HotelTimeEngine.getHotelDayKey();
+    var hotelDay = HotelTimeEngine.getHotelDayKey();
 
     // عرض نافذة التأكيد مع تفاصيل الدفعات
     unawaited(
       showDialog<void>(
         context: context,
-        builder: (context) => FutureBuilder<List<db.Payment>>(
-          future: paymentsRepo.paymentsByBooking(widget.booking.id).first,
-          builder: (context, snapshot) {
-            if (!snapshot.hasData) {
-              return const AlertDialog(
-                content: Center(child: CircularProgressIndicator()),
-              );
-            }
+        builder: (context) => StreamBuilder<String>(
+          stream: HotelDayTicker.instance.dayChanges,
+          builder: (context, daySnap) {
+            final stale = hotelDay != HotelDayTicker.instance.currentDayKey;
+            return StatefulBuilder(
+              builder: (context, setDialogState) => FutureBuilder<List<db.Payment>>(
+                future: paymentsRepo.paymentsByBooking(widget.booking.id).first,
+                builder: (context, snapshot) {
+                  if (!snapshot.hasData) {
+                    return const AlertDialog(
+                      content: Center(child: CircularProgressIndicator()),
+                    );
+                  }
 
-            final allPayments = snapshot.data ?? [];
-            // مسند موحّد بسياق الحجز: لا إلغاء جماعي لملغاة بعلامة
-            // أو رد مغادرة حجز نشط أو معلّقة.
-            final todayPayments = paymentsForHotelDay(
-              allPayments,
-              hotelDay,
-              bookings: [widget.booking],
-            );
+                  final allPayments = snapshot.data ?? [];
+                  // مسند موحّد بسياق الحجز: لا إلغاء جماعي لملغاة بعلامة
+                  // أو رد مغادرة حجز نشط أو معلّقة.
+                  final todayPayments = paymentsForHotelDay(
+                    allPayments,
+                    hotelDay,
+                    bookings: [widget.booking],
+                  );
 
-            if (todayPayments.isEmpty) {
-              return AlertDialog(
-                title: const Row(
-                  children: [
-                    Icon(Icons.info_outline, color: Colors.blue),
-                    SizedBox(width: 8),
-                    Text('لا توجد دفعات اليوم'),
-                  ],
-                ),
-                content: const Text(
-                  'لا توجد مدفوعات مسجلة في اليوم الفندقي الحالي لإلغائها.',
-                ),
-                actions: [
-                  TextButton(
-                    onPressed: () => Navigator.pop(context),
-                    child: const Text('إغلاق'),
-                  ),
-                ],
-              );
-            }
-
-            final todayTotal = todayPayments.fold<double>(
-              0,
-              (s, p) => s + p.amount,
-            );
-
-            return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(Icons.remove_circle_outline, color: Colors.red),
-                  SizedBox(width: 8),
-                  Text('إلغاء دفعة اليوم الفندقي'),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: Colors.red.shade50,
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(color: Colors.red.shade200),
+                  if (todayPayments.isEmpty) {
+                    return AlertDialog(
+                      title: const Row(
+                        children: [
+                          Icon(Icons.info_outline, color: Colors.blue),
+                          SizedBox(width: 8),
+                          Text('لا توجد دفعات اليوم'),
+                        ],
                       ),
+                      content: const Text(
+                        'لا توجد مدفوعات مسجلة في اليوم الفندقي الحالي لإلغائها.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context),
+                          child: const Text('إغلاق'),
+                        ),
+                      ],
+                    );
+                  }
+
+                  final todayTotal = todayPayments.fold<double>(
+                    0,
+                    (s, p) => s + p.amount,
+                  );
+
+                  return AlertDialog(
+                    title: const Row(
+                      children: [
+                        Icon(Icons.remove_circle_outline, color: Colors.red),
+                        SizedBox(width: 8),
+                        Text('إلغاء دفعة اليوم الفندقي'),
+                      ],
+                    ),
+                    content: SingleChildScrollView(
                       child: Column(
+                        mainAxisSize: MainAxisSize.min,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            'اليوم الفندقي: $hotelDay',
-                            style: const TextStyle(
+                          HotelDayCrossingBanner(
+                            previewHotelDayKey: hotelDay,
+                            onRepreview: () => setDialogState(
+                              () => hotelDay =
+                                  HotelDayTicker.instance.currentDayKey,
+                            ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: Colors.red.shade50,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: Colors.red.shade200),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'اليوم الفندقي: $hotelDay',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  'عدد المدفوعات المراد إلغاؤها: ${todayPayments.length}',
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'إجمالي المبلغ المراد إلغاؤه: ${_currencyFmt.format(todayTotal)}',
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 14,
+                                    color: Colors.red,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            '⚠️ سيتم حذف دفعات اليوم الفندقي فقط. سجل خروج النزيل منفصل عبر زر "تسجيل المغادرة".',
+                            style: TextStyle(fontSize: 12, color: Colors.grey),
+                          ),
+                          const SizedBox(height: 12),
+                          const Text(
+                            'تفاصيل المدفوعات المراد إلغاؤها:',
+                            style: TextStyle(
                               fontWeight: FontWeight.bold,
-                              fontSize: 13,
+                              fontSize: 12,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Text(
-                            'عدد المدفوعات المراد إلغاؤها: ${todayPayments.length}',
-                            style: const TextStyle(fontSize: 13),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            'إجمالي المبلغ المراد إلغاؤه: ${_currencyFmt.format(todayTotal)}',
-                            style: const TextStyle(
-                              fontWeight: FontWeight.bold,
-                              fontSize: 14,
-                              color: Colors.red,
+                          ...todayPayments.map(
+                            (p) => Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 2),
+                              child: Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      p.notes ?? p.paymentMethod,
+                                      style: const TextStyle(fontSize: 11),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                  Text(
+                                    _currencyFmt.format(p.amount),
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 11,
+                                      color: Colors.red,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
                           ),
                         ],
                       ),
                     ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      '⚠️ سيتم حذف دفعات اليوم الفندقي فقط. سجل خروج النزيل منفصل عبر زر "تسجيل المغادرة".',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
-                    ),
-                    const SizedBox(height: 12),
-                    const Text(
-                      'تفاصيل المدفوعات المراد إلغاؤها:',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 12,
+                    actions: [
+                      TextButton(
+                        onPressed: () => Navigator.pop(context),
+                        child: const Text('إلغاء'),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    ...todayPayments.map(
-                      (p) => Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                p.notes ?? p.paymentMethod,
-                                style: const TextStyle(fontSize: 11),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            Text(
-                              _currencyFmt.format(p.amount),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 11,
-                                color: Colors.red,
-                              ),
-                            ),
-                          ],
+                      ElevatedButton.icon(
+                        onPressed: stale
+                            ? null
+                            : () {
+                                Navigator.pop(context);
+                                unawaited(
+                                  _processCancelTodayPayments(todayPayments),
+                                );
+                              },
+                        icon: const Icon(Icons.check_circle, size: 18),
+                        label: const Text('تأكيد إلغاء الدفعات'),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: Colors.red,
                         ),
                       ),
-                    ),
-                  ],
-                ),
+                    ],
+                  );
+                },
               ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(context),
-                  child: const Text('إلغاء'),
-                ),
-                ElevatedButton.icon(
-                  onPressed: () {
-                    Navigator.pop(context);
-                    unawaited(_processCancelTodayPayments(todayPayments));
-                  },
-                  icon: const Icon(Icons.check_circle, size: 18),
-                  label: const Text('تأكيد إلغاء الدفعات'),
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-                ),
-              ],
             );
           },
         ),
@@ -4875,11 +5113,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
 
       // إلغاء دفعة اليوم المحتسبة بالخطأ عبر مسار void (لا حذف) —
       // voidedBy يُحلّ من المستخدم الحالي داخل الـ repository.
+      var cancelledCount = 0;
       for (final p in paymentsToCancel) {
-        await paymentsRepo.delete(
+        // خدمة الإلغاء ترفض دفعات يوم سابق (عبور أثناء الحوار)
+        // وتعيد false — لا نجاح كاذب: نعدّ الفعلي فقط.
+        final cancelled = await paymentsRepo.delete(
           p.id,
           voidReason: 'دفعة يوم فندقي محتسبة بالخطأ',
         );
+        if (cancelled > 0) cancelledCount++;
       }
 
       // ✅ تسجيل تغيير المزامنة (نفس النمط الموجود في _processCheckout)
@@ -4887,10 +5129,17 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         markDataChanged();
       }
 
+      final allCancelled = cancelledCount == paymentsToCancel.length;
       RootSaveNotifications.instance.showMessageOnce(
         eventId: saveEventId,
-        message: 'تم إلغاء ${paymentsToCancel.length} دفعة بنجاح',
-        backgroundColor: Colors.green,
+        message: allCancelled
+            ? 'تم إلغاء $cancelledCount دفعة بنجاح'
+            : cancelledCount == 0
+            ? 'لم تُلغَ أي دفعة — ربما عبر اليوم الفندقي أو أُلغيت '
+                  'مسبقاً؛ حدّث القائمة وحاول مجدداً'
+            : 'أُلغي $cancelledCount من ${paymentsToCancel.length} '
+                  'دفعة فقط — الباقي لم يُلغَ (عبور يوم أو إلغاء سابق)',
+        backgroundColor: allCancelled ? Colors.green : Colors.orange.shade900,
         duration: const Duration(seconds: 3),
       );
     } catch (e) {
@@ -6090,11 +6339,15 @@ class _NegotiatedRatePreview {
     required this.remainingAfter,
     required this.effectiveHotelDay,
     required this.reason,
+    required this.previewHotelDayKey,
     this.overlapAcknowledged = false,
     this.legacyAcknowledged = false,
   });
 
   final String reason;
+
+  /// يوم المعاينة الفندقي — الخدمة ترفض إن اختلف يوم الالتزام.
+  final String previewHotelDayKey;
   final bool overlapAcknowledged;
   final bool legacyAcknowledged;
 
@@ -6117,6 +6370,7 @@ class _NegotiatedRateInput {
     required this.amount,
     required this.effectiveHotelDay,
     required this.reason,
+    required this.previewHotelDayKey,
     this.overlapAcknowledged = false,
     this.legacyAcknowledged = false,
   });
@@ -6125,6 +6379,7 @@ class _NegotiatedRateInput {
   final int amount;
   final String effectiveHotelDay;
   final String reason;
+  final String previewHotelDayKey;
   final bool overlapAcknowledged;
   final bool legacyAcknowledged;
 }

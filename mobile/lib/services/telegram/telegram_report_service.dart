@@ -181,7 +181,7 @@ class TelegramReportService {
         return true;
       }
 
-      final data = await _gatherReportData();
+      final data = await _gatherReportData(hotelDayKey: hotelDayKey);
       if (data == null) return false;
 
       final success = await _api.sendToDefaultChat(
@@ -200,12 +200,13 @@ class TelegramReportService {
 
   /// إرسال تجريبي لا يغيّر علامة التقرير اليومي، كي لا يمنع إرسال المجدول.
   Future<bool> sendReportNow() async {
+    final hotelDayKey = HotelTimeEngine.getHotelDayKey();
     try {
       if (!await TelegramConfig.isEnabled() ||
           !await TelegramConfig.isConfigured()) {
         return false;
       }
-      final data = await _gatherReportData();
+      final data = await _gatherReportData(hotelDayKey: hotelDayKey);
       if (data == null) return false;
       return await _api.sendToDefaultChat(text: buildReportMessage(data));
     } catch (e) {
@@ -214,10 +215,12 @@ class TelegramReportService {
     }
   }
 
-  Future<TelegramDailyReportData?> _gatherReportData() {
+  Future<TelegramDailyReportData?> _gatherReportData({
+    required String hotelDayKey,
+  }) {
     return gatherDailyReportData(
       db: DatabaseManager.instance,
-      hotelDayKey: HotelTimeEngine.getHotelDayKey(),
+      hotelDayKey: hotelDayKey,
     );
   }
 

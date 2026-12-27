@@ -12,12 +12,14 @@ import '../../mixins/sync_on_exit_mixin.dart';
 import '../../providers/appwrite_providers.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/repository_providers.dart';
+import '../../services/auth_local_store.dart';
 import '../../services/local_db.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/debug_log.dart';
 import '../../utils/english_digits_input_formatter.dart';
-import '../../utils/hotel_timezone.dart';
+import '../../utils/hotel_day_ticker.dart';
+import '../../widgets/hotel_day_crossing_banner.dart';
 import '../../utils/time.dart';
 import 'create_debt_from_booking.dart';
 import '../../utils/responsive.dart';
@@ -1103,13 +1105,11 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       return;
     }
     final amountController = TextEditingController();
-    // التاريخ الافتراضي = اليوم الفندقي (عدن لا منطقة الجهاز)
-    final hotelNow = HotelTimezone.now();
-    DateTime selectedDate = DateTime(
-      hotelNow.year,
-      hotelNow.month,
-      hotelNow.day,
-    );
+    // التاريخ الافتراضي = مفتاح اليوم الفندقي الحالي لا التاريخ
+    // التقويمي: 01:00 عدن يوم 25 تعني يوماً فندقياً 24.
+    var previewHotelDayKey = HotelDayTicker.instance.currentDayKey;
+    var dateTouched = false;
+    DateTime selectedDate = DateTime.parse(previewHotelDayKey);
     var selectedMethod = _kDebtPaymentMethods.first;
     final dateController = TextEditingController(
       text: DateFormat('yyyy-MM-dd').format(selectedDate),
@@ -1121,163 +1121,191 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       context: context,
       builder: (ctx) => Directionality(
         textDirection: ui.TextDirection.rtl,
-        child: StatefulBuilder(
-          builder: (ctx, setDialogState) {
-            return AlertDialog(
-              title: const Row(
-                children: [
-                  Icon(Icons.payments, color: Colors.blue),
-                  SizedBox(width: 8),
-                  Text('سداد جزئي'),
-                ],
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'النزيل: ${debt.guestName}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    const SizedBox(height: 4),
-                    Text('إجمالي الدين: ${fmt.format(debt.totalAmount)}'),
-                    Text('المدفوع: ${fmt.format(debt.paidAmount)}'),
-                    Text(
-                      'المتبقي: ${fmt.format(debt.remainingAmount)}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        color: Colors.red,
-                      ),
-                    ),
-                    const Divider(),
-                    const Text(
-                      'مبلغ الدفعة:',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    TextField(
-                      controller: amountController,
-                      keyboardType: const TextInputType.numberWithOptions(),
-                      inputFormatters: const [englishIntegerInputFormatter],
-                      decoration: const InputDecoration(
-                        hintText: '0',
-                        suffixText: 'ريال',
-                        border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
+        child: StreamBuilder<String>(
+          stream: HotelDayTicker.instance.dayChanges,
+          builder: (ctx, daySnap) {
+            final stale =
+                previewHotelDayKey != HotelDayTicker.instance.currentDayKey;
+            return StatefulBuilder(
+              builder: (ctx, setDialogState) {
+                return AlertDialog(
+                  title: const Row(
+                    children: [
+                      Icon(Icons.payments, color: Colors.blue),
+                      SizedBox(width: 8),
+                      Text('سداد جزئي'),
+                    ],
+                  ),
+                  content: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        HotelDayCrossingBanner(
+                          previewHotelDayKey: previewHotelDayKey,
+                          onRepreview: () => setDialogState(() {
+                            previewHotelDayKey =
+                                HotelDayTicker.instance.currentDayKey;
+                            if (!dateTouched) {
+                              selectedDate = DateTime.parse(previewHotelDayKey);
+                              dateController.text = previewHotelDayKey;
+                            }
+                          }),
                         ),
-                        prefixIcon: Icon(Icons.attach_money, size: 18),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'طريقة الدفع:',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    DropdownButtonFormField<String>(
-                      initialValue: selectedMethod,
-                      isExpanded: true,
-                      decoration: const InputDecoration(
-                        border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
+                        Text(
+                          'النزيل: ${debt.guestName}',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
-                      ),
-                      items: _kDebtPaymentMethods
-                          .map(
-                            (m) => DropdownMenuItem<String>(
-                              value: m,
-                              child: Text(m),
+                        const SizedBox(height: 4),
+                        Text('إجمالي الدين: ${fmt.format(debt.totalAmount)}'),
+                        Text('المدفوع: ${fmt.format(debt.paidAmount)}'),
+                        Text(
+                          'المتبقي: ${fmt.format(debt.remainingAmount)}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            color: Colors.red,
+                          ),
+                        ),
+                        const Divider(),
+                        const Text(
+                          'مبلغ الدفعة:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        TextField(
+                          controller: amountController,
+                          keyboardType: const TextInputType.numberWithOptions(),
+                          inputFormatters: const [englishIntegerInputFormatter],
+                          decoration: const InputDecoration(
+                            hintText: '0',
+                            suffixText: 'ريال',
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
                             ),
-                          )
-                          .toList(),
-                      onChanged: (value) {
-                        if (value != null) {
-                          setDialogState(() => selectedMethod = value);
-                        }
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'تاريخ الدفعة:',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    InkWell(
-                      onTap: () async {
-                        final picked = await showDatePicker(
-                          context: ctx,
-                          initialDate: selectedDate,
-                          firstDate: DateTime(2020),
-                          lastDate: DateTime.now().add(const Duration(days: 1)),
-                        );
-                        if (picked != null) {
-                          setDialogState(() {
-                            selectedDate = picked;
-                            dateController.text = DateFormat(
-                              'yyyy-MM-dd',
-                            ).format(picked);
-                          });
-                        }
-                      },
-                      child: IgnorePointer(
-                        child: TextField(
-                          controller: dateController,
+                            prefixIcon: Icon(Icons.attach_money, size: 18),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'طريقة الدفع:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        DropdownButtonFormField<String>(
+                          initialValue: selectedMethod,
+                          isExpanded: true,
                           decoration: const InputDecoration(
                             border: OutlineInputBorder(),
                             contentPadding: EdgeInsets.symmetric(
                               horizontal: 10,
                               vertical: 8,
                             ),
-                            prefixIcon: Icon(Icons.calendar_today, size: 16),
+                          ),
+                          items: _kDebtPaymentMethods
+                              .map(
+                                (m) => DropdownMenuItem<String>(
+                                  value: m,
+                                  child: Text(m),
+                                ),
+                              )
+                              .toList(),
+                          onChanged: (value) {
+                            if (value != null) {
+                              setDialogState(() => selectedMethod = value);
+                            }
+                          },
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'تاريخ الدفعة:',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'ملاحظة (اختياري):',
-                      style: TextStyle(fontSize: 12),
-                    ),
-                    TextField(
-                      controller: noteController,
-                      decoration: const InputDecoration(
-                        hintText: 'مثلاً: دفعة أولى',
-                        border: OutlineInputBorder(),
-                        contentPadding: EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 8,
+                        const SizedBox(height: 4),
+                        InkWell(
+                          onTap: () async {
+                            final picked = await showDatePicker(
+                              context: ctx,
+                              initialDate: selectedDate,
+                              firstDate: DateTime(2020),
+                              lastDate: DateTime.now().add(
+                                const Duration(days: 1),
+                              ),
+                            );
+                            if (picked != null) {
+                              setDialogState(() {
+                                dateTouched = true;
+                                selectedDate = picked;
+                                dateController.text = DateFormat(
+                                  'yyyy-MM-dd',
+                                ).format(picked);
+                              });
+                            }
+                          },
+                          child: IgnorePointer(
+                            child: TextField(
+                              controller: dateController,
+                              decoration: const InputDecoration(
+                                border: OutlineInputBorder(),
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                prefixIcon: Icon(
+                                  Icons.calendar_today,
+                                  size: 16,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                        isDense: true,
+                        const SizedBox(height: 8),
+                        const Text(
+                          'ملاحظة (اختياري):',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        TextField(
+                          controller: noteController,
+                          decoration: const InputDecoration(
+                            hintText: 'مثلاً: دفعة أولى',
+                            border: OutlineInputBorder(),
+                            contentPadding: EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 8,
+                            ),
+                            isDense: true,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop<bool>(ctx, false),
+                      child: const Text('إلغاء'),
+                    ),
+                    ElevatedButton(
+                      onPressed: stale
+                          ? null
+                          : () => Navigator.pop<bool>(ctx, true),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.blue,
                       ),
+                      child: const Text('تسجيل الدفعة'),
                     ),
                   ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop<bool>(ctx, false),
-                  child: const Text('إلغاء'),
-                ),
-                ElevatedButton(
-                  onPressed: () => Navigator.pop<bool>(ctx, true),
-                  style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
-                  child: const Text('تسجيل الدفعة'),
-                ),
-              ],
+                );
+              },
             );
           },
         ),
@@ -1333,6 +1361,20 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       // ذرياً: تحديث الدين + دفعة حقيقية مرتبطة بالدين تدخل الصندوق
       // وتقارير اليوم الفندقي — فشل أي طرف يلغي الكل.
       await repo.db.transaction(() async {
+        // صلاحية debts.settle داخل المعاملة لحظة الالتزام،
+        // وافتراضي قديم بعد عبور يُرفض بلا كتابة (اليدوي يبقى).
+        await AuthLocalStore().requireSessionPermission(
+          'debts',
+          'settle',
+          'ليست لديك صلاحية سداد الدين — راجع مدير النظام',
+        );
+        if (!dateTouched &&
+            paymentDateStr != HotelDayTicker.instance.currentDayKey) {
+          throw HotelDayChangedException(
+            previewHotelDayKey: paymentDateStr,
+            commitHotelDayKey: HotelDayTicker.instance.currentDayKey,
+          );
+        }
         final updatedRows = await repo.update(
           id: debt.id,
           paidAmount: newPaidAmount,

@@ -494,16 +494,28 @@ void main() {
       final range = HotelTimeEngine.getHotelDayRange(
         DateTime(2025, 6, 15, 10),
       );
-      expect(range['start'], DateTime(2025, 6, 14, 14, 1));
-      expect(range['end'], DateTime(2025, 6, 15, 14, 0, 59, 999));
+      expect(
+        range['start']!.millisecondsSinceEpoch,
+        DateTime.utc(2025, 6, 14, 11, 1).millisecondsSinceEpoch,
+      ); // 14:01 عدن
+      expect(
+        range['end']!.millisecondsSinceEpoch,
+        DateTime.utc(2025, 6, 15, 11, 0, 59, 999).millisecondsSinceEpoch,
+      );
     });
 
     test('بعد 14:01: البداية اليوم 14:01 والنهاية غداً 14:00:59', () {
       final range = HotelTimeEngine.getHotelDayRange(
         DateTime(2025, 6, 15, 16),
       );
-      expect(range['start'], DateTime(2025, 6, 15, 14, 1));
-      expect(range['end'], DateTime(2025, 6, 16, 14, 0, 59, 999));
+      expect(
+        range['start']!.millisecondsSinceEpoch,
+        DateTime.utc(2025, 6, 15, 11, 1).millisecondsSinceEpoch,
+      );
+      expect(
+        range['end']!.millisecondsSinceEpoch,
+        DateTime.utc(2025, 6, 16, 11, 0, 59, 999).millisecondsSinceEpoch,
+      );
     });
   });
 

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/foundation.dart';
+import 'hotel_day_ticker.dart';
 import 'hotel_time_engine.dart';
+import 'hotel_timezone.dart';
 
 /// مساعد أيام الفندق (Hotel Day Logic)
 ///
@@ -76,17 +78,21 @@ class HotelDateHelper {
       return calculateNights(checkIn: checkIn, checkOut: checkOut);
     }
 
-    final discountDayStart = DateTime(
-      discountStartDate.year,
-      discountStartDate.month,
-      discountStartDate.day,
+    final hotelDiscountStart = HotelTimezone.toHotelDateTime(
+      discountStartDate,
+    );
+    final discountDayStart = HotelTimezone.atHotelTime(
+      hotelDiscountStart.year,
+      hotelDiscountStart.month,
+      hotelDiscountStart.day,
       hotelStartHour,
       hotelStartMinute,
     );
-    final effectiveStart = discountDayStart.isAfter(checkIn)
+    final hotelCheckIn = HotelTimezone.toHotelDateTime(checkIn);
+    final effectiveStart = discountDayStart.isAfter(hotelCheckIn)
         ? discountDayStart
-        : checkIn;
-    if (!checkOut.isAfter(effectiveStart)) {
+        : hotelCheckIn;
+    if (!HotelTimezone.toHotelDateTime(checkOut).isAfter(effectiveStart)) {
       return 0;
     }
     return calculateNights(checkIn: effectiveStart, checkOut: checkOut);
@@ -108,40 +114,34 @@ class HotelDateHelper {
   static Duration timeUntilNextHotelDay() =>
       HotelTimeEngine.timeUntilNextHotelDay();
 
-  /// إنشاء Timer يُطلق setState عند عبور ساعة 14:00.
+  /// مفتاح اليوم الفندقي الحالي من المصدر التفاعلي الوحيد.
+  static String get currentHotelDayKey => HotelDayTicker.instance.currentDayKey;
+
+  /// تيار اليوم الحالي: نبضة فورية لكل مستمع + عند العبور.
+  static Stream<String> get hotelDayChanges =>
+      HotelDayTicker.instance.dayChanges;
+
+  /// فحص فوري عند الإقلاع/العودة من الخلفية.
+  static String checkHotelDayNow() => HotelDayTicker.instance.checkNow();
+
+  /// إنشاء Timer يُطلق [onTick] عند كل عبور 14:01 بتوقيت عدن.
   ///
-  /// الاستخدام في StatefulWidget:
-  /// ```dart
-  /// Timer? _hotelDayTimer;
-  ///
-  /// @override
-  /// void initState() {
-  ///   super.initState();
-  ///   _hotelDayTimer = HotelDateHelper.createAutoRefreshTimer(() {
-  ///     if (mounted) setState(() {});
-  ///   });
-  /// }
-  ///
-  /// @override
-  /// void dispose() {
-  ///   _hotelDayTimer?.cancel();
-  ///   super.dispose();
-  /// }
-  /// ```
+  /// إحياء للمساعد الميت: كان يجدول Timer بساعة الجهاز ويعيد
+  /// إنشاء نفسه داخل التكرار فلا يستطيع المستدعي إلغاء
+  /// التكرارات اللاحقة (تسرب). الآن اشتراك في مصدر اليوم
+  /// الوحيد ملفوف في [Timer] قابل للإلغاء فعلاً، ونبضة الاشتراك
+  /// الفورية لا تُطلق [onTick] (ليست عبوراً).
   static Timer createAutoRefreshTimer(VoidCallback onTick) {
-    final until = timeUntilNextHotelDay();
-    // نضيف ثانية واحدة للأمان لضمان تجاوز الساعة 14:01
-    final delay = until + const Duration(seconds: 1);
-    return Timer(delay, () {
-      onTick();
-      // إعادة ضبط المؤقت لليوم التالي
-      createAutoRefreshTimer(onTick);
-    });
+    return _HotelDayTimer(onTick);
   }
 
-  /// إنشاء Timer دوري كل 30 ثانية (للشاشات التي تحتاج دقة أعلى).
+  /// Timer دوري كل 30 ثانية يعيد فحص اليوم أولاً (يكشف قفزة
+  /// ساعة/عبوراً فات أثناء النوم) ثم يُطلق [onTick].
   static Timer createPeriodicRefreshTimer(VoidCallback onTick) {
-    return Timer.periodic(const Duration(seconds: 30), (_) => onTick());
+    return Timer.periodic(const Duration(seconds: 30), (_) {
+      HotelDayTicker.instance.checkNow();
+      onTick();
+    });
   }
 
   // ─── الحقول المحسوبة (لا تُزامن إلى Appwrite) ───────────────
@@ -183,4 +183,36 @@ class HotelDateHelper {
     bookingComputedFields.forEach(result.remove);
     return result;
   }
+}
+
+/// [Timer] فوق اشتراك تيار اليوم الفندقي: cancel يلغي الاشتراك
+/// فعلاً، وtick يعدّ العبورات.
+class _HotelDayTimer implements Timer {
+  _HotelDayTimer(VoidCallback onTick) {
+    var firstPulse = true;
+    _sub = HotelDayTicker.instance.dayChanges.listen((_) {
+      if (firstPulse) {
+        firstPulse = false;
+        return;
+      }
+      _tick++;
+      onTick();
+    });
+  }
+
+  late final StreamSubscription<String> _sub;
+  int _tick = 0;
+  bool _active = true;
+
+  @override
+  void cancel() {
+    _active = false;
+    unawaited(_sub.cancel());
+  }
+
+  @override
+  bool get isActive => _active;
+
+  @override
+  int get tick => _tick;
 }

@@ -5,27 +5,24 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/local_db.dart';
 import '../services/repositories/payments_repository.dart';
-import '../utils/hotel_time_engine.dart';
+import '../utils/hotel_day_ticker.dart';
 import '../utils/hotel_timezone.dart';
 import '../utils/status_utils.dart';
 import '../utils/theme.dart' show AppColors;
 import 'repository_providers.dart';
 
-/// مفتاح اليوم الفندقي الحالي؛ يُعاد احتسابه تلقائيًا عند حد 14:01.
-final currentHotelDayKeyProvider = Provider.autoDispose<String>((ref) {
-  final hotelDayKey = HotelTimeEngine.getHotelDayKey();
-  final timer = Timer(
-    HotelTimeEngine.timeUntilNextHotelDay(),
-    () => ref.invalidateSelf(),
-  );
-  ref.onDispose(timer.cancel);
-  return hotelDayKey;
+/// مفتاح اليوم الفندقي الحالي من المصدر التفاعلي الوحيد؛
+/// يُعاد بناؤه عند عبور 14:01 عدن (ومدة مؤقّته بعدن لا الجهاز).
+final currentHotelDayKeyProvider = StreamProvider.autoDispose<String>((ref) {
+  return HotelDayTicker.instance.dayChanges;
 });
 
 /// أحدث دفعة فعلية مسجلة لكل غرفة، وتُحدّث تلقائيًا عند تغير المدفوعات.
 final latestRoomReceiptsProvider =
     StreamProvider.autoDispose<List<LatestRoomReceipt>>((ref) {
-      final hotelDayKey = ref.watch(currentHotelDayKeyProvider);
+      final hotelDayKey =
+          ref.watch(currentHotelDayKeyProvider).valueOrNull ??
+          HotelDayTicker.instance.currentDayKey;
       return ref
           .watch(paymentsRepoProvider)
           .watchLatestRoomReceiptsByRoom(hotelDayKey);
@@ -211,6 +208,10 @@ final roomsWithPaymentStatusProvider =
       // ✅ نُعيد الحساب فقط خلال نافذتي التحذير (22:00-23:00) والتأخر (23:00-05:00)
       // خارج النافذتين نحدّث الوقت فقط بدون إعادة حساب مكلفة
       // تنبيه: تغييرات البيانات (غرف/حجوزات) تُعيد الحساب دائماً بغض النظر عن الوقت
+      final daySub = HotelDayTicker.instance.dayChanges.listen((_) {
+        lastTime = HotelTimezone.now();
+        computeAndEmit();
+      });
       final timer = Timer.periodic(const Duration(minutes: 1), (_) {
         lastTime = HotelTimezone.now();
         final hour = lastTime.hour;
@@ -222,6 +223,7 @@ final roomsWithPaymentStatusProvider =
       ref.onDispose(() {
         unawaited(roomsSub.cancel());
         unawaited(bookingsSub.cancel());
+        unawaited(daySub.cancel());
         timer.cancel();
         unawaited(controller.close());
       });

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../components/widgets/neu_card.dart';
+import '../utils/hotel_day_ticker.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/hotel_timezone.dart';
 
@@ -179,6 +182,10 @@ class ReportDateFilterWidget extends StatefulWidget {
 class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
   late DateTime _fromDate;
   late DateTime _toDate;
+  String _quickFilterType = 'hotelDay';
+  bool _manualRange = false;
+  StreamSubscription<String>? _hotelDaySub;
+  String? _rangeHotelDayKey;
 
   @override
   void initState() {
@@ -188,6 +195,14 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
     _fromDate = range.from!;
     _toDate = range.to!;
     widget.controller?._attach(this);
+    _rangeHotelDayKey = HotelDayTicker.instance.currentDayKey;
+    // عبور 14:01: الافتراضي/السريع يعيد حسابه ويُشعر الأب
+    // ليعيد الجلب؛ النطاق اليدوي لا يُمس.
+    _hotelDaySub = HotelDayTicker.instance.dayChanges.listen((day) {
+      if (!mounted || day == _rangeHotelDayKey) return;
+      _rangeHotelDayKey = day;
+      if (!_manualRange) _applyQuickFilter(_quickFilterType);
+    });
   }
 
   @override
@@ -201,6 +216,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
 
   @override
   void dispose() {
+    unawaited(_hotelDaySub?.cancel());
     widget.controller?._detach();
     super.dispose();
   }
@@ -211,6 +227,8 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
 
   /// تطبيق فلتر سريع
   void _applyQuickFilter(String type) {
+    _quickFilterType = type;
+    _manualRange = false;
     final range = DateFilterController.computeQuickFilterRange(type);
     if (range.from != null && range.to != null) {
       setState(() {
@@ -226,6 +244,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
     if (from == null || to == null) {
       return;
     }
+    _manualRange = true;
     setState(() {
       _fromDate = from;
       _toDate = to;
@@ -253,6 +272,7 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
     );
     if (picked != null) {
       setState(() {
+        _manualRange = true;
         if (isFrom) {
           // ✅ ضبط الساعة 14:01 تلقائياً (بداية اليوم الفندقي)
           _fromDate = DateTime(

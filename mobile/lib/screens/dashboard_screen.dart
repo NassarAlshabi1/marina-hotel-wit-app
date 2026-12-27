@@ -319,6 +319,8 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    // عبور اليوم الفندقي يعيد بناء السطح لليوم الجديد.
+    ref.watch(hotelDayTickerProvider);
     return PerformanceInspector(
       name: 'DashboardScreen',
       child: Scaffold(

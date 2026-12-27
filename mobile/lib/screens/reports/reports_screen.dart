@@ -15,6 +15,7 @@ import '../../services/daos/outbox_dao.dart';
 import '../../services/daos/payments_dao.dart';
 import '../../services/local_db.dart' show Booking, Room;
 import '../../utils/counted_payment.dart';
+import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
 import '../../utils/hotel_timezone.dart';
 import '../../utils/manual_sync_trigger.dart';
@@ -44,12 +45,30 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   Map<String, dynamic>? _cachedFinancials;
   bool _loading = true;
   String? _loadError;
+  StreamSubscription<String>? _hotelDaySub;
+  String? _loadedHotelDayKey;
 
   /// RefreshableObject flag — للتحكم بإعادة التحميل
   @override
   void initState() {
     super.initState();
+    _loadedHotelDayKey = HotelDayTicker.instance.currentDayKey;
     unawaited(_loadData());
+    // عبور 14:01 أثناء فتح التقارير: إبطال الكاش وإعادة جلب
+    // اليوم الجديد (لا نطاق يدوي في هذه الشاشة).
+    _hotelDaySub = HotelDayTicker.instance.dayChanges.listen((day) {
+      if (!mounted || day == _loadedHotelDayKey) return;
+      _loadedHotelDayKey = day;
+      _cachedRooms = null;
+      _cachedFinancials = null;
+      unawaited(_loadData(force: true));
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_hotelDaySub?.cancel());
+    super.dispose();
   }
 
   Future<void> _loadData({bool force = false}) async {

@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../screens/settings/error_tracker_screen.dart'
     show logHttpError, logError, ErrorCategory;
+import '../utils/hotel_day_ticker.dart';
 import '../utils/env.dart';
 import '../utils/safe_prefs.dart';
 import '../utils/weak_device_optimizer.dart';
@@ -2727,6 +2728,9 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         // تُطبَّق أيضاً — طوابعها المسمومة كانت ستفوز بكل قرارات LWW المحلية
         // (سنة 2286!) إلى الأبد. (مرآة العتبة الخادمية FUTURE_TIMESTAMP_THRESHOLD.)
         final int? serverTime = (data['server_time'] as num?)?.toInt();
+        // تنبيه انحراف ساعة الجهاز عن الخادم (لا تعديل حساب):
+        // فرق مؤثر قد يزيح اليوم الفندقي على هذا الجهاز وحده.
+        HotelDayTicker.instance.noteServerTimeEpoch(serverTime);
         if (serverCursor > pendingCursor) {
           final bool cursorSane =
               serverTime == null ||
@@ -4384,12 +4388,23 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           value?.toString().split('T').first ?? fallback;
       final start = dayOf(row['effective_hotel_day'], '0000-01-01');
       final end = dayOf(row['end_hotel_day'], '9999-12-31');
+      String normMode(Object? v) => (v?.toString().trim().isNotEmpty ?? false)
+          ? v.toString().trim()
+          : 'per_night';
+      int normType(Object? v) =>
+          v is num ? v.toInt() : int.tryParse(v?.toString() ?? '') ?? -1;
+      bool stackAcked(Map<String, Object?> r) =>
+          (r['reason']?.toString().contains('[جمع-مقر]') ?? false);
       for (final other in others) {
         final data = other.data;
-        if (data['adjustment_type'] != row['adjustment_type'] ||
-            data['adjustment_mode'] != row['adjustment_mode']) {
+        if (normType(data['adjustment_type']) !=
+                normType(row['adjustment_type']) ||
+            normMode(data['adjustment_mode']) !=
+                normMode(row['adjustment_mode'])) {
           continue;
         }
+        // جمع مُقرّ صراحة من المستخدم ليس تعارضاً يحتاج مراجعة.
+        if (stackAcked(row) || stackAcked(data)) continue;
         final otherStart = dayOf(data['effective_hotel_day'], '0000-01-01');
         final otherEnd = dayOf(data['end_hotel_day'], '9999-12-31');
         if (start.compareTo(otherEnd) > 0 || otherStart.compareTo(end) > 0) {

@@ -64,6 +64,8 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen>
 
   @override
   Widget build(BuildContext context) {
+    // عبور اليوم الفندقي يعيد بناء السطح لليوم الجديد.
+    ref.watch(hotelDayTickerProvider);
     super.build(context); // ✅ AutomaticKeepAlive
     // مصدر مفلتر في SQL قبل LIMIT (بلا مكتمل/مغادر) — الفلتر
     // المحلي أدناه يبقى حارساً بنفس الدلالات.

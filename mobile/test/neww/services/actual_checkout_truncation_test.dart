@@ -316,12 +316,24 @@ void main() {
       expect(HotelTimeEngine.isAfterCutoff(atCutoff), isTrue);
 
       final rangeBefore = HotelTimeEngine.getHotelDayRange(beforeCutoff);
-      expect(rangeBefore['start'], DateTime(2024, 3, 3, 14, 1));
-      expect(rangeBefore['end'], DateTime(2024, 3, 4, 14, 0, 59, 999));
+      expect(
+        rangeBefore['start']!.millisecondsSinceEpoch,
+        DateTime.utc(2024, 3, 3, 11, 1).millisecondsSinceEpoch,
+      ); // 14:01 عدن
+      expect(
+        rangeBefore['end']!.millisecondsSinceEpoch,
+        DateTime.utc(2024, 3, 4, 11, 0, 59, 999).millisecondsSinceEpoch,
+      );
 
       final rangeAt = HotelTimeEngine.getHotelDayRange(atCutoff);
-      expect(rangeAt['start'], DateTime(2024, 3, 4, 14, 1));
-      expect(rangeAt['end'], DateTime(2024, 3, 5, 14, 0, 59, 999));
+      expect(
+        rangeAt['start']!.millisecondsSinceEpoch,
+        DateTime.utc(2024, 3, 4, 11, 1).millisecondsSinceEpoch,
+      );
+      expect(
+        rangeAt['end']!.millisecondsSinceEpoch,
+        DateTime.utc(2024, 3, 5, 11, 0, 59, 999).millisecondsSinceEpoch,
+      );
     });
 
     test('actualCheckout عند 14:00:59 → 3 ليالٍ عبر مسار الإنتاج', () async {

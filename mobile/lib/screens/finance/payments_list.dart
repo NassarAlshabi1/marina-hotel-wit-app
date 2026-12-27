@@ -40,6 +40,8 @@ class _PaymentsListScreenState extends ConsumerState<PaymentsListScreen>
 
   @override
   Widget build(BuildContext context) {
+    // عبور اليوم الفندقي يعيد بناء السطح لليوم الجديد.
+    ref.watch(hotelDayTickerProvider);
     final repo = ref.watch(paymentsRepoProvider);
 
     return wrapWithSyncOnExit(

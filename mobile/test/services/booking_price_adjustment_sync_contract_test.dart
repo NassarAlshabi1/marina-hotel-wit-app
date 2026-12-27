@@ -274,7 +274,8 @@ void main() {
       expect(payload['bookingLocalUuid'], bookingUuid);
       expect(payload['amount'], 1000);
       expect(payload['effectiveHotelDay'], booking.checkinDate);
-      expect(payload['cancelledBy'], 'المدير');
+      // المنفّذ من الجلسة لا ادعاء المستدعي.
+      expect(payload['cancelledBy'], 'tester');
       expect(payload['cancelledAt'], isNotNull);
       expect(payload.containsKey('isActive'), isTrue);
       // لا يوجد مفتاح ليس عموداً في الجدول (updatedBy السابق كان وهمياً).
@@ -310,7 +311,7 @@ void main() {
       expect(payload!['bookingUuid'], bookingUuid);
       expect(payload['bookingLocalUuid'], bookingUuid);
       expect(payload['amount'], 750);
-      expect(payload['appliedBy'], 'المشرف');
+      expect(payload['appliedBy'], 'tester');
       expect(payload.containsKey('updatedBy'), isFalse);
       expect(payload['lastModified'], isNotNull);
     },

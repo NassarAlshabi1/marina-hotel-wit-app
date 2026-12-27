@@ -330,8 +330,9 @@ class BookingDerivedFieldsService {
           if (promoteProvisional &&
               StatusUtils.isBookingProvisional(booking) &&
               HotelTimeEngine.isAfterCutoff(moment)) {
-            await _promoteProvisionalBooking(booking.id);
-            promoted++;
+            if (await _promoteProvisionalBooking(booking.id)) {
+              promoted++;
+            }
           }
           await _refreshForBookingInTransaction(
             booking,
@@ -425,11 +426,16 @@ class BookingDerivedFieldsService {
     return refreshed;
   }
 
-  Future<void> _promoteProvisionalBooking(int bookingId) async {
+  /// ترقية مؤقت مرة واحدة idempotent: إعادة قراءة داخل المعاملة،
+  /// وغير المؤقت (رُقّي بجهاز آخر/عبور سابق) لا يُكتب ولا يُرفع
+  /// ثانية. يعيد true عند ترقية فعلية فقط.
+  Future<bool> _promoteProvisionalBooking(int bookingId) async {
     final booking = await (db.select(
       db.bookings,
     )..where((b) => b.id.equals(bookingId))).getSingleOrNull();
-    if (booking == null) return;
+    if (booking == null || !StatusUtils.isBookingProvisional(booking)) {
+      return false;
+    }
 
     await (db.update(db.bookings)..where((b) => b.id.equals(bookingId))).write(
       const BookingsCompanion(status: d.Value('محجوزة')),
@@ -438,11 +444,11 @@ class BookingDerivedFieldsService {
     final updated = await (db.select(
       db.bookings,
     )..where((b) => b.id.equals(bookingId))).getSingleOrNull();
-    if (updated == null) return;
+    if (updated == null) return false;
 
     final bookingsDao = BookingsDao(db, _outboxDao);
     final payload = await bookingsDao.payloadForLocalUuid(updated.localUuid);
-    if (payload == null) return;
+    if (payload == null) return false;
 
     await _outboxDao.merge(
       entity: 'bookings',
@@ -451,6 +457,7 @@ class BookingDerivedFieldsService {
       payload: payload,
       clientTs: DateTime.now().millisecondsSinceEpoch ~/ 1000,
     );
+    return true;
   }
 
   // ignore: unused_element

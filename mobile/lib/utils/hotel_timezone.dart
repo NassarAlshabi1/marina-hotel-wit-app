@@ -13,8 +13,17 @@ class HotelTimezone {
     return timezone.getLocation(locationId);
   }
 
+  /// ساعة محقونة للاختبارات فقط (عبور 14:01 حتمياً): تُثبَّت من
+  /// HotelDayTicker.resetForTesting حتى تراها كل حسابات «الآن».
+  /// قيمة بلا منطقة = جدار عدن، وUTC = لحظة مطلقة.
+  static DateTime Function()? nowOverrideForTesting;
+
   /// Current wall-clock time in the hotel's IANA timezone.
-  static DateTime now() => timezone.TZDateTime.now(_location);
+  static DateTime now() {
+    final override = nowOverrideForTesting;
+    if (override != null) return toHotelDateTime(override());
+    return timezone.TZDateTime.now(_location);
+  }
 
   /// Converts an absolute UTC instant to the hotel's wall-clock time.
   static DateTime fromInstant(DateTime instant) =>
@@ -114,6 +123,7 @@ class HotelTimezone {
 
   /// Generates a hotel-local payment timestamp for the current instant,
   /// independent of the device's local timezone setting.
-  static String nowPaymentTimestamp() =>
-      paymentTimestampFromInstant(DateTime.now());
+  static String nowPaymentTimestamp() => nowOverrideForTesting != null
+      ? paymentTimestampFromInstant(now().toUtc())
+      : paymentTimestampFromInstant(DateTime.now());
 }
