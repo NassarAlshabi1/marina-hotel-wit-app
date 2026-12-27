@@ -585,7 +585,10 @@ fun GuestEditScreen(
                         onRetroCancelAdjustment = onRetroCancelAdjustment,
                         previewSettlement = previewSettlement,
                         currentSettlement = currentSettlement,
-                        hotelDayKey = hotelDayKey
+                        hotelDayKey = hotelDayKey,
+                        adjustmentSubmitNonce = adjustmentSubmitNonce,
+                        adjustmentSubmitFailed = adjustmentSubmitFailed,
+                        isSaving = isSaving
                     )
                 }
                 Spacer(Modifier.height(12.dp))
@@ -956,7 +959,10 @@ private fun BookingRoomCard(
      * `GuestEditScreen` إلى قسم التسوية دون حساب محلي جديد.
      */
     hotelDayKey: String =
-        com.marina.marina.domain.util.HotelTimeEngine.currentHotelDayKey()
+        com.marina.marina.domain.util.HotelTimeEngine.currentHotelDayKey(),
+    adjustmentSubmitNonce: Long = 0L,
+    adjustmentSubmitFailed: Boolean = false,
+    isSaving: Boolean = false
 ) {
     val availableRooms = rooms
         .filter { StatusUtils.isRoomAvailable(it.status) }
