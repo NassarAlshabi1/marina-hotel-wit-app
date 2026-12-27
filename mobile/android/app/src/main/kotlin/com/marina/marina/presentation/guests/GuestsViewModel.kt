@@ -311,7 +311,7 @@ class GuestsViewModel @Inject constructor(
         runBusy(
             success = "تم تصحيح تعديل السعر وإعادة حساب الحجز",
             successColor = AppColors.SuccessActionColor,
-            failurePrefix = "فشل تصحيح تعديل السعر"
+            failurePrefix = "فشل تصحيح تعديل السعر",
             onAdjustmentResult = { failed ->
                 _state.update {
                     it.copy(
@@ -351,7 +351,7 @@ class GuestsViewModel @Inject constructor(
         runBusy(
             success = "تمت إضافة تعديل السعر وإعادة حساب التسوية",
             successColor = AppColors.SuccessActionColor,
-            failurePrefix = "فشل إضافة تعديل السعر"
+            failurePrefix = "فشل إضافة تعديل السعر",
             onAdjustmentResult = { failed ->
                 _state.update {
                     it.copy(
@@ -387,7 +387,7 @@ class GuestsViewModel @Inject constructor(
         runBusy(
             success = "تم تغيير السعر من التاريخ المحدد دون مسّ الماضي",
             successColor = AppColors.SuccessActionColor,
-            failurePrefix = "فشل تغيير السعر"
+            failurePrefix = "فشل تغيير السعر",
             onAdjustmentResult = { failed ->
                 _state.update {
                     it.copy(
@@ -427,7 +427,7 @@ class GuestsViewModel @Inject constructor(
         runBusy(
             success = "تم تنفيذ التخفيض بالتفسير المختار وإعادة حساب التسوية",
             successColor = AppColors.SuccessActionColor,
-            failurePrefix = "فشل تنفيذ التخفيض"
+            failurePrefix = "فشل تنفيذ التخفيض",
             onAdjustmentResult = { failed ->
                 _state.update {
                     it.copy(
@@ -462,7 +462,7 @@ class GuestsViewModel @Inject constructor(
         runBusy(
             success = "تم إيقاف تعديل السعر وإعادة حساب التسوية",
             successColor = AppColors.SuccessActionColor,
-            failurePrefix = "فشل إيقاف تعديل السعر"
+            failurePrefix = "فشل إيقاف تعديل السعر",
             onAdjustmentResult = { failed ->
                 _state.update {
                     it.copy(
@@ -497,7 +497,7 @@ class GuestsViewModel @Inject constructor(
         runBusy(
             success = "تم الإلغاء الرجعي الموثّق وإعادة حساب التسوية",
             successColor = AppColors.SuccessActionColor,
-            failurePrefix = "فشل الإلغاء الرجعي"
+            failurePrefix = "فشل الإلغاء الرجعي",
             onAdjustmentResult = { failed ->
                 _state.update {
                     it.copy(
