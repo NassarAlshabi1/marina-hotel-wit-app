@@ -169,11 +169,8 @@ class AuthLocalStore {
       isSettlementManager(userType: userType, permissions: permissions) ||
       permissions.contains(PermissionCatalog.paymentsDiscount);
 
-  /// عرض التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
-  static bool canViewPriceAdjustments({
-    required String? userType,
-    required List<String> permissions,
-  }) => canDiscountPayments(userType: userType, permissions: permissions);
+  // عرض التخفيض/الزيادة لكل المستخدمين بلا استثناء — لا
+  // بوابة عرض؛ [canDiscountPayments] للتحرير/الإضافة فقط.
 
   /// تصحيح/إلغاء/سريان تعديل سعر بأثر رجعي: للمدير الكامل فقط
   /// (ولو بلا مفتاح الخصم)؛ صاحب المفتاح وحده يغيّر من اليوم/

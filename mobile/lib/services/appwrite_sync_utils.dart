@@ -1890,7 +1890,7 @@ class AppwriteSyncUtils {
     switch (type) {
       case 'integer':
         if (value is int) return value;
-        if (value is num) return value.toInt();
+        if (value is num) return value.isFinite ? value.toInt() : 0;
         if (value is bool) return value ? 1 : 0;
         if (value is String) {
           final parsed = int.tryParse(value);
@@ -1898,12 +1898,12 @@ class AppwriteSyncUtils {
         }
         return 0;
       case 'double':
-        if (value is double) return value;
-        if (value is num) return value.toDouble();
+        if (value is double) return value.isFinite ? value : 0.0;
+        if (value is num) return value.isFinite ? value.toDouble() : 0.0;
         if (value is bool) return value ? 1.0 : 0.0;
         if (value is String) {
           final parsed = double.tryParse(value);
-          return parsed ?? 0.0;
+          return parsed != null && parsed.isFinite ? parsed : 0.0;
         }
         return 0.0;
       case 'boolean':
@@ -2031,7 +2031,8 @@ class AppwriteSyncUtils {
     final result = Map<String, dynamic>.from(payload);
     for (final field in intFields) {
       if (result.containsKey(field) && result[field] is num) {
-        result[field] = (result[field] as num).round();
+        final amount = result[field] as num;
+        result[field] = amount.isFinite ? amount.round() : 0;
       }
     }
     return result;

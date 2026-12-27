@@ -210,7 +210,7 @@ int? _asInt(Map<String, dynamic> json, String key, Source src) {
   final v = _raw(json, key, src);
   if (v is bool) return v ? 1 : 0;
   if (v is int) return v;
-  if (v is num) return v.toInt();
+  if (v is num) return v.isFinite ? v.toInt() : null;
   if (v is String) {
     if (v.contains('-') || v.length > 20) return null;
     return int.tryParse(v);
@@ -220,9 +220,12 @@ int? _asInt(Map<String, dynamic> json, String key, Source src) {
 
 double? _asDouble(Map<String, dynamic> json, String key, Source src) {
   final v = _raw(json, key, src);
-  if (v is double) return v;
+  if (v is double) return v.isFinite ? v : null;
   if (v is num) return v.toDouble();
-  if (v is String) return double.tryParse(v);
+  if (v is String) {
+    final parsed = double.tryParse(v);
+    return parsed != null && parsed.isFinite ? parsed : null;
+  }
   return null;
 }
 

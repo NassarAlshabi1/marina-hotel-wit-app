@@ -44,6 +44,7 @@ import 'screens/settings/settings_screen.dart';
 import 'services/alarm_backup.dart';
 import 'services/api_config_service.dart';
 import 'services/app_session_manager.dart';
+import 'services/auto_backup_manager.dart';
 import 'services/auto_outbox_sync_watcher.dart';
 import 'services/background_sync_service.dart';
 import 'services/battery_optimizer.dart';
@@ -264,6 +265,14 @@ Future<void> main() async {
       // نقلها داخل المنطقة يوحّد مسار الالتقاط: العابر الشبكي يُخفَّض
       // درجةً في CrashlyticsService ولا يعود يُحسب انهياراً.
       unawaited(_initializeFullyAutomatedSyncSystem());
+
+      // استئناف نسخ تلقائي معلّق من جلسة قُتلت + تحميل فشله
+      // المرئي — المعلّق محفوظ دائماً فلا يضيع بقتل التطبيق.
+      unawaited(
+        AutoBackupManager.instance.initialize().catchError(
+          (Object e) => debugPrint('Auto backup resume failed: $e'),
+        ),
+      );
 
       // ✅ Secondary sync + blacklist alerts — deferred (non-blocking)
       unawaited(_initializeSecondarySync());

@@ -19,6 +19,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../services/alarm_backup.dart';
+import '../services/auto_backup_manager.dart';
 import '../services/backup_data_service.dart';
 import '../services/file_management_service.dart';
 import '../services/local_backup_service.dart'
@@ -165,6 +166,8 @@ class BackupStatusNotifier extends StateNotifier<BackupState> {
 
   Future<void> _initialize() async {
     try {
+      // تحميل/استئناف النسخ التلقائي المعلّق وفشله المرئي.
+      unawaited(AutoBackupManager.instance.initialize());
       final prefs = await SharedPreferences.getInstance();
 
       // جلب آخر وقت نسخ احتياطي محلي

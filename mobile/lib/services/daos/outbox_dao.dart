@@ -512,7 +512,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
                     (existing.idempotencyKey?.trim().isNotEmpty ?? false)
                 ? const Value.absent()
                 : Value(idempKey),
-            serverId: Value(serverId),
+            // وارد بلا serverId لا يمسح المعروف — نظير فرع
+            // الخليفة المُنطلق أعلاه (serverId ?? existing).
+            serverId: Value(serverId ?? existing.serverId),
             source: Value(source),
             // ✅ إصلاح P0-1 + Sync Safety (2026-08-10): إعادة ضبط delivery
             // عند تغيّر المحتوى فقط — النسخة الجديدة غير مُسلّمة بعد؛
@@ -2344,7 +2346,7 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
       final values = List.filled(chunk.length, '(?, ?)').join(',');
       final rows = await attachedDatabase
           .customSelect(
-            'SELECT id, entity, local_uuid, op, payload, '
+            'SELECT id, entity, local_uuid, op, payload, server_id, '
             'processing_status, payload_version, attempts, '
             'delivered_to_primary, client_ts, idempotency_key FROM outbox '
             'WHERE (entity, local_uuid) IN (VALUES $values) '
@@ -2377,6 +2379,9 @@ class OutboxDao extends DatabaseAccessor<AppDatabase> with _$OutboxDaoMixin {
             deliveredToPrimary: row.read<bool>('delivered_to_primary'),
             clientTs: row.read<int>('client_ts'),
             idempKey: row.read<String?>('idempotency_key') ?? '',
+            // serverId المعروف يُحمل للحالة حتى لا يمسحه وارد
+            // بلا serverId عند التجميع (نظير merge).
+            serverId: row.read<int?>('server_id'),
           ),
         );
       }
@@ -2607,6 +2612,7 @@ class _OutboxBatchState {
     required this.deliveredToPrimary,
     required this.clientTs,
     required this.idempKey,
+    required this.serverId,
   }) : resolvedId = existingId ?? -1;
 
   _OutboxBatchState.insert({
@@ -2668,7 +2674,8 @@ class _OutboxBatchState {
       this.clientTs = clientTs;
       this.idempKey = idempKey;
     }
-    this.serverId = serverId;
+    // وارد بلا serverId لا يمسح المعروف — نظير merge حرفياً.
+    this.serverId = serverId ?? this.serverId;
     this.source = source;
   }
 }

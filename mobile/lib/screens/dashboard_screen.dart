@@ -16,6 +16,7 @@ import '../services/local_db.dart';
 import '../services/repositories/payments_repository.dart';
 import '../services/sync/sync_gate.dart';
 import '../services/sync_constants.dart';
+import '../utils/currency_formatter.dart';
 import '../utils/debug_log.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/hotel_timezone.dart';
@@ -767,7 +768,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             final amount = NumberFormat(
               '#,##0',
               'en_US',
-            ).format(receipt.amount.round());
+            ).format(CurrencyFormatter.roundToInt(receipt.amount));
             final timeLabel = paidAt == null
                 ? 'الوقت غير متاح'
                 : _formatReceiptTime(paidAt);

@@ -92,19 +92,15 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     _idIssuePlaceController.addListener(_markUnsaved);
     _addressController.addListener(_markUnsaved);
 
-    // الخصم الإرثي يُعرض بحسب الصلاحية في قسمه الصريح فقط؛
-    // الجديد كله من قسم التسوية المؤرخة.
-    final canDiscount =
-        ref.read(authProvider).currentUser?.canDiscountPayments ?? false;
+    // الخصم الإرثي يُعرض لكل المستخدمين في قسمه الصريح
+    // للعرض فقط؛ الجديد كله من قسم التسوية المؤرخة بالصلاحية.
     for (final booking in widget.guest.bookings) {
       _roomSelections[booking.id] = booking.roomNumber;
       _originalRooms[booking.id] = booking.roomNumber;
       _discountControllers[booking.id] = TextEditingController(
-        // قيمة الخصم الإرثي لا تُعرض عمّن لا يملك صلاحية الخصم،
-        // والخصم القائم يبقى كما هو حرفياً عند الحفظ.
-        text: canDiscount && booking.discount > 0
-            ? booking.discount.toStringAsFixed(0)
-            : '',
+        // قيمة الخصم الإرثي ظاهرة للجميع، والخصم القائم يبقى
+        // كما هو حرفياً عند الحفظ (الحقل معطّل للعرض فقط).
+        text: booking.discount > 0 ? booking.discount.toStringAsFixed(0) : '',
       );
       _discountTypeSelections[booking.id] = booking.discountType;
       _discountStartDateControllers[booking.id] = TextEditingController(
@@ -794,8 +790,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
     final discountStartDateController =
         _discountStartDateControllers[booking.id] ?? TextEditingController();
     final currentUser = ref.watch(authProvider).currentUser;
-    final canViewPriceAdjustments =
-        currentUser?.canViewPriceAdjustments ?? false;
+    // العرض للجميع؛ التحرير بصلاحية الخصم/المدير الكامل فقط.
     final canDiscount = currentUser?.canDiscountPayments ?? false;
 
     return Card(
@@ -991,7 +986,6 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
             PriceAdjustmentSettlementSection(
               booking: booking,
               db: ref.read(databaseProvider),
-              canViewPriceAdjustments: canViewPriceAdjustments,
               canDiscountPayments: canDiscount,
               canRetroactive:
                   currentUser?.canRetroactivePriceCorrection ?? false,
@@ -1005,7 +999,7 @@ class _GuestEditScreenState extends ConsumerState<GuestEditScreen> {
                 if (mounted) setState(() {});
               },
             ),
-            if (booking.discount > 0 && canViewPriceAdjustments) ...[
+            if (booking.discount > 0) ...[
               const SizedBox(height: 16),
               Container(
                 padding: const EdgeInsets.all(12),

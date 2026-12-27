@@ -108,38 +108,35 @@ void main() {
     await initializeDateFormatting('en');
   });
 
-  group('canViewPriceAdjustments — التخفيض/الزيادة بحسب الصلاحية', () {
-    bool canView(String userType, [List<String> permissions = const []]) =>
-        AuthLocalStore.canViewPriceAdjustments(
+  // قرار المالك: عرض التخفيض/الزيادة لكل المستخدمين بلا
+  // استثناء (لا بوابة عرض)، والتحرير/الإضافة وحدهما بالصلاحية.
+  group('canDiscountPayments — التحرير بالصلاحية والعرض للجميع', () {
+    bool canEdit(String userType, [List<String> permissions = const []]) =>
+        AuthLocalStore.canDiscountPayments(
           userType: userType,
           permissions: permissions,
         );
 
-    test('موظف بلا مفتاح: لا يرى', () {
-      expect(canView('employee'), isFalse);
-      expect(canView('employee', ['payments']), isFalse);
-      expect(canView('employee', ['payments.delete']), isFalse);
-      expect(canView('supervisor'), isFalse);
+    test('موظف/مشرف بلا مفتاح: يرى ولا يحرر', () {
+      expect(canEdit('employee'), isFalse);
+      expect(canEdit('employee', ['payments']), isFalse);
+      expect(canEdit('employee', ['payments.delete']), isFalse);
+      expect(canEdit('supervisor'), isFalse);
+      expect(canEdit('supervisor', ['payments']), isFalse);
     });
 
-    test('صاحب payments.discount يرى', () {
-      expect(canView('employee', ['payments.discount']), isTrue);
+    test('صاحب payments.discount يحرر', () {
+      expect(canEdit('employee', ['payments.discount']), isTrue);
+      expect(canEdit('supervisor', ['payments.discount']), isTrue);
     });
 
-    test('المدير الكامل عرض وتعديل ولو بلا مفتاح', () {
-      expect(canView('manager'), isTrue);
-      expect(
-        AuthLocalStore.canDiscountPayments(
-          userType: 'manager',
-          permissions: const [],
-        ),
-        isTrue,
-      );
+    test('المدير الكامل يحرر ولو بلا مفتاح', () {
+      expect(canEdit('manager'), isTrue);
     });
 
-    test('المدير العام وall يريان', () {
-      expect(canView('admin'), isTrue);
-      expect(canView('employee', ['all']), isTrue);
+    test('المدير العام وall يحرران', () {
+      expect(canEdit('admin'), isTrue);
+      expect(canEdit('employee', ['all']), isTrue);
     });
   });
 
@@ -164,11 +161,7 @@ void main() {
   });
 
   group('PaymentSummaryCard — ملخص شاشة معالجة المدفوعات', () {
-    Future<void> pumpCard(
-      WidgetTester tester,
-      double remaining, {
-      bool showPriceAdjustments = false,
-    }) async {
+    Future<void> pumpCard(WidgetTester tester, double remaining) async {
       tester.view.physicalSize = const Size(900, 700);
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
@@ -193,7 +186,6 @@ void main() {
                   totalDiscount: 2000,
                   surchargeNights: 1,
                   totalSurcharge: 500,
-                  showPriceAdjustments: showPriceAdjustments,
                 ),
               ),
             ),
@@ -221,19 +213,9 @@ void main() {
       expect(find.text('رصيد دائن للنزيل'), findsNothing);
     });
 
-    testWidgets('بلا صلاحية عرض: رقائق التخفيض/الزيادة مخفية', (
-      tester,
-    ) async {
+    testWidgets('رقائق التخفيض/الزيادة ظاهرة لكل المستخدمين', (tester) async {
+      // البطاقة بلا أي بوابة عرض: موظف بلا مفتاح يراها كالمدير.
       await pumpCard(tester, 2000);
-      expect(find.textContaining('التخفيض'), findsNothing);
-      expect(find.textContaining('ليالي مخفضة'), findsNothing);
-      expect(find.textContaining('ليالي مزادة'), findsNothing);
-    });
-
-    testWidgets('بصلاحية عرض (مدير/مفتاح): الرقائق ظاهرة كاملة', (
-      tester,
-    ) async {
-      await pumpCard(tester, 2000, showPriceAdjustments: true);
       expect(find.textContaining('التخفيض'), findsOneWidget);
       expect(find.textContaining('ليالي مخفضة'), findsOneWidget);
       expect(find.textContaining('ليالي مزادة'), findsOneWidget);
@@ -326,17 +308,11 @@ void main() {
     });
 
     test('الخصم الليلي القديم وحده: نفس الاحتياطي السابق', () {
-      expect(
-        total(legacyPerNightDiscount: 2000, discountedNights: 2),
-        44000,
-      );
+      expect(total(legacyPerNightDiscount: 2000, discountedNights: 2), 44000);
     });
 
     test('خصم قديم يفوق السعر + زيادة: قيد الليلة عند الصفر كالمحرك', () {
-      expect(
-        total(legacyPerNightDiscount: 20000, discountedNights: 3),
-        0,
-      );
+      expect(total(legacyPerNightDiscount: 20000, discountedNights: 3), 0);
       expect(
         total(
           legacyPerNightDiscount: 20000,

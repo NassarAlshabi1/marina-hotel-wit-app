@@ -339,7 +339,7 @@ String? _string(Map<String, dynamic> json, String key) {
 
 int? _int(Map<String, dynamic> json, String key) {
   final value = json[key];
-  if (value is num) return value.toInt();
+  if (value is num) return value.isFinite ? value.toInt() : null;
   return int.tryParse(value?.toString() ?? '');
 }
 

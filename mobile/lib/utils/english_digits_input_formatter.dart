@@ -46,8 +46,36 @@ class EnglishDigitsInputFormatter extends TextInputFormatter {
     TextEditingValue newValue,
   ) {
     final normalized = normalize(newValue.text);
+    // نقاط متعددة بصيغة آلاف صحيحة (لصق 1.000.000) فاصلة آلاف
+    // ← 1000000، نظير CurrencyFormatter.parseAmount. نقطة
+    // واحدة وحدها عشرية (42.900 ← 42) ومتعددة بصيغة غير
+    // صحيحة تُعامل بالأولى عشرية.
+    final thousandsCandidate = normalized
+        .trim()
+        .replaceAll('٬', '')
+        .replaceAll('،', '')
+        .replaceAll(',', '')
+        .replaceAll('٫', '.');
+    if (RegExp(r'^\d{1,3}(\.\d{3}){2,}$').hasMatch(thousandsCandidate)) {
+      final digitsOnly = thousandsCandidate.replaceAll('.', '');
+      return TextEditingValue(
+        text: digitsOnly,
+        selection: TextSelection.collapsed(offset: digitsOnly.length),
+      );
+    }
+    // حقل صحيح: النقطة فاصلة عشرية لا حرف يُحذف ويُلصق الكسر
+    // بالصحيح — لصق 100.5 يعطي 100 (سياسة الريالات الصحيحة)،
+    // لا 1005. الفاصلة العشرية العربية ٫ كالنقطة، وفواصل
+    // الآلاف (، ٬ ,) تُحذف وحدها فيبقى 42,900 ← 42900.
+    var integerPart = normalized;
+    if (!allowDecimal) {
+      final decimalAt = integerPart.indexOf(RegExp('[.\u066B]'));
+      if (decimalAt >= 0) {
+        integerPart = integerPart.substring(0, decimalAt);
+      }
+    }
     final allowed = allowDecimal ? RegExp('[^0-9.]') : RegExp('[^0-9]');
-    var filtered = normalized.replaceAll(allowed, '');
+    var filtered = integerPart.replaceAll(allowed, '');
 
     if (allowDecimal) {
       final firstDot = filtered.indexOf('.');

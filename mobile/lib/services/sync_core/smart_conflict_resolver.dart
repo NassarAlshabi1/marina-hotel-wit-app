@@ -592,8 +592,11 @@ class SmartConflictResolver {
   }
 
   static double _asDouble(dynamic value) {
-    if (value is num) return value.toDouble();
-    if (value is String) return double.tryParse(value) ?? 0;
+    if (value is num) return value.isFinite ? value.toDouble() : 0;
+    if (value is String) {
+      final parsed = double.tryParse(value);
+      return parsed != null && parsed.isFinite ? parsed : 0;
+    }
     return 0;
   }
 

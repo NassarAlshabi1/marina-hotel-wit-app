@@ -497,7 +497,6 @@ void main() {
                 booking: booking,
                 db: db,
                 canDiscountPayments: false,
-                canViewPriceAdjustments: true,
                 canRetroactive: false,
                 appliedBy: 'المدير',
               ),
@@ -511,24 +510,30 @@ void main() {
       HotelDayTicker.instance.dispose();
     });
 
-    testWidgets('بلا صلاحية عرض يختفي القسم', (tester) async {
+    testWidgets('بلا أي صلاحية: القسم ظاهر للعرض بلا أزرار تحرير', (
+      tester,
+    ) async {
       final booking = await seed();
+      await addSurcharge(booking);
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: PriceAdjustmentSettlementSection(
-              booking: booking,
-              db: db,
-              canDiscountPayments: false,
-              canViewPriceAdjustments: false,
-              canRetroactive: false,
-              appliedBy: 'المدير',
+            body: SingleChildScrollView(
+              child: PriceAdjustmentSettlementSection(
+                booking: booking,
+                db: db,
+                canDiscountPayments: false,
+                canRetroactive: false,
+                appliedBy: 'موظف',
+              ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('تسوية'), findsNothing);
+      expect(find.textContaining('تسوية'), findsWidgets);
+      expect(find.textContaining('زيادة'), findsWidgets);
+      expect(find.text('إضافة زيادة / تخفيض مؤرخة'), findsNothing);
       HotelDayTicker.instance.dispose();
     });
   });

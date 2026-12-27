@@ -208,7 +208,9 @@ int? _asInt(Map<String, dynamic> json, String key, Source src) {
     return v;
   }
   if (v is num) {
-    return v.toInt();
+    // NaN/Infinity واردة (نصاً أو رقماً) ليست مبلغاً/عدداً:
+    // toInt عليها يرمي — null فيأخذ المستدعي افتراضيه.
+    return v.isFinite ? v.toInt() : null;
   }
   if (v is String) {
     // تجاهل UUID أو strings طويلة

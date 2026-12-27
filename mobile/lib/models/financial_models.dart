@@ -1,3 +1,7 @@
+/// مبلغ وارد غير منتهٍ (NaN/Infinity) صفر لا انهيار toInt.
+int _finiteInt(Object? value) =>
+    value is num && value.isFinite ? value.toInt() : 0;
+
 class AppliedAdjustment {
   const AppliedAdjustment({
     required this.uuid,
@@ -11,7 +15,7 @@ class AppliedAdjustment {
     return AppliedAdjustment(
       uuid: (json['uuid'] as String?) ?? '',
       type: (json['type'] as String?) ?? '',
-      amount: (json['amount'] as num?)?.toInt() ?? 0,
+      amount: _finiteInt(json['amount']),
       reason: json['reason'] as String?,
       appliedBy: json['appliedBy'] as String?,
     );
@@ -48,9 +52,9 @@ class NightlyBreakdown {
       hotelDayKey: (json['hotelDayKey'] as String?) ?? '',
       nightStart: _parseDateTime(json['nightStart']),
       nightEnd: _parseDateTime(json['nightEnd']),
-      baseRate: (json['baseRate'] as num?)?.toInt() ?? 0,
-      adjustmentAmount: (json['adjustmentAmount'] as num?)?.toInt() ?? 0,
-      finalRate: (json['finalRate'] as num?)?.toInt() ?? 0,
+      baseRate: _finiteInt(json['baseRate']),
+      adjustmentAmount: _finiteInt(json['adjustmentAmount']),
+      finalRate: _finiteInt(json['finalRate']),
       appliedAdjustments:
           (json['appliedAdjustments'] as List<dynamic>?)
               ?.map(
@@ -99,14 +103,14 @@ class FinancialSummary {
 
   factory FinancialSummary.fromJson(Map<String, dynamic> json) {
     return FinancialSummary(
-      subtotal: (json['subtotal'] as num?)?.toInt() ?? 0,
-      totalAdjustments: (json['totalAdjustments'] as num?)?.toInt() ?? 0,
-      totalDue: (json['totalDue'] as num?)?.toInt() ?? 0,
-      totalPaid: (json['totalPaid'] as num?)?.toInt() ?? 0,
-      remainingBalance: (json['remainingBalance'] as num?)?.toInt() ?? 0,
-      totalNights: (json['totalNights'] as num?)?.toInt() ?? 0,
+      subtotal: _finiteInt(json['subtotal']),
+      totalAdjustments: _finiteInt(json['totalAdjustments']),
+      totalDue: _finiteInt(json['totalDue']),
+      totalPaid: _finiteInt(json['totalPaid']),
+      remainingBalance: _finiteInt(json['remainingBalance']),
+      totalNights: _finiteInt(json['totalNights']),
       isFullyPaid: (json['isFullyPaid'] as bool?) ?? false,
-      excessDiscount: (json['excessDiscount'] as num?)?.toInt() ?? 0,
+      excessDiscount: _finiteInt(json['excessDiscount']),
     );
   }
   final int subtotal;

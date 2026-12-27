@@ -1494,10 +1494,13 @@ class EnhancedBookingCalculationService {
     }
     if (value is num) {
       // بلا كسور عشرية: القطع نحو الصفر (لصق 100.5 يعطي 100).
-      return value.truncate();
+      // غير المنتهي صفر لا انهيار truncate.
+      return value.isFinite ? value.truncate() : 0;
     }
     if (value is String) {
-      return int.tryParse(value) ?? double.tryParse(value)?.truncate() ?? 0;
+      final parsed = double.tryParse(value);
+      return int.tryParse(value) ??
+          (parsed != null && parsed.isFinite ? parsed.truncate() : 0);
     }
     return 0;
   }

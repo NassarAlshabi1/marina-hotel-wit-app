@@ -533,8 +533,7 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                 ),
                 // سحب ببوابة employees.withdraw — إخفاء لغير المخوّل.
                 if (isActive &&
-                    (ref.watch(authProvider).currentUser
-                            ?.canWithdrawEmployee ??
+                    (ref.watch(authProvider).currentUser?.canWithdrawEmployee ??
                         false)) ...[
                   const SizedBox(width: 8),
                   Expanded(
@@ -798,7 +797,7 @@ class SettingsEmployeesScreen extends ConsumerWidget {
 
                   // ✅ P0 fix: التحقق من صحة الراتب قبل الحفظ
                   final salary = double.tryParse(salaryController.text);
-                  if (salary == null || salary < 0) {
+                  if (salary == null || !salary.isFinite || salary < 0) {
                     ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text(
@@ -1387,8 +1386,7 @@ class SettingsEmployeesScreen extends ConsumerWidget {
     WidgetRef ref,
     Employee employee,
   ) {
-    if (!(ref.read(authProvider).currentUser?.canWithdrawEmployee ??
-        false)) {
+    if (!(ref.read(authProvider).currentUser?.canWithdrawEmployee ?? false)) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text(
@@ -1619,7 +1617,7 @@ class SettingsEmployeesScreen extends ConsumerWidget {
                   }
 
                   final amount = double.tryParse(amountText);
-                  if (amount == null || amount <= 0) {
+                  if (amount == null || !amount.isFinite || amount <= 0) {
                     ScaffoldMessenger.of(ctx).showSnackBar(
                       const SnackBar(
                         content: Text('يرجى إدخال مبلغ صحيح أكبر من صفر'),

@@ -270,7 +270,6 @@ void main() {
                 booking: booking,
                 db: db,
                 canDiscountPayments: true,
-                canViewPriceAdjustments: true,
                 canRetroactive: true,
                 appliedBy: 'المدير',
               ),

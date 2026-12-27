@@ -254,7 +254,9 @@ int? _asInt(Map<String, dynamic> json, String key, Source src) {
     return v;
   }
   if (v is num) {
-    return v.toInt();
+    // NaN/Infinity واردة (نصاً أو رقماً) ليست مبلغاً/عدداً:
+    // toInt عليها يرمي — null فيأخذ المستدعي افتراضيه.
+    return v.isFinite ? v.toInt() : null;
   }
   if (v is String) {
     if (v.contains('-') || v.length > 20) {
@@ -323,9 +325,12 @@ double? _asFloat(Map<String, dynamic> json, String key, Source src) {
 double? _asDouble(Map<String, dynamic> json, String key, Source src) {
   final v = _raw(json, key, src);
   if (v == null) return null;
-  if (v is double) return v;
+  if (v is double) return v.isFinite ? v : null;
   if (v is num) return v.toDouble();
-  if (v is String) return double.tryParse(v);
+  if (v is String) {
+    final parsed = double.tryParse(v);
+    return parsed != null && parsed.isFinite ? parsed : null;
+  }
   // ✅ تسجيل تحذيري للأنواع غير المتوقعة (bool, List, Map) — كان silent null
   // يصعّب التشخيص عند تلقي بيانات Appwrite/Drive بنوع خاطئ.
   dlog(

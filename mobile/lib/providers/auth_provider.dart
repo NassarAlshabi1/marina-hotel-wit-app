@@ -99,11 +99,8 @@ class AuthUser {
     permissions: permissions,
   );
 
-  /// عرض التخفيض/الزيادة بحسب الصلاحية، وللمدير عرض كامل.
-  bool get canViewPriceAdjustments => AuthLocalStore.canViewPriceAdjustments(
-    userType: userType,
-    permissions: permissions,
-  );
+  // عرض التخفيض/الزيادة لكل المستخدمين بلا استثناء — لا
+  // بوابة عرض؛ [canDiscountPayments] للتحرير/الإضافة فقط.
 
   /// تصحيح/إلغاء رجعي لتعديل سعر: المدير الكامل فقط ولو بلا مفتاح.
   bool get canRetroactivePriceCorrection =>

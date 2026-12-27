@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../providers/appwrite_providers.dart' as ap;
 import '../../providers/backup_provider.dart';
 import '../../services/alarm_backup.dart';
+import '../../services/auto_backup_manager.dart';
 import '../../utils/performance_monitor.dart';
 import '../../utils/safe_prefs.dart';
 import 'sync/unified_sync_settings_screen.dart';
@@ -377,6 +378,21 @@ class _DataProtectionScreenState extends ConsumerState<DataProtectionScreen> {
             Text(
               '${state.localBackups.length} نسخة محفوظة',
               style: const TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            // فشل النسخ التلقائي مرئي هنا بحجم/كثافة البطاقة
+            // القائمة نفسها — لا سجل صامت.
+            ValueListenableBuilder<String?>(
+              valueListenable: AutoBackupManager.instance.failureNotifier,
+              builder: (context, failure, _) {
+                if (failure == null) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '⚠️ $failure',
+                    style: const TextStyle(fontSize: 12, color: Colors.red),
+                  ),
+                );
+              },
             ),
           ],
         ),

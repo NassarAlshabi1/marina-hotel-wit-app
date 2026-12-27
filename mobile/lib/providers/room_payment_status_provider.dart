@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../services/local_db.dart';
 import '../services/repositories/payments_repository.dart';
+import '../utils/currency_formatter.dart';
 import '../utils/hotel_day_ticker.dart';
 import '../utils/hotel_timezone.dart';
 import '../utils/status_utils.dart';
@@ -156,7 +157,10 @@ final roomsWithPaymentStatusProvider =
 
           if (activeBooking != null) {
             final hasRemainingBalance =
-                activeBooking.remainingBalanceCached.round() > 0;
+                CurrencyFormatter.roundToInt(
+                  activeBooking.remainingBalanceCached,
+                ) >
+                0;
 
             if (hasRemainingBalance) {
               final hour = currentTime.hour;

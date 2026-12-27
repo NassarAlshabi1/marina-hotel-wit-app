@@ -117,7 +117,7 @@ class LenientValueSerializer extends ValueSerializer {
         return json.toDouble() as T;
       }
       if (json is num) {
-        return json.toDouble() as T;
+        return (json.isFinite ? json.toDouble() : 0.0) as T;
       }
       if (json is String) {
         final trimmed = json.trim();
@@ -125,7 +125,7 @@ class LenientValueSerializer extends ValueSerializer {
           return 0.0 as T;
         }
         final parsed = double.tryParse(trimmed);
-        return (parsed ?? 0.0) as T;
+        return (parsed != null && parsed.isFinite ? parsed : 0.0) as T;
       }
       if (json is bool) {
         return (json ? 1.0 : 0.0) as T;

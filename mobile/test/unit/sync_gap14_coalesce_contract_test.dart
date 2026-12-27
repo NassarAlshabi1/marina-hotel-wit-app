@@ -242,6 +242,78 @@ void main() {
       expect(payload['price'], 120);
     });
 
+    test('تجميع بلا serverId وارد لا يمسح serverId المعروف', () async {
+      await outbox.merge(
+        entity: 'rooms',
+        op: 'update',
+        localUuid: 'room-server-id',
+        payload: {'price': 100},
+        clientTs: 1000,
+        serverId: 77,
+      );
+      await outbox.merge(
+        entity: 'rooms',
+        op: 'update',
+        localUuid: 'room-server-id',
+        payload: {'price': 120},
+        clientTs: 2000,
+      );
+      final row = (await outboxRows('rooms')).single;
+      expect(row.serverId, 77);
+      expect(payloadOf(row)['price'], 120);
+    });
+
+    test(
+      'mergeBatch بلا serverId وارد لا يمسح المعروف: صف موجود وداخل الدفعة',
+      () async {
+        // صف موجود في DB بـ serverId معروف، ثم دفعة بلا serverId.
+        await outbox.merge(
+          entity: 'rooms',
+          op: 'update',
+          localUuid: 'room-batch-server-id',
+          payload: {'price': 100},
+          clientTs: 1000,
+          serverId: 88,
+        );
+        await outbox.mergeBatch([
+          {
+            'entity': 'rooms',
+            'op': 'update',
+            'localUuid': 'room-batch-server-id',
+            'payload': {'price': 130},
+            'clientTs': 2000,
+          },
+        ]);
+        var row = (await outboxRows('rooms')).single;
+        expect(row.serverId, 88);
+        expect(payloadOf(row)['price'], 130);
+
+        // إدراج وتجميع داخل الدفعة نفسها: الثاني بلا serverId.
+        await outbox.mergeBatch([
+          {
+            'entity': 'rooms',
+            'op': 'create',
+            'localUuid': 'room-batch-new',
+            'payload': {'price': 100},
+            'clientTs': 3000,
+            'serverId': 99,
+          },
+          {
+            'entity': 'rooms',
+            'op': 'update',
+            'localUuid': 'room-batch-new',
+            'payload': {'price': 140},
+            'clientTs': 4000,
+          },
+        ]);
+        row = (await outboxRows(
+          'rooms',
+        )).firstWhere((r) => r.localUuid == 'room-batch-new');
+        expect(row.serverId, 99);
+        expect(payloadOf(row)['price'], 140);
+      },
+    );
+
     test('mergeBatch: دمج داخل الدفعة وإبقاء هوية أول عنصر', () async {
       await outbox.mergeBatch([
         {

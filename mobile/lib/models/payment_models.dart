@@ -135,6 +135,80 @@ class Payment {
   }
 }
 
+/// تفصيل سعر الفاتورة الشاملة بريالات صحيحة: الإجمالي قبل
+/// التخفيض/الزيادة، ثم المبلغ المطبق فعلاً، ثم الصافي — بصيغة
+/// حسابية صريحة (مثال: 18,000 − 3,000 = 15,000). التخفيض هنا
+/// هو المطبق على الصافي بعد حدّ ريال/ليلة وفائض الخصم، لا
+/// المخزّن الخام، حتى لا تعرض الفاتورة معادلة غير صحيحة.
+/// بلا تخفيض ولا زيادة لا تفصيل أصلاً (لا سطر مضلل).
+class InvoicePriceBreakdown {
+  const InvoicePriceBreakdown({
+    required this.grossAmount,
+    required this.discountAmount,
+    required this.surchargeAmount,
+    required this.netAmount,
+  });
+
+  /// يبني التفصيل من مبالغ كلية، أو `null` إن لم يوجد تخفيض
+  /// ولا زيادة أو لم تتحقق المعادلة تماماً بريالات صحيحة.
+  static InvoicePriceBreakdown? fromAmounts({
+    required double grossAmount,
+    required double discountAmount,
+    required double surchargeAmount,
+    required double netAmount,
+  }) {
+    final gross = grossAmount.truncate();
+    final discount = discountAmount.truncate();
+    final surcharge = surchargeAmount.truncate();
+    final net = netAmount.truncate();
+    if (discount <= 0 && surcharge <= 0) return null;
+    if (gross <= 0 || discount < 0 || surcharge < 0 || net < 0) return null;
+    if (gross + surcharge - discount != net) return null;
+    return InvoicePriceBreakdown(
+      grossAmount: gross,
+      discountAmount: discount,
+      surchargeAmount: surcharge,
+      netAmount: net,
+    );
+  }
+
+  final int grossAmount;
+  final int discountAmount;
+  final int surchargeAmount;
+  final int netAmount;
+
+  /// المعادلة الصريحة بأرقام إنجليزية وريالات كاملة.
+  String equationText(String Function(double) format) {
+    final parts = <String>[format(grossAmount.toDouble())];
+    if (surchargeAmount > 0) {
+      parts.add('+ ${format(surchargeAmount.toDouble())}');
+    }
+    if (discountAmount > 0) {
+      parts.add('− ${format(discountAmount.toDouble())}');
+    }
+    return '${parts.join(' ')} = ${format(netAmount.toDouble())}';
+  }
+
+  /// صفوف ملخص الفاتورة: قبل التخفيض/الزيادة، ثم كل مبلغ،
+  /// ثم الصافي بمعادلته. القيم بلا كلمة «ريال» — يضيفها العرض.
+  List<(String, String)> summaryRows(String Function(double) format) {
+    final grossLabel = switch ((discountAmount > 0, surchargeAmount > 0)) {
+      (true, true) => 'الإجمالي قبل التخفيض والزيادة',
+      (true, false) => 'الإجمالي قبل التخفيض',
+      (false, true) => 'الإجمالي قبل الزيادة',
+      (false, false) => 'الإجمالي',
+    };
+    return [
+      (grossLabel, format(grossAmount.toDouble())),
+      if (surchargeAmount > 0)
+        ('الزيادة', '+${format(surchargeAmount.toDouble())}'),
+      if (discountAmount > 0)
+        ('التخفيض', '−${format(discountAmount.toDouble())}'),
+      ('الصافي', equationText(format)),
+    ];
+  }
+}
+
 /// نموذج ملخص المدفوعات للحجز
 class BookingPaymentSummary {
   BookingPaymentSummary({
@@ -144,6 +218,9 @@ class BookingPaymentSummary {
     required this.remainingAmount,
     required this.payments,
     required this.overallStatus,
+    this.grossAmount = 0,
+    this.discountAmount = 0,
+    this.surchargeAmount = 0,
   });
   final String bookingId;
   final double totalAmount;
@@ -151,6 +228,21 @@ class BookingPaymentSummary {
   final double remainingAmount;
   final List<Payment> payments;
   final PaymentStatus overallStatus;
+
+  /// إجمالي الإقامة قبل التخفيض/الزيادة، والمطبق منهما فعلاً
+  /// على [totalAmount] (الصافي) — لتفصيل الفاتورة الشاملة.
+  /// صفر يعني لا تفصيل معروفاً، فلا يُعرض سطر تخفيض مضلل.
+  final double grossAmount;
+  final double discountAmount;
+  final double surchargeAmount;
+
+  InvoicePriceBreakdown? get priceBreakdown =>
+      InvoicePriceBreakdown.fromAmounts(
+        grossAmount: grossAmount,
+        discountAmount: discountAmount,
+        surchargeAmount: surchargeAmount,
+        netAmount: totalAmount,
+      );
 
   bool get isFullyPaid => remainingAmount <= 0;
 
@@ -628,6 +720,9 @@ class Invoice {
     required this.payments,
     required this.remainingAmount,
     required this.generatedAt,
+    this.grossAmount = 0,
+    this.discountAmount = 0,
+    this.surchargeAmount = 0,
   });
   final String invoiceNumber;
   final String bookingId;
@@ -642,6 +737,20 @@ class Invoice {
   final List<Payment> payments;
   final double remainingAmount;
   final DateTime generatedAt;
+
+  /// الإجمالي قبل التخفيض/الزيادة والمطبق منهما على الصافي
+  /// [totalAmount] — يُعرضان لكل المستخدمين بلا استثناء.
+  final double grossAmount;
+  final double discountAmount;
+  final double surchargeAmount;
+
+  InvoicePriceBreakdown? get priceBreakdown =>
+      InvoicePriceBreakdown.fromAmounts(
+        grossAmount: grossAmount,
+        discountAmount: discountAmount,
+        surchargeAmount: surchargeAmount,
+        netAmount: totalAmount,
+      );
 
   /// إنشاء PDF للفاتورة
   Future<void> generatePDF() async {
@@ -1424,14 +1533,25 @@ class Invoice {
       ),
       child: pw.Column(
         children: [
-          // الإجمالي
-          _summaryRow(
-            fonts,
-            'إجمالي الفاتورة',
-            '${EnhancedPdfUtils.formatNumber(totalAmount)} ريال',
-            _cTextDark,
-          ),
-          pw.Divider(color: _cBorder, height: 14),
+          // عند وجود تخفيض/زيادة: قبل، ثم المبلغ، ثم الصافي
+          // بمعادلته الصريحة (18,000 − 3,000 = 15,000).
+          // بلا تخفيض ولا زيادة يبقى سطر الإجمالي وحده.
+          if (priceBreakdown != null)
+            for (final (label, value) in priceBreakdown!.summaryRows(
+              EnhancedPdfUtils.formatNumber,
+            )) ...[
+              _summaryRow(fonts, label, '$value ريال', _cTextDark),
+              pw.Divider(color: _cBorder, height: 14),
+            ]
+          else ...[
+            _summaryRow(
+              fonts,
+              'إجمالي الفاتورة',
+              '${EnhancedPdfUtils.formatNumber(totalAmount)} ريال',
+              _cTextDark,
+            ),
+            pw.Divider(color: _cBorder, height: 14),
+          ],
           // المدفوع
           _summaryRow(
             fonts,
@@ -1498,12 +1618,17 @@ class Invoice {
             color: _cTextLight,
           ),
         ),
-        pw.Text(
-          value,
-          style: pw.TextStyle(
-            font: fonts.bold,
-            fontSize: 12,
-            color: valueColor,
+        pw.SizedBox(width: 8),
+        // المعادلة الطويلة تلتف داخل المساحة الباقية لا تفيض.
+        pw.Expanded(
+          child: pw.Text(
+            value,
+            textAlign: pw.TextAlign.left,
+            style: pw.TextStyle(
+              font: fonts.bold,
+              fontSize: 12,
+              color: valueColor,
+            ),
           ),
         ),
       ],

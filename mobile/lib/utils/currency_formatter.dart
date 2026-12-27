@@ -16,11 +16,30 @@ class CurrencyFormatter {
   ///   - السالب: ceil   →  -500.5  → -500
   /// هذا يضمن عدم إضافة أي مبلغ على فاتورة النزيل نتيجة التقريب.
   static int _roundAmount(double amount) {
+    // NaN/Infinity من بيانات قديمة أو لصق طويل: floor/ceil
+    // يرميان UnsupportedError — العرض صفر لا انهيار شاشة.
+    if (!amount.isFinite) return 0;
     if (amount >= 0) {
       return amount.floor();
     }
     return amount.ceil();
   }
+
+  /// قيمة مالية آمنة: غير المنتهية (NaN/Infinity من بيانات قديمة
+  /// أو قسمة على صفر أو لصق طويل) تصبح صفراً بدل انهيار
+  /// round/truncate/toInt بـ UnsupportedError في أي مسار مال.
+  /// المبالغ الصحيحة تمرّ كما هي حرفياً.
+  static double finiteOrZero(num amount) =>
+      amount.isFinite ? amount.toDouble() : 0;
+
+  /// اقتطاع آمن إلى int نحو الصفر — بديل `.truncate()`/`.toInt()`
+  /// المباشرين على مبالغ قد تكون غير منتهية.
+  static int truncateToInt(num amount) =>
+      amount.isFinite ? amount.truncate() : 0;
+
+  /// تقريب آمن إلى int — بديل `.round()` المباشر على مبالغ قد
+  /// تكون غير منتهية. المبالغ الصحيحة تُقرَّب كما كانت تماماً.
+  static int roundToInt(num amount) => amount.isFinite ? amount.round() : 0;
 
   /// اقتطاع مبلغ إلى ريالات صحيحة نحو الصفر — السياسة الموحدة لكل
   /// التقارير والرواتب والديون (لا تقريب لأعلى أبداً).
@@ -77,6 +96,14 @@ class CurrencyFormatter {
   /// نُطبِّق نفس سياسة الاقتطاع للمبالغ المالية (بدون كسور عشرية):
   /// `parseAmount('1000.5')` يُرجع 1000 و `parseAmount('1999.99')` يُرجع 1999.
   /// هذا يضمن تطابق القيمة المُدخلة مع القيمة المعروضة في [formatAmount].
+  /// نقاط متعددة بصيغة آلاف صحيحة (1.000.000) فاصلة آلاف لا
+  /// عشرية. نقطة واحدة تبقى عشرية تُقتطع (100.5 ← 100 و
+  /// 42.900 ← 42) التزاماً بسياسة الريالات الصحيحة، ومتعددة
+  /// بصيغة غير صحيحة (1.00.000) ليست آلافاً فتُعامل بالأولى.
+  static final RegExp thousandsDotsPattern = RegExp(
+    r'^-?\d{1,3}(\.\d{3}){2,}$',
+  );
+
   static double? parseAmount(String text) {
     var cleanText = text.trim();
 
@@ -111,8 +138,16 @@ class CurrencyFormatter {
 
     cleanText = cleanText.split('').map((ch) => digitMap[ch] ?? ch).join();
 
+    // 1.000.000 ← 1000000 (آلاف)، بعد تحويل الأرقام العربية
+    // وقبل double.tryParse الذي يرفض النقاط المتعددة أصلاً.
+    if (thousandsDotsPattern.hasMatch(cleanText)) {
+      cleanText = cleanText.replaceAll('.', '');
+    }
+
     final parsed = double.tryParse(cleanText);
-    if (parsed == null) {
+    // 'NaN'/'Infinity'/'1e999' ولصق مئات الأرقام تُقرأ غير
+    // منتهية — ليست مبلغاً، فتُرفض null لا تنهار بالاقتطاع.
+    if (parsed == null || !parsed.isFinite) {
       return null;
     }
     // اقتطاع الكسور — لا نتعامل بالكسور العشرية (مثال: 1000.5 → 1000، 1999.99 → 1999).

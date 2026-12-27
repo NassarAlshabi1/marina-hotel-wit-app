@@ -138,5 +138,6 @@ double? tryParseAmount(String input) {
   if (s.isEmpty) {
     return null;
   }
-  return double.tryParse(s);
+  final parsed = double.tryParse(s);
+  return parsed != null && parsed.isFinite ? parsed : null;
 }

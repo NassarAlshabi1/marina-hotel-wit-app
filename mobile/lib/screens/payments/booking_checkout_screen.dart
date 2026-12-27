@@ -486,14 +486,8 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
                       Text(
                         'سعر الليلة: ${CurrencyFormatter.formatAmount(roomPrice)}',
                       ),
-                      // التخفيض يُعرض بحسب الصلاحية، وللمدير عرض كامل
-                      // (الحساب نفسه لا يتغير — إخفاء عرض فقط).
-                      if (discount > 0 &&
-                          (ref
-                                  .watch(authProvider)
-                                  .currentUser
-                                  ?.canViewPriceAdjustments ??
-                              false))
+                      // التخفيض يُعرض لكل المستخدمين بلا استثناء.
+                      if (discount > 0)
                         Text(
                           'التخفيض: ${CurrencyFormatter.formatAmount(discount)}',
                           style: const TextStyle(color: Colors.purple),

@@ -282,10 +282,13 @@ double? _asDouble(
   if (v == null && altKey != null) {
     v = _raw(json, altKey, src);
   }
-  if (v is double) return v;
+  if (v is double) return v.isFinite ? v : null;
   if (v is int) return v.toDouble();
   if (v is num) return v.toDouble();
-  if (v is String) return double.tryParse(v);
+  if (v is String) {
+    final parsed = double.tryParse(v);
+    return parsed != null && parsed.isFinite ? parsed : null;
+  }
   return null;
 }
 
@@ -310,7 +313,9 @@ int? _asInt(Map<String, dynamic> json, String key, Source src) {
     return v;
   }
   if (v is num) {
-    return v.toInt();
+    // NaN/Infinity واردة (نصاً أو رقماً) ليست مبلغاً/عدداً:
+    // toInt عليها يرمي — null فيأخذ المستدعي افتراضيه.
+    return v.isFinite ? v.toInt() : null;
   }
   if (v is String) {
     if (v.contains('-') || v.length > 20) {

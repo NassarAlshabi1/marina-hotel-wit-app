@@ -502,12 +502,14 @@ class SyncPullService {
   int? _asIntNullable(dynamic value) {
     if (value == null) return null;
     if (value is int) return value;
-    if (value is num) return value.toInt();
+    if (value is num) return value.isFinite ? value.toInt() : null;
     if (value is String && value.isNotEmpty) {
       final parsedInt = int.tryParse(value);
       if (parsedInt != null) return parsedInt;
       final parsedDouble = double.tryParse(value);
-      if (parsedDouble != null) return parsedDouble.toInt();
+      if (parsedDouble != null && parsedDouble.isFinite) {
+        return parsedDouble.toInt();
+      }
     }
     return null;
   }

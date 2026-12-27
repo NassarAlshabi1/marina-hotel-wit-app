@@ -586,7 +586,9 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
                                     return 'مطلوب عند تحديد دفعة مقدمة';
                                   }
                                   final amount = double.tryParse(v.trim());
-                                  if (amount == null || amount <= 0) {
+                                  if (amount == null ||
+                                      !amount.isFinite ||
+                                      amount <= 0) {
                                     return 'المبلغ يجب أن يكون أكبر من صفر';
                                   }
                                   return null;
@@ -1012,7 +1014,9 @@ class _BookingEditScreenState extends ConsumerState<BookingEditScreen>
 
                             // ✅ حفظ الدفعة المقدمة إذا تم تحديدها
                             if (hasAdvancePayment) {
-                              if (advanceAmount != null && advanceAmount > 0) {
+                              if (advanceAmount != null &&
+                                  advanceAmount.isFinite &&
+                                  advanceAmount > 0) {
                                 try {
                                   await paymentsRepo.create(
                                     bookingLocalId: newBookingId,

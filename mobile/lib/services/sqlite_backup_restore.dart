@@ -188,6 +188,56 @@ class SqliteBackupRestore {
     }
   }
 
+  /// إثبات فعلي أن القاعدة المثبّتة بعد الاستعادة تعمل: إعادة
+  /// الفتح وحدها تنشئ كائن AppDatabase دون لمس الملف، ففشل
+  /// مخطط/تلف كان يمرّ «ناجحاً» حتى أول استعلام لاحق. هنا
+  /// integrity_check + وجود جداول مارينا الجوهرية + قراءة
+  /// فعلية من rooms على الملف المثبّت نفسه، قبل اعتبار
+  /// الاستعادة ناجحة — والفشل يُطلق التراجع للأصلي.
+  static Future<void> verifyRestoredDatabaseProof(File dbFile) async {
+    sqflite.Database? proofDb;
+    try {
+      proofDb = await sqflite.openDatabase(
+        dbFile.path,
+        singleInstance: false,
+      );
+      final integrityRows = await proofDb.rawQuery(
+        'PRAGMA integrity_check',
+      );
+      final integrity = integrityRows.isEmpty
+          ? null
+          : integrityRows.first.values.first;
+      if (integrity != 'ok') {
+        throw StateError(
+          'SQLite integrity_check failed for ${dbFile.path}: $integrity',
+        );
+      }
+      final tables = await proofDb.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name IN ('rooms', 'bookings')",
+      );
+      final names = {for (final row in tables) row['name']};
+      if (!names.contains('rooms') || !names.contains('bookings')) {
+        throw StateError(
+          'الملف المستعاد ليس قاعدة مارينا: جداول جوهرية مفقودة '
+          '(${names.join(', ')})',
+        );
+      }
+      // قراءة فعلية من جدول جوهرى — تلمس الصفحات والمخطط معاً.
+      await proofDb.rawQuery('SELECT COUNT(*) AS c FROM rooms');
+    } finally {
+      await proofDb?.close();
+    }
+  }
+
+  /// إزاحة ملف جانباً باسم فريد بدل حذفه — لا حذف في مسار
+  /// الاستعادة كله (أصلي/مؤقت/جانبي/فاشل يبقى للفحص).
+  static Future<void> _moveAside(File file, String tag) async {
+    if (!file.existsSync()) return;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    await file.rename('${file.path}.$tag.$stamp');
+  }
+
   /// Restore the on-device database from a provided SQLite backup path.
   ///
   /// - Ensures the file exists and has a .db or .sqlite extension.
@@ -230,22 +280,24 @@ class SqliteBackupRestore {
       final tmpPath = '$dstPath.tmp';
       final tmpFile = File(tmpPath);
 
-      // حذف أي ملف مؤقت سابق
-      if (tmpFile.existsSync()) {
-        await tmpFile.delete();
-      }
+      // مؤقت سابق يُزاح جانباً لا يُحذف.
+      await _moveAside(tmpFile, 'stale_tmp');
 
       // نسخ الاحتياطي إلى الملف المؤقت
       await srcFile.copy(tmpPath);
+
+      // تحقق من النسخة المؤقتة نفسها قبل تثبيتها: مصدر سليم
+      // ونسخ مبتور (امتلاء تخزين) كان يُثبَّت كما هو، فلا
+      // يُكتشف التلف إلا عند إعادة الفتح بعد إزاحة الأصلي.
+      await verifyBackupIntegrity(tmpFile);
 
       // حذف ملف DB الحالي (بعد التأكد من وجود نسخة مؤقتة صالحة)
       if (dstFile.existsSync()) {
         final backupPath = '$dstPath.pre_restore';
         final backupFile = File(backupPath);
-        // الاحتفاظ بنسخة أمان من DB الحالي قبل الحذف
-        if (backupFile.existsSync()) {
-          await backupFile.delete();
-        }
+        // نسخة أمان سابقة تُزاح جانباً لا تُحذف، ثم الأصلي
+        // الحالي يصير pre_restore للتراجع عند أي فشل لاحق.
+        await _moveAside(backupFile, 'previous_pre_restore');
         await dstFile.rename(backupPath);
       }
 
@@ -282,21 +334,71 @@ class SqliteBackupRestore {
         final sidecar = File('$dstPath$suffix');
         if (sidecar.existsSync()) {
           try {
-            await sidecar.delete();
-            dlog(() => '🧹 حذف ملف $suffix القديم قبل إعادة الفتح');
+            // إزاحة لا حذف: الجانبي القديم يبقى للفحص ولا
+            // يُعاد تشغيله على القاعدة المستعادة.
+            await _moveAside(sidecar, 'pre_restore_sidecar');
+            dlog(() => '🧹 إزاحة ملف $suffix القديم قبل إعادة الفتح');
           } catch (e) {
             dlog(
-              () => '⚠️ فشل حذف $suffix القديم: $e — قد يسبب مشاكل عند الفتح',
+              () => '⚠️ فشل إزاحة $suffix القديم: $e — قد يسبب مشاكل عند الفتح',
             );
           }
         }
       }
 
-      // Reopen the database so the app can continue working
-      if (reopenCallback != null) {
-        await reopenCallback();
-      } else {
-        await DatabaseManager.reopen();
+      // إعادة الفتح + إثبات فعلي على الملف المثبّت: إعادة
+      // الفتح وحدها لا تلمس القاعدة، فبدون الإثبات كان
+      // التراجع شبه ميت ونسخة مكسورة/غريبة تمرّ «ناجحة».
+      // أي فشل هنا تراجع كامل للأصلي دون حذف أي ملف.
+      try {
+        if (reopenCallback != null) {
+          await reopenCallback();
+        } else {
+          await DatabaseManager.reopen();
+        }
+        await verifyRestoredDatabaseProof(dstFile);
+      } catch (reopenError) {
+        await DatabaseManager.close();
+        // النسخة الفاشلة وجانبياها تبقى للفحص بأسماء فريدة.
+        await _moveAside(dstFile, 'failed_restore');
+        for (final suffix in const ['-wal', '-shm']) {
+          await _moveAside(
+            File('$dstPath$suffix'),
+            'failed_restore_sidecar',
+          );
+        }
+        final backupFile = File('$dstPath.pre_restore');
+        if (backupFile.existsSync()) {
+          await backupFile.rename(dstPath);
+          try {
+            if (reopenCallback != null) {
+              await reopenCallback();
+            } else {
+              await DatabaseManager.reopen();
+            }
+            await verifyRestoredDatabaseProof(dstFile);
+          } catch (rollbackError) {
+            // الأصلي عاد مكانه؛ فشل إثباته يُسجَّل ولا يحجب
+            // خطأ الاستعادة الأصلي عن المستخدم.
+            dlog(
+              () =>
+                  '⚠️ عاد الأصلي مكانه لكن إثبات إعادة فتحه فشل: '
+                  '$rollbackError',
+            );
+          }
+          dlog(
+            () =>
+                '⚠️ فشل إثبات النسخة المستعادة — '
+                'رجعنا لقاعدة ما قبل الاستعادة: $reopenError',
+          );
+        } else {
+          dlog(
+            () =>
+                '⚠️ فشل إثبات النسخة المستعادة ولا أصلية سابقة '
+                'للرجوع إليها — الفاشلة محفوظة جانباً: $reopenError',
+          );
+        }
+        rethrow;
       }
 
       dlog(() => '✅ SQLite database restored from: $sourcePath');

@@ -19,13 +19,12 @@ import '../../utils/status_utils.dart';
 /// وليالٍ مغطاة، وإضافة مؤرخة وتغيير من تاريخ وإيقاف من اليوم
 /// وتخفيض من السعر الجاري بمعانيه الثلاثة، وتصحيح/إلغاء رجعي
 /// للمدير — كلها بمعاينة قبل الحفظ ولا رد أثناء الإقامة.
-/// العرض بحسب الصلاحية والمدير كامل؛ الرؤية لا تمنح التعديل.
+/// العرض لكل المستخدمين بلا استثناء؛ الرؤية لا تمنح التعديل.
 class PriceAdjustmentSettlementSection extends StatefulWidget {
   const PriceAdjustmentSettlementSection({
     required this.booking,
     required this.db,
     required this.canDiscountPayments,
-    required this.canViewPriceAdjustments,
     required this.canRetroactive,
     required this.appliedBy,
     this.onChanged,
@@ -34,8 +33,9 @@ class PriceAdjustmentSettlementSection extends StatefulWidget {
 
   final Booking booking;
   final AppDatabase db;
+
+  /// تحرير/إضافة التعديلات فقط؛ العرض لكل المستخدمين.
   final bool canDiscountPayments;
-  final bool canViewPriceAdjustments;
   final bool canRetroactive;
   final String? appliedBy;
   final VoidCallback? onChanged;
@@ -225,9 +225,8 @@ class _PriceAdjustmentSettlementSectionState
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.canViewPriceAdjustments) {
-      return const SizedBox.shrink();
-    }
+    // بطاقة التخفيض/الزيادة والتسوية تظهر لكل المستخدمين بلا
+    // استثناء؛ أزرار الإضافة/التغيير/الإيقاف وحدها بالصلاحية.
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -277,7 +276,7 @@ class _PriceAdjustmentSettlementSectionState
         ] else ...[
           const SizedBox(height: 4),
           Text(
-            'العرض بحسب الصلاحية؛ التعديل بصلاحية الخصم فقط',
+            'العرض للجميع؛ التعديل بصلاحية الخصم فقط',
             style: theme.textTheme.bodySmall?.copyWith(
               color: theme.colorScheme.onSurfaceVariant,
             ),

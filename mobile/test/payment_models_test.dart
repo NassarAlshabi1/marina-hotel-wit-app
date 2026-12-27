@@ -189,4 +189,87 @@ void main() {
       expect(summary.paidPercentage, greaterThan(100));
     });
   });
+
+  group('InvoicePriceBreakdown — الفاتورة الشاملة', () {
+    String fmt(double v) => v.truncate().toString().replaceAllMapped(
+      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]},',
+    );
+
+    test('تخفيض صريح: 18000 ناقص 3000 يساوي 15000', () {
+      final breakdown = InvoicePriceBreakdown.fromAmounts(
+        grossAmount: 18000,
+        discountAmount: 3000,
+        surchargeAmount: 0,
+        netAmount: 15000,
+      );
+      expect(breakdown, isNotNull);
+      expect(breakdown!.equationText(fmt), '18,000 − 3,000 = 15,000');
+      expect(breakdown.summaryRows(fmt), [
+        ('الإجمالي قبل التخفيض', '18,000'),
+        ('التخفيض', '−3,000'),
+        ('الصافي', '18,000 − 3,000 = 15,000'),
+      ]);
+    });
+
+    test('بلا تخفيض ولا زيادة: لا سطر تفصيل مضلل', () {
+      expect(
+        InvoicePriceBreakdown.fromAmounts(
+          grossAmount: 15000,
+          discountAmount: 0,
+          surchargeAmount: 0,
+          netAmount: 15000,
+        ),
+        isNull,
+      );
+    });
+
+    test('زيادة بصيغة جمع', () {
+      final breakdown = InvoicePriceBreakdown.fromAmounts(
+        grossAmount: 15000,
+        discountAmount: 0,
+        surchargeAmount: 3000,
+        netAmount: 18000,
+      );
+      expect(breakdown!.equationText(fmt), '15,000 + 3,000 = 18,000');
+      expect(breakdown.summaryRows(fmt).first.$1, 'الإجمالي قبل الزيادة');
+    });
+
+    test('زيادة وتخفيض معاً بلا ازدواج', () {
+      final breakdown = InvoicePriceBreakdown.fromAmounts(
+        grossAmount: 18000,
+        discountAmount: 3000,
+        surchargeAmount: 2000,
+        netAmount: 17000,
+      );
+      expect(breakdown!.equationText(fmt), '18,000 + 2,000 − 3,000 = 17,000');
+    });
+
+    test('معادلة غير متحققة لا تُعرض', () {
+      expect(
+        InvoicePriceBreakdown.fromAmounts(
+          grossAmount: 18000,
+          discountAmount: 3000,
+          surchargeAmount: 0,
+          netAmount: 14000,
+        ),
+        isNull,
+      );
+    });
+
+    test('ملخص الدفع يحمل التفصيل إلى الفاتورة', () {
+      final summary = BookingPaymentSummary(
+        bookingId: 'b-1',
+        totalAmount: 15000,
+        paidAmount: 15000,
+        remainingAmount: 0,
+        payments: const [],
+        overallStatus: PaymentStatus.completed,
+        grossAmount: 18000,
+        discountAmount: 3000,
+      );
+      expect(summary.priceBreakdown!.netAmount, 15000);
+      expect(summary.priceBreakdown!.discountAmount, 3000);
+    });
+  });
 }

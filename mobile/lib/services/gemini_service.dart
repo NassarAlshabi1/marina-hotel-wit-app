@@ -8,8 +8,9 @@ import 'package:uuid/uuid.dart';
 import '../utils/debug_log.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/hotel_timezone.dart';
-import '../utils/time.dart';
 import '../utils/status_utils.dart';
+import '../utils/time.dart';
+import 'auth_local_store.dart';
 import 'booking_derived_fields_service.dart';
 import 'local_db.dart';
 import 'price_adjustment_service.dart';
@@ -1847,6 +1848,54 @@ class GeminiService {
     final now = DateTime.now();
 
     try {
+      // بوابة صلاحية لكل أمر كاتب بنفس مفاتيح الواجهة: أمر AI
+      // لا يتجاوز payments.discount/bookings.checkout/debts.settle
+      // ولا صلاحيات الوحدات، ولو أُعيد وصل هذه الخدمة بواجهة.
+      // التقرير محروس بصلاحية التقارير (بيانات مالية)،
+      // والاستعلام/لا-إجراء صدًى وصفي بلا بيانات فبلا بوابة.
+      // غياب الجلسة رفض لا مرور: requireSessionPermission
+      // العامة تمرّ بلا جلسة لمسارات نظام داخلية، وأمر AI
+      // ليس منها — فالبوابة هنا مغلقة عند الغياب (fail-closed).
+      final gate = switch (command) {
+        AiBookingDiscountCommand() => ('payments', 'discount'),
+        AiCheckoutCommand() => ('bookings', 'checkout'),
+        AiSettleDebtCommand() => ('debts', 'settle'),
+        AiAddPaymentCommand() => ('payments', 'create'),
+        AiFixPaymentsCommand() => ('payments', 'update'),
+        AiAddExpenseCommand() => ('expenses', 'create'),
+        AiAddBookingCommand() => ('bookings', 'create'),
+        AiUpdateBookingGuestCommand() => ('bookings', 'update'),
+        AiUpdateRoomPriceCommand() ||
+        AiBulkPriceAdjustCommand() ||
+        AiUpdateRoomStatusCommand() => ('rooms', 'update'),
+        AiReportCommand() => ('reports', 'view'),
+        AiQueryCommand() || AiNoActionCommand() => null,
+      };
+      if (gate != null) {
+        final auth = AuthLocalStore();
+        final user = await auth.loadCurrentUser();
+        if (user == null) {
+          throw StateError(
+            'ليست لديك صلاحية تنفيذ هذا الأمر عبر المساعد الذكي: '
+            'لا توجد جلسة مستخدم',
+          );
+        }
+        final rawPerms = user['permissions'];
+        final allowed = AuthLocalStore.canPerform(
+          userType: user['user_type']?.toString(),
+          permissions: rawPerms is List
+              ? [for (final e in rawPerms) e.toString()]
+              : const <String>[],
+          module: gate.$1,
+          action: gate.$2,
+        );
+        if (!allowed) {
+          throw StateError(
+            'ليست لديك صلاحية تنفيذ هذا الأمر عبر المساعد الذكي',
+          );
+        }
+      }
+
       String result;
 
       switch (command) {

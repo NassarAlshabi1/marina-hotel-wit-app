@@ -122,6 +122,41 @@ void main() {
         expect(CurrencyFormatter.parseAmount('٤٢٬٩٠٠'), 42900);
       });
 
+      test('قيم غير منتهية لا تنهار: عرض صفر وتحليل مرفوض', () {
+        expect(CurrencyFormatter.formatAmount(double.nan), '0');
+        expect(CurrencyFormatter.formatAmount(double.infinity), '0');
+        expect(
+          CurrencyFormatter.formatAmount(double.negativeInfinity),
+          '0',
+        );
+        expect(CurrencyFormatter.parseAmount('NaN'), isNull);
+        expect(CurrencyFormatter.parseAmount('Infinity'), isNull);
+        expect(CurrencyFormatter.parseAmount('1e999'), isNull);
+        expect(CurrencyFormatter.parseAmount('9' * 400), isNull);
+        expect(CurrencyFormatter.parseAmount('100.5'), 100);
+      });
+
+      test('نقطة واحدة عشرية تُقتطع ومتعددة بصيغة آلاف فاصلة آلاف', () {
+        // الحالات الثلاث بقرار هندسي صريح:
+        expect(CurrencyFormatter.parseAmount('100.5'), 100);
+        expect(CurrencyFormatter.parseAmount('42.900'), 42);
+        expect(CurrencyFormatter.parseAmount('1.000.000'), 1000000);
+        expect(CurrencyFormatter.parseAmount('12.345.678'), 12345678);
+        expect(CurrencyFormatter.parseAmount('١.٠٠٠.٠٠٠'), 1000000);
+        // متعددة بصيغة غير صحيحة ليست آلافاً: الأولى عشرية.
+        expect(CurrencyFormatter.parseAmount('1.00.000'), isNull);
+      });
+
+      test('مساعدات finite: غير المنتهي صفر والصحيح كما هو', () {
+        expect(CurrencyFormatter.finiteOrZero(double.nan), 0);
+        expect(CurrencyFormatter.finiteOrZero(double.infinity), 0);
+        expect(CurrencyFormatter.finiteOrZero(42900.5), 42900.5);
+        expect(CurrencyFormatter.truncateToInt(double.nan), 0);
+        expect(CurrencyFormatter.truncateToInt(-500.5), -500);
+        expect(CurrencyFormatter.roundToInt(double.infinity), 0);
+        expect(CurrencyFormatter.roundToInt(100.5), 101);
+      });
+
       test('حساب المبالغ المتبقية', () {
         const total = 42900.0;
         const paid = 20000.0;

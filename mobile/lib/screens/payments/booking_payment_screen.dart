@@ -346,6 +346,15 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     double effectiveNightlyRate;
     double? engineTotalAmount;
     var unknownBaseDays = const <DateTime>[];
+    // تفصيل الفاتورة الشاملة: الإجمالي قبل التخفيض/الزيادة
+    // والمطبق منهما على الصافي، من مصدر الحساب نفسه حتى لا
+    // ازدواج بين المؤرخ والإرثي ولا معادلة غير صحيحة.
+    var grossAmount = 0.0;
+    var engineDiscountRaw = 0.0;
+    var engineSurchargeRaw = 0.0;
+    var engineDiscountedNights = 0;
+    var engineSurchargeNights = 0;
+    var usedEngine = false;
     final legacy = LegacyDiscount(
       amount: discount > 0 ? discount.truncate() : 0,
       type: discountType,
@@ -378,6 +387,14 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         0,
         (sum, n) => sum + (n.finalRate > 0 ? n.finalRate : n.nightlyRate),
       );
+      // أساس كل ليلة قبل تعديلها: الصريح، وإلا النهائي ناقص
+      // تعديلها المخزن — بريالات كاملة.
+      grossAmount = nights.fold<double>(0, (sum, n) {
+        final base = n.baseRate > 0
+            ? n.baseRate.truncate()
+            : (n.finalRate - n.adjustment).truncate();
+        return sum + (base > 0 ? base : 0);
+      });
       effectiveNightlyRate = nightsCount > 0
           ? nightTotal / nightsCount
           : roomRate;
@@ -414,6 +431,24 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       nightTotal = settlement.grossDue.toDouble();
       engineTotalAmount = settlement.totalDue.toDouble();
       unknownBaseDays = settlement.unknownBaseDays;
+      usedEngine = true;
+      for (final period in settlement.periods) {
+        grossAmount += period.basePerNight * period.nights;
+        engineSurchargeRaw += period.surchargePerNight * period.nights;
+        engineDiscountRaw += period.discountPerNight * period.nights;
+        if (period.discountPerNight > 0) {
+          engineDiscountedNights += period.nights;
+        }
+        if (period.surchargePerNight > 0) {
+          engineSurchargeNights += period.nights;
+        }
+      }
+      // الإرثي الكلي مرة واحدة بمقداره المطبق بعد حدّ ريال/ليلة.
+      engineDiscountRaw += settlement.legacyTotalApplied;
+      if (settlement.legacyTotalApplied > 0 &&
+          engineDiscountedNights < actualNights) {
+        engineDiscountedNights = actualNights;
+      }
       effectiveNightlyRate = actualNights > 0
           ? nightTotal / actualNights
           : roomRate;
@@ -484,6 +519,34 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       totalDiscount = discount;
     }
 
+    // مسار المحرك هو مصدر الصافي، فعدادات التخفيض/الزيادة
+    // وإجمالياتهما منه أيضاً لا من دفتر قد يسبق تعديلاً مسحوباً.
+    if (usedEngine) {
+      discountedNights = engineDiscountedNights;
+      surchargeNights = engineSurchargeNights;
+      normalNights = nightsCount - discountedNights - surchargeNights;
+      if (normalNights < 0) normalNights = 0;
+      totalDiscount = engineDiscountRaw;
+      totalSurcharge = engineSurchargeRaw;
+    }
+
+    // المطبق فعلاً على الصافي: فائض الخصم وحدّ ريال/ليلة لا
+    // يدخلان المعادلة. بلا دليل تخفيض (مؤرخ/إرثي) لا يُسمّى
+    // فرق سعر يدوي تخفيضاً، وبلا زيادة مسجلة لا زيادة.
+    final surchargeAmount = totalSurcharge.truncate().toDouble();
+    final appliedDiscount =
+        grossAmount.truncate() + surchargeAmount - totalAmount.truncate();
+    final hasDiscountEvidence = usedEngine
+        ? engineDiscountRaw > 0
+        : (totalDiscount > 0 || discount > 0);
+    final discountAmount = hasDiscountEvidence && appliedDiscount > 0
+        ? appliedDiscount
+        : 0.0;
+    final breakdownGross =
+        (discountAmount > 0 || surchargeAmount > 0) && appliedDiscount >= 0
+        ? grossAmount.truncate().toDouble()
+        : 0.0;
+
     return _StayCalculation(
       actualNights: actualNights,
       nightsCount: nightsCount,
@@ -497,6 +560,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       totalSurcharge: totalSurcharge,
       nightsAreClean: nightsAreClean,
       unknownBaseDays: unknownBaseDays,
+      grossAmount: breakdownGross,
+      discountAmount: discountAmount,
+      surchargeAmount: breakdownGross > 0 ? surchargeAmount : 0,
     );
   }
 
@@ -710,11 +776,12 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
       overallStatus: remainingAmount <= 0
           ? PaymentStatus.completed
           : PaymentStatus.pending,
+      grossAmount: stayCalc.grossAmount,
+      discountAmount: stayCalc.discountAmount,
+      surchargeAmount: stayCalc.surchargeAmount,
     );
-    // التخفيض/الزيادة يُعرضان بحسب الصلاحية، وللمدير عرض كامل.
-    final canViewPriceAdjustments =
-        ref.watch(authProvider).currentUser?.canViewPriceAdjustments ?? false;
-    // زر التفاوض بصلاحية الخصم/المدير الكامل لا بالعرض.
+    // عرض التخفيض/الزيادة لكل المستخدمين بلا استثناء؛ زر
+    // التفاوض/التحرير وحده بصلاحية الخصم/المدير الكامل.
     final canDiscountPayments =
         ref.watch(authProvider).currentUser?.canDiscountPayments ?? false;
 
@@ -808,7 +875,6 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                             null,
                             'رصيد تراكمي للنزيل',
                           ),
-                          showPriceAdjustments: canViewPriceAdjustments,
                         ),
                       ),
                       // ✅ بطاقة صغيرة: آخر مبلغ مدفوع — المبلغ فقط بدون زيادات
@@ -1129,7 +1195,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     double remainingAmount = 0,
     double roomRate = 0,
   }) {
-    final remaining = summary.remainingAmount.round().abs();
+    final remaining = CurrencyFormatter.roundToInt(
+      summary.remainingAmount,
+    ).abs();
     return Column(
       children: [
         // حقل رقم الهاتف مخفي - للاستخدام الداخلي فقط
@@ -1686,7 +1754,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     final notesController = TextEditingController(
       text: nights == 1 ? 'دفع ليلة إضافية واحدة' : 'دفع $nights ليالي إضافية',
     );
-    final perNight = nights > 0 ? (amount / nights).round() : 0;
+    final perNight = nights > 0
+        ? CurrencyFormatter.roundToInt(amount / nights)
+        : 0;
 
     unawaited(
       showDialog<void>(
@@ -2163,7 +2233,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                 .calculateSurplusExtensionNights(
                   booking,
                   currentCheckout: currentCheckout,
-                  surplus: surplus.truncate(),
+                  surplus: CurrencyFormatter.truncateToInt(surplus),
                 );
           } catch (_) {
             RootSaveNotifications.instance.showMessageOnce(
@@ -3536,6 +3606,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         payments: summary.payments,
         remainingAmount: summary.remainingAmount,
         generatedAt: DateTime.now(),
+        grossAmount: summary.grossAmount,
+        discountAmount: summary.discountAmount,
+        surchargeAmount: summary.surchargeAmount,
       );
       await invoice.generatePDF();
     } catch (e) {
@@ -3874,7 +3947,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                             const Icon(Icons.money_off, color: Colors.green),
                             const SizedBox(width: 8),
                             Text(
-                              'المبلغ المردود: ${_currencyFmt.format(refundAmount.round())}',
+                              'المبلغ المردود: ${_currencyFmt.format(CurrencyFormatter.roundToInt(refundAmount))}',
                               style: const TextStyle(
                                 fontWeight: FontWeight.bold,
                                 color: Colors.green,
@@ -3918,7 +3991,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                             Navigator.pop(context);
                             unawaited(
                               _processEarlyCheckout(
-                                refundAmount.round(),
+                                CurrencyFormatter.roundToInt(refundAmount),
                                 unusedNights,
                                 actualNights,
                               ),
@@ -4260,7 +4333,7 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         checkoutDate: booking.actualCheckout ?? booking.checkoutDate ?? nowIso,
         dateRecorded: nowIso,
         debtReason: 'مبلغ متبقي من إقامة - غرفة ${booking.roomNumber}',
-        bookingRemaining: remaining.truncate(),
+        bookingRemaining: CurrencyFormatter.truncateToInt(remaining),
         paymentDate: nowIso,
         note:
             'تم إنشاء هذا الدين تلقائياً من شاشة المدفوعات '
@@ -4399,7 +4472,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
     }
     var maxAllowed = plan.maxAmount < summary.remainingAmount
         ? plan.maxAmount
-        : summary.remainingAmount.floor();
+        : (summary.remainingAmount.isFinite
+              ? summary.remainingAmount.floor()
+              : 0);
     if (maxAllowed <= 0) {
       RootSaveNotifications.instance.showMessageOnce(
         eventId: '$saveEventId:no_remaining',
@@ -4467,7 +4542,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
                             maxAllowed =
                                 plan.maxAmount < summary.remainingAmount
                                 ? plan.maxAmount
-                                : summary.remainingAmount.floor();
+                                : (summary.remainingAmount.isFinite
+                                      ? summary.remainingAmount.floor()
+                                      : 0);
                             overlappingDiscounts = freshActive.where((
                               adjustment,
                             ) {
@@ -5720,6 +5797,9 @@ class _BookingPaymentScreenState extends ConsumerState<BookingPaymentScreen>
         payments: summary.payments,
         remainingAmount: summary.remainingAmount,
         generatedAt: DateTime.now(),
+        grossAmount: summary.grossAmount,
+        discountAmount: summary.discountAmount,
+        surchargeAmount: summary.surchargeAmount,
       );
 
       // 2. حفظ PDF في ملف مؤقت
@@ -6401,6 +6481,9 @@ class _StayCalculation {
     required this.totalSurcharge,
     required this.nightsAreClean,
     this.unknownBaseDays = const [],
+    this.grossAmount = 0,
+    this.discountAmount = 0,
+    this.surchargeAmount = 0,
   });
 
   final int actualNights;
@@ -6417,6 +6500,12 @@ class _StayCalculation {
 
   /// ليالٍ ماضية بلا أساس مخزن — رسالتها التشغيلية الموحدة.
   final List<DateTime> unknownBaseDays;
+
+  /// تفصيل الفاتورة الشاملة: قبل التخفيض/الزيادة والمطبق
+  /// منهما على [totalAmount]؛ صفر يعني لا تفصيل يُعرض.
+  final double grossAmount;
+  final double discountAmount;
+  final double surchargeAmount;
 }
 
 class _PaymentTotals {

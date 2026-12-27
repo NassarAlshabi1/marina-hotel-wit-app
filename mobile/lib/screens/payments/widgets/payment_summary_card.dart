@@ -39,7 +39,6 @@ class PaymentSummaryCard extends StatelessWidget {
     this.todayPaidAmount = 0,
     this.onAddBalancePayment,
     this.storedNightBaseRates,
-    this.showPriceAdjustments = false,
   });
 
   final BookingPaymentSummary summary;
@@ -68,9 +67,8 @@ class PaymentSummaryCard extends StatelessWidget {
   final VoidCallback? onAddBalancePayment;
   final Map<String, double>? storedNightBaseRates;
 
-  /// عرض رقائق التخفيض/الزيادة بحسب الصلاحية (المدير عرض كامل) —
-  /// الافتراضي إخفاء حتى يمرّر المستدعي صلاحية المستخدم الحالي.
-  final bool showPriceAdjustments;
+  // رقائق التخفيض/الزيادة تظهر لكل المستخدمين بلا استثناء؛
+  // التحرير وحده بصلاحية payments.discount أو المدير الكامل.
 
   @override
   Widget build(BuildContext context) {
@@ -338,7 +336,7 @@ class PaymentSummaryCard extends StatelessWidget {
             borderColor: Colors.red.shade300,
             textColor: Colors.red.shade700,
           ),
-        if (showPriceAdjustments && discount > 0)
+        if (discount > 0)
           _detailChip(
             icon: Icons.discount,
             label: 'التخفيض',
@@ -352,14 +350,14 @@ class PaymentSummaryCard extends StatelessWidget {
             value: normalNights.toString(),
             color: Colors.blueGrey,
           ),
-        if (showPriceAdjustments && discountedNights > 0)
+        if (discountedNights > 0)
           _detailChip(
             icon: Icons.trending_down,
             label: 'ليالي مخفضة',
             value: '$discountedNights (-${currencyFmt.format(totalDiscount)})',
             color: Colors.purple,
           ),
-        if (showPriceAdjustments && surchargeNights > 0)
+        if (surchargeNights > 0)
           _detailChip(
             icon: Icons.trending_up,
             label: 'ليالي مزادة',
