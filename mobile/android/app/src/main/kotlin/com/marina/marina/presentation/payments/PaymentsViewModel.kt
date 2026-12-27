@@ -11,19 +11,18 @@ import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -87,26 +86,16 @@ internal fun todayHotelDayPayments(
 class PaymentsViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val bookingsRepository: BookingsRepository,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val hotelDayClock: HotelDayClock
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PaymentsUiState(isLoading = true))
     private var observeJob: Job? = null
     val state: StateFlow<PaymentsUiState> = _state.asStateFlow()
 
-    /** مفتاح اليوم الفندقي الآن ثم عند كل انقلاب 14:01 — يعيد حساب بطاقة اليوم. */
-    private val hotelDayKeyFlow = flow {
-        var last = HotelTimeEngine.currentHotelDayKey()
-        emit(last)
-        while (true) {
-            delay(30_000L)
-            val current = HotelTimeEngine.currentHotelDayKey()
-            if (current != last) {
-                last = current
-                emit(current)
-            }
-        }
-    }
+    /** اليوم الفندقي من المصدر التفاعلي الواحد — يعيد حساب بطاقة اليوم. */
+    private val hotelDayKeyFlow = hotelDayClock.hotelDayKey
 
     init {
         observe()

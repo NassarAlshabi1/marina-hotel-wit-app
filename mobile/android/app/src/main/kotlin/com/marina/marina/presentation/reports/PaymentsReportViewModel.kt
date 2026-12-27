@@ -10,6 +10,7 @@ import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -70,13 +71,19 @@ class PaymentsReportViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val bookingsRepository: BookingsRepository,
     private val roomsRepository: RoomsRepository,
-    private val enhancedCalculation: EnhancedBookingCalculationService? = null
+    private val enhancedCalculation: EnhancedBookingCalculationService? = null,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(PaymentsReportUiState())
     val state: StateFlow<PaymentsReportUiState> = _state.asStateFlow()
 
-    init { fetch() }
+    init {
+        fetch()
+        hotelDayClock.followReportRange(
+            viewModelScope, { _state.value.range }
+        ) { setRange(it) }
+    }
 
     fun setRange(range: ReportDateRange) {
         _state.value = _state.value.copy(range = range)

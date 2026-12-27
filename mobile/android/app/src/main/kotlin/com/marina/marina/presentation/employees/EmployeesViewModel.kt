@@ -11,6 +11,8 @@ import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.ArabicQuery
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelDayClock
+import com.marina.marina.domain.util.HotelDayCommitGuard
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -82,7 +84,8 @@ class EmployeesViewModel @Inject constructor(
     private val employeesRepository: EmployeesRepository,
     private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
     private val expensesRepository: ExpensesRepository,
-    private val userSessionManager: UserSessionManager
+    private val userSessionManager: UserSessionManager,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(EmployeesUiState(isLoading = true))
@@ -161,9 +164,24 @@ class EmployeesViewModel @Inject constructor(
      * Dart terminate (employees_list l.215-482): carries the TYPE
      * (فصل/استقالة/استغناء) and a yyyy-MM-dd date; the message names both.
      */
-    fun terminateEmployee(employee: Employee, terminationType: String, terminationDate: String, reason: String?) {
+    fun terminateEmployee(
+        employee: Employee, terminationType: String,
+        terminationDate: String, reason: String?,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         viewModelScope.launch {
             try {
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey,
+                    hotelDayClock?.refresh()
+                        ?: HotelTimeEngine.currentHotelDayKey(),
+                    crossingAcknowledged
+                )
+                check(
+                    userSessionManager.currentUser.value
+                        ?.canPerform("employees", "update") == true
+                ) { "ليست لديك صلاحية تعديل الموظفين — راجع مدير النظام" }
                 employeesRepository.terminate(employee.id, terminationType, terminationDate, reason)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم إنهاء خدمة ${employee.name} ($terminationType)"))) }
             } catch (e: Exception) {
@@ -202,7 +220,11 @@ class EmployeesViewModel @Inject constructor(
      * via relatedId), the salary-expenses report and the withdrawals report
      * all agree. The withdrawal links back via reason = exp_<expenseId>.
      */
-    fun addWithdrawal(employee: Employee, amount: Double, type: String, reason: String?) {
+    fun addWithdrawal(
+        employee: Employee, amount: Double, type: String,
+        reason: String?, previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         // بوابة employees.withdraw الصريح أو المدير (نقد يخرج) — حارس
         // منطق لا إخفاء زر فقط، ونفسه على مصروف «رواتب» في المصروفات.
         if (userSessionManager.currentUser.value?.canWithdrawEmployee != true) {
@@ -217,13 +239,27 @@ class EmployeesViewModel @Inject constructor(
         }
         viewModelScope.launch {
             try {
+                // إعادة فحص داخل التنفيذ: صلاحية سُحبت والحوار
+                // مفتوح لا تنفّذ، وعبور اليوم بلا إقرار لا ينفّذ.
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey,
+                    hotelDayClock?.refresh()
+                        ?: HotelTimeEngine.currentHotelDayKey(),
+                    crossingAcknowledged
+                )
+                check(
+                    userSessionManager.currentUser.value
+                        ?.canWithdrawEmployee == true
+                ) { "ليست لديك صلاحية سلفة / سحب الموظفين — راجع مدير النظام" }
                 if (amount <= 0) {
                     _state.update { it.copy(events = it.events.enqueue(UiMessage("يرجى إدخال مبلغ صحيح أكبر من صفر"))) }
                     return@launch
                 }
-                val now = System.currentTimeMillis()
+                // لحظة واحدة للتاريخ ويومه الفندقي.
+                val now = hotelDayClock?.nowMillis()
+                    ?: System.currentTimeMillis()
                 val dateIso = HotelTimeEngine.formatIso(now)
-                val hotelDayKey = HotelTimeEngine.currentHotelDayKey()
+                val hotelDayKey = HotelTimeEngine.hotelDayKey(now)
                 // «أخرى» isn't an accounting type — record as سحب راتب (Dart rule).
                 val expenseType = when (type) {
                     "سلفة" -> "سلفة"

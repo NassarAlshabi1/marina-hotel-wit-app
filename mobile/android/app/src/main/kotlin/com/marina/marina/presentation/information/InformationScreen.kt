@@ -183,7 +183,7 @@ fun InformationScreen(
         scope.launch {
             try {
                 val exportEntries = InformationViewModel.sortedByRoomNumber(entries)
-                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date())
                 val file = withContext(Dispatchers.IO) {
                     // نظير _handleExport في Dart: تاريخ الدخول من حقل
                     // entryDate نفسه (لا createdAt)، وفارغ يصبح '-'.
@@ -648,7 +648,7 @@ private fun InformationEditorDialog(
     var entryDate by remember {
         mutableStateOf(
             existing?.entryDate ?: if (existing == null) {
-                SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date())
             } else {
                 ""
             }

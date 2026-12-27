@@ -30,6 +30,10 @@ import com.marina.marina.domain.model.Expense
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.presentation.common.CollectUiEvents
+import com.marina.marina.presentation.common.HotelDayCrossingNotice
+import com.marina.marina.presentation.common.rememberCurrentUser
+import com.marina.marina.presentation.common.rememberHotelDayCrossing
+import com.marina.marina.presentation.common.rememberHotelDayKey
 import com.marina.marina.presentation.reports.ReportDateRange
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.theme.AppTypography
@@ -223,8 +227,8 @@ fun ExpensesListScreen(
             availableEmployees = state.availableEmployees,
             archivedEmployee = null,
             onDismiss = { showAddDialog = false },
-            onSave = { type, action, employee, amount, description, dateKey, repayMode ->
-                viewModel.saveExpense(null, type, action, employee, amount, description, dateKey, repayMode)
+            onSave = { type, action, employee, amount, description, dateKey, repayMode, previewDay, crossingAck ->
+                viewModel.saveExpense(null, type, action, employee, amount, description, dateKey, repayMode, previewDay, crossingAck)
                 showAddDialog = false
             }
         )
@@ -240,8 +244,8 @@ fun ExpensesListScreen(
             availableEmployees = state.availableEmployees,
             archivedEmployee = archivedEmployee,
             onDismiss = { editingExpense = null },
-            onSave = { type, action, employee, amount, description, dateKey, repayMode ->
-                viewModel.saveExpense(expense, type, action, employee, amount, description, dateKey, repayMode)
+            onSave = { type, action, employee, amount, description, dateKey, repayMode, previewDay, crossingAck ->
+                viewModel.saveExpense(expense, type, action, employee, amount, description, dateKey, repayMode, previewDay, crossingAck)
                 editingExpense = null
             }
         )
@@ -554,8 +558,16 @@ private fun ExpenseDialog(
     availableEmployees: List<Employee>,
     archivedEmployee: Employee?,
     onDismiss: () -> Unit,
-    onSave: (selectedType: String, salaryAction: String?, employee: Employee?, amount: Double, description: String, pickedDateKey: String, repayMode: String?) -> Unit
+    onSave: (selectedType: String, salaryAction: String?, employee: Employee?, amount: Double, description: String, pickedDateKey: String, repayMode: String?, previewHotelDayKey: String, crossingAcknowledged: Boolean) -> Unit
 ) {
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    val liveUser = rememberCurrentUser()
+    val canSaveLive = if (expense == null) {
+        liveUser?.canPerform("expenses", "create") == true
+    } else {
+        liveUser?.canPerform("expenses", "update") == true
+    }
     // Dart l.928-937: a salary-typed expense opens as نوع=رواتب + mapped action.
     val initialIsSalary = isSalaryAction(expense?.expenseType)
     var selectedType by remember {
@@ -577,12 +589,18 @@ private fun ExpenseDialog(
     // Dart l.913-926: new expenses default to the current HOTEL day.
     // التاريخ الابتدائي هو اليوم الفندقي المحلول: فتح تعديل مصروف
     // سُجّل 01:00 صباحاً وحفظه بلا تغيير لا ينقله لليوم التالي.
+    var pickedDateManual by remember { mutableStateOf(expense != null) }
     var pickedDateKey by remember {
         mutableStateOf(
             expense?.let {
                 HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.date)
-            } ?: HotelTimeEngine.currentHotelDayKey()
+            } ?: currentHotelDayKey
         )
+    }
+    // افتراضي مصروف جديد غير الملموس يتبع اليوم الجديد عند
+    // عبور 14:01؛ تاريخ مصروف قائم أو اختيار يدوي لا يُمسّ.
+    androidx.compose.runtime.LaunchedEffect(currentHotelDayKey) {
+        if (!pickedDateManual) pickedDateKey = currentHotelDayKey
     }
     var error by remember { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -614,6 +632,7 @@ private fun ExpenseDialog(
             context,
             { _, y, m, d ->
                 pickedDateKey = "%04d-%02d-%02d".format(y, m + 1, d)
+                pickedDateManual = true
             },
             cal.get(Calendar.YEAR),
             cal.get(Calendar.MONTH),
@@ -699,6 +718,23 @@ private fun ExpenseDialog(
                     }
                 }
 
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey,
+                    retroactiveWarning = pickedDateManual &&
+                        pickedDateKey < currentHotelDayKey,
+                    // تاريخ مصروف سابق مشروع بصلاحية الحفظ نفسها؛
+                    // الإقرار هنا لعبور اليوم لا لصلاحية مدير.
+                    canAcknowledgeRetroactive = true
+                )
+                if (!canSaveLive) {
+                    Text(
+                        "سُحبت صلاحية حفظ المصروف — التأكيد معطّل",
+                        color = AppColors.DangerColor,
+                        style = AppTypography.bodySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 error?.let {
                     Text(it, color = AppColors.DangerColor, style = AppTypography.bodySmall)
                 }
@@ -727,9 +763,15 @@ private fun ExpenseDialog(
                     pickedDateKey,
                     if (selectedType == SALARY_TYPE &&
                         salaryAction == SALARY_REPAY_ACTION
-                    ) repayMode else null
+                    ) repayMode else null,
+                    crossing.openedHotelDayKey,
+                    !crossing.needsAcknowledgement(currentHotelDayKey)
                 )
-            }) { Text("حفظ", color = AppColors.PrimaryColor, fontWeight = FontWeight.Bold) }
+            }, enabled = canSaveLive &&
+                !crossing.needsAcknowledgement(currentHotelDayKey) &&
+                (selectedType != SALARY_TYPE ||
+                    liveUser?.canWithdrawEmployee == true)
+            ) { Text("حفظ", color = AppColors.PrimaryColor, fontWeight = FontWeight.Bold) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("إلغاء") }

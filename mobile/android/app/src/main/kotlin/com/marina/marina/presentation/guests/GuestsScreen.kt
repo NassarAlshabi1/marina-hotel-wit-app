@@ -170,33 +170,49 @@ fun GuestsScreen(
             canEditGuestFields = canUpdate,
             adjustmentsByBooking = state.adjustmentsByBooking,
             canDiscountPayments = canDiscount,
+            adjustmentSubmitNonce = state.adjustmentSubmitNonce,
+            adjustmentSubmitFailed = state.adjustmentSubmitFailed,
             canViewPriceAdjustments = currentUser?.canViewPriceAdjustments == true,
             canRetroactivePriceCorrection =
                 currentUser?.canRetroactivePriceCorrection == true,
-            onAddAdjustment = { booking, draft, overlapAck, legacyAck ->
-                viewModel.addAdjustment(booking, draft, overlapAck, legacyAck)
-            },
-            onChangeAdjustmentFrom = { adj, day, draft, overlapAck, legacyAck ->
-                viewModel.changeAdjustmentFrom(
-                    adj, day, draft, overlapAck, legacyAck
+            onAddAdjustment = { booking, draft, overlapAck, legacyAck,
+                previewDay, crossingAck ->
+                viewModel.addAdjustment(
+                    booking, draft, overlapAck, legacyAck,
+                    previewDay, crossingAck
                 )
             },
-            onStopAdjustment = { adj, day, reason ->
-                viewModel.stopAdjustment(adj, day, reason)
+            onChangeAdjustmentFrom = { adj, day, draft, overlapAck,
+                legacyAck, previewDay, crossingAck ->
+                viewModel.changeAdjustmentFrom(
+                    adj, day, draft, overlapAck, legacyAck,
+                    previewDay, crossingAck
+                )
+            },
+            onStopAdjustment = { adj, day, reason, previewDay, crossingAck ->
+                viewModel.stopAdjustment(
+                    adj, day, reason, previewDay, crossingAck
+                )
             },
             onReduceAdjustment = {
                     adj, amount, day, meaning, lumpTo, reason,
-                    overlapAck, legacyAck ->
+                    overlapAck, legacyAck, previewDay, crossingAck ->
                 viewModel.reduceAdjustment(
                     adj, amount, day, meaning, lumpTo, reason,
-                    overlapAck, legacyAck
+                    overlapAck, legacyAck, previewDay, crossingAck
                 )
             },
-            onCorrectAdjustment = { adj, draft, overlapAck, legacyAck ->
-                viewModel.correctAdjustment(adj, draft, overlapAck, legacyAck)
+            onCorrectAdjustment = { adj, draft, overlapAck, legacyAck,
+                previewDay, crossingAck ->
+                viewModel.correctAdjustment(
+                    adj, draft, overlapAck, legacyAck,
+                    previewDay, crossingAck
+                )
             },
-            onRetroCancelAdjustment = { adj, reason ->
-                viewModel.retroactiveCancelAdjustment(adj, reason)
+            onRetroCancelAdjustment = { adj, reason, previewDay, crossingAck ->
+                viewModel.retroactiveCancelAdjustment(
+                    adj, reason, previewDay, crossingAck
+                )
             },
             previewSettlement = { bookingId, after ->
                 viewModel.previewSettlement(bookingId, after)

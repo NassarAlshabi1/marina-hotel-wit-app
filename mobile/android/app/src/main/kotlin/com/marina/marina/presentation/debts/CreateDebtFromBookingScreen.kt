@@ -64,7 +64,10 @@ import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.presentation.common.CollectUiEvents
 import com.marina.marina.presentation.common.can
+import com.marina.marina.presentation.common.HotelDayCrossingNotice
 import com.marina.marina.presentation.common.rememberCurrentUser
+import com.marina.marina.presentation.common.rememberHotelDayCrossing
+import com.marina.marina.presentation.common.rememberHotelDayKey
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppColors
@@ -215,6 +218,11 @@ fun CreateDebtFromBookingScreen(
                 }
 
                 state.computation?.let { data ->
+                    val currentHotelDayKey = rememberHotelDayKey()
+                    val crossing = rememberHotelDayCrossing(
+                        state.computationHotelDayKey ?: currentHotelDayKey,
+                        resetKey = state.computationHotelDayKey
+                    )
                     Spacer(Modifier.height(16.dp))
                     DebtSummary(data)
                     Spacer(Modifier.height(16.dp))
@@ -240,10 +248,26 @@ fun CreateDebtFromBookingScreen(
                         minLines = 3,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    HotelDayCrossingNotice(
+                        crossing = crossing,
+                        currentHotelDayKey = currentHotelDayKey
+                    )
                     Spacer(Modifier.height(24.dp))
                     Button(
-                        onClick = viewModel::createDebt,
-                        enabled = !state.isProcessing && canCreateDebt,
+                        onClick = {
+                            viewModel.createDebt(
+                                previewHotelDayKey =
+                                    crossing.openedHotelDayKey,
+                                crossingAcknowledged =
+                                    !crossing.needsAcknowledgement(
+                                        currentHotelDayKey
+                                    )
+                            )
+                        },
+                        enabled = !state.isProcessing && canCreateDebt &&
+                            !crossing.needsAcknowledgement(
+                                currentHotelDayKey
+                            ),
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = FlutterOrange,

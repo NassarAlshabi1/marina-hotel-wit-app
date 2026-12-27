@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.presentation.common.rememberHotelDayKey
 import com.marina.marina.ui.theme.AppColors
 import java.util.Calendar
 
@@ -23,6 +24,9 @@ fun ReportDateFilter(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    // قراءة اليوم التفاعلي تعيد تركيب الشرائح عند عبور 14:01
+    // فلا تبقى شريحة «اليوم/الأسبوع» مختارة على حساب أمس.
+    rememberHotelDayKey()
 
     fun pickDate(isFrom: Boolean) {
         // حدود اليوم الفندقي بتوقيت عدن لا منطقة الجهاز.

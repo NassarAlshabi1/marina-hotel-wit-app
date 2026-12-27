@@ -21,7 +21,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.presentation.common.CollectUiEvents
+import com.marina.marina.presentation.common.HotelDayCrossingNotice
 import com.marina.marina.presentation.common.rememberCurrentUser
+import com.marina.marina.presentation.common.rememberHotelDayCrossing
+import com.marina.marina.presentation.common.rememberHotelDayKey
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaStatCard
@@ -284,18 +287,27 @@ fun BookingCheckoutScreen(
     if (showAddPayment) {
         CheckoutAddPaymentDialog(
             onDismiss = { showAddPayment = false },
-            onConfirm = { amount, method, revenueType, notes ->
-                viewModel.addPayment(amount, method, revenueType, notes)
+            onConfirm = { amount, method, revenueType, notes,
+                previewDay, crossingAck ->
+                viewModel.addPayment(
+                    amount, method, revenueType, notes,
+                    previewDay, crossingAck
+                )
                 showAddPayment = false
             }
         )
     }
 
     if (showCompleteConfirm) {
+        val currentHotelDayKey = rememberHotelDayKey()
+        val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+        val canCheckoutLive = rememberCurrentUser()
+            ?.canCheckoutBookings == true
         AlertDialog(
             onDismissRequest = { showCompleteConfirm = false },
             title = { Text("تأكيد إتمام الحجز") },
             text = {
+                Column {
                 Text(
                     if (state.creditRefund > 0) {
                         "للنزيل رصيد دائن ${CurrencyFormatter.formatAmount(state.creditRefund)} ريال. " +
@@ -306,12 +318,33 @@ fun BookingCheckoutScreen(
                         "هل أنت متأكد من إتمام هذا الحجز؟ سيتم تحديث حالة الحجز إلى 'مكتمل' وحالة الغرفة إلى 'شاغرة'."
                     }
                 )
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey
+                )
+                if (!canCheckoutLive) {
+                    Text(
+                        "سُحبت صلاحية تسجيل المغادرة — التأكيد معطّل",
+                        color = AppColors.DangerColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    viewModel.completeCheckout()
-                    showCompleteConfirm = false
-                }) {
+                TextButton(
+                    onClick = {
+                        viewModel.completeCheckout(
+                            crossing.openedHotelDayKey,
+                            !crossing.needsAcknowledgement(
+                                currentHotelDayKey
+                            )
+                        )
+                        showCompleteConfirm = false
+                    },
+                    enabled = canCheckoutLive &&
+                        !crossing.needsAcknowledgement(currentHotelDayKey)
+                ) {
                     Text(
                         if (state.creditRefund > 0) "إتمام والرد النقدي" else "إتمام",
                         color = AppColors.SuccessColor, fontWeight = FontWeight.Bold
@@ -344,8 +377,16 @@ private fun CheckoutDetailRow(label: String, value: String, valueColor: Color? =
 @Composable
 private fun CheckoutAddPaymentDialog(
     onDismiss: () -> Unit,
-    onConfirm: (amount: Double, method: String, revenueType: String, notes: String?) -> Unit
+    onConfirm: (
+        amount: Double, method: String, revenueType: String,
+        notes: String?, previewHotelDayKey: String,
+        crossingAcknowledged: Boolean
+    ) -> Unit
 ) {
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    val canCreateLive = rememberCurrentUser()
+        ?.canPerform("payments", "create") == true
     var amount by remember { mutableStateOf("") }
     var amountError by remember { mutableStateOf<String?>(null) }
     var method by remember { mutableStateOf("نقدي") }
@@ -396,6 +437,17 @@ private fun CheckoutAddPaymentDialog(
                         )
                     }
                 }
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey
+                )
+                if (!canCreateLive) {
+                    Text(
+                        "سُحبت صلاحية تسجيل دفعة — التأكيد معطّل",
+                        color = AppColors.DangerColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -411,9 +463,18 @@ private fun CheckoutAddPaymentDialog(
                     if (value == null || value <= 0) {
                         amountError = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
                     } else {
-                        onConfirm(value, method, revenueType, notes.ifBlank { null })
+                        onConfirm(
+                            value, method, revenueType,
+                            notes.ifBlank { null },
+                            crossing.openedHotelDayKey,
+                            !crossing.needsAcknowledgement(
+                                currentHotelDayKey
+                            )
+                        )
                     }
-                }
+                },
+                enabled = canCreateLive &&
+                    !crossing.needsAcknowledgement(currentHotelDayKey)
             ) { Text("حفظ", color = AppColors.SuccessColor, fontWeight = FontWeight.Bold) }
         },
         dismissButton = {

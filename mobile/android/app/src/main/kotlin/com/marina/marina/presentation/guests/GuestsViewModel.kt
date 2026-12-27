@@ -26,7 +26,7 @@ import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.session.UserSessionManager
-import com.marina.marina.domain.util.HotelDayTicker
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.presentation.common.AppSnackbar
@@ -71,7 +71,10 @@ data class GuestsUiState(
      * `remember` ثابتة تبقى قديمة إن عبر التطبيقُ الحدَّ وهو مفتوح.
      * القيمة الابتدائية من الساعة الحالية عند إنشاء الحالة.
      */
-    val hotelDayKey: String = HotelTimeEngine.currentHotelDayKey()
+    val hotelDayKey: String = HotelTimeEngine.currentHotelDayKey(),
+    /** نتيجة آخر إرسال تسوية — الحوار يبقى مفتوحاً بإدخاله عند الفشل. */
+    val adjustmentSubmitNonce: Long = 0L,
+    val adjustmentSubmitFailed: Boolean = false
 ) {
     /** أسعار الغرف برقمها — نظير `roomPrices` في Dart l.76. */
     val roomPrices: Map<String, Double>
@@ -150,7 +153,7 @@ class GuestsViewModel @Inject constructor(
     private val syncRepository: SyncRepository,
     private val sessionManager: UserSessionManager,
     private val transferReminder: TransferDecisionReminderStore,
-    private val hotelDayTicker: HotelDayTicker
+    private val hotelDayClock: HotelDayClock
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(GuestsUiState())
@@ -181,14 +184,12 @@ class GuestsViewModel @Inject constructor(
                 )
             }
         }
-        // نبضة حدّ اليوم الفندقي 14:01 (HotelDayTicker — نفس آلية
-        // شاشتي الدفع والمغادرة): عند العبور يُنشر اليوم الجديد في
-        // الحالة فيُعاد تركيب القسم والحوار ومعايناتهما تلقائياً.
-        // النبضة الفائتة (أول مستمع خلال ساعة بعد الحدّ) تغطي فتح
-        // الشاشة بعد الحدّ مباشرة.
-        hotelDayTicker.ticks().onEach { tick ->
-            if (_state.value.hotelDayKey != tick.hotelDayKey) {
-                _state.value = _state.value.copy(hotelDayKey = tick.hotelDayKey)
+        // اليوم الفندقي من المصدر التفاعلي الواحد: عند عبور 14:01
+        // يُنشر اليوم الجديد في الحالة فيُعاد تركيب القسم والحوار
+        // ومعايناتهما، وكل مستمع لاحق يأخذ القيمة الحالية فوراً.
+        hotelDayClock.hotelDayKey.onEach { key ->
+            if (_state.value.hotelDayKey != key) {
+                _state.value = _state.value.copy(hotelDayKey = key)
             }
         }.launchIn(viewModelScope)
     }
@@ -200,7 +201,7 @@ class GuestsViewModel @Inject constructor(
      * تركيب الشاشة بلا سبب عند كل استئناف.
      */
     fun refreshHotelDay() {
-        val current = HotelTimeEngine.currentHotelDayKey()
+        val current = hotelDayClock.refresh()
         if (_state.value.hotelDayKey != current) {
             _state.value = _state.value.copy(hotelDayKey = current)
         }
@@ -295,7 +296,9 @@ class GuestsViewModel @Inject constructor(
         adjustment: BookingPriceAdjustment,
         draft: GuestPriceAdjustmentService.Draft,
         overlapAcknowledged: Boolean,
-        legacyAcknowledged: Boolean
+        legacyAcknowledged: Boolean,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         val user = sessionManager.currentUser.value
         if (user?.canRetroactivePriceCorrection != true) {
@@ -309,13 +312,24 @@ class GuestsViewModel @Inject constructor(
             success = "تم تصحيح تعديل السعر وإعادة حساب الحجز",
             successColor = AppColors.SuccessActionColor,
             failurePrefix = "فشل تصحيح تعديل السعر"
+            onAdjustmentResult = { failed ->
+                _state.update {
+                    it.copy(
+                        adjustmentSubmitNonce =
+                            it.adjustmentSubmitNonce + 1,
+                        adjustmentSubmitFailed = failed
+                    )
+                }
+            }
         ) {
             priceAdjustmentService.correctInPlace(
                 adjustmentUuid = adjustment.localUuid,
                 draft = draft,
                 user = user,
                 overlapAcknowledged = overlapAcknowledged,
-                legacyAcknowledged = legacyAcknowledged
+                legacyAcknowledged = legacyAcknowledged,
+                previewHotelDayKey = previewHotelDayKey,
+                crossingAcknowledged = crossingAcknowledged
             )
         }
     }
@@ -325,7 +339,9 @@ class GuestsViewModel @Inject constructor(
         booking: Booking,
         draft: GuestPriceAdjustmentService.Draft,
         overlapAcknowledged: Boolean,
-        legacyAcknowledged: Boolean
+        legacyAcknowledged: Boolean,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         val user = sessionManager.currentUser.value
         if (user?.canDiscountPayments != true) {
@@ -336,9 +352,19 @@ class GuestsViewModel @Inject constructor(
             success = "تمت إضافة تعديل السعر وإعادة حساب التسوية",
             successColor = AppColors.SuccessActionColor,
             failurePrefix = "فشل إضافة تعديل السعر"
+            onAdjustmentResult = { failed ->
+                _state.update {
+                    it.copy(
+                        adjustmentSubmitNonce =
+                            it.adjustmentSubmitNonce + 1,
+                        adjustmentSubmitFailed = failed
+                    )
+                }
+            }
         ) {
             priceAdjustmentService.add(
-                booking.id, draft, user, overlapAcknowledged, legacyAcknowledged
+                booking.id, draft, user, overlapAcknowledged,
+                legacyAcknowledged, previewHotelDayKey, crossingAcknowledged
             )
         }
     }
@@ -349,7 +375,9 @@ class GuestsViewModel @Inject constructor(
         changeDay: java.time.LocalDate,
         draft: GuestPriceAdjustmentService.Draft,
         overlapAcknowledged: Boolean,
-        legacyAcknowledged: Boolean
+        legacyAcknowledged: Boolean,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         val user = sessionManager.currentUser.value
         if (user?.canDiscountPayments != true) {
@@ -360,10 +388,20 @@ class GuestsViewModel @Inject constructor(
             success = "تم تغيير السعر من التاريخ المحدد دون مسّ الماضي",
             successColor = AppColors.SuccessActionColor,
             failurePrefix = "فشل تغيير السعر"
+            onAdjustmentResult = { failed ->
+                _state.update {
+                    it.copy(
+                        adjustmentSubmitNonce =
+                            it.adjustmentSubmitNonce + 1,
+                        adjustmentSubmitFailed = failed
+                    )
+                }
+            }
         ) {
             priceAdjustmentService.changeFrom(
                 adjustment.localUuid, changeDay, draft, user,
-                overlapAcknowledged, legacyAcknowledged
+                overlapAcknowledged, legacyAcknowledged,
+                previewHotelDayKey, crossingAcknowledged
             )
         }
     }
@@ -377,7 +415,9 @@ class GuestsViewModel @Inject constructor(
         lumpToDay: java.time.LocalDate?,
         reason: String,
         overlapAcknowledged: Boolean,
-        legacyAcknowledged: Boolean
+        legacyAcknowledged: Boolean,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         val user = sessionManager.currentUser.value
         if (user?.canDiscountPayments != true) {
@@ -388,10 +428,20 @@ class GuestsViewModel @Inject constructor(
             success = "تم تنفيذ التخفيض بالتفسير المختار وإعادة حساب التسوية",
             successColor = AppColors.SuccessActionColor,
             failurePrefix = "فشل تنفيذ التخفيض"
+            onAdjustmentResult = { failed ->
+                _state.update {
+                    it.copy(
+                        adjustmentSubmitNonce =
+                            it.adjustmentSubmitNonce + 1,
+                        adjustmentSubmitFailed = failed
+                    )
+                }
+            }
         ) {
             priceAdjustmentService.reduceFromSurcharge(
                 adjustment.localUuid, amount, fromDay, meaning, lumpToDay,
-                reason, user, overlapAcknowledged, legacyAcknowledged
+                reason, user, overlapAcknowledged, legacyAcknowledged,
+                previewHotelDayKey, crossingAcknowledged
             )
         }
     }
@@ -400,7 +450,9 @@ class GuestsViewModel @Inject constructor(
     fun stopAdjustment(
         adjustment: BookingPriceAdjustment,
         stopDay: java.time.LocalDate,
-        reason: String?
+        reason: String?,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         val user = sessionManager.currentUser.value
         if (user?.canDiscountPayments != true) {
@@ -411,9 +463,19 @@ class GuestsViewModel @Inject constructor(
             success = "تم إيقاف تعديل السعر وإعادة حساب التسوية",
             successColor = AppColors.SuccessActionColor,
             failurePrefix = "فشل إيقاف تعديل السعر"
+            onAdjustmentResult = { failed ->
+                _state.update {
+                    it.copy(
+                        adjustmentSubmitNonce =
+                            it.adjustmentSubmitNonce + 1,
+                        adjustmentSubmitFailed = failed
+                    )
+                }
+            }
         ) {
             priceAdjustmentService.stopFrom(
-                adjustment.localUuid, stopDay, reason, user
+                adjustment.localUuid, stopDay, reason, user,
+                previewHotelDayKey, crossingAcknowledged
             )
         }
     }
@@ -421,7 +483,9 @@ class GuestsViewModel @Inject constructor(
     /** إلغاء كامل بأثر رجعي — مدير فقط وسبب إلزامي. */
     fun retroactiveCancelAdjustment(
         adjustment: BookingPriceAdjustment,
-        reason: String
+        reason: String,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         val user = sessionManager.currentUser.value
         if (user?.canRetroactivePriceCorrection != true) {
@@ -434,9 +498,19 @@ class GuestsViewModel @Inject constructor(
             success = "تم الإلغاء الرجعي الموثّق وإعادة حساب التسوية",
             successColor = AppColors.SuccessActionColor,
             failurePrefix = "فشل الإلغاء الرجعي"
+            onAdjustmentResult = { failed ->
+                _state.update {
+                    it.copy(
+                        adjustmentSubmitNonce =
+                            it.adjustmentSubmitNonce + 1,
+                        adjustmentSubmitFailed = failed
+                    )
+                }
+            }
         ) {
             priceAdjustmentService.retroactiveCancel(
-                adjustment.localUuid, reason, user
+                adjustment.localUuid, reason, user,
+                previewHotelDayKey, crossingAcknowledged
             )
         }
     }
@@ -789,6 +863,7 @@ class GuestsViewModel @Inject constructor(
         success: String,
         successColor: androidx.compose.ui.graphics.Color? = null,
         failurePrefix: String,
+        onAdjustmentResult: ((Boolean) -> Unit)? = null,
         block: suspend () -> Unit
     ) {
         viewModelScope.launch {
@@ -796,9 +871,11 @@ class GuestsViewModel @Inject constructor(
             _state.value = _state.value.copy(isBusy = true)
             try {
                 block()
+                onAdjustmentResult?.invoke(false)
                 pushToCloud()
                 _state.update { it.copy(events = it.events.enqueue(AppSnackbar(success, successColor))) }
             } catch (e: Exception) {
+                onAdjustmentResult?.invoke(true)
                 showMessage("$failurePrefix: ${e.message}", isError = true)
             } finally {
                 _state.value = _state.value.copy(isBusy = false)

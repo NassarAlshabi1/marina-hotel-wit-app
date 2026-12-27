@@ -49,7 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelDayCommitGuard
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.presentation.common.HotelDayCrossingNotice
+import com.marina.marina.presentation.common.rememberCurrentUser
+import com.marina.marina.presentation.common.rememberHotelDayCrossing
+import com.marina.marina.presentation.common.rememberHotelDayKey
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppColors
@@ -65,8 +70,15 @@ internal fun PaymentDialog(
     request: PayDialogRequest,
     isSaving: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (amount: Double, notes: String?) -> Unit
+    onConfirm: (
+        amount: Double, notes: String?,
+        previewHotelDayKey: String, crossingAcknowledged: Boolean
+    ) -> Unit
 ) {
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    val canCreateLive = rememberCurrentUser()
+        ?.canPerform("payments", "create") == true
     var amount by remember { mutableStateOf(request.presetAmount?.let { BookingFinancials.wholeAmount(it).toLong().toString() } ?: "") }
     var amountError by remember { mutableStateOf<String?>(null) }
     var notes by remember { mutableStateOf(request.presetNotes ?: "") }
@@ -130,6 +142,18 @@ internal fun PaymentDialog(
                         singleLine = true
                     )
                 }
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey
+                )
+                if (!canCreateLive) {
+                    Text(
+                        "سُحبت صلاحية تسجيل دفعة — التأكيد معطّل",
+                        color = AppColors.DangerColor,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 OutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = notes,
@@ -148,9 +172,14 @@ internal fun PaymentDialog(
                         amountError = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
                         return@Button
                     }
-                    onConfirm(parsed, notes.ifBlank { null })
+                    onConfirm(
+                        parsed, notes.ifBlank { null },
+                        crossing.openedHotelDayKey,
+                        !crossing.needsAcknowledgement(currentHotelDayKey)
+                    )
                 },
-                enabled = !isSaving
+                enabled = !isSaving && canCreateLive &&
+                    !crossing.needsAcknowledgement(currentHotelDayKey)
             ) {
                 if (isSaving) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
@@ -179,21 +208,47 @@ internal fun NegotiatedRateDialog(
     onDismiss: () -> Unit,
     onConfirm: (
         increasePerNight: Int, effectiveHotelDay: String, reason: String,
-        overlapAcknowledged: Boolean, legacyAcknowledged: Boolean
+        overlapAcknowledged: Boolean, legacyAcknowledged: Boolean,
+        previewHotelDayKey: String, crossingAcknowledged: Boolean
     ) -> Unit
 ) {
-    var increaseText by remember { mutableStateOf("") }
+    // اليوم التفاعلي الواحد: عبور 14:01 والحوار مفتوح يُعيد
+    // المعاينة ويعطّل التأكيد حتى الإقرار، بلا ضياع الإدخال.
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(
+        prompt.todayHotelDay.ifBlank { currentHotelDayKey }
+    )
+    val currentUser = rememberCurrentUser()
+    val canRetroactive = currentUser?.canRetroactivePriceCorrection == true
+    val canNegotiate = currentUser?.canDiscountPayments == true
+    var increaseText by remember {
+        mutableStateOf(prompt.draftIncreaseText)
+    }
     // سريان التفاوض من اليوم الفندقي الحالي افتراضياً — لا من يوم
     // الدخول صامتاً؛ الرجعي اختيار صريح بمعاينة فرقه أدناه.
+    // الافتراضي غير الملموس يتبع اليوم الجديد عند العبور،
+    // والاختيار اليدوي لا يُستبدل صامتاً.
+    var effectiveDayManual by remember {
+        mutableStateOf(prompt.draftEffectiveDay.isNotBlank())
+    }
     var effectiveDay by remember {
         mutableStateOf(
-            prompt.todayHotelDay.ifBlank { HotelTimeEngine.currentHotelDayKey() }
+            prompt.draftEffectiveDay.ifBlank {
+                prompt.todayHotelDay.ifBlank { currentHotelDayKey }
+            }
         )
     }
+    androidx.compose.runtime.LaunchedEffect(currentHotelDayKey) {
+        if (!effectiveDayManual) effectiveDay = currentHotelDayKey
+    }
     var showDayPicker by remember { mutableStateOf(false) }
-    var reason by remember { mutableStateOf("") }
-    var overlapAck by remember { mutableStateOf(false) }
-    var legacyAck by remember { mutableStateOf(false) }
+    var reason by remember { mutableStateOf(prompt.draftReason) }
+    var overlapAck by remember {
+        mutableStateOf(prompt.draftOverlapAcknowledged)
+    }
+    var legacyAck by remember {
+        mutableStateOf(prompt.draftLegacyAcknowledged)
+    }
 
     val increase = CurrencyFormatter.parseWholeInt(increaseText)
     val errorText = when {
@@ -204,8 +259,13 @@ internal fun NegotiatedRateDialog(
             "الحد الأقصى للزيادة ${CurrencyFormatter.formatAmount(MAX_NEGOTIATED_PER_NIGHT_INCREASE.toDouble())} ريال لليلة"
         else -> null
     }
+    val retroactiveChosen = HotelDayCommitGuard.isRetroactive(
+        effectiveDay, currentHotelDayKey
+    )
     val valid = increase != null && errorText == null &&
-        reason.isNotBlank() &&
+        reason.isNotBlank() && canNegotiate &&
+        !crossing.needsAcknowledgement(currentHotelDayKey) &&
+        !(retroactiveChosen && !canRetroactive) &&
         (!prompt.hasOverlappingSurcharge || overlapAck) &&
         (!prompt.hasLegacyDiscount || legacyAck)
 
@@ -216,7 +276,7 @@ internal fun NegotiatedRateDialog(
     val effectiveLocalDay = com.marina.marina.domain.util.GuestSettlementEngine
         .parseDay(effectiveDay)
     val todayLocalDay = com.marina.marina.domain.util.GuestSettlementEngine
-        .parseDay(prompt.todayHotelDay)
+        .parseDay(currentHotelDayKey)
     val affectedNights = if (checkinDay != null && effectiveLocalDay != null) {
         val offset = (effectiveLocalDay.toEpochDay() - checkinDay.toEpochDay())
             .toInt()
@@ -339,6 +399,21 @@ internal fun NegotiatedRateDialog(
                     )
                 }
                 Spacer(Modifier.height(8.dp))
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey,
+                    retroactiveWarning = retroactiveChosen &&
+                        effectiveDayManual,
+                    canAcknowledgeRetroactive = canRetroactive
+                )
+                if (!canNegotiate) {
+                    Text(
+                        "سُحبت صلاحية التفاوض على السعر — التأكيد معطّل",
+                        color = AppColors.DangerActionColor,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 OutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = reason,
@@ -380,7 +455,9 @@ internal fun NegotiatedRateDialog(
                 onClick = {
                     if (valid) onConfirm(
                         increase!!, effectiveDay, reason.trim(),
-                        overlapAck, legacyAck
+                        overlapAck, legacyAck,
+                        crossing.openedHotelDayKey,
+                        !crossing.needsAcknowledgement(currentHotelDayKey)
                     )
                 },
                 enabled = valid,
@@ -401,6 +478,7 @@ internal fun NegotiatedRateDialog(
             onDismiss = { showDayPicker = false },
             onPicked = { picked ->
                 effectiveDay = picked
+                effectiveDayManual = true
                 showDayPicker = false
             }
         )
@@ -455,8 +533,12 @@ internal fun ReceiptDialog(
 internal fun CheckoutConfirmDialog(
     state: BookingPaymentUiState,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: (String, Boolean) -> Unit
 ) {
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    val canCheckoutLive = rememberCurrentUser()
+        ?.canCheckoutBookings == true
     val summary = state.summary ?: return
     // متبقي الملخص نفسه: يشمل الخصم الكلي والليلي والزيادة والصفر
     // الحقيقي — لا مجموع دفتر خام يتجاهل الخصم الكلي فيحذّر خطأً.
@@ -538,11 +620,29 @@ internal fun CheckoutConfirmDialog(
                     Spacer(Modifier.height(16.dp))
                 }
                 Text("هل تريد تسجيل مغادرة العميل وتحرير الغرفة؟")
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey
+                )
+                if (!canCheckoutLive) {
+                    Text(
+                        "سُحبت صلاحية تسجيل المغادرة — التأكيد معطّل",
+                        color = AppColors.DangerColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         },
         confirmButton = {
             Button(
-                onClick = onConfirm,
+                onClick = {
+                    onConfirm(
+                        crossing.openedHotelDayKey,
+                        !crossing.needsAcknowledgement(currentHotelDayKey)
+                    )
+                },
+                enabled = canCheckoutLive &&
+                    !crossing.needsAcknowledgement(currentHotelDayKey),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (hasRemaining) AppColors.DangerActionColor else AppColors.SuccessActionColor,
                     contentColor = Color.White
@@ -571,16 +671,27 @@ internal fun CheckoutConfirmDialog(
 internal fun EarlyCheckoutDialog(
     state: BookingPaymentUiState,
     onDismiss: () -> Unit,
-    onConfirmRefund: (refund: Double, unused: Int, actual: Int) -> Unit,
-    onCheckoutOnly: () -> Unit
+    onConfirmRefund: (
+        refund: Double, unused: Int, actual: Int,
+        previewHotelDayKey: String, crossingAcknowledged: Boolean
+    ) -> Unit,
+    onCheckoutOnly: (String, Boolean) -> Unit
 ) {
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    val canCheckoutLive = rememberCurrentUser()
+        ?.canCheckoutBookings == true
     val booking = state.booking ?: return
     val summary = state.summary ?: return
     val early = BookingFinancials.earlyCheckout(
         booking, state.roomPrice, summary.paidAmount, state.nights,
         adjustments = state.adjustments
     ) ?: return
-    val dateFmt = remember { SimpleDateFormat("dd/MM/yyyy", Locale.US) }
+    val dateFmt = remember {
+        SimpleDateFormat("dd/MM/yyyy", Locale.US).apply {
+            timeZone = java.util.TimeZone.getTimeZone(HotelTimeEngine.zone)
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -593,6 +704,17 @@ internal fun EarlyCheckoutDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey
+                )
+                if (!canCheckoutLive) {
+                    Text(
+                        "سُحبت صلاحية تسجيل المغادرة — التأكيد معطّل",
+                        color = AppColors.DangerColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 RefundInfoRow("الوصول", dateFmt.format(Date(HotelTimeEngine.parseDate(booking.checkinDate) ?: 0L)))
                 HotelTimeEngine.parseDate(booking.checkoutDate)?.let {
                     RefundInfoRow("المغادرة المخططة", dateFmt.format(Date(it)))
@@ -649,9 +771,15 @@ internal fun EarlyCheckoutDialog(
                         onConfirmRefund(
                             BookingFinancials.wholeAmount(early.refundAmount),
                             early.unusedNights,
-                            early.actualNights
+                            early.actualNights,
+                            crossing.openedHotelDayKey,
+                            !crossing.needsAcknowledgement(
+                                currentHotelDayKey
+                            )
                         )
                     },
+                    enabled = canCheckoutLive &&
+                        !crossing.needsAcknowledgement(currentHotelDayKey),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.SuccessActionColor, contentColor = Color.White)
                 ) {
                     Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(18.dp))
@@ -660,7 +788,16 @@ internal fun EarlyCheckoutDialog(
                 }
             } else {
                 Button(
-                    onClick = onCheckoutOnly,
+                    onClick = {
+                        onCheckoutOnly(
+                            crossing.openedHotelDayKey,
+                            !crossing.needsAcknowledgement(
+                                currentHotelDayKey
+                            )
+                        )
+                    },
+                    enabled = canCheckoutLive &&
+                        !crossing.needsAcknowledgement(currentHotelDayKey),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.WarningActionColor, contentColor = Color.White)
                 ) {
                     Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(18.dp))
@@ -694,9 +831,13 @@ internal fun RefundInfoRow(label: String, value: String, valueColor: Color? = nu
 internal fun CancelTodayDialog(
     state: BookingPaymentUiState,
     onDismiss: () -> Unit,
-    onConfirm: () -> Unit
+    onConfirm: (String, Boolean) -> Unit
 ) {
-    val hotelDay = HotelTimeEngine.currentHotelDayKey()
+    // اليوم تفاعلي: بعد العبور تُعاد قائمة «اليوم» لليوم الجديد
+    // ولا تُلغى دفعات الأمس بمعاينة قديمة.
+    val hotelDay = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(hotelDay)
+    val canVoidLive = rememberCurrentUser()?.canVoidPayments == true
     // بمفتاح اليوم الفندقي المحلول لا ببادئة التاريخ التقويمي.
     val todays = BookingFinancials.paymentsForHotelDay(state.payments, hotelDay)
 
@@ -755,6 +896,17 @@ internal fun CancelTodayDialog(
                 Spacer(Modifier.height(12.dp))
                 Text("تفاصيل المدفوعات المراد إلغاؤها:", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = hotelDay
+                )
+                if (!canVoidLive) {
+                    Text(
+                        "سُحبت صلاحية إلغاء الدفعات — التأكيد معطّل",
+                        color = AppColors.DangerColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 todays.forEach { p ->
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
@@ -777,7 +929,14 @@ internal fun CancelTodayDialog(
         },
         confirmButton = {
             Button(
-                onClick = onConfirm,
+                onClick = {
+                    onConfirm(
+                        crossing.openedHotelDayKey,
+                        !crossing.needsAcknowledgement(hotelDay)
+                    )
+                },
+                enabled = canVoidLive &&
+                    !crossing.needsAcknowledgement(hotelDay),
                 colors = ButtonDefaults.buttonColors(containerColor = AppColors.DangerActionColor, contentColor = Color.White)
             ) {
                 Icon(Icons.Filled.CheckCircle, null, modifier = Modifier.size(18.dp))
@@ -801,9 +960,13 @@ internal fun DiscountDialog(
     onDismiss: () -> Unit,
     onApply: (
         amount: Double, reason: String,
-        overlapAcknowledged: Boolean, legacyAcknowledged: Boolean
+        overlapAcknowledged: Boolean, legacyAcknowledged: Boolean,
+        previewHotelDayKey: String, crossingAcknowledged: Boolean
     ) -> Unit
 ) {
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    val canDiscount = rememberCurrentUser()?.canDiscountPayments == true
     val booking = state.booking ?: return
     val summary = state.summary ?: return
     var amountText by remember { mutableStateOf("") }
@@ -946,6 +1109,18 @@ internal fun DiscountDialog(
                         )
                     }
                 }
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey
+                )
+                if (!canDiscount) {
+                    Text(
+                        "سُحبت صلاحية الخصم — التأكيد معطّل",
+                        color = AppColors.DangerActionColor,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(
                     "يُسجَّل تعديلاً مؤرخاً على الليالي المنقضية، " +
@@ -962,12 +1137,17 @@ internal fun DiscountDialog(
                     parsedAmount?.takeIf { BookingFinancials.isWholeAmount(it) }
                         ?.let {
                             onApply(
-                                it, reason.trim(), overlapAck, legacyAck
+                                it, reason.trim(), overlapAck, legacyAck,
+                                crossing.openedHotelDayKey,
+                                !crossing.needsAcknowledgement(
+                                    currentHotelDayKey
+                                )
                             )
                         }
                 },
                 enabled = parsedAmount != null && !hasFraction &&
-                    !exceedsCap && parsedAmount > 0 &&
+                    !exceedsCap && parsedAmount > 0 && canDiscount &&
+                    !crossing.needsAcknowledgement(currentHotelDayKey) &&
                     reason.isNotBlank() &&
                     (!hasOverlappingDiscount || overlapAck) &&
                     (booking.discount <= 0 || legacyAck),

@@ -6,6 +6,8 @@ import com.marina.marina.domain.model.Employee
 import com.marina.marina.domain.repository.EmployeesRepository
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
+import com.marina.marina.domain.util.HotelDayClock
+import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SalaryEntitlementCalculator
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -46,7 +48,8 @@ data class SalaryEntitlementsUiState(
 class SalaryEntitlementsViewModel @Inject constructor(
     private val employeesRepository: EmployeesRepository,
     private val expensesRepository: ExpensesRepository,
-    private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository
+    private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SalaryEntitlementsUiState())
@@ -55,10 +58,19 @@ class SalaryEntitlementsViewModel @Inject constructor(
     init {
         // حساب الاستحقاقات والدورات على Default؛ نشر الحالة على Main.
         combine(
-            employeesRepository.getAll(),
-            expensesRepository.getAll(),
-            salaryWithdrawalsRepository.getAll()
-        ) { employees, expenses, withdrawals ->
+            combine(
+                employeesRepository.getAll(),
+                expensesRepository.getAll(),
+                salaryWithdrawalsRepository.getAll()
+            ) { employees, expenses, withdrawals ->
+                Triple(employees, expenses, withdrawals)
+            },
+            // عبور 14:01 يعيد حساب الدورة الحالية باليوم الجديد.
+            hotelDayClock?.hotelDayKey
+                ?: kotlinx.coroutines.flow.MutableStateFlow(
+                    HotelTimeEngine.currentHotelDayKey()
+                )
+        ) { (employees, expenses, withdrawals), _ ->
             computeState(employees, expenses, withdrawals)
         }.flowOn(Dispatchers.Default).onEach { computed ->
             _state.value = computed

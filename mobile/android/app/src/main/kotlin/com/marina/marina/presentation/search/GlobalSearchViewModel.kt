@@ -8,6 +8,7 @@ import com.marina.marina.data.search.GlobalSearchResults
 import com.marina.marina.data.search.GlobalSearchService
 import com.marina.marina.data.search.SearchEntityKind
 import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -61,7 +62,8 @@ data class GlobalSearchUiState(
 @HiltViewModel
 class GlobalSearchViewModel @Inject constructor(
     private val service: GlobalSearchService,
-    sessionManager: UserSessionManager
+    sessionManager: UserSessionManager,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(GlobalSearchUiState())
@@ -79,6 +81,22 @@ class GlobalSearchViewModel @Inject constructor(
             isAdmin = isAdmin,
             allowedKinds = service.allowedKinds
         )
+        // عبور 14:01: نطاقات اليوم/الأسبوع/الشهر النسبية تُعاد
+        // بنطاق اليوم الجديد؛ المخصص و«كل الفترات» لا يُمسّان.
+        var lastHotelDayKey = hotelDayClock?.hotelDayKey?.value
+        hotelDayClock?.hotelDayKey?.let { keys ->
+            viewModelScope.launch {
+                keys.collect { key ->
+                    if (lastHotelDayKey != null && key != lastHotelDayKey &&
+                        _state.value.dateMode != SearchDateMode.ALL &&
+                        _state.value.dateMode != SearchDateMode.CUSTOM
+                    ) {
+                        runSearch()
+                    }
+                    lastHotelDayKey = key
+                }
+            }
+        }
     }
 
     /** تغيير نص البحث — يعيد ضبط مؤجّل الـ debounce (300ms). */
@@ -176,7 +194,8 @@ class GlobalSearchViewModel @Inject constructor(
      * الفندقي (01:00 أول الشهر تقويمياً ما يزال شهراً سابقاً فندقياً).
      */
     private fun currentDayRange(s: GlobalSearchUiState): Pair<String?, String?> {
-        val today = HotelTimeEngine.currentHotelDayKey()
+        val today = hotelDayClock?.refresh()
+            ?: HotelTimeEngine.currentHotelDayKey()
         return when (s.dateMode) {
             SearchDateMode.ALL -> null to null
             SearchDateMode.TODAY -> today to today

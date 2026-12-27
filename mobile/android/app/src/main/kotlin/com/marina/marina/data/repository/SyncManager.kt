@@ -14,6 +14,7 @@ import com.marina.marina.domain.model.PullOutcome
 import com.marina.marina.domain.model.PushOutcome
 import com.marina.marina.domain.model.SyncUiState
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.domain.util.HotelDayClock
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import javax.inject.Inject
@@ -51,7 +52,10 @@ class SyncManager @Inject constructor(
     private val preferences: SyncPreferences,
     private val ingestorRegistry: SyncIngestorRegistry,
     private val operationRunner: SyncOperationRunner,
-    private val derivedRefresh: BookingDerivedRefreshService
+    private val derivedRefresh: BookingDerivedRefreshService,
+    // اختياري أخير لاختبارات قائمة؛ إنتاجياً يحقنه Hilt لتنبيه
+    // انحراف ساعة الجهاز مقابل server_time (تنبيه فقط).
+    private val hotelDayClock: HotelDayClock? = null
 ) : SyncRepository {
 
     private val _syncState = MutableStateFlow(SyncUiState())
@@ -781,6 +785,9 @@ class SyncManager @Inject constructor(
             // هامش سنة = صفوف بطوابع sentinel/ميلي ما زالت تُقدَّم (worker
             // غير مُصلح). لا تُطبَّق الصفحة (طوابعها المسمومة كانت ستكسب كل
             // قرارات LWW) ولا يتقدم المؤشر.
+            // انحراف ساعة الجهاز مقابل وقت الخادم: تنبيه فقط،
+            // لا يبدّل اليوم المحلي ولا يعطّل الدورة.
+            hotelDayClock?.noteServerTimeSeconds(response.serverTime?.toLong())
             if (nextCursor > cursor && isServerCursorRejected(nextCursor, response.serverTime?.toLong())) {
                 throw IllegalStateException(
                     "مؤشر خادم مسموم رُفض ($nextCursor مقابل server_time=${response.serverTime}) — " +

@@ -112,6 +112,9 @@ import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaStatCard
 import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.presentation.common.CollectUiEvents
+import com.marina.marina.presentation.common.HotelDayCrossingNotice
+import com.marina.marina.presentation.common.rememberHotelDayCrossing
+import com.marina.marina.presentation.common.rememberHotelDayKey
 
 // ─── Flutter Colors.* shades used by debts_list.dart (exact ARGB values) ───
 private val Green50: Color
@@ -397,8 +400,10 @@ fun DebtsListScreen(
         PartialPaymentDialog(
             debt = debt,
             onDismiss = { partialPaymentDebt = null },
-            onConfirm = { amount, date, note ->
-                viewModel.addPartialPayment(debt, amount, date, note)
+            onConfirm = { amount, date, note, previewDay, crossingAck ->
+                viewModel.addPartialPayment(
+                    debt, amount, date, note, previewDay, crossingAck
+                )
                 partialPaymentDebt = null
             }
         )
@@ -413,7 +418,7 @@ fun DebtsListScreen(
                 scope.launch { snackbarHostState.showSnackbar(text) }
             },
             onDismiss = { showEditDialog = false; editingDebt = null },
-            onSave = { form ->
+            onSave = { form, previewDay, crossingAck ->
                 viewModel.saveDebt(
                     existing = editingDebt,
                     guestName = form.guestName,
@@ -424,7 +429,9 @@ fun DebtsListScreen(
                     debtReason = form.debtReason,
                     pledge = form.pledge,
                     pledgeType = form.pledgeType,
-                    note = form.note
+                    note = form.note,
+                    previewHotelDayKey = previewDay,
+                    crossingAcknowledged = crossingAck
                 )
                 showEditDialog = false
                 editingDebt = null
@@ -840,22 +847,36 @@ private fun parsePaymentLogForDisplay(rawNote: String?): List<Triple<Double, Str
 private fun PartialPaymentDialog(
     debt: Debt,
     onDismiss: () -> Unit,
-    onConfirm: (Double, String, String) -> Unit
+    onConfirm: (Double, String, String, String, Boolean) -> Unit
 ) {
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    val canSettleLive = rememberCurrentUser()?.canSettleDebts == true
     var amount by remember { mutableStateOf("") }
     var amountError by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
     // الافتراضي اليوم الفندقي الحالي (01:00 صباحاً = أمس فندقياً)،
     // لا التاريخ التقويمي UTC. المنتقي يعمل بميلي UTC منتصف ليل.
+    var selectedDateManual by remember { mutableStateOf(false) }
     var selectedDateMillis by remember {
         mutableLongStateOf(
             // 03:00 بتوقيت عدن (UTC+3) = منتصف ليل UTC لليوم نفسه.
-            HotelTimeEngine.currentHotelDayKey().split("-").let { parts ->
+            currentHotelDayKey.split("-").let { parts ->
                 HotelTimeEngine.atHotelTime(
                     parts[0].toInt(), parts[1].toInt(), parts[2].toInt(), 3, 0
                 )
             }
         )
+    }
+    // افتراضي غير ملموس يتبع اليوم الجديد عند عبور 14:01.
+    androidx.compose.runtime.LaunchedEffect(currentHotelDayKey) {
+        if (!selectedDateManual) {
+            selectedDateMillis = currentHotelDayKey.split("-").let { parts ->
+                HotelTimeEngine.atHotelTime(
+                    parts[0].toInt(), parts[1].toInt(), parts[2].toInt(), 3, 0
+                )
+            }
+        }
     }
     val dateText = utcDateText(selectedDateMillis)
     var showDatePicker by remember { mutableStateOf(false) }
@@ -867,7 +888,10 @@ private fun PartialPaymentDialog(
             confirmButton = {
                 TextButton(
                     onClick = {
-                        pickerState.selectedDateMillis?.let { selectedDateMillis = it }
+                        pickerState.selectedDateMillis?.let {
+                            selectedDateMillis = it
+                            selectedDateManual = true
+                        }
                         showDatePicker = false
                     }
                 ) { Text("موافق") }
@@ -933,6 +957,21 @@ private fun PartialPaymentDialog(
                         textStyle = AppTypography.bodySmall.copy(fontWeight = FontWeight.Bold)
                     )
                 }
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey,
+                    retroactiveWarning = selectedDateManual &&
+                        dateText < currentHotelDayKey,
+                    canAcknowledgeRetroactive = true
+                )
+                if (!canSettleLive) {
+                    Text(
+                        "سُحبت صلاحية سداد الدين — التأكيد معطّل",
+                        color = FlutterRed,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
                 Spacer(Modifier.height(8.dp))
                 Text("ملاحظة (اختياري):", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
@@ -953,8 +992,14 @@ private fun PartialPaymentDialog(
                         amountError = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
                         return@Button
                     }
-                    onConfirm(parsed, dateText, note)
+                    onConfirm(
+                        parsed, dateText, note,
+                        crossing.openedHotelDayKey,
+                        !crossing.needsAcknowledgement(currentHotelDayKey)
+                    )
                 },
+                enabled = canSettleLive &&
+                    !crossing.needsAcknowledgement(currentHotelDayKey),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = AppColors.PrimaryActionColor,
                     contentColor = Color.White
@@ -987,11 +1032,27 @@ private fun DebtFormDialog(
     existing: Debt?,
     onValidationError: (String, Boolean) -> Unit,
     onDismiss: () -> Unit,
-    onSave: (DebtForm) -> Unit
+    onSave: (DebtForm, String, Boolean) -> Unit
 ) {
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    val liveUser = rememberCurrentUser()
+    val canSaveLive = if (existing == null) {
+        liveUser?.canPerform("debts", "create") == true
+    } else {
+        liveUser?.canPerform("debts", "update") == true
+    }
     var guestName by remember { mutableStateOf(existing?.guestName ?: "") }
+    var datesManual by remember { mutableStateOf(existing != null) }
     var checkinDate by remember { mutableStateOf(debtsSafeIsoToDateString(existing?.checkinDate)) }
     var checkoutDate by remember { mutableStateOf(debtsSafeIsoToDateString(existing?.checkoutDate)) }
+    // افتراضيا دين جديد غير الملموسين يتبعان اليوم الجديد.
+    androidx.compose.runtime.LaunchedEffect(currentHotelDayKey) {
+        if (!datesManual) {
+            checkinDate = currentHotelDayKey
+            checkoutDate = currentHotelDayKey
+        }
+    }
     var total by remember { mutableStateOf(existing?.let { CurrencyFormatter.formatAmount(it.totalAmount) } ?: "0") }
     var paid by remember { mutableStateOf(existing?.let { CurrencyFormatter.formatAmount(it.paidAmount) } ?: "0") }
     // Dart recalculate(): remaining = total - paid (clamp 0) — يُعاد حسابه حياً.
@@ -1017,6 +1078,7 @@ private fun DebtFormDialog(
                         pickerState.selectedDateMillis?.let { picked ->
                             val text = utcDateText(picked)
                             if (pickField == "checkin") checkinDate = text else checkoutDate = text
+                            datesManual = true
                         }
                         pickField = null
                     }
@@ -1152,6 +1214,19 @@ private fun DebtFormDialog(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey
+                )
+                if (!canSaveLive) {
+                    Text(
+                        "سُحبت صلاحية حفظ الدين — التأكيد معطّل",
+                        color = FlutterRed,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
                 OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
@@ -1189,10 +1264,10 @@ private fun DebtFormDialog(
                     DebtForm(
                         guestName = name,
                         checkinDate = checkinDate.trim().ifEmpty {
-                            HotelTimeEngine.currentHotelDayKey()
+                            currentHotelDayKey
                         },
                         checkoutDate = checkoutDate.trim().ifEmpty {
-                            HotelTimeEngine.currentHotelDayKey()
+                            currentHotelDayKey
                         },
                         totalAmount = t,
                         paidAmount = p,
@@ -1200,9 +1275,13 @@ private fun DebtFormDialog(
                         pledge = pledge.trim().ifEmpty { null },
                         pledgeType = pledgeType.trim().ifEmpty { null },
                         note = note.trim().ifEmpty { null }
-                    )
+                    ),
+                    crossing.openedHotelDayKey,
+                    !crossing.needsAcknowledgement(currentHotelDayKey)
                 )
-            }) { Text(if (existing == null) "إضافة الدين" else "تحديث الدين") }
+            }, enabled = canSaveLive &&
+                !crossing.needsAcknowledgement(currentHotelDayKey)
+            ) { Text(if (existing == null) "إضافة الدين" else "تحديث الدين") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("إلغاء") }

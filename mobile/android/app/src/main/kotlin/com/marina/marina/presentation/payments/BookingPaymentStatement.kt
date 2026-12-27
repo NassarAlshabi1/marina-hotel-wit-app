@@ -267,8 +267,8 @@ internal fun DialogPaymentsTable(state: BookingPaymentUiState) {
     val sorted = remember(state.payments) {
         state.payments.sortedBy { HotelTimeEngine.parseDate(it.paymentDate) ?: 0L }
     }
-    val dateFmt = remember { SimpleDateFormat("yyyy/MM/dd", Locale.US) }
-    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.US) }
+    val dateFmt = remember { SimpleDateFormat("yyyy/MM/dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") } }
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") } }
 
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -415,7 +415,7 @@ internal fun buildReceiptFile(
     val lastPayment = receipt.paymentId?.let { id ->
         state.payments.firstOrNull { it.id == id }
     }
-    val stampFmt = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US)
+    val stampFmt = java.text.SimpleDateFormat("yyyy/MM/dd HH:mm", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }
         .apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }
     val now = java.util.Date()
     return PdfExporter.buildReceipt(

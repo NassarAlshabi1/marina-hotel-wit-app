@@ -36,7 +36,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val chatTimeFormat = SimpleDateFormat("HH:mm", Locale.US)
+private val chatTimeFormat = SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }
 
 @Composable
 fun AIChatScreen(

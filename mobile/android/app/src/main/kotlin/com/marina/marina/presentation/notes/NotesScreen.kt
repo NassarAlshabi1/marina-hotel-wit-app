@@ -186,7 +186,7 @@ fun NotesScreen(
     }
 }
 
-private val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US)
+private val dateFormat = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }
 
 @Composable
 private fun NoteCard(

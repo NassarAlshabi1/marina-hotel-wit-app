@@ -11,6 +11,9 @@ import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.util.BookingFinancials
+import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.HotelDayClock
+import com.marina.marina.domain.util.HotelDayCommitGuard
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.IdGen
 import com.marina.marina.domain.util.StatusUtils
@@ -40,12 +43,30 @@ class BookingFinanceOperations @Inject constructor(
     private val roomsRepository: RoomsRepository,
     // إنتاجياً يحقنهما Hilt؛ اختياريان أخيران لاختبارات قائمة.
     private val guestPriceAdjustmentService: GuestPriceAdjustmentService? = null,
-    private val enhancedCalculation: EnhancedBookingCalculationService? = null
+    private val enhancedCalculation: EnhancedBookingCalculationService? = null,
+    private val sessionManager: UserSessionManager? = null,
+    private val hotelDayClock: HotelDayClock? = null
 ) {
 
     /** تمديد إقامة + تسجيل الدفعة ذرياً. */
-    suspend fun extendAndPay(updatedBooking: Booking, payment: Payment): Long =
+    suspend fun extendAndPay(
+        updatedBooking: Booking,
+        payment: Payment,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ): Long =
         db.withTransaction {
+            HotelDayCommitGuard.requireFreshOrAcknowledged(
+                previewHotelDayKey,
+                hotelDayClock?.refresh()
+                    ?: HotelTimeEngine.currentHotelDayKey(),
+                crossingAcknowledged
+            )
+            sessionManager?.currentUser?.value?.let { user ->
+                check(user.canPerform("payments", "create")) {
+                    "ليست لديك صلاحية تسجيل دفعة — راجع مدير النظام"
+                }
+            }
             bookingsRepository.update(updatedBooking)
             paymentsRepository.insert(payment)
         }
@@ -63,7 +84,9 @@ class BookingFinanceOperations @Inject constructor(
         payment: Payment,
         effectiveHotelDay: String? = null,
         overlapAcknowledged: Boolean = false,
-        legacyAcknowledged: Boolean = false
+        legacyAcknowledged: Boolean = false,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ): Long = db.withTransaction {
         val service = guestPriceAdjustmentService
             ?: throw IllegalStateException(
@@ -85,7 +108,9 @@ class BookingFinanceOperations @Inject constructor(
             reason = reason,
             user = user,
             overlapAcknowledged = overlapAcknowledged,
-            legacyAcknowledged = legacyAcknowledged
+            legacyAcknowledged = legacyAcknowledged,
+            previewHotelDayKey = previewHotelDayKey,
+            crossingAcknowledged = crossingAcknowledged
         )
         paymentsRepository.insert(payment)
     }

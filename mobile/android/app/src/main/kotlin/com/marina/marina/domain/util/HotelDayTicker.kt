@@ -21,22 +21,17 @@ data class HotelDayTick(
 )
 
 /**
- * نظير `hotelDayTickerProvider` في Flutter: بثّ نبضة عند كل حدّ 14:01
- * بتوقيت الفندق (`Asia/Aden` — لا منطقة الجهاز)، مع جدولة الحدّ التالي
- * بعد كل نبضة، ونبضة فائتة تعويضية عند **أول مستمع فقط** إذا بدأ
- * الاستماع خلال ساعة واحدة بعد الحدّ.
+ * نبضة عند كل حدّ 14:01 بتوقيت الفندق (`Asia/Aden` — لا منطقة
+ * الجهاز) لعمل الخلفية (محرك المزامنة/توليد الليالي). الأسطح
+ * والحوارات تستهلك [HotelDayClock] التفاعلي الواحد؛ هذا البثّ
+ * يبقى لإشارة «اعبر الآن» الخلفية فقط، بلا Alarm/WorkManager —
+ * الجدولة `delay` داخل الـFlow وتنتهي بإلغاء المستمع.
  *
- * النطاق مقصود وضيّق: المستمعان الحاليان فقط هما شاشة المدفوعات
- * (`BookingPaymentViewModel`) وشاشة المغادرة (`BookingCheckoutViewModel`)
- * لإعادة عرض/حساب الحجز المفتوح. ليس خدمة عامة، ولا مسحاً شاملاً
- * للحجوزات، ولا Alarm/WorkManager — الجدولة `delay` داخل الـFlow فقط
- * وتنتهي بإلغاء آخر مستمع.
- *
- * دلالات «أول مستمع فقط»: نبضة كل حدّ تُسلَّم مرة واحدة كتعويض فائت؛
- * فإذا كان مستمع حاضراً لحظة الحدّ أخذها حيّة وسُجّل الحدّ مُسلَّماً،
- * ومن وصل بعده (ولو خلال الساعة) لا يأخذ تعويضاً وينتظر الحدّ التالي —
- * نظير مزوّد Flutter المشترك الذي لا يعيد بثّ ما فات لمشترك لاحق.
- * أما النبضة الحيّة لحظة الحدّ فيأخذها كل مستمع حاضر حينها.
+ * كل مستمع يأخذ نبضته: من بدأ الاستماع خلال ساعة بعد الحدّ يأخذ
+ * نبضة فائتة تعويضية ولو سبقه مستمع آخر (لا «أول مستمع فقط»
+ * كان يحرم الشاشة الثانية من تحديثها)، والحيّة لحظة الحدّ تصل
+ * كل حاضر. الاستطلاع بسقف نصف دقيقة يكشف قفزة ساعة الجهاز،
+ * وحارس رتابة لكل جامع يمنع إعادة بثّ حدّ سابق إن تراجعت الساعة.
  */
 @Singleton
 class HotelDayTicker internal constructor(
@@ -46,50 +41,52 @@ class HotelDayTicker internal constructor(
     @Inject
     constructor() : this(System::currentTimeMillis)
 
-    private val lock = Any()
-
-    /** آخر حدّ سُلّمت نبضته (حيّة أو تعويضاً) — حارس «أول مستمع فقط». */
-    private var lastDeliveredBoundary: Long = Long.MIN_VALUE
-
     /**
-     * بثّ النبضات: تعويض فائت محتمل فور الاشتراك (أول مستمع، خلال ساعة
-     * بعد الحدّ)، ثم نبضة عند كل حدّ 14:01 تالٍ ما دام الاشتراك حياً.
+     * بثّ النبضات لهذا المستمع: تعويض فائت محتمل فور الاشتراك
+     * (خلال ساعة بعد الحدّ)، ثم نبضة عند كل حدّ 14:01 تالٍ ما دام
+     * الاشتراك حياً. لا حالة مشتركة بين المستمعين.
      */
     fun ticks(): Flow<HotelDayTick> = flow {
-        missedTick(clock())?.let { emit(it) }
+        var lastEmittedBoundary = Long.MIN_VALUE
+        missedTick(clock())?.let { tick ->
+            lastEmittedBoundary = tick.boundaryMillis
+            emit(tick)
+        }
         while (true) {
             val boundary = nextBoundary(clock())
-            // إعادة فحص الساعة بعد الاستيقاظ: تغيّر ساعة الجهاز أو نوم
-            // العملية قد يجعل `delay` يستيقظ قبل الحدّ أو بعده؛ لا نبضة
-            // قبل لحظة الحدّ فعلياً، والمتأخرة تُبثّ فوراً عند الاستيقاظ.
+            // إعادة فحص الساعة بعد كل استيقاظ وبسقف استطلاع:
+            // قفزة ساعة الجهاز أو نوم العملية قد يجعلان `delay`
+            // يستيقظ قبل الحدّ أو بعده؛ لا نبضة قبل لحظة الحدّ
+            // فعلياً، والمتأخرة تُبثّ فوراً عند الاستيقاظ، وقفزة
+            // تتجاوز يوماً كاملاً تُبثّ بيومها الفعلي لا بيوم فائت.
             var remaining = boundary - clock()
             while (remaining > 0) {
-                delay(remaining)
+                delay(remaining.coerceAtMost(MAX_POLL_MS))
                 remaining = boundary - clock()
             }
-            markDelivered(boundary)
-            emit(
-                HotelDayTick(
-                    boundaryMillis = boundary,
-                    hotelDayKey = HotelTimeEngine.hotelDayKey(boundary),
-                    missed = false
+            val now = clock()
+            val actualBoundary = HotelTimeEngine.hotelDayStart(now)
+            if (actualBoundary > lastEmittedBoundary) {
+                lastEmittedBoundary = actualBoundary
+                emit(
+                    HotelDayTick(
+                        boundaryMillis = actualBoundary,
+                        hotelDayKey = HotelTimeEngine.hotelDayKey(now),
+                        missed = false
+                    )
                 )
-            )
+            }
         }
     }
 
     /**
-     * نبضة تعويضية إن كان [now] خلال ساعة واحدة بعد حدّ لم تُسلَّم
-     * نبضته بعد؛ تُسجّل الحدّ مُسلَّماً ذرّياً فلا يأخذها مستمع ثانٍ.
+     * نبضة تعويضية إن كان [now] خلال ساعة واحدة بعد الحدّ — لكل
+     * مستمع يبدأ في النافذة، بلا تسجيل مشترك يحرم من بعده.
      */
     internal fun missedTick(now: Long): HotelDayTick? {
         val boundary = HotelTimeEngine.hotelDayStart(now)
         val sinceBoundary = now - boundary
         if (sinceBoundary <= 0 || sinceBoundary > MISSED_WINDOW_MS) return null
-        synchronized(lock) {
-            if (lastDeliveredBoundary >= boundary) return null
-            lastDeliveredBoundary = boundary
-        }
         return HotelDayTick(
             boundaryMillis = boundary,
             hotelDayKey = HotelTimeEngine.hotelDayKey(boundary),
@@ -97,15 +94,12 @@ class HotelDayTicker internal constructor(
         )
     }
 
-    private fun markDelivered(boundary: Long) {
-        synchronized(lock) {
-            if (boundary > lastDeliveredBoundary) lastDeliveredBoundary = boundary
-        }
-    }
-
     companion object {
         /** نافذة تعويض النبضة الفائتة بعد الحدّ: ساعة واحدة. */
         const val MISSED_WINDOW_MS: Long = 60L * 60L * 1000L
+
+        /** سقف الاستطلاع: يكشف قفزة ساعة الجهاز خلال نصف دقيقة. */
+        const val MAX_POLL_MS: Long = 30_000L
 
         /** الحدّ التالي (14:01 القادم بتوقيت الفندق) بعد [now] حصراً. */
         fun nextBoundary(now: Long): Long = HotelTimeEngine.hotelDayEnd(now)

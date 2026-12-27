@@ -45,10 +45,18 @@ class MainActivity : ComponentActivity() {
     @javax.inject.Inject lateinit var telegramSettingsStore: TelegramSettingsStore
     @javax.inject.Inject lateinit var telegramConfigSync: TelegramConfigSyncCoordinator
     @javax.inject.Inject lateinit var syncRepository: SyncRepository
+    @javax.inject.Inject lateinit var hotelDayClock: com.marina.marina.domain.util.HotelDayClock
 
     override fun onStart() {
         super.onStart()
         autoSyncEngine.onForeground()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // عودة من الخلفية عبر حدّ 14:01: إعادة قراءة اليوم الفندقي
+        // فوراً فتتحدث كل الأسطح والحوارات المفتوحة باليوم الجديد.
+        hotelDayClock.refresh()
     }
 
     override fun onStop() {
@@ -179,6 +187,56 @@ class MainActivity : ComponentActivity() {
                                     Screen.Login.route
                                 }
                             )
+                            // تنبيه انحراف ساعة الجهاز عن وقت الخادم
+                            // (من server_time في ردود المزامنة): اليوم
+                            // الفندقي يُحسب بساعة الجهاز بتوقيت عدن،
+                            // فانحراف كبير يبدّل يوم العمليات. تنبيه
+                            // فقط — لا يوقف العمل ولا المزامنة.
+                            val driftWarning =
+                                com.marina.marina.presentation.common
+                                    .rememberClockDriftWarningMillis()
+                            var driftDismissedFor by remember {
+                                mutableStateOf<Long?>(null)
+                            }
+                            if (driftWarning != null &&
+                                driftDismissedFor != driftWarning
+                            ) {
+                                val driftMinutes =
+                                    kotlin.math.abs(driftWarning) / 60_000L
+                                androidx.compose.material3.AlertDialog(
+                                    onDismissRequest = {
+                                        driftDismissedFor = driftWarning
+                                    },
+                                    title = {
+                                        androidx.compose.material3.Text(
+                                            "ساعة الجهاز غير مضبوطة"
+                                        )
+                                    },
+                                    text = {
+                                        androidx.compose.material3.Text(
+                                            "ساعة هذا الجهاز تختلف عن وقت " +
+                                                "الخادم بنحو $driftMinutes " +
+                                                "دقيقة. اليوم الفندقي " +
+                                                "(حدّ 14:01 عدن) يُحسب " +
+                                                "بساعة الجهاز، فصحّحها " +
+                                                "حتى لا تُسجّل العمليات " +
+                                                "في يوم فندقي خاطئ."
+                                        )
+                                    },
+                                    confirmButton = {
+                                        androidx.compose.material3.TextButton(
+                                            onClick = {
+                                                driftDismissedFor =
+                                                    driftWarning
+                                            }
+                                        ) {
+                                            androidx.compose.material3.Text(
+                                                "فهمت"
+                                            )
+                                        }
+                                    }
+                                )
+                            }
                             if (showTelegramFirstRun &&
                                 authState.isAuthenticated &&
                                 authState.currentUser

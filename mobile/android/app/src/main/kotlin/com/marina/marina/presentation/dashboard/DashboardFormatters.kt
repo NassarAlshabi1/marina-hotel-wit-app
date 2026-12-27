@@ -22,5 +22,5 @@ internal object DashboardFormatters {
 
     /** "HH:mm" — the Dart `DateFormat('HH:mm')` shift-start label. */
     fun hourMinute(epochMillis: Long): String =
-        SimpleDateFormat("HH:mm", Locale.US).format(Date(epochMillis))
+        SimpleDateFormat("HH:mm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(epochMillis))
 }

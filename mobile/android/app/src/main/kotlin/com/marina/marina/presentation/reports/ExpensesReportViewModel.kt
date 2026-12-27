@@ -10,6 +10,7 @@ import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.ExpenseSearchMatcher
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SalaryExpenseClassifier
 import com.marina.marina.domain.util.SalaryMirrorMatcher
@@ -157,7 +158,8 @@ internal fun isMirrorOfReadExpense(
 class ExpensesReportViewModel @Inject constructor(
     private val expensesRepository: ExpensesRepository,
     private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
-    private val employeesRepository: EmployeesRepository
+    private val employeesRepository: EmployeesRepository,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ExpensesReportUiState())
@@ -171,7 +173,12 @@ class ExpensesReportViewModel @Inject constructor(
     private var unfilteredGroups: List<ExpenseTypeGroup> = emptyList()
     private val searchLock = Any()
 
-    init { fetch() }
+    init {
+        fetch()
+        hotelDayClock.followReportRange(
+            viewModelScope, { _state.value.range }
+        ) { setRange(it) }
+    }
 
     fun setSearchQuery(query: String) {
         synchronized(searchLock) {

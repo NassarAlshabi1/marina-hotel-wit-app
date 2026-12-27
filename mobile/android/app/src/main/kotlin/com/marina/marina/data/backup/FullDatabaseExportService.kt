@@ -48,7 +48,7 @@ class FullDatabaseExportService @Inject constructor(
             LocalBackupService.BACKUP_FOLDER_NAME
         ).apply { if (!exists()) mkdirs() }
 
-        val stamp = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).format(Date())
+        val stamp = SimpleDateFormat("yyyy-MM-dd_HHmm", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date())
         val fileName = "marina_hotel_database_$stamp.xlsx"
         val outFile = File(backupServiceDir, fileName)
 

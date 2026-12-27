@@ -8,6 +8,7 @@ import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BookingFinancials
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -41,12 +42,14 @@ data class PaymentHistoryUiState(
     /** حسم المعلّقة (تأكيد/إلغاء) ببوابة canVoidPayments نفسها. */
     val canResolvePending: Boolean = false,
     /** إلغاء دفعة اليوم الفندقي الحالي فقط بصلاحية payments.void. */
-    val canVoidPayments: Boolean = false
+    val canVoidPayments: Boolean = false,
+    /** اليوم الفندقي التفاعلي — زر الإلغاء يتبعه عند عبور 14:01. */
+    val hotelDayKey: String = HotelTimeEngine.currentHotelDayKey()
 ) {
     /** زر الإلغاء لدفعة محتسبة من اليوم الفندقي الحالي فقط. */
     fun canVoidPayment(
         payment: Payment,
-        currentHotelDayKey: String = HotelTimeEngine.currentHotelDayKey()
+        currentHotelDayKey: String = hotelDayKey
     ): Boolean = canVoidPayments && !payment.isVoided && !payment.isPendingBalance &&
         HotelTimeEngine.resolvePaymentHotelDayKey(
             payment.hotelDayKey, payment.paymentDate
@@ -104,7 +107,8 @@ class PaymentHistoryViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val bookingsRepository: BookingsRepository,
     private val userSessionManager: UserSessionManager,
-    savedStateHandle: SavedStateHandle
+    savedStateHandle: SavedStateHandle,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val initialBookingId = savedStateHandle.get<Long>("bookingId")?.takeIf { it > 0L }
@@ -146,10 +150,16 @@ class PaymentHistoryViewModel @Inject constructor(
         userSessionManager.currentUser
             .onEach { user ->
                 _state.value = _state.value.copy(
-                    canResolvePending = user?.canVoidPayments == true
+                    canResolvePending = user?.canVoidPayments == true,
+                    canVoidPayments = user?.canVoidPayments == true
                 )
             }
             .launchIn(viewModelScope)
+        hotelDayClock?.hotelDayKey?.onEach { key ->
+            if (_state.value.hotelDayKey != key) {
+                _state.value = _state.value.copy(hotelDayKey = key)
+            }
+        }?.launchIn(viewModelScope)
     }
 
     /** حسم يدوي: تأكيد المعلّقة مدفوعة فتدخل الاحتساب من الآن. */
@@ -253,7 +263,8 @@ class PaymentHistoryViewModel @Inject constructor(
         }
         if (HotelTimeEngine.resolvePaymentHotelDayKey(
                 payment.hotelDayKey, payment.paymentDate
-            ) != HotelTimeEngine.currentHotelDayKey()
+            ) != (hotelDayClock?.refresh()
+                ?: HotelTimeEngine.currentHotelDayKey())
         ) {
             _state.value = _state.value.copy(
                 error = "إلغاء الدفعات مسموح لليوم الفندقي الحالي فقط"

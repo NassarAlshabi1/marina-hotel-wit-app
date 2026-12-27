@@ -13,6 +13,7 @@ import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.repository.SyncRepository
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.presentation.common.UiEventQueue
@@ -75,6 +76,14 @@ data class ReportsHubEvent(val message: String, val kind: EventKind) {
     enum class EventKind { SUCCESS, WARNING, ERROR }
 }
 
+private data class ReportsHubParts(
+    val payments: List<com.marina.marina.data.local.entity.PaymentEntity>,
+    val expenses: List<com.marina.marina.domain.model.Expense>,
+    val debts: List<com.marina.marina.domain.model.Debt>,
+    val rooms: List<com.marina.marina.domain.model.Room>,
+    val bookingEntities: List<com.marina.marina.data.local.entity.BookingEntity>
+)
+
 @HiltViewModel
 class ReportsHubViewModel @Inject constructor(
     private val expensesRepository: ExpensesRepository,
@@ -83,7 +92,8 @@ class ReportsHubViewModel @Inject constructor(
     private val paymentsDao: PaymentsDao,
     private val expensesDao: ExpensesDao,
     private val bookingsDao: BookingsDao,
-    private val syncRepository: SyncRepository
+    private val syncRepository: SyncRepository,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ReportsHubUiState())
@@ -119,13 +129,28 @@ class ReportsHubViewModel @Inject constructor(
     init {
         // المؤشرات السريعة — تيارات حية (نظير _loadData المالي + الغرف).
         combine(
-            paymentsDao.getAll(),
-            expensesRepository.getAll(),
-            debtsRepository.getAll(),
-            roomsRepository.getAll(),
-            bookingsDao.getAll()
-        ) { payments, expenses, debts, rooms, bookingEntities ->
-            val hotelDay = HotelTimeEngine.currentHotelDayKey()
+            combine(
+                paymentsDao.getAll(),
+                expensesRepository.getAll(),
+                debtsRepository.getAll(),
+                roomsRepository.getAll(),
+                bookingsDao.getAll()
+            ) { payments, expenses, debts, rooms, bookingEntities ->
+                ReportsHubParts(
+                    payments, expenses, debts, rooms, bookingEntities
+                )
+            },
+            // عبور 14:01 يعيد حساب مؤشرات اليوم والرسوم.
+            hotelDayClock?.hotelDayKey
+                ?: kotlinx.coroutines.flow.MutableStateFlow(
+                    HotelTimeEngine.currentHotelDayKey()
+                )
+        ) { parts, hotelDay ->
+            val payments = parts.payments
+            val expenses = parts.expenses
+            val debts = parts.debts
+            val rooms = parts.rooms
+            val bookingEntities = parts.bookingEntities
             // اليوم الفندقي بالمفتاح المحلول (المخزّن يغلب، والغائب/
             // الفارغ يُشتق من وقت التسجيل بحدّ 14:01) — لا بادئة
             // التاريخ التقويمي. الملغاة والمعلّقة خارج الاحتساب.
@@ -181,6 +206,14 @@ class ReportsHubViewModel @Inject constructor(
         }.launchIn(viewModelScope)
 
         loadCharts()
+        // الرسوم بنطاق افتراضي (اليوم/الشهر/آخر 30 يوماً) تتبع العبور.
+        var lastHotelDayKey = hotelDayClock?.hotelDayKey?.value
+        hotelDayClock?.hotelDayKey?.onEach { key ->
+            if (lastHotelDayKey != null && key != lastHotelDayKey) {
+                loadCharts()
+            }
+            lastHotelDayKey = key
+        }?.launchIn(viewModelScope)
     }
 
     /** زر «مزامنة» — نظير triggerManualCloudflareSync: دورة سحابية حقيقية

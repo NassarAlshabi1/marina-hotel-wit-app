@@ -22,6 +22,8 @@ import com.marina.marina.presentation.common.UiEventQueue
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.data.repository.BookingFinanceOperations
 import com.marina.marina.data.repository.TransferDecisionReminderStore
+import com.marina.marina.domain.util.HotelDayClock
+import com.marina.marina.domain.util.HotelDayCommitGuard
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.domain.util.StatusUtils
@@ -118,7 +120,8 @@ class BookingEditViewModel @Inject constructor(
     private val financeOperations: BookingFinanceOperations,
     private val sessionManager: UserSessionManager,
     private val blacklistAlertService: BlacklistAlertService,
-    private val transferReminder: TransferDecisionReminderStore
+    private val transferReminder: TransferDecisionReminderStore,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
@@ -140,6 +143,8 @@ class BookingEditViewModel @Inject constructor(
     /** النموذج المعلّق بانتظار تأكيد Blacklist، وتطابقاته المعروضة. */
     private var pendingBlacklistForm: BookingEditForm? = null
     private var pendingTransferForm: BookingEditForm? = null
+    private var pendingPreviewHotelDayKey: String? = null
+    private var pendingCrossingAcknowledged: Boolean = false
     private var pendingTransferBlacklistConfirmed: Boolean = false
     private var confirmedBlacklistMatches:
         List<Pair<BlacklistEntry, BlacklistNameMatcher.Result>> = emptyList()
@@ -208,7 +213,15 @@ class BookingEditViewModel @Inject constructor(
      * تأكيد قبل الحفظ وإقرار موثّق (لا منع حجز أبدًا)، حفظ، دفعة مقدمة
      * كـ deposit، تحديث إشغال الغرف، رفع فوري ثم مزامنة وإغلاق.
      */
-    fun save(form: BookingEditForm) = saveInternal(form, blacklistConfirmed = false)
+    fun save(
+        form: BookingEditForm,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
+        pendingPreviewHotelDayKey = previewHotelDayKey
+        pendingCrossingAcknowledged = crossingAcknowledged
+        saveInternal(form, blacklistConfirmed = false)
+    }
 
     /** قرار نقل صريح: استمرار التعديل على الغرفة الجديدة أو إيقافه. */
     fun confirmTransferDecision(
@@ -219,7 +232,10 @@ class BookingEditViewModel @Inject constructor(
         // تذكير للمرة القادمة فقط؛ القرار الحالي صريح بضغطته.
         viewModelScope.launch { transferReminder.remember(decision) }
         _state.value = _state.value.copy(transferDecisionRequired = false)
-        saveInternal(form, pendingTransferBlacklistConfirmed, decision)
+        saveInternal(
+            form, pendingTransferBlacklistConfirmed, decision,
+            pendingPreviewHotelDayKey, pendingCrossingAcknowledged
+        )
     }
 
     fun cancelTransferDecision() {
@@ -238,7 +254,11 @@ class BookingEditViewModel @Inject constructor(
         confirmedBlacklistMatches = _state.value.blacklistConfirmation
         pendingBlacklistForm = null
         _state.value = _state.value.copy(blacklistConfirmation = emptyList())
-        saveInternal(form, blacklistConfirmed = true)
+        saveInternal(
+            form, blacklistConfirmed = true,
+            previewHotelDayKey = pendingPreviewHotelDayKey,
+            crossingAcknowledged = pendingCrossingAcknowledged
+        )
     }
 
     /** إلغاء حوار Blacklist يوقف الحفظ دون منع دائم ودون إقرار. */
@@ -256,7 +276,9 @@ class BookingEditViewModel @Inject constructor(
         blacklistConfirmed: Boolean,
         transferDecision:
             com.marina.marina.domain.util.GuestSettlementEngine.TransferDecision? =
-            null
+            null,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         if (_state.value.isSaving || _state.value.saved) return // Dart _isSaving double-tap guard.
         if (!saveGuard.tryAcquire()) return
@@ -291,7 +313,36 @@ class BookingEditViewModel @Inject constructor(
 
             _state.value = _state.value.copy(isSaving = true)
             try {
+                // لحظة التزام واحدة وصلاحيات من الجلسة الآن لا
+                // من فتح الشاشة؛ عبور بلا إقرار يوقف الحفظ
+                // ويبقى النموذج بإدخاله كما هو.
+                val commitMoment = hotelDayClock?.nowMillis()
+                    ?: System.currentTimeMillis()
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey,
+                    HotelTimeEngine.hotelDayKey(commitMoment),
+                    crossingAcknowledged
+                )
                 val existing = _state.value.booking
+                val liveUser = sessionManager.currentUser.value
+                check(
+                    liveUser?.canPerform(
+                        "bookings",
+                        if (existing == null) "create" else "update"
+                    ) == true
+                ) { "سُحبت صلاحية حفظ الحجز — راجع مدير النظام" }
+                if (form.hasAdvancePayment) {
+                    check(
+                        liveUser?.canPerform("payments", "create") == true
+                    ) { "سُحبت صلاحية تسجيل الدفعة المقدمة" }
+                }
+                if (existing != null && existing.status != "مكتمل" &&
+                    form.status == "مكتمل"
+                ) {
+                    check(liveUser?.canCheckoutBookings == true) {
+                        "سُحبت صلاحية تسجيل المغادرة"
+                    }
+                }
                 val name = form.guestName.trim()
                 val phone = normalizePhone(form.guestPhone)
                 val nationality = form.guestNationality.trim().ifEmpty { "غير معروف" }
@@ -328,7 +379,7 @@ class BookingEditViewModel @Inject constructor(
                         .GuestSettlementEngine.transferNeedsDecision(
                             adjustments,
                             java.time.LocalDate.parse(
-                                HotelTimeEngine.currentHotelDayKey()
+                                HotelTimeEngine.hotelDayKey(commitMoment)
                             )
                         )
                     if (needsDecision) {
@@ -381,7 +432,7 @@ class BookingEditViewModel @Inject constructor(
                             bookingLocalId = existing?.id,
                             roomNumber = roomNumber,
                             amount = advanceAmount,
-                            paymentDate = HotelTimeEngine.formatIso(System.currentTimeMillis()),
+                            paymentDate = HotelTimeEngine.formatIso(commitMoment),
                             notes = form.advanceNotes.trim().ifEmpty { null },
                             paymentMethod = form.advanceMethod,
                             revenueType = "deposit"
@@ -439,7 +490,7 @@ class BookingEditViewModel @Inject constructor(
                             _state.value = _state.value.copy(isSaving = false)
                             return@launch
                         }
-                        val now = System.currentTimeMillis()
+                        val now = commitMoment
                         actualCheckoutValue = HotelTimeEngine.formatIso(now)
                         checkoutCalculatedNights = HotelTimeEngine.nightsWithCutoff(
                             checkinMillis ?: now, now

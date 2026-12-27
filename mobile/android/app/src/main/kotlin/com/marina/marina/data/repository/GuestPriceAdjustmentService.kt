@@ -15,6 +15,9 @@ import com.marina.marina.domain.repository.BookingNightsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.GuestSettlementEngine
+import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.HotelDayClock
+import com.marina.marina.domain.util.HotelDayCommitGuard
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import java.time.LocalDate
@@ -45,7 +48,12 @@ class GuestPriceAdjustmentService @Inject constructor(
     private val enhancedCalculation: EnhancedBookingCalculationService,
     private val derivedRefresh: BookingDerivedRefreshService,
     private val outboxRepository: OutboxRepository,
-    private val auditLogsDao: AuditLogsDao
+    private val auditLogsDao: AuditLogsDao,
+    // اختياريان أخيران لاختبارات قائمة؛ إنتاجياً يحقنهما Hilt:
+    // صلاحية من الجلسة الحالية داخل معاملة الالتزام، ويوم
+    // المعاينة مقابل يوم الالتزام من المصدر التفاعلي الواحد.
+    private val sessionManager: UserSessionManager? = null,
+    private val hotelDayClock: HotelDayClock? = null
 ) {
 
     /** مسودة تعديل جديد من إدارة الضيوف. */
@@ -125,11 +133,15 @@ class GuestPriceAdjustmentService @Inject constructor(
         draft: Draft,
         user: AuthUser?,
         overlapAcknowledged: Boolean = false,
-        legacyAcknowledged: Boolean = false
+        legacyAcknowledged: Boolean = false,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) = addInternal(
         bookingId, draft, user, overlapAcknowledged, legacyAcknowledged,
         operationType = "price_adjustment_add",
-        allowRetroactiveDiscount = false
+        allowRetroactiveDiscount = false,
+        previewHotelDayKey = previewHotelDayKey,
+        crossingAcknowledged = crossingAcknowledged
     )
 
     /**
@@ -146,7 +158,9 @@ class GuestPriceAdjustmentService @Inject constructor(
         reason: String?,
         user: AuthUser?,
         overlapAcknowledged: Boolean = false,
-        legacyAcknowledged: Boolean = false
+        legacyAcknowledged: Boolean = false,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ): Boolean {
         requireEditor(user)
         require(increasePerNight in 1..MAX_NEGOTIATED_PER_NIGHT_INCREASE) {
@@ -156,6 +170,9 @@ class GuestPriceAdjustmentService @Inject constructor(
         require(!reason.isNullOrBlank()) { "سبب التفاوض إلزامي" }
         var created = true
         db.withTransaction {
+            // داخل معاملة الالتزام: صلاحية الجلسة الحالية لا لقطة
+            // فتح الحوار، ويوم المعاينة مقابل يوم الالتزام.
+            val user = commitUser(user, previewHotelDayKey, crossingAcknowledged)
             val context = loadContext(bookingId, emptyList())
             check(!fromDay.isBefore(context.checkinDay)) {
                 "يوم سريان التفاوض قبل يوم دخول النزيل الفندقي"
@@ -226,12 +243,17 @@ class GuestPriceAdjustmentService @Inject constructor(
         reason: String?,
         user: AuthUser?,
         overlapAcknowledged: Boolean = false,
-        legacyAcknowledged: Boolean = false
+        legacyAcknowledged: Boolean = false,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         requireEditor(user)
         require(amount > 0) { "مبلغ الخصم يجب أن يكون أكبر من صفر" }
         require(!reason.isNullOrBlank()) { "سبب الخصم إلزامي" }
         db.withTransaction {
+            // داخل معاملة الالتزام: صلاحية الجلسة الحالية لا لقطة
+            // فتح الحوار، ويوم المعاينة مقابل يوم الالتزام.
+            val user = commitUser(user, previewHotelDayKey, crossingAcknowledged)
             val context = loadContext(bookingId, emptyList())
             val toDay = context.nights.lastOrNull()?.day ?: context.today
             addInTransaction(
@@ -258,11 +280,16 @@ class GuestPriceAdjustmentService @Inject constructor(
         overlapAcknowledged: Boolean,
         legacyAcknowledged: Boolean,
         operationType: String,
-        allowRetroactiveDiscount: Boolean
+        allowRetroactiveDiscount: Boolean,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         requireEditor(user)
         validateDraft(draft)
         db.withTransaction {
+            // داخل معاملة الالتزام: صلاحية الجلسة الحالية لا لقطة
+            // فتح الحوار، ويوم المعاينة مقابل يوم الالتزام.
+            val user = commitUser(user, previewHotelDayKey, crossingAcknowledged)
             val context = loadContext(bookingId, emptyList())
             addInTransaction(
                 context, draft, user, overlapAcknowledged,
@@ -339,10 +366,15 @@ class GuestPriceAdjustmentService @Inject constructor(
         draft: Draft,
         user: AuthUser?,
         overlapAcknowledged: Boolean = false,
-        legacyAcknowledged: Boolean = false
+        legacyAcknowledged: Boolean = false,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         requireEditor(user)
         db.withTransaction {
+            // داخل معاملة الالتزام: صلاحية الجلسة الحالية لا لقطة
+            // فتح الحوار، ويوم المعاينة مقابل يوم الالتزام.
+            val user = commitUser(user, previewHotelDayKey, crossingAcknowledged)
             val (context, current) = loadAdjustmentContext(adjustmentUuid)
             check(!changeDay.isBefore(context.checkinDay)) {
                 "يوم تغيير السعر قبل يوم دخول النزيل الفندقي"
@@ -420,12 +452,17 @@ class GuestPriceAdjustmentService @Inject constructor(
         reason: String?,
         user: AuthUser?,
         overlapAcknowledged: Boolean = false,
-        legacyAcknowledged: Boolean = false
+        legacyAcknowledged: Boolean = false,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         requireEditor(user)
         require(amount > 0) { "مبلغ التخفيض يجب أن يكون أكبر من صفر" }
         require(!reason.isNullOrBlank()) { "سبب التخفيض إلزامي" }
         db.withTransaction {
+            // داخل معاملة الالتزام: صلاحية الجلسة الحالية لا لقطة
+            // فتح الحوار، ويوم المعاينة مقابل يوم الالتزام.
+            val user = commitUser(user, previewHotelDayKey, crossingAcknowledged)
             val (context, current) = loadAdjustmentContext(adjustmentUuid)
             check(current.adjustmentType == 1) {
                 "التخفيض من السعر الجاري يبدأ من زيادة نشطة"
@@ -544,10 +581,15 @@ class GuestPriceAdjustmentService @Inject constructor(
         adjustmentUuid: String,
         stopDay: LocalDate,
         reason: String?,
-        user: AuthUser?
+        user: AuthUser?,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         requireEditor(user)
         db.withTransaction {
+            // داخل معاملة الالتزام: صلاحية الجلسة الحالية لا لقطة
+            // فتح الحوار، ويوم المعاينة مقابل يوم الالتزام.
+            val user = commitUser(user, previewHotelDayKey, crossingAcknowledged)
             val (context, current) = loadAdjustmentContext(adjustmentUuid)
             check(!stopDay.isBefore(context.checkinDay)) {
                 "يوم إيقاف التعديل قبل يوم دخول النزيل الفندقي"
@@ -585,11 +627,17 @@ class GuestPriceAdjustmentService @Inject constructor(
     suspend fun retroactiveCancel(
         adjustmentUuid: String,
         reason: String?,
-        user: AuthUser?
+        user: AuthUser?,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         requireRetroactiveManager(user)
         require(!reason.isNullOrBlank()) { "سبب الإلغاء الرجعي إلزامي" }
         db.withTransaction {
+            // داخل معاملة الالتزام: صلاحية الجلسة الحالية لا لقطة
+            // فتح الحوار، ويوم المعاينة مقابل يوم الالتزام.
+            val user = commitUser(user, previewHotelDayKey, crossingAcknowledged)
+            requireRetroactiveManager(user)
             val (context, current) = loadAdjustmentContext(adjustmentUuid)
             val after = context.adjustments.filter {
                 it.localUuid != current.localUuid
@@ -625,12 +673,18 @@ class GuestPriceAdjustmentService @Inject constructor(
         draft: Draft,
         user: AuthUser?,
         overlapAcknowledged: Boolean = false,
-        legacyAcknowledged: Boolean = false
+        legacyAcknowledged: Boolean = false,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         requireRetroactiveManager(user)
         validateDraft(draft)
         require(!draft.reason.isNullOrBlank()) { "سبب التصحيح الرجعي إلزامي" }
         db.withTransaction {
+            // داخل معاملة الالتزام: صلاحية الجلسة الحالية لا لقطة
+            // فتح الحوار، ويوم المعاينة مقابل يوم الالتزام.
+            val user = commitUser(user, previewHotelDayKey, crossingAcknowledged)
+            requireRetroactiveManager(user)
             val (context, current) = loadAdjustmentContext(adjustmentUuid)
             check(!draft.fromDay.isBefore(context.checkinDay)) {
                 "يوم سريان التصحيح قبل يوم دخول النزيل الفندقي"
@@ -678,6 +732,40 @@ class GuestPriceAdjustmentService @Inject constructor(
     }
 
     // ─── حرّاس ومساعدات ──────────────────────────────────────────
+
+    /**
+     * مستخدم الالتزام الطازج: إن وُجدت جلسة حية فهي الحسم (سحب
+     * صلاحية أثناء الحوار يسري فوراً، وتبدّل الهوية يُرفض)، وإلا
+     * المستخدم الممرّر (اختبارات/مسارات بلا جلسة). مع حارس يوم
+     * المعاينة مقابل يوم الالتزام وإعادة فحص صلاحية التحرير.
+     */
+    private fun commitUser(
+        passedUser: AuthUser?,
+        previewHotelDayKey: String?,
+        crossingAcknowledged: Boolean
+    ): AuthUser? {
+        HotelDayCommitGuard.requireFreshOrAcknowledged(
+            previewHotelDayKey,
+            hotelDayClock?.refresh() ?: HotelTimeEngine.currentHotelDayKey(),
+            crossingAcknowledged
+        )
+        val sessionUser = sessionManager?.currentUser?.value
+        val effective = if (sessionUser != null) {
+            val passedUuid = passedUser?.cloudUserId?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            val sessionUuid = sessionUser.cloudUserId?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            check(passedUuid == null || sessionUuid == null ||
+                passedUuid == sessionUuid) {
+                "تبدّلت جلسة المستخدم أثناء فتح الحوار — أعد فتحه"
+            }
+            sessionUser
+        } else {
+            passedUser
+        }
+        requireEditor(effective)
+        return effective
+    }
 
     private fun requireEditor(user: AuthUser?) {
         check(user?.canDiscountPayments == true) {

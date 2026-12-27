@@ -120,28 +120,30 @@ fun GuestEditScreen(
     onAddAdjustment: (
         Booking,
         com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
-        Boolean, Boolean
-    ) -> Unit = { _, _, _, _ -> },
+        Boolean, Boolean, String, Boolean
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onChangeAdjustmentFrom: (
         BookingPriceAdjustment, java.time.LocalDate,
         com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
-        Boolean, Boolean
-    ) -> Unit = { _, _, _, _, _ -> },
+        Boolean, Boolean, String, Boolean
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
     onStopAdjustment: (
-        BookingPriceAdjustment, java.time.LocalDate, String?
-    ) -> Unit = { _, _, _ -> },
+        BookingPriceAdjustment, java.time.LocalDate, String?,
+        String, Boolean
+    ) -> Unit = { _, _, _, _, _ -> },
     onReduceAdjustment: (
         BookingPriceAdjustment, Long, java.time.LocalDate,
         com.marina.marina.domain.util.GuestSettlementEngine.ReductionMeaning,
-        java.time.LocalDate?, String, Boolean, Boolean
-    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+        java.time.LocalDate?, String, Boolean, Boolean, String, Boolean
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
     onCorrectAdjustment: (
         BookingPriceAdjustment,
         com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
-        Boolean, Boolean
+        Boolean, Boolean, String, Boolean
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onRetroCancelAdjustment: (
+        BookingPriceAdjustment, String, String, Boolean
     ) -> Unit = { _, _, _, _ -> },
-    onRetroCancelAdjustment: (BookingPriceAdjustment, String) -> Unit =
-        { _, _ -> },
     previewSettlement: suspend (Long, List<BookingPriceAdjustment>) ->
         com.marina.marina.domain.util.GuestSettlementEngine.Preview =
         { _, _ -> throw IllegalStateException("المعاينة غير متاحة") },
@@ -160,6 +162,8 @@ fun GuestEditScreen(
     lastTransferDecision:
         com.marina.marina.domain.util.GuestSettlementEngine
             .TransferDecision? = null,
+    adjustmentSubmitNonce: Long = 0L,
+    adjustmentSubmitFailed: Boolean = false,
     snackbarHostState: androidx.compose.material3.SnackbarHostState =
         androidx.compose.runtime.remember {
             androidx.compose.material3.SnackbarHostState()
@@ -917,28 +921,30 @@ private fun BookingRoomCard(
     onAddAdjustment: (
         Booking,
         com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
-        Boolean, Boolean
-    ) -> Unit = { _, _, _, _ -> },
+        Boolean, Boolean, String, Boolean
+    ) -> Unit = { _, _, _, _, _, _ -> },
     onChangeAdjustmentFrom: (
         BookingPriceAdjustment, java.time.LocalDate,
         com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
-        Boolean, Boolean
-    ) -> Unit = { _, _, _, _, _ -> },
+        Boolean, Boolean, String, Boolean
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
     onStopAdjustment: (
-        BookingPriceAdjustment, java.time.LocalDate, String?
-    ) -> Unit = { _, _, _ -> },
+        BookingPriceAdjustment, java.time.LocalDate, String?,
+        String, Boolean
+    ) -> Unit = { _, _, _, _, _ -> },
     onReduceAdjustment: (
         BookingPriceAdjustment, Long, java.time.LocalDate,
         com.marina.marina.domain.util.GuestSettlementEngine.ReductionMeaning,
-        java.time.LocalDate?, String, Boolean, Boolean
-    ) -> Unit = { _, _, _, _, _, _, _, _ -> },
+        java.time.LocalDate?, String, Boolean, Boolean, String, Boolean
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
     onCorrectAdjustment: (
         BookingPriceAdjustment,
         com.marina.marina.data.repository.GuestPriceAdjustmentService.Draft,
-        Boolean, Boolean
+        Boolean, Boolean, String, Boolean
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onRetroCancelAdjustment: (
+        BookingPriceAdjustment, String, String, Boolean
     ) -> Unit = { _, _, _, _ -> },
-    onRetroCancelAdjustment: (BookingPriceAdjustment, String) -> Unit =
-        { _, _ -> },
     previewSettlement: suspend (Long, List<BookingPriceAdjustment>) ->
         com.marina.marina.domain.util.GuestSettlementEngine.Preview =
         { _, _ -> throw IllegalStateException("المعاينة غير متاحة") },
@@ -1137,10 +1143,17 @@ private fun BookingRoomCard(
                     canRetroactive =
                         canRetroactivePriceCorrection && priceAdjustmentEnabled,
                     hotelDayKey = hotelDayKey,
+                    submitNonce = adjustmentSubmitNonce,
+                    submitFailed = adjustmentSubmitFailed,
+                    isBusy = isSaving,
                     previewProvider = previewSettlement,
                     currentProvider = currentSettlement,
-                    onAdd = { draft, overlapAck, legacyAck ->
-                        onAddAdjustment(booking, draft, overlapAck, legacyAck)
+                    onAdd = { draft, overlapAck, legacyAck,
+                        previewDay, crossingAck ->
+                        onAddAdjustment(
+                            booking, draft, overlapAck, legacyAck,
+                            previewDay, crossingAck
+                        )
                     },
                     onChangeFrom = onChangeAdjustmentFrom,
                     onStop = onStopAdjustment,

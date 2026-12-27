@@ -23,7 +23,6 @@ import com.marina.marina.domain.model.Employee
 import com.marina.marina.presentation.common.can
 import com.marina.marina.presentation.common.rememberCurrentUser
 import com.marina.marina.domain.util.CurrencyFormatter
-import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.theme.AppColors
@@ -35,6 +34,9 @@ import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
 import com.marina.marina.presentation.common.CollectUiEvents
+import com.marina.marina.presentation.common.HotelDayCrossingNotice
+import com.marina.marina.presentation.common.rememberHotelDayCrossing
+import com.marina.marina.presentation.common.rememberHotelDayKey
 
 @Composable
 fun EmployeesListScreen(
@@ -200,8 +202,10 @@ fun EmployeesListScreen(
         WithdrawalDialog(
             employee = employee,
             onDismiss = { withdrawingEmployee = null },
-            onConfirm = { amount, type, reason ->
-                viewModel.addWithdrawal(employee, amount, type, reason)
+            onConfirm = { amount, type, reason, previewDay, crossingAck ->
+                viewModel.addWithdrawal(
+                    employee, amount, type, reason, previewDay, crossingAck
+                )
                 withdrawingEmployee = null
             }
         )
@@ -211,10 +215,17 @@ fun EmployeesListScreen(
         // Dart terminate dialog (employees_list l.215-482): 3 termination
         // TYPES, a yyyy-MM-dd date (default today), an optional reason, and
         // the salary-freeze warning banner.
+        val currentHotelDayKey = rememberHotelDayKey()
+        val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+        val canUpdateLive = rememberCurrentUser()
+            ?.canPerform("employees", "update") == true
         var reason by remember { mutableStateOf("") }
         var selectedType by remember { mutableStateOf("فصل") }
-        var date by remember {
-            mutableStateOf(com.marina.marina.domain.util.HotelTimeEngine.currentHotelDayKey())
+        var dateManual by remember { mutableStateOf(false) }
+        var date by remember { mutableStateOf(currentHotelDayKey) }
+        // افتراضي غير ملموس يتبع اليوم الجديد عند عبور 14:01.
+        androidx.compose.runtime.LaunchedEffect(currentHotelDayKey) {
+            if (!dateManual) date = currentHotelDayKey
         }
         var dateError by remember { mutableStateOf<String?>(null) }
         AlertDialog(
@@ -234,7 +245,11 @@ fun EmployeesListScreen(
                     }
                     OutlinedTextField(
                         value = date,
-                        onValueChange = { date = CurrencyFormatter.normalizeDigits(it); dateError = null },
+                        onValueChange = {
+                            date = CurrencyFormatter.normalizeDigits(it)
+                            dateManual = true
+                            dateError = null
+                        },
                         label = { Text("تاريخ الإنهاء (yyyy-MM-dd)") },
                         isError = dateError != null,
                         supportingText = dateError?.let { { Text(it) } },
@@ -247,6 +262,21 @@ fun EmployeesListScreen(
                         label = { Text("سبب الإنهاء (اختياري)") },
                         singleLine = true
                     )
+                    HotelDayCrossingNotice(
+                        crossing = crossing,
+                        currentHotelDayKey = currentHotelDayKey,
+                        retroactiveWarning = dateManual &&
+                            date.trim() < currentHotelDayKey,
+                        canAcknowledgeRetroactive = true
+                    )
+                    if (!canUpdateLive) {
+                        Text(
+                            "سُحبت صلاحية تعديل الموظفين — التأكيد معطّل",
+                            color = AppColors.DangerColor,
+                            style = AppTypography.bodySmall,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     Text(
                         "⚠ سيتم إيقاف صرف السلف والرواتب تلقائياً عند إنهاء الخدمة",
                         style = AppTypography.bodySmall,
@@ -270,9 +300,16 @@ fun EmployeesListScreen(
                         dateError = "أدخل تاريخًا صحيحًا بصيغة yyyy-MM-dd"
                         return@TextButton
                     }
-                    viewModel.terminateEmployee(employee, selectedType, date.trim(), reason.ifBlank { null })
+                    viewModel.terminateEmployee(
+                        employee, selectedType, date.trim(),
+                        reason.ifBlank { null },
+                        crossing.openedHotelDayKey,
+                        !crossing.needsAcknowledgement(currentHotelDayKey)
+                    )
                     terminateEmployee = null
-                }) { Text("إنهاء الخدمة", color = AppColors.DangerColor) }
+                }, enabled = canUpdateLive &&
+                    !crossing.needsAcknowledgement(currentHotelDayKey)
+                ) { Text("إنهاء الخدمة", color = AppColors.DangerColor) }
             },
             dismissButton = {
                 TextButton(onClick = { terminateEmployee = null }) { Text("إلغاء") }
@@ -412,8 +449,12 @@ private fun EmpCell(label: String, value: String) {
 private fun WithdrawalDialog(
     employee: Employee,
     onDismiss: () -> Unit,
-    onConfirm: (Double, String, String?) -> Unit
+    onConfirm: (Double, String, String?, String, Boolean) -> Unit
 ) {
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    val canWithdrawLive = rememberCurrentUser()
+        ?.canWithdrawEmployee == true
     var amount by remember { mutableStateOf("") }
     var amountError by remember { mutableStateOf<String?>(null) }
     var type by remember { mutableStateOf("سلفة") }
@@ -446,10 +487,22 @@ private fun WithdrawalDialog(
                     singleLine = true
                 )
                 Text(
-                    "تاريخ اليوم الفندقي: ${HotelTimeEngine.currentHotelDayKey()}",
+                    "تاريخ اليوم الفندقي: $currentHotelDayKey",
                     style = AppTypography.labelSmall,
                     color = AppColors.TextSecondary
                 )
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey
+                )
+                if (!canWithdrawLive) {
+                    Text(
+                        "سُحبت صلاحية السلفة/السحب — التأكيد معطّل",
+                        color = AppColors.DangerColor,
+                        style = AppTypography.bodySmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         },
         confirmButton = {
@@ -460,8 +513,14 @@ private fun WithdrawalDialog(
                         amountError = "أدخل مبلغاً صحيحاً أكبر من صفر (ريالات كاملة)"
                         return@TextButton
                     }
-                    onConfirm(value, type, reason.ifBlank { null })
-                }
+                    onConfirm(
+                        value, type, reason.ifBlank { null },
+                        crossing.openedHotelDayKey,
+                        !crossing.needsAcknowledgement(currentHotelDayKey)
+                    )
+                },
+                enabled = canWithdrawLive &&
+                    !crossing.needsAcknowledgement(currentHotelDayKey)
             ) { Text("تسجيل", color = AppColors.PrimaryColor, fontWeight = FontWeight.Bold) }
         },
         dismissButton = {

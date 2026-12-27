@@ -9,6 +9,7 @@ import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -75,7 +76,8 @@ class GuestDetailReportViewModel @Inject constructor(
     private val bookingsRepository: BookingsRepository,
     private val paymentsRepository: PaymentsRepository,
     private val roomsRepository: RoomsRepository,
-    private val enhancedCalculation: com.marina.marina.data.repository.EnhancedBookingCalculationService
+    private val enhancedCalculation: com.marina.marina.data.repository.EnhancedBookingCalculationService,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(GuestDetailUiState())
@@ -84,9 +86,17 @@ class GuestDetailReportViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             try {
-                bookingsRepository.getAll().flowOn(Dispatchers.Default).collect { bookings ->
-                    rebuild(bookings)
-                }
+                // عبور 14:01 يعيد بناء الصفوف (أيام فعلية/تأخر)
+                // حتى بلا تغيير في الحجوزات نفسها.
+                val dayFlow = hotelDayClock?.hotelDayKey
+                    ?: kotlinx.coroutines.flow.flowOf(
+                        HotelTimeEngine.currentHotelDayKey()
+                    )
+                kotlinx.coroutines.flow.combine(
+                    bookingsRepository.getAll(), dayFlow
+                ) { bookings, _ -> bookings }
+                    .flowOn(Dispatchers.Default)
+                    .collect { bookings -> rebuild(bookings) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -239,7 +239,7 @@ fun GlobalSearchScreen(
                         val start = pickerState.selectedStartDateMillis
                         val end = pickerState.selectedEndDateMillis
                         if (start != null && end != null) {
-                            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+                            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
                             viewModel.setCustomRange(fmt.format(Date(start)), fmt.format(Date(end)))
                         }
                         showDatePicker = false

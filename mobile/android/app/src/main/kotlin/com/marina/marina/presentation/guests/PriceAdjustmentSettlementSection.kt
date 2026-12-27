@@ -35,6 +35,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,6 +51,9 @@ import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.GuestSettlementEngine
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
+import com.marina.marina.presentation.common.HotelDayCrossingNotice
+import com.marina.marina.presentation.common.rememberCurrentUser
+import com.marina.marina.presentation.common.rememberHotelDayCrossing
 import com.marina.marina.ui.theme.AppColors
 import java.time.LocalDate
 import kotlinx.coroutines.CancellationException
@@ -88,24 +92,42 @@ internal fun PriceAdjustmentSettlementSection(
     previewProvider: suspend (Long, List<BookingPriceAdjustment>) ->
         GuestSettlementEngine.Preview,
     currentProvider: suspend (Long) -> GuestSettlementEngine.Settlement,
-    onAdd: (GuestPriceAdjustmentService.Draft, Boolean, Boolean) -> Unit,
+    onAdd: (
+        GuestPriceAdjustmentService.Draft, Boolean, Boolean, String, Boolean
+    ) -> Unit,
     onChangeFrom: (
         BookingPriceAdjustment, LocalDate,
-        GuestPriceAdjustmentService.Draft, Boolean, Boolean
+        GuestPriceAdjustmentService.Draft, Boolean, Boolean, String, Boolean
     ) -> Unit,
-    onStop: (BookingPriceAdjustment, LocalDate, String?) -> Unit,
+    onStop: (
+        BookingPriceAdjustment, LocalDate, String?, String, Boolean
+    ) -> Unit,
     onReduce: (
         BookingPriceAdjustment, Long, LocalDate,
         GuestSettlementEngine.ReductionMeaning, LocalDate?, String,
-        Boolean, Boolean
+        Boolean, Boolean, String, Boolean
     ) -> Unit,
     onCorrect: (
         BookingPriceAdjustment, GuestPriceAdjustmentService.Draft,
-        Boolean, Boolean
+        Boolean, Boolean, String, Boolean
     ) -> Unit,
-    onRetroCancel: (BookingPriceAdjustment, String) -> Unit
+    onRetroCancel: (
+        BookingPriceAdjustment, String, String, Boolean
+    ) -> Unit,
+    /** نتيجة إرسال التسوية: الفشل يُبقي الحوار بإدخاله. */
+    submitNonce: Long = 0L,
+    submitFailed: Boolean = false,
+    isBusy: Boolean = false
 ) {
     var action by remember { mutableStateOf<SettlementAction?>(null) }
+    var awaitingSubmit by remember { mutableStateOf(false) }
+    var submittedNonce by remember { mutableLongStateOf(submitNonce) }
+    LaunchedEffect(submitNonce) {
+        if (awaitingSubmit && submitNonce != submittedNonce) {
+            awaitingSubmit = false
+            if (!submitFailed) action = null
+        }
+    }
     var settlement by remember {
         mutableStateOf<GuestSettlementEngine.Settlement?>(null)
     }
@@ -324,38 +346,44 @@ internal fun PriceAdjustmentSettlementSection(
             canRetroactive = canRetroactive,
             hotelDayKey = hotelDayKey,
             previewProvider = previewProvider,
-            onDismiss = { action = null },
-            onConfirm = { draft, meaning, lumpTo, overlapAck, legacyAck ->
+            isBusy = isBusy,
+            onDismiss = { if (!isBusy) action = null },
+            onConfirm = { draft, meaning, lumpTo, overlapAck, legacyAck,
+                previewDay, crossingAck ->
                 val adj = current.adjustment
                 when (current.kind) {
                     SettlementActionKind.ADD ->
-                        onAdd(draft, overlapAck, legacyAck)
+                        onAdd(draft, overlapAck, legacyAck, previewDay, crossingAck)
                     SettlementActionKind.CHANGE_FROM ->
                         if (adj != null) {
                             onChangeFrom(
-                                adj, draft.fromDay, draft, overlapAck, legacyAck
+                                adj, draft.fromDay, draft, overlapAck,
+                                legacyAck, previewDay, crossingAck
                             )
                         }
                     SettlementActionKind.STOP ->
-                        if (adj != null) onStop(adj, draft.fromDay, draft.reason)
+                        if (adj != null) onStop(adj, draft.fromDay, draft.reason, previewDay, crossingAck)
                     SettlementActionKind.REDUCE ->
                         if (adj != null && meaning != null) {
                             onReduce(
                                 adj, draft.amount, draft.fromDay, meaning,
                                 lumpTo, draft.reason.orEmpty(),
-                                overlapAck, legacyAck
+                                overlapAck, legacyAck, previewDay, crossingAck
                             )
                         }
                     SettlementActionKind.CORRECT ->
                         if (adj != null) {
-                            onCorrect(adj, draft, overlapAck, legacyAck)
+                            onCorrect(adj, draft, overlapAck, legacyAck, previewDay, crossingAck)
                         }
                     SettlementActionKind.RETRO_CANCEL ->
                         if (adj != null) {
-                            onRetroCancel(adj, draft.reason.orEmpty())
+                            onRetroCancel(adj, draft.reason.orEmpty(), previewDay, crossingAck)
                         }
                 }
-                action = null
+                // لا إغلاق قبل نتيجة التنفيذ: رفض عبور/صلاحية
+                // يُبقي الحوار وكل إدخاله للمراجعة وإعادة التأكيد.
+                submittedNonce = submitNonce
+                awaitingSubmit = true
             }
         )
     }
@@ -534,15 +562,26 @@ private fun SettlementActionDialog(
     hotelDayKey: String,
     previewProvider: suspend (Long, List<BookingPriceAdjustment>) ->
         GuestSettlementEngine.Preview,
+    isBusy: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (
         GuestPriceAdjustmentService.Draft,
         GuestSettlementEngine.ReductionMeaning?,
         LocalDate?,
         Boolean,
+        Boolean,
+        String,
         Boolean
     ) -> Unit
 ) {
+    // عبور 14:01 والحوار مفتوح: المعاينة تُعاد أعلاه بمفتاح
+    // اليوم، والتأكيد يُعطّل حتى إقرارها؛ صلاحية حية من الجلسة
+    // فالسحب أثناء الحوار يعطّل التأكيد فوراً.
+    val crossing = rememberHotelDayCrossing(hotelDayKey)
+    val liveUser = rememberCurrentUser()
+    val liveCanDiscount = liveUser?.canDiscountPayments ?: true
+    val liveCanRetroactive = liveUser?.canRetroactivePriceCorrection
+        ?: canRetroactive
     val adj = action.adjustment
     // مشتق من المفتاح التفاعلي في كل تركيب — لا `remember` ثابت:
     // إن بقي الحوار مفتوحاً عبر حدّ 14:01 يتحدث `today` فوراً
@@ -738,7 +777,7 @@ private fun SettlementActionDialog(
     // سريان عادي قبل اليوم الفندقي أثر رجعي للمدير فقط كما في
     // الخدمة؛ صاحب مفتاح الخصم وحده من اليوم/المستقبل.
     val retroBlocked = ordinaryKind && fromDay.isBefore(today) &&
-        !canRetroactive
+        !liveCanRetroactive
     // إيقاف الزيادة بمعناه الافتراضي بمبلغها الكامل فقط؛ الجزئي
     // نزولٌ تحت الأساس أو مقطوع باختيار صريح.
     val stopAmountMismatch = action.kind ==
@@ -748,7 +787,11 @@ private fun SettlementActionDialog(
         amount != adj?.let {
             GuestSettlementEngine.wholeAmount(it.amount)
         }
-    val valid = after != null && preview != null && violations.isEmpty() &&
+    val valid = !isBusy && after != null && preview != null &&
+        violations.isEmpty() &&
+        liveCanDiscount &&
+        (ordinaryKind || liveCanRetroactive) &&
+        !crossing.needsAcknowledgement(hotelDayKey) &&
         !unknownTouched && periodOrdered && !retroBlocked &&
         !stopAmountMismatch &&
         (checkinDay == null || !fromDay.isBefore(checkinDay)) &&
@@ -798,6 +841,21 @@ private fun SettlementActionDialog(
                         color = AppColors.TextPrimary
                     )
                     else -> Unit
+                }
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = hotelDayKey,
+                    retroactiveWarning = fromDayManual &&
+                        fromDay.isBefore(today),
+                    canAcknowledgeRetroactive = liveCanRetroactive
+                )
+                if (!liveCanDiscount) {
+                    Text(
+                        "سُحبت صلاحية الخصم/الزيادة — التأكيد معطّل",
+                        color = AppColors.DangerActionColor,
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                 }
                 Spacer(Modifier.height(12.dp))
                 if (action.kind != SettlementActionKind.STOP &&
@@ -1244,7 +1302,11 @@ private fun SettlementActionDialog(
             Button(
                 enabled = valid,
                 onClick = {
-                    onConfirm(draft, meaning, lumpToDay, overlapAck, legacyAck)
+                    onConfirm(
+                        draft, meaning, lumpToDay, overlapAck, legacyAck,
+                        crossing.openedHotelDayKey,
+                        !crossing.needsAcknowledgement(hotelDayKey)
+                    )
                 }
             ) { Text("تأكيد المعاينة والحفظ") }
         },

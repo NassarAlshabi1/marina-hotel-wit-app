@@ -86,7 +86,10 @@ import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.presentation.common.CollectUiEvents
 import com.marina.marina.presentation.common.can
+import com.marina.marina.presentation.common.HotelDayCrossingNotice
 import com.marina.marina.presentation.common.rememberCurrentUser
+import com.marina.marina.presentation.common.rememberHotelDayCrossing
+import com.marina.marina.presentation.common.rememberHotelDayKey
 import com.marina.marina.domain.model.BlacklistEntry
 import com.marina.marina.domain.model.Room
 import com.marina.marina.domain.util.BlacklistNameMatcher
@@ -198,8 +201,20 @@ fun BookingEditScreen(
     var roomNumber by remember(formKey) {
         mutableStateOf(booking?.roomNumber ?: state.preselectedRoom)
     }
+    val currentHotelDayKey = rememberHotelDayKey()
+    val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    var checkinManual by remember(formKey) {
+        mutableStateOf(booking != null)
+    }
     var checkinDate by remember(formKey) {
         mutableStateOf(booking?.checkinDate ?: formatNowIso())
+    }
+    // دخول حجز جديد افتراضي غير ملموس يتبع لحظة اليوم الجديد
+    // عند عبور 14:01 (بتوقيت عدن)؛ اختيار يدوي/حجز قائم لا يُمسّ.
+    LaunchedEffect(currentHotelDayKey) {
+        if (booking == null && !checkinManual) {
+            checkinDate = formatNowIso()
+        }
     }
     var checkoutDate by remember(formKey) { mutableStateOf(booking?.checkoutDate ?: "") }
     var status by remember(formKey) { mutableStateOf(booking?.status ?: state.defaultStatus) }
@@ -238,7 +253,11 @@ fun BookingEditScreen(
     val isDirty = remember(currentForm(), initialForm, booking) {
         val current = currentForm()
         if (booking == null) {
-            current.copy(roomNumber = "") != initialForm.copy(roomNumber = "")
+            // تحديث افتراضي الدخول عند العبور ليس تعديل مستخدم.
+            val normalized = if (checkinManual) current
+            else current.copy(checkinDate = initialForm.checkinDate)
+            normalized.copy(roomNumber = "") !=
+                initialForm.copy(roomNumber = "")
         } else {
             current != initialForm
         }
@@ -653,6 +672,10 @@ fun BookingEditScreen(
                 Spacer(Modifier.height(14.dp))
 
                 // ─── زر الحفظ (FilledButton.icon في Dart) ───────────────
+                HotelDayCrossingNotice(
+                    crossing = crossing,
+                    currentHotelDayKey = currentHotelDayKey
+                )
                 if (!canSaveBooking) {
                     Text(
                         if (state.isEdit) "ليست لديك صلاحية تعديل الحجوزات — راجع مدير النظام"
@@ -665,9 +688,16 @@ fun BookingEditScreen(
                 Button(
                     onClick = {
                         saveAttempted = true
-                        viewModel.save(currentForm())
+                        viewModel.save(
+                            currentForm(),
+                            crossing.openedHotelDayKey,
+                            !crossing.needsAcknowledgement(
+                                currentHotelDayKey
+                            )
+                        )
                     },
-                    enabled = !state.isSaving && canSaveBooking,
+                    enabled = !state.isSaving && canSaveBooking &&
+                        !crossing.needsAcknowledgement(currentHotelDayKey),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(bottom = 20.dp),
@@ -761,12 +791,22 @@ fun BookingEditScreen(
         }
         val datePicked = datePickedMillis
         if (datePicked == null) {
-            val pickerState = rememberDatePickerState(initialSelectedDateMillis = initialMillis)
+            // منتقي Material يعمل بمنتصف ليل UTC؛ نحوّل تاريخ
+            // عدن إليه صراحة حتى لا ينزاح اليوم بمنطقة الجهاز.
+            val adenDate = java.time.Instant.ofEpochMilli(initialMillis)
+                .atZone(HotelTimeEngine.zone).toLocalDate()
+            val pickerInitialMillis = adenDate
+                .atStartOfDay(java.time.ZoneOffset.UTC)
+                .toInstant().toEpochMilli()
+            val pickerState = rememberDatePickerState(
+                initialSelectedDateMillis = pickerInitialMillis
+            )
             DatePickerDialog(
                 onDismissRequest = { pickerTarget = null },
                 confirmButton = {
                     TextButton(onClick = {
-                        datePickedMillis = pickerState.selectedDateMillis ?: initialMillis
+                        datePickedMillis = pickerState.selectedDateMillis
+                            ?: pickerInitialMillis
                     }) { Text("موافق") }
                 },
                 dismissButton = {
@@ -776,10 +816,12 @@ fun BookingEditScreen(
                 DatePicker(state = pickerState)
             }
         } else {
-            val initialCal = java.util.Calendar.getInstance().apply { timeInMillis = initialMillis }
+            val initialAdenTime = java.time.Instant
+                .ofEpochMilli(initialMillis)
+                .atZone(HotelTimeEngine.zone).toLocalTime()
             val timeState = rememberTimePickerState(
-                initialHour = initialCal.get(java.util.Calendar.HOUR_OF_DAY),
-                initialMinute = initialCal.get(java.util.Calendar.MINUTE),
+                initialHour = initialAdenTime.hour,
+                initialMinute = initialAdenTime.minute,
                 is24Hour = true
             )
             AlertDialog(
@@ -789,15 +831,25 @@ fun BookingEditScreen(
                 },
                 confirmButton = {
                     TextButton(onClick = {
-                        val cal = java.util.Calendar.getInstance().apply { timeInMillis = datePicked }
-                        cal.set(java.util.Calendar.HOUR_OF_DAY, timeState.hour)
-                        cal.set(java.util.Calendar.MINUTE, timeState.minute)
+                        // التاريخ المختار UTC والوقت بتوقيت عدن:
+                        // تركيب صريح بلا منطقة جهاز.
+                        val pickedDate = java.time.Instant
+                            .ofEpochMilli(datePicked)
+                            .atZone(java.time.ZoneOffset.UTC).toLocalDate()
+                        val pickedMillis = HotelTimeEngine.atHotelTime(
+                            pickedDate.year, pickedDate.monthValue,
+                            pickedDate.dayOfMonth,
+                            timeState.hour, timeState.minute
+                        )
                         if (target == "idIssueDate") {
                             // Dart l.965-969 — التاريخ فقط: أول 10 أحرف.
-                            idIssueDate = formatIsoSeconds(cal.timeInMillis).substring(0, 10)
+                            idIssueDate = pickedDate.toString()
                         } else {
-                            val value = formatIsoSeconds(cal.timeInMillis)
-                            if (target == "checkin") checkinDate = value else checkoutDate = value
+                            val value = formatIsoSeconds(pickedMillis)
+                            if (target == "checkin") {
+                                checkinDate = value
+                                checkinManual = true
+                            } else checkoutDate = value
                         }
                         datePickedMillis = null
                         pickerTarget = null
@@ -986,7 +1038,9 @@ private fun nightsPreview(checkinText: String, checkoutText: String, booking: Bo
 
 /** Dart _formatDateTime (l.1172-1184) — 'yyyy-MM-dd HH:mm:ss'. */
 private fun formatIsoSeconds(millis: Long): String =
-    SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(millis))
+    SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply {
+        timeZone = java.util.TimeZone.getTimeZone(HotelTimeEngine.zone)
+    }.format(Date(millis))
 
 private fun formatNowIso(): String = formatIsoSeconds(System.currentTimeMillis())
 

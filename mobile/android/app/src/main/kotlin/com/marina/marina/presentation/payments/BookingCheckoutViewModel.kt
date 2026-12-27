@@ -18,7 +18,7 @@ import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
-import com.marina.marina.domain.util.HotelDayTicker
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.presentation.common.UiEventQueue
@@ -158,7 +158,7 @@ class BookingCheckoutViewModel @Inject constructor(
     private val syncRepository: SyncRepository,
     private val derivedRefresh: BookingDerivedRefreshService,
     private val financeOperations: BookingFinanceOperations,
-    private val hotelDayTicker: HotelDayTicker,
+    private val hotelDayClock: HotelDayClock,
     private val userSessionManager: UserSessionManager
 ) : ViewModel() {
 
@@ -211,11 +211,14 @@ class BookingCheckoutViewModel @Inject constructor(
         // نبضة حدّ اليوم الفندقي 14:01 (HotelDayTicker): إعادة عرض الحجز
         // المفتوح وإعادة حساب حقوله المشتقة بلا Outbox — نظير Dart
         // (l.64-70: setState + _refreshBookingNights).
-        hotelDayTicker.ticks().onEach { tick ->
+        var lastHotelDayKey = hotelDayClock.hotelDayKey.value
+        hotelDayClock.hotelDayKey.onEach { key ->
+            if (key == lastHotelDayKey) return@onEach
+            lastHotelDayKey = key
             val openUuid = openBookingUuid
             val current = _state.value.booking
             if (openUuid != null && current != null && current.localUuid == openUuid) {
-                _state.value = _state.value.copy(hotelDayBoundaryMillis = tick.boundaryMillis)
+                _state.value = _state.value.copy(hotelDayBoundaryMillis = HotelTimeEngine.parseDate("$key 14:01:00") ?: 0L)
                 refreshOpenBooking(openUuid)
             }
         }.launchIn(viewModelScope)
@@ -275,7 +278,11 @@ class BookingCheckoutViewModel @Inject constructor(
     }
 
     /** Dart `_addPayment` (l.442-654) — no serverBookingId, revenue type selectable. */
-    fun addPayment(amount: Double, method: String, revenueType: String, notes: String?) {
+    fun addPayment(
+        amount: Double, method: String, revenueType: String,
+        notes: String?, previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         if (_state.value.checkedOut) return
         val booking = _state.value.booking ?: return
         if (amount <= 0) {
@@ -289,6 +296,15 @@ class BookingCheckoutViewModel @Inject constructor(
         if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
+                com.marina.marina.domain.util.HotelDayCommitGuard
+                    .requireFreshOrAcknowledged(
+                        previewHotelDayKey, hotelDayClock.refresh(),
+                        crossingAcknowledged
+                    )
+                check(
+                    userSessionManager.currentUser.value
+                        ?.canPerform("payments", "create") == true
+                ) { "سُحبت صلاحية تسجيل دفعة — راجع مدير النظام" }
                 _state.value = _state.value.copy(isProcessing = true)
                 paymentsRepository.insert(
                     Payment(
@@ -321,7 +337,10 @@ class BookingCheckoutViewModel @Inject constructor(
      * ببوابة مغادرة bookings.checkout/bookings.update أو المدير — نفس
      * شاشة مدفوعات الحجز فلا التفاف من المدفوعات الرئيسية.
      */
-    fun completeCheckout() {
+    fun completeCheckout(
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         if (_state.value.checkedOut) return
         if (userSessionManager.currentUser.value?.canCheckoutBookings != true) {
             enqueueMessage(
@@ -334,8 +353,17 @@ class BookingCheckoutViewModel @Inject constructor(
         if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
+                com.marina.marina.domain.util.HotelDayCommitGuard
+                    .requireFreshOrAcknowledged(
+                        previewHotelDayKey, hotelDayClock.refresh(),
+                        crossingAcknowledged
+                    )
+                check(
+                    userSessionManager.currentUser.value
+                        ?.canCheckoutBookings == true
+                ) { "سُحبت صلاحية تسجيل المغادرة — راجع مدير النظام" }
                 _state.value = _state.value.copy(isProcessing = true)
-                val now = System.currentTimeMillis()
+                val now = hotelDayClock.nowMillis()
                 val checkin = HotelTimeEngine.parseDate(booking.checkinDate) ?: now
                 val finalNights = HotelTimeEngine.nightsWithCutoff(checkin, now)
                 // ذرياً: الإكمال + رد الرصيد الدائن نقداً (حركة سالبة

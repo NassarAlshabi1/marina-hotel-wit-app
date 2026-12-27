@@ -8,19 +8,18 @@ import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.PaymentsRepository
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -73,25 +72,15 @@ data class FinanceUiState(
 class FinanceViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val expensesRepository: ExpensesRepository,
-    private val bookingsRepository: BookingsRepository
+    private val bookingsRepository: BookingsRepository,
+    private val hotelDayClock: HotelDayClock
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(FinanceUiState(isLoading = true))
     val state: StateFlow<FinanceUiState> = _state.asStateFlow()
 
-    /** يُصدر مفتاح اليوم الفندقي الآن ثم عند كل انقلاب 14:01 (نظير hotelDayTickerProvider). */
-    private val hotelDayKeyFlow = flow {
-        var last = HotelTimeEngine.currentHotelDayKey()
-        emit(last)
-        while (true) {
-            delay(HOTEL_DAY_TICK_MS)
-            val current = HotelTimeEngine.currentHotelDayKey()
-            if (current != last) {
-                last = current
-                emit(current)
-            }
-        }
-    }
+    /** اليوم الفندقي من المصدر التفاعلي الواحد (14:01 عدن). */
+    private val hotelDayKeyFlow = hotelDayClock.hotelDayKey
 
     init {
         // بند 7/16: لا جداول كاملة — مدفوعات اليوم ومجموع مصروفاته
@@ -146,8 +135,4 @@ class FinanceViewModel @Inject constructor(
     fun consumeEvent(id: Long): Boolean =
         _state.consumeUiEvent({ it.events }, { state, queue -> state.copy(events = queue) }, id)
 
-    private companion object {
-        /** نفس إيقاع DashboardViewModel — إعادة بناء عند عبور بداية اليوم الفندقي. */
-        const val HOTEL_DAY_TICK_MS = 30_000L
-    }
 }

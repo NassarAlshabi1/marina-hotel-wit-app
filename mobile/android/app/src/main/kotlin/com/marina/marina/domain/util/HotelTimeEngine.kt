@@ -106,6 +106,24 @@ object HotelTimeEngine {
     fun currentHotelDayKey(): String = hotelDayKey(System.currentTimeMillis())
 
     /**
+     * إضافة أيام تقويمية بتوقيت الفندق `Asia/Aden` حصراً: ساعة
+     * الحائط الفندقية تبقى كما هي مهما كانت منطقة الجهاز أو
+     * توقيته الصيفي (انزياح تعديل/تمديد الحجز بمنطقة الجهاز).
+     */
+    fun addHotelDays(timeMillis: Long, days: Int): Long =
+        java.time.Instant.ofEpochMilli(timeMillis)
+            .atZone(zone)
+            .plusDays(days.toLong())
+            .toInstant()
+            .toEpochMilli()
+
+    /** مفتاح يوم فندقي مزاحاً بعدد أيام — بتوقيت عدن حصراً. */
+    fun shiftHotelDayKey(hotelDayKey: String, days: Int): String? =
+        parseDate("$hotelDayKey 14:01:00")?.let {
+            hotelDayKey(addHotelDays(it, days))
+        }
+
+    /**
      * ساعة الحائط الفندقية (Asia/Aden) للحظة [time] — نوافذ التأخر
      * 22:00/23:00 والحالة الافتراضية تُحسب بها لا بتوقيت الجهاز،
      * فجهاز بمنطقة أخرى لا يبدّل ألوان الحالة ولا توقيتها.

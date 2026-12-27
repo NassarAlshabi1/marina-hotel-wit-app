@@ -7,6 +7,7 @@ import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.repository.BookingsRepository
 import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.util.BookingFinancials
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -57,13 +58,19 @@ data class DebtGuestSummary(
 class DebtsReportViewModel @Inject constructor(
     private val debtsRepository: DebtsRepository,
     private val bookingsRepository: BookingsRepository,
-    private val enhancedCalculation: EnhancedBookingCalculationService? = null
+    private val enhancedCalculation: EnhancedBookingCalculationService? = null,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DebtsReportUiState())
     val state: StateFlow<DebtsReportUiState> = _state.asStateFlow()
 
-    init { fetch() }
+    init {
+        fetch()
+        hotelDayClock.followReportRange(
+            viewModelScope, { _state.value.range }
+        ) { setRange(it) }
+    }
 
     fun setRange(range: ReportDateRange) {
         _state.value = _state.value.copy(range = range)

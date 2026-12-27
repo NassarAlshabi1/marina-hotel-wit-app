@@ -536,7 +536,7 @@ private fun BackupItem(
 
 /** formatDateTime — نظير DateTimeFormatter.formatDateTime في Dart. */
 internal fun formatDateTime(millis: Long): String =
-    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(millis))
+    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(millis))
 
 private fun formatSize(bytes: Long): String =
     com.marina.marina.data.backup.FileSizeFormatter.formatBytes(bytes)

@@ -202,7 +202,7 @@ class RestoreFixService @Inject constructor(
         }
 
         // ── تحديث حالات الغرف من الحجوزات النشطة (نظير _updateRoomStatusesFromBookings) ──
-        val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(nowMillis))
+        val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(nowMillis))
         // مقارنة بالتاريخ فقط: checkin_date يحمل وقتاً
         // ("2026-12-22T09:00") فمقارنته نصياً بيوم مجرد كانت
         // تستبعد دخول اليوم نفسه وتحرّر غرفة مشغولة، وخروج فارغ
@@ -245,7 +245,7 @@ class RestoreFixService @Inject constructor(
         fixes: Int,
         error: String?
     ) {
-        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US)
+        val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }
         db.autoFixRunsDao().insert(
             AutoFixRunEntity(
                 runUuid = fixId,

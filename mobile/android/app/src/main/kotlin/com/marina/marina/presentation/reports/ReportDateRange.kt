@@ -1,6 +1,10 @@
 package com.marina.marina.presentation.reports
 
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import java.util.Calendar
 
 /**
@@ -21,6 +25,32 @@ data class ReportDateRange(val from: Long, val to: Long) {
     val isCurrentHotelDay: Boolean
         get() = fromHotelDayKey == HotelTimeEngine.currentHotelDayKey()
 
+    /**
+     * عبور حدّ 14:01 والشاشة مفتوحة: إن كان هذا النطاق هو
+     * الافتراضي/السريع (يوم/أسبوع/شهر/سنة) ليوم [previousHotelDayKey]
+     * يُعاد النطاق نفسه محسوباً ليوم [newHotelDayKey] فتُعاد
+     * المعاينة/الجلب باليوم الجديد. النطاق اليدوي المخصص لا
+     * يطابق أي سريع فيُعاد null ولا يُمسّ أبداً.
+     */
+    fun followHotelDayCrossing(
+        previousHotelDayKey: String,
+        newHotelDayKey: String
+    ): ReportDateRange? {
+        if (previousHotelDayKey == newHotelDayKey) return null
+        val previousInstant =
+            HotelTimeEngine.parseDate("$previousHotelDayKey 14:01:00")
+                ?: return null
+        val newInstant =
+            HotelTimeEngine.parseDate("$newHotelDayKey 14:01:00")
+                ?: return null
+        for (type in listOf("hotelDay", "week", "month", "year")) {
+            if (this == quick(type, previousInstant)) {
+                return quick(type, newInstant)
+            }
+        }
+        return null
+    }
+
     val label: String
         get() {
             // اليوم الفندقي E ينتهي 14:00 من اليوم التقويمي التالي.
@@ -32,10 +62,12 @@ data class ReportDateRange(val from: Long, val to: Long) {
 
     companion object {
         /** Default on every report screen = the current hotel day. */
-        fun defaultHotelDay(): ReportDateRange {
-            val now = System.currentTimeMillis()
-            return ReportDateRange(HotelTimeEngine.hotelDayStart(now), HotelTimeEngine.hotelDayEnd(now) - 1)
-        }
+        fun defaultHotelDay(
+            nowMillis: Long = System.currentTimeMillis()
+        ): ReportDateRange = ReportDateRange(
+            HotelTimeEngine.hotelDayStart(nowMillis),
+            HotelTimeEngine.hotelDayEnd(nowMillis) - 1
+        )
 
         /**
          * Dart `computeQuickFilterRange` (l.51-129) — كل تواريخ الأساس تُشتق
@@ -82,8 +114,29 @@ data class ReportDateRange(val from: Long, val to: Long) {
                     }
                     ReportDateRange(yearStart.timeInMillis, HotelTimeEngine.hotelDayEnd(nowMillis) - 1)
                 }
-                else -> defaultHotelDay()
+                else -> defaultHotelDay(nowMillis)
             }
         }
     }
+}
+
+/**
+ * متابعة عبور 14:01 لتقرير مفتوح: النطاق الافتراضي/السريع يتبع
+ * اليوم الجديد ويُعاد جلبه عبر [applyRange]، واليدوي لا يُمسّ.
+ * غياب الساعة (اختبارات تبني الـViewModel يدوياً) يعني لا متابعة.
+ */
+fun HotelDayClock?.followReportRange(
+    scope: CoroutineScope,
+    currentRange: () -> ReportDateRange,
+    applyRange: (ReportDateRange) -> Unit
+) {
+    val clock = this ?: return
+    var lastHotelDayKey = clock.hotelDayKey.value
+    clock.hotelDayKey.onEach { key ->
+        if (key == lastHotelDayKey) return@onEach
+        val previous = lastHotelDayKey
+        lastHotelDayKey = key
+        currentRange().followHotelDayCrossing(previous, key)
+            ?.let(applyRange)
+    }.launchIn(scope)
 }

@@ -338,7 +338,7 @@ private fun operationLabel(operation: String): String = when (operation) {
 
 private fun formatErrorTime(timestampMillis: Long): String =
     if (timestampMillis <= 0L) "وقت غير معروف"
-    else SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(timestampMillis))
+    else SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(timestampMillis))
 
 private fun SyncErrorRecord.toDiagnosticText(): String = buildString {
     appendLine("العملية: ${operationLabel(operation)}")

@@ -80,6 +80,9 @@ import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.presentation.common.CollectUiEvents
+import com.marina.marina.presentation.common.HotelDayCrossingNotice
+import com.marina.marina.presentation.common.rememberHotelDayCrossing
+import com.marina.marina.presentation.common.rememberHotelDayKey
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaStatusChip
@@ -539,13 +542,15 @@ fun BookingPaymentScreen(
             request = request,
             isSaving = state.isSaving,
             onDismiss = { payRequest = null },
-            onConfirm = { amount, notes ->
+            onConfirm = { amount, notes, previewDay, crossingAck ->
                 viewModel.processPayment(
                     amount = amount,
                     method = request.method.db,
                     notes = notes,
                     isPendingBalance = request.isPendingBalance,
-                    isCumulativeBalance = request.isCumulativeBalance
+                    isCumulativeBalance = request.isCumulativeBalance,
+                    previewHotelDayKey = previewDay,
+                    crossingAcknowledged = crossingAck
                 )
                 payRequest = null
             }
@@ -590,6 +595,10 @@ fun BookingPaymentScreen(
     }
 
     state.extensionProposal?.let { proposal ->
+        val currentHotelDayKey = rememberHotelDayKey()
+        val crossing = rememberHotelDayCrossing(
+            proposal.previewHotelDayKey.ifBlank { currentHotelDayKey }
+        )
         // Dart l.1615-1706: حوار تسجيل دفعة مع تمديد.
         AlertDialog(
             onDismissRequest = { viewModel.dismissExtensionProposal() },
@@ -618,11 +627,27 @@ fun BookingPaymentScreen(
                         color = AppColors.TextSecondary,
                         style = MaterialTheme.typography.bodySmall
                     )
+                    HotelDayCrossingNotice(
+                        crossing = crossing,
+                        currentHotelDayKey = currentHotelDayKey
+                    )
                 }
             },
             confirmButton = {
                 Button(
-                    onClick = { viewModel.confirmExtensionAndPay() },
+                    onClick = {
+                        viewModel.confirmExtensionAndPay(
+                            previewHotelDayKey =
+                                crossing.openedHotelDayKey,
+                            crossingAcknowledged =
+                                !crossing.needsAcknowledgement(
+                                    currentHotelDayKey
+                                )
+                        )
+                    },
+                    enabled = !crossing.needsAcknowledgement(
+                        currentHotelDayKey
+                    ),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryActionColor, contentColor = Color.White)
                 ) { Text("تأكيد التمديد والدفع", color = Color.White) }
             },
@@ -633,6 +658,12 @@ fun BookingPaymentScreen(
     }
 
     state.surplusChoice?.let { choice ->
+        val currentHotelDayKey = rememberHotelDayKey()
+        val crossing = rememberHotelDayCrossing(
+            choice.previewHotelDayKey.ifBlank { currentHotelDayKey }
+        )
+        val crossingBlocked =
+            crossing.needsAcknowledgement(currentHotelDayKey)
         // المبلغ يتجاوز متبقياً موجباً — المستخدم يختار المعالجة:
         // تفاوض، تمديد، أو إبقاؤه رصيداً تراكمياً دائناً.
         AlertDialog(
@@ -653,8 +684,13 @@ fun BookingPaymentScreen(
                     Spacer(Modifier.height(8.dp))
                     // توجيه المالك: الدفع التراكمي رصيد حقيقي — خيار ثالث
                     // يقبل الدفعة رصيداً دائناً بلا تمديد ولا تفاوض.
+                    HotelDayCrossingNotice(
+                        crossing = crossing,
+                        currentHotelDayKey = currentHotelDayKey
+                    )
                     OutlinedButton(
                         onClick = { viewModel.chooseKeepAsCumulativeBalance() },
+                        enabled = !crossingBlocked,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Icon(Icons.Filled.AccountBalanceWallet, null)
@@ -671,6 +707,7 @@ fun BookingPaymentScreen(
             confirmButton = {
                 Button(
                     onClick = { viewModel.chooseNegotiateRate() },
+                    enabled = !crossingBlocked,
                     colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary, contentColor = Color.White)
                 ) {
                     Icon(Icons.Filled.AttachMoney, null)
@@ -681,7 +718,10 @@ fun BookingPaymentScreen(
             dismissButton = {
                 Row {
                     TextButton(onClick = { viewModel.dismissSurplusChoice() }) { Text("إلغاء") }
-                    OutlinedButton(onClick = { viewModel.chooseExtendStay() }) {
+                    OutlinedButton(
+                        onClick = { viewModel.chooseExtendStay() },
+                        enabled = !crossingBlocked
+                    ) {
                         Icon(Icons.Filled.Update, null)
                         Spacer(Modifier.width(4.dp))
                         Text("تمديد الإقامة")
@@ -695,9 +735,11 @@ fun BookingPaymentScreen(
         NegotiatedRateDialog(
             prompt = prompt,
             onDismiss = { viewModel.dismissNegotiatedRatePrompt() },
-            onConfirm = { increase, day, reason, overlapAck, legacyAck ->
+            onConfirm = { increase, day, reason, overlapAck, legacyAck,
+                previewDay, crossingAck ->
                 viewModel.confirmNegotiatedRateAndPay(
-                    increase, day, reason, overlapAck, legacyAck
+                    increase, day, reason, overlapAck, legacyAck,
+                    previewDay, crossingAck
                 )
             }
         )
@@ -723,8 +765,8 @@ fun BookingPaymentScreen(
         CheckoutConfirmDialog(
             state = state,
             onDismiss = { showCheckoutConfirm = false },
-            onConfirm = {
-                viewModel.completeCheckout()
+            onConfirm = { previewDay, crossingAck ->
+                viewModel.completeCheckout(previewDay, crossingAck)
                 showCheckoutConfirm = false
             }
         )
@@ -734,12 +776,15 @@ fun BookingPaymentScreen(
         EarlyCheckoutDialog(
             state = state,
             onDismiss = { showEarlyCheckout = false },
-            onConfirmRefund = { refund, unused, actual ->
-                viewModel.processEarlyCheckout(refund, unused, actual)
+            onConfirmRefund = { refund, unused, actual,
+                previewDay, crossingAck ->
+                viewModel.processEarlyCheckout(
+                    refund, unused, actual, previewDay, crossingAck
+                )
                 showEarlyCheckout = false
             },
-            onCheckoutOnly = {
-                viewModel.completeCheckout()
+            onCheckoutOnly = { previewDay, crossingAck ->
+                viewModel.completeCheckout(previewDay, crossingAck)
                 showEarlyCheckout = false
             }
         )
@@ -749,14 +794,16 @@ fun BookingPaymentScreen(
         CancelTodayDialog(
             state = state,
             onDismiss = { showCancelToday = false },
-            onConfirm = {
-                viewModel.cancelTodayPayments()
+            onConfirm = { previewDay, crossingAck ->
+                viewModel.cancelTodayPayments(previewDay, crossingAck)
                 showCancelToday = false
             }
         )
     }
 
     if (showCreateDebt) {
+        val currentHotelDayKey = rememberHotelDayKey()
+        val crossing = rememberHotelDayCrossing(currentHotelDayKey)
         val remaining = state.summary?.remainingAmount ?: 0.0
         if (remaining > 0) {
             AlertDialog(
@@ -769,19 +816,35 @@ fun BookingPaymentScreen(
                     }
                 },
                 text = {
+                    Column {
                     Text(
                         "سيتم إنشاء دين بقيمة ${CurrencyFormatter.formatAmount(remaining)} " +
                             "للنزيل ${state.booking?.guestName ?: ""} (غرفة ${state.booking?.roomNumber ?: ""}).\n\n" +
                             "الدين سيُضاف تلقائياً إلى قائمة الديون ويمكن متابعته " +
                             "وسداد لاحقاً.\n\nهل تريد المتابعة؟"
                     )
+                    HotelDayCrossingNotice(
+                        crossing = crossing,
+                        currentHotelDayKey = currentHotelDayKey
+                    )
+                    }
                 },
                 confirmButton = {
                     Button(
                         onClick = {
-                            viewModel.createDebtFromRemainingBalance()
+                            viewModel.createDebtFromRemainingBalance(
+                                previewHotelDayKey =
+                                    crossing.openedHotelDayKey,
+                                crossingAcknowledged =
+                                    !crossing.needsAcknowledgement(
+                                        currentHotelDayKey
+                                    )
+                            )
                             showCreateDebt = false
                         },
+                        enabled = !crossing.needsAcknowledgement(
+                            currentHotelDayKey
+                        ),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = AppColors.WarningActionColor,
                             contentColor = Color.White
@@ -801,9 +864,11 @@ fun BookingPaymentScreen(
         DiscountDialog(
             state = state,
             onDismiss = { showDiscount = false },
-            onApply = { amount, reason, overlapAck, legacyAck ->
+            onApply = { amount, reason, overlapAck, legacyAck,
+                previewDay, crossingAck ->
                 viewModel.applyAdminDiscount(
-                    amount, reason, overlapAck, legacyAck
+                    amount, reason, overlapAck, legacyAck,
+                    previewDay, crossingAck
                 )
                 showDiscount = false
             }

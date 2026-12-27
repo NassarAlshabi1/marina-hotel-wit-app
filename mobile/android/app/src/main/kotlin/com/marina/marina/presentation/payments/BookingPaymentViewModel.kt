@@ -21,7 +21,8 @@ import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
-import com.marina.marina.domain.util.HotelDayTicker
+import com.marina.marina.domain.util.HotelDayClock
+import com.marina.marina.domain.util.HotelDayCommitGuard
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.domain.util.StatusUtils
@@ -55,7 +56,9 @@ data class ExtensionProposal(
     val extraNights: Int,
     val notes: String,
     val method: String = "نقدي",
-    val revenueType: String = "room"
+    val revenueType: String = "room",
+    /** يوم معاينة التمديد — عبور الحدّ يفرض إعادة معاينة. */
+    val previewHotelDayKey: String = ""
 )
 
 /** Dart `_PaymentTotals` (l.4171-4175). */
@@ -73,7 +76,9 @@ data class SurplusChoice(
     val surplus: Double,
     val method: String,
     val notes: String,
-    val revenueType: String = "room"
+    val revenueType: String = "room",
+    /** يوم معاينة الفائض — عبور الحدّ يفرض إعادة معاينة. */
+    val previewHotelDayKey: String = ""
 )
 
 /**
@@ -99,7 +104,13 @@ data class NegotiatedRatePrompt(
     /** خصم إرثي قائم يُعرض في الحوار قبل إقرار جمعه. */
     val hasLegacyDiscount: Boolean = false,
     /** فترات زيادة متداخلة قائمة تُعرض قبل إقرار جمعها. */
-    val hasOverlappingSurcharge: Boolean = false
+    val hasOverlappingSurcharge: Boolean = false,
+    /** مسودة إدخال تُستعاد إن رُفض الالتزام (عبور/صلاحية). */
+    val draftIncreaseText: String = "",
+    val draftEffectiveDay: String = "",
+    val draftReason: String = "",
+    val draftOverlapAcknowledged: Boolean = false,
+    val draftLegacyAcknowledged: Boolean = false
 )
 
 /** إيصال نجاح الدفعة — Dart `_showReceiptDialog` (l.1832-1864). */
@@ -227,7 +238,7 @@ class BookingPaymentViewModel @Inject constructor(
     private val derivedRefresh: BookingDerivedRefreshService,
     private val financeOperations: BookingFinanceOperations,
     private val guestPriceAdjustmentService: GuestPriceAdjustmentService,
-    private val hotelDayTicker: HotelDayTicker
+    private val hotelDayClock: HotelDayClock
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
@@ -344,11 +355,14 @@ class BookingPaymentViewModel @Inject constructor(
         // نبضة حدّ اليوم الفندقي 14:01 (HotelDayTicker — نظير
         // hotelDayTickerProvider): إعادة عرض/حساب الحجز المفتوح فقط عند
         // النبضة، بالحساب الحي — لا مسح شامل ولا enqueue.
-        hotelDayTicker.ticks().onEach { tick ->
+        var lastHotelDayKey = hotelDayClock.hotelDayKey.value
+        hotelDayClock.hotelDayKey.onEach { key ->
+            if (key == lastHotelDayKey) return@onEach
+            lastHotelDayKey = key
             val openUuid = openBookingUuid
             val current = _state.value.booking
             if (openUuid != null && current != null && current.localUuid == openUuid) {
-                _state.value = _state.value.copy(hotelDayBoundaryMillis = tick.boundaryMillis)
+                _state.value = _state.value.copy(hotelDayBoundaryMillis = HotelTimeEngine.parseDate("$key 14:01:00") ?: 0L)
                 refreshOpenBooking(openUuid)
             }
         }.launchIn(viewModelScope)
@@ -463,7 +477,9 @@ class BookingPaymentViewModel @Inject constructor(
         notes: String?,
         isPendingBalance: Boolean = false,
         revenueType: String = "room",
-        isCumulativeBalance: Boolean = false
+        isCumulativeBalance: Boolean = false,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         if (_state.value.finished) return
         val booking = _state.value.booking ?: return
@@ -478,6 +494,14 @@ class BookingPaymentViewModel @Inject constructor(
         if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey, hotelDayClock.refresh(),
+                    crossingAcknowledged
+                )
+                check(
+                    userSessionManager.currentUser.value
+                        ?.canPerform("payments", "create") == true
+                ) { "سُحبت صلاحية تسجيل دفعة — راجع مدير النظام" }
                 val totals = calculateCurrentTotals()
                 if (BookingFinancials.shouldPromptForSurplus(
                         amount, totals.remaining, isPendingBalance, isCumulativeBalance
@@ -490,7 +514,8 @@ class BookingPaymentViewModel @Inject constructor(
                     _state.value = _state.value.copy(
                         surplusChoice = SurplusChoice(
                             amount, totals.remaining, surplus, method, notes ?: "",
-                            revenueType
+                            revenueType,
+                            previewHotelDayKey = hotelDayClock.refresh()
                         )
                     )
                 } else {
@@ -525,13 +550,19 @@ class BookingPaymentViewModel @Inject constructor(
         if (_state.value.finished) return
         val choice = _state.value.surplusChoice ?: return
         val booking = _state.value.booking ?: return
+        // إعادة معاينة لحظة الاختيار بيوم اليوم الحالي: متبقٍّ
+        // وفائض طازجان لا لقطة فتح حوار الفائض قبل العبور.
         val summary = _state.value.summary
+        val freshRemaining = summary?.remainingAmount ?: choice.remaining
+        val freshSurplus = BookingFinancials.wholeAmount(
+            choice.amount - freshRemaining
+        )
         val extraNights = BookingFinancials.extensionNightsForSurplus(
             booking = booking,
             roomRate = _state.value.roomPrice,
             nights = _state.value.nights,
             startNightIndex = maxOf(summary?.nightsCount ?: 0, summary?.actualNights ?: 0),
-            surplus = choice.surplus,
+            surplus = freshSurplus,
             adjustments = _state.value.adjustments
         )
         if (extraNights == null || extraNights <= 0) {
@@ -547,8 +578,9 @@ class BookingPaymentViewModel @Inject constructor(
         _state.value = _state.value.copy(
             surplusChoice = null,
             extensionProposal = ExtensionProposal(
-                choice.amount, choice.remaining, choice.surplus, extraNights,
-                choice.notes, choice.method, choice.revenueType
+                choice.amount, freshRemaining, freshSurplus, extraNights,
+                choice.notes, choice.method, choice.revenueType,
+                previewHotelDayKey = hotelDayClock.refresh()
             )
         )
     }
@@ -638,7 +670,7 @@ class BookingPaymentViewModel @Inject constructor(
                     ),
                     checkinHotelDay = HotelTimeEngine.parseDate(booking.checkinDate)
                         ?.let { HotelTimeEngine.hotelDayKey(it) }.orEmpty(),
-                    todayHotelDay = HotelTimeEngine.currentHotelDayKey(),
+                    todayHotelDay = hotelDayClock.refresh(),
                     hasLegacyDiscount = booking.discount > 0,
                     hasOverlappingSurcharge =
                         com.marina.marina.domain.util.GuestSettlementEngine
@@ -659,7 +691,9 @@ class BookingPaymentViewModel @Inject constructor(
         effectiveHotelDay: String? = null,
         reason: String? = null,
         overlapAcknowledged: Boolean = false,
-        legacyAcknowledged: Boolean = false
+        legacyAcknowledged: Boolean = false,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         if (_state.value.finished) return
         val prompt = _state.value.negotiatedRatePrompt ?: return
@@ -678,12 +712,28 @@ class BookingPaymentViewModel @Inject constructor(
                     payment = paymentFor(booking, prompt.amount, prompt.method, prompt.notes.ifBlank { null }, "room", false),
                     effectiveHotelDay = effectiveHotelDay,
                     overlapAcknowledged = overlapAcknowledged,
-                    legacyAcknowledged = legacyAcknowledged
+                    legacyAcknowledged = legacyAcknowledged,
+                    previewHotelDayKey = previewHotelDayKey
+                        ?: prompt.todayHotelDay,
+                    crossingAcknowledged = crossingAcknowledged
                 )
                 emitPaymentSuccess(booking, prompt.amount, prompt.method, notes = prompt.notes)
             } catch (e: Exception) {
+                // رفض الالتزام (عبور/صلاحية) يعيد الحوار بإدخاله
+                // محفوظاً في الشاشة عبر إعادة فتح المعاينة نفسها.
                 enqueueMessage("تعذّر اعتماد السعر الجديد: ${e.message}", MsgTone.ERROR) {
-                    it.copy(isSaving = false)
+                    it.copy(
+                        isSaving = false,
+                        negotiatedRatePrompt = prompt.copy(
+                            todayHotelDay = hotelDayClock.refresh(),
+                            draftIncreaseText = increasePerNight.toString(),
+                            draftEffectiveDay = effectiveHotelDay ?: "",
+                            draftReason = reason ?: "",
+                            draftOverlapAcknowledged =
+                                overlapAcknowledged,
+                            draftLegacyAcknowledged = legacyAcknowledged
+                        )
+                    )
                 }
             } finally {
                 operationGuard.release()
@@ -692,23 +742,77 @@ class BookingPaymentViewModel @Inject constructor(
     }
 
     /** تأكيد حوار «تسجيل دفعة مع تمديد» — تمديد + دفعة (Dart l.1698-1767). */
-    fun confirmExtensionAndPay() {
+    fun confirmExtensionAndPay(
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         if (_state.value.finished) return
         val proposal = _state.value.extensionProposal ?: return
         val booking = _state.value.booking ?: return
         if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
-            _state.value = _state.value.copy(isSaving = true, extensionProposal = null)
             try {
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey ?: proposal.previewHotelDayKey,
+                    hotelDayClock.refresh(), crossingAcknowledged
+                )
+                check(
+                    userSessionManager.currentUser.value
+                        ?.canPerform("payments", "create") == true
+                ) { "ليست لديك صلاحية تسجيل دفعة — راجع مدير النظام" }
+                // إعادة معاينة الالتزام: ليالي التمديد بالمتبقي
+                // الطازج؛ اختلافها عن المعروض يعيد الحوار محدثاً
+                // بدل تنفيذ معاينة يوم سابق.
+                val summary = _state.value.summary
+                val freshRemaining = summary?.remainingAmount
+                    ?: proposal.remaining
+                val freshSurplus = BookingFinancials.wholeAmount(
+                    proposal.amount - freshRemaining
+                )
+                val freshExtraNights =
+                    BookingFinancials.extensionNightsForSurplus(
+                        booking = booking,
+                        roomRate = _state.value.roomPrice,
+                        nights = _state.value.nights,
+                        startNightIndex = maxOf(
+                            summary?.nightsCount ?: 0,
+                            summary?.actualNights ?: 0
+                        ),
+                        surplus = freshSurplus,
+                        adjustments = _state.value.adjustments
+                    )
+                if (freshExtraNights == null ||
+                    freshExtraNights != proposal.extraNights ||
+                    freshRemaining != proposal.remaining
+                ) {
+                    _state.value = _state.value.copy(
+                        extensionProposal = proposal.copy(
+                            remaining = freshRemaining,
+                            surplus = freshSurplus,
+                            extraNights = freshExtraNights
+                                ?: proposal.extraNights,
+                            previewHotelDayKey = hotelDayClock.refresh()
+                        )
+                    )
+                    enqueueMessage(
+                        "تغيّرت معاينة التمديد باليوم الفندقي الحالي — " +
+                            "راجع الليالي الجديدة وأعد التأكيد",
+                        MsgTone.WARN
+                    )
+                    return@launch
+                }
+                _state.value = _state.value.copy(
+                    isSaving = true, extensionProposal = null
+                )
                 val extraNights = proposal.extraNights
                 val nightsWord = if (extraNights == 1) "ليلة" else "ليالي"
                 // Dart l.1698-1704: (checkoutDate ?? now + 1 day) + extraNights.
                 val baseCheckout = HotelTimeEngine.parseDate(booking.checkoutDate)
                     ?: (System.currentTimeMillis() + 24L * 3600 * 1000)
-                val newCheckout = java.util.Calendar.getInstance().apply {
-                    timeInMillis = baseCheckout
-                    add(java.util.Calendar.DAY_OF_YEAR, extraNights)
-                }.timeInMillis
+                // إضافة أيام بتوقيت عدن حصراً لا منطقة الجهاز.
+                val newCheckout = HotelTimeEngine.addHotelDays(
+                    baseCheckout, extraNights
+                )
                 val updated = booking.copy(
                     checkoutDate = HotelTimeEngine.formatIso(newCheckout),
                     expectedNights = booking.expectedNights + extraNights,
@@ -718,12 +822,20 @@ class BookingPaymentViewModel @Inject constructor(
                 // ذرياً: التمديد والدفعة معاً أو لا شيء.
                 financeOperations.extendAndPay(
                     updated,
-                    paymentFor(updated, proposal.amount, proposal.method, proposal.notes.ifBlank { null }, proposal.revenueType, false)
+                    paymentFor(updated, proposal.amount, proposal.method, proposal.notes.ifBlank { null }, proposal.revenueType, false),
+                    previewHotelDayKey = previewHotelDayKey
+                        ?: proposal.previewHotelDayKey,
+                    crossingAcknowledged = crossingAcknowledged
                 )
                 emitPaymentSuccess(updated, proposal.amount, proposal.method, notes = proposal.notes)
             } catch (e: Exception) {
                 enqueueMessage("تعذّر تسجيل الدفعة: ${e.message}", MsgTone.ERROR) {
-                    it.copy(isSaving = false)
+                    it.copy(
+                        isSaving = false,
+                        extensionProposal = proposal.copy(
+                            previewHotelDayKey = hotelDayClock.refresh()
+                        )
+                    )
                 }
             } finally {
                 operationGuard.release()
@@ -747,14 +859,25 @@ class BookingPaymentViewModel @Inject constructor(
      * مرتبطة بالحجز تُصفّر الرصيد وتخصم من مقبوضات الصندوق، ذرياً مع
      * الإكمال وتحرير الغرفة، وبمنع رد مزدوج داخل المعاملة.
      */
-    fun completeCheckout() {
+    fun completeCheckout(
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         if (_state.value.finished) return
         if (rejectCheckout()) return
         val booking = _state.value.booking ?: return
         if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
-                val now = System.currentTimeMillis()
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey, hotelDayClock.refresh(),
+                    crossingAcknowledged
+                )
+                check(
+                    userSessionManager.currentUser.value
+                        ?.canCheckoutBookings == true
+                ) { "سُحبت صلاحية تسجيل المغادرة — راجع مدير النظام" }
+                val now = hotelDayClock.nowMillis()
                 val checkin = HotelTimeEngine.parseDate(booking.checkinDate) ?: now
                 val finalNights = HotelTimeEngine.nightsWithCutoff(checkin, now)
                 val summary = _state.value.summary
@@ -800,14 +923,26 @@ class BookingPaymentViewModel @Inject constructor(
      * Dart `_processEarlyCheckout` (l.2255-2358): الحجز → مكتمل، المردود
      * يُسجّل كدفعة سالبة، وتُحرَّر الغرفة.
      */
-    fun processEarlyCheckout(refundAmount: Double, unusedNights: Int, actualNights: Int) {
+    fun processEarlyCheckout(
+        refundAmount: Double, unusedNights: Int, actualNights: Int,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         if (_state.value.finished) return
         if (rejectCheckout()) return
         val booking = _state.value.booking ?: return
         if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
-                val now = System.currentTimeMillis()
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey, hotelDayClock.refresh(),
+                    crossingAcknowledged
+                )
+                check(
+                    userSessionManager.currentUser.value
+                        ?.canCheckoutBookings == true
+                ) { "سُحبت صلاحية تسجيل المغادرة — راجع مدير النظام" }
+                val now = hotelDayClock.nowMillis()
                 val nightsWord = if (unusedNights == 1) "ليلة" else "ليالي"
                 val refund = if (refundAmount > 0) BookingFinancials.wholeAmount(refundAmount) else 0.0
                 // ذرياً: الإكمال والمردود وتحرير الغرفة معاً أو لا شيء —
@@ -862,7 +997,10 @@ class BookingPaymentViewModel @Inject constructor(
      *  اليوم الفندقي الحالي فقط (حدّ 14:01 Asia/Aden)، ببوابة
      *  [AuthUser.canVoidPayments]: مفتاح payments.void الصريح أو الدور
      *  الإداري القديم أو المدير (نفس حارس الشاشة والمستودع). */
-    fun cancelTodayPayments() {
+    fun cancelTodayPayments(
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         if (_state.value.finished) return
         if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
@@ -874,7 +1012,11 @@ class BookingPaymentViewModel @Inject constructor(
                     )
                     return@launch
                 }
-                val hotelDay = HotelTimeEngine.currentHotelDayKey()
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey, hotelDayClock.refresh(),
+                    crossingAcknowledged
+                )
+                val hotelDay = hotelDayClock.refresh()
                 // بمفتاح اليوم الفندقي المحلول لا ببادئة التاريخ التقويمي:
                 // دفعة 10:00 صباحاً بلا مفتاح ليومها الفندقي السابق.
                 val todays = BookingFinancials.paymentsForHotelDay(
@@ -901,7 +1043,10 @@ class BookingPaymentViewModel @Inject constructor(
      * `debts.create` نفسها التي تحكم إضافة دين من شاشة الديون، فلا
      * إنشاء دين من المدفوعات لمن لا يملك دخول الديون/إضافتها.
      */
-    fun createDebtFromRemainingBalance() {
+    fun createDebtFromRemainingBalance(
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         if (_state.value.finished) return
         if (userSessionManager.currentUser.value?.canPerform("debts", "create") != true) {
             enqueueMessage(
@@ -914,6 +1059,14 @@ class BookingPaymentViewModel @Inject constructor(
         if (!operationGuard.tryAcquire()) return
         viewModelScope.launch {
             try {
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey, hotelDayClock.refresh(),
+                    crossingAcknowledged
+                )
+                check(
+                    userSessionManager.currentUser.value
+                        ?.canPerform("debts", "create") == true
+                ) { "ليست لديك صلاحية إنشاء دين — راجع مدير النظام" }
                 // متبقٍّ طازج من قاعدة البيانات لا من حالة الشاشة،
                 // وإنشاء بلا تكرار داخل معاملة المستودع.
                 val remaining = calculateCurrentTotals().remaining
@@ -921,7 +1074,7 @@ class BookingPaymentViewModel @Inject constructor(
                     enqueueMessage("لا يوجد مبلغ متبقٍّ لإنشاء دين", MsgTone.INFO)
                     return@launch
                 }
-                val nowIso = HotelTimeEngine.formatIso(System.currentTimeMillis())
+                val nowIso = HotelTimeEngine.formatIso(hotelDayClock.nowMillis())
                 val result = debtsRepository.insertFromRemaining(
                     Debt(
                         bookingLocalId = booking.id,
@@ -973,7 +1126,9 @@ class BookingPaymentViewModel @Inject constructor(
         amount: Double,
         reason: String? = null,
         overlapAcknowledged: Boolean = false,
-        legacyAcknowledged: Boolean = false
+        legacyAcknowledged: Boolean = false,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         if (_state.value.finished) return
         val user = userSessionManager.currentUser.value
@@ -1026,7 +1181,9 @@ class BookingPaymentViewModel @Inject constructor(
                     reason = reason,
                     user = user,
                     overlapAcknowledged = overlapAcknowledged,
-                    legacyAcknowledged = legacyAcknowledged
+                    legacyAcknowledged = legacyAcknowledged,
+                    previewHotelDayKey = previewHotelDayKey,
+                    crossingAcknowledged = crossingAcknowledged
                 )
                 enqueueMessage(
                     "✅ تم خصم ${CurrencyFormatter.formatAmount(amount)} " +

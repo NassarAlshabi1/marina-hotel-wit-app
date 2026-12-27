@@ -11,6 +11,8 @@ import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.model.SalaryWithdrawal
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.HotelDayClock
+import com.marina.marina.domain.util.HotelDayCommitGuard
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.presentation.common.UiEventQueue
@@ -122,7 +124,8 @@ private data class FilterSnapshot(
     val search: String,
     val type: String?,
     val range: ReportDateRange,
-    val active: Boolean
+    val active: Boolean,
+    val hotelDayKey: String = ""
 )
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
@@ -132,7 +135,8 @@ class ExpensesViewModel @Inject constructor(
     private val employeesRepository: EmployeesRepository,
     private val customListsRepository: CustomListsRepository,
     private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
-    private val userSessionManager: UserSessionManager
+    private val userSessionManager: UserSessionManager,
+    private val hotelDayClock: HotelDayClock
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ExpensesUiState(isLoading = true))
@@ -174,22 +178,29 @@ class ExpensesViewModel @Inject constructor(
         // one repository query — hotel-day range with type + search pushed
         // down to listFilteredByHotelDay, not client-side filtering.
         combine(
-            searchFlow.debounce(300), // Dart _debounceTimer (l.436-444)
-            selectedTypeFlow,
-            rangeFlow,
-            filterActiveFlow,
-            reloadTrigger
-        ) { query, type, range, active, _ ->
-            FilterSnapshot(query, type, range, active)
+            combine(
+                searchFlow.debounce(300), // Dart _debounceTimer (l.436-444)
+                selectedTypeFlow,
+                rangeFlow,
+                filterActiveFlow,
+                reloadTrigger
+            ) { query, type, range, active, _ ->
+                FilterSnapshot(query, type, range, active)
+            },
+            // عبور 14:01 يعيد الجلب إن كان النطاق افتراضياً؛
+            // النطاق اليدوي (active) لا يُمسّ — يبقى كما اختاره.
+            hotelDayClock.hotelDayKey
+        ) { snapshot, hotelDayKey ->
+            snapshot.copy(hotelDayKey = hotelDayKey)
         }.flatMapLatest { snapshot ->
             flow {
                 _state.value = _state.value.copy(isLoading = true)
                 // Dart l.260-274: without a manual filter both ends are the
                 // current hotel day (14:01 → 14:00).
                 val fromKey = if (snapshot.active) snapshot.range.fromHotelDayKey
-                else HotelTimeEngine.currentHotelDayKey()
+                else snapshot.hotelDayKey
                 val toKey = if (snapshot.active) snapshot.range.toHotelDayKey
-                else HotelTimeEngine.currentHotelDayKey()
+                else snapshot.hotelDayKey
                 val rows = expensesRepository.listFilteredByHotelDay(
                     fromHotelDay = fromKey,
                     toHotelDay = toKey,
@@ -282,7 +293,9 @@ class ExpensesViewModel @Inject constructor(
         amount: Double,
         description: String,
         pickedDateKey: String,
-        repayMode: String? = null
+        repayMode: String? = null,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         // مصروف «رواتب» هو سلفة/سحب موظف بعينه (مرآة سحب في المستودع):
         // نفس بوابة employees.withdraw الصريح أو المدير، فلا التفاف على
@@ -305,6 +318,28 @@ class ExpensesViewModel @Inject constructor(
         }
         viewModelScope.launch {
             try {
+                // لحظة التزام واحدة: يوم المعاينة يجب أن يطابق يوم
+                // الالتزام أو يُقرّ العبور صراحة، والصلاحية تُفحص
+                // من الجلسة الحالية الآن لا لقطة فتح الحوار.
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey, hotelDayClock.refresh(),
+                    crossingAcknowledged
+                )
+                val user = userSessionManager.currentUser.value
+                val allowed = if (existing == null) {
+                    user?.canPerform("expenses", "create") == true
+                } else {
+                    user?.canPerform("expenses", "update") == true
+                }
+                check(allowed) {
+                    "ليست لديك صلاحية حفظ المصروف — راجع مدير النظام"
+                }
+                if (selectedType == SALARY_TYPE) {
+                    check(user?.canWithdrawEmployee == true) {
+                        "ليست لديك صلاحية سلفة / سحب الموظفين — " +
+                            "راجع مدير النظام"
+                    }
+                }
                 val isSalary = selectedType == SALARY_TYPE
                 val savedType = if (isSalary) {
                     deriveSalaryExpenseType(salaryAction ?: SALARY_WITHDRAW_ACTION)

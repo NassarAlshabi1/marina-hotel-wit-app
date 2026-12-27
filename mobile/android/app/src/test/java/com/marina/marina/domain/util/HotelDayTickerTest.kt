@@ -15,7 +15,7 @@ import org.junit.Test
 
 /**
  * HotelDayTicker — حدّ 14:01 بتوقيت الفندق (Asia/Aden): جدولة الحدّ
- * التالي، والنبضة الفائتة لأول مستمع فقط خلال ساعة بعد الحدّ.
+ * التالي، ونبضة فائتة لكل مستمع يبدأ خلال ساعة بعد الحدّ.
  * الساعة مزيفة قابلة للضبط؛ `delay` يعمل بزمن الاختبار الافتراضي.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -41,19 +41,21 @@ class HotelDayTickerTest {
     }
 
     // ---------------------------------------------------------------------
-    // النبضة الفائتة: أول مستمع فقط، خلال ساعة بعد الحدّ
+    // النبضة الفائتة: لكل مستمع، خلال ساعة بعد الحدّ
     // ---------------------------------------------------------------------
 
     @Test
-    fun `missed tick within one hour after boundary goes to first listener only`() {
+    fun `missed tick within one hour after boundary goes to every listener`() {
         val ticker = HotelDayTicker { millis(18, 14, 30) }
         val tick = ticker.missedTick(millis(18, 14, 30))
         assertNotNull(tick)
         assertEquals(millis(18, 14, 1), tick!!.boundaryMillis)
         assertEquals("2026-09-18", tick.hotelDayKey)
         assertTrue(tick.missed)
-        // مستمع ثانٍ في النافذة نفسها: لا تعويض.
-        assertNull(ticker.missedTick(millis(18, 14, 31)))
+        // مستمع ثانٍ في النافذة نفسها: تعويضه الخاص لا يُحرم.
+        val second = ticker.missedTick(millis(18, 14, 31))
+        assertNotNull(second)
+        assertEquals(millis(18, 14, 1), second!!.boundaryMillis)
     }
 
     @Test
@@ -80,7 +82,7 @@ class HotelDayTickerTest {
     fun `missed tick is per boundary - next day boundary can miss again`() {
         val ticker = HotelDayTicker { millis(18, 14, 30) }
         assertNotNull(ticker.missedTick(millis(18, 14, 30)))
-        assertNull(ticker.missedTick(millis(18, 14, 45)))
+        assertNotNull(ticker.missedTick(millis(18, 14, 45)))
         val nextDay = ticker.missedTick(millis(19, 14, 10))
         assertNotNull(nextDay)
         assertEquals("2026-09-19", nextDay!!.hotelDayKey)
@@ -91,18 +93,19 @@ class HotelDayTickerTest {
     // ---------------------------------------------------------------------
 
     @Test
-    fun `flow emits missed tick immediately to first collector within window`() = runTest {
+    fun `flow emits missed tick immediately to every collector within window`() = runTest {
         var now = millis(18, 14, 30)
         val ticker = HotelDayTicker { now }
         val tick = ticker.ticks().first()
         assertTrue(tick.missed)
         assertEquals(millis(18, 14, 1), tick.boundaryMillis)
         now = millis(18, 14, 31)
-        // جامع ثانٍ: لا تعويض، ينتظر الحدّ التالي (لا إصدار فوري).
+        // جامع ثانٍ: تعويضه الفوري الخاص به.
         val received = mutableListOf<HotelDayTick>()
         val job = launch { ticker.ticks().collect { received += it } }
         runCurrent()
-        assertTrue(received.isEmpty())
+        assertEquals(1, received.size)
+        assertTrue(received[0].missed)
         job.cancel()
     }
 
@@ -138,7 +141,7 @@ class HotelDayTickerTest {
     }
 
     @Test
-    fun `live tick marks boundary delivered so late joiner gets no missed tick`() = runTest {
+    fun `late joiner after live tick still gets own missed tick`() = runTest {
         var now = millis(18, 14, 0)
         val ticker = HotelDayTicker { now }
         val received = mutableListOf<HotelDayTick>()
@@ -148,8 +151,9 @@ class HotelDayTickerTest {
         advanceTimeBy(60 * 1000L)
         runCurrent()
         assertEquals(1, received.size)
-        // منضمّ بعد 10 دقائق من الحدّ: الحدّ سُلّم حياً فلا تعويض له.
-        assertNull(ticker.missedTick(millis(18, 14, 11)))
+        // منضمّ بعد 10 دقائق من الحدّ: تعويضه الخاص ولو سُلّم
+        // الحدّ حياً لمستمع قبله.
+        assertNotNull(ticker.missedTick(millis(18, 14, 11)))
         job.cancel()
     }
 }

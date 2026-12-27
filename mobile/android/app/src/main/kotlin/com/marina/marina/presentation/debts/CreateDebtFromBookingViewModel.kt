@@ -11,6 +11,8 @@ import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelDayClock
+import com.marina.marina.domain.util.HotelDayCommitGuard
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.presentation.common.UiEventQueue
@@ -63,6 +65,8 @@ data class CreateDebtUiState(
     val fromDate: String = "",
     val toDate: String = "",
     val computation: DebtComputation? = null,
+    /** يوم حساب المعاينة — عبور 14:01 يفرض إقرار إعادة المعاينة. */
+    val computationHotelDayKey: String? = null,
     val amountText: String = "",
     val notes: String = "",
     /** للرجوع دون حفظ عند وجود تغييرات — Dart _hasUnsavedChanges l.519-523. */
@@ -79,7 +83,8 @@ class CreateDebtFromBookingViewModel @Inject constructor(
     private val bookingsRepository: BookingsRepository,
     private val debtsRepository: DebtsRepository,
     private val syncRepository: SyncRepository,
-    private val userSessionManager: UserSessionManager
+    private val userSessionManager: UserSessionManager,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(CreateDebtUiState())
@@ -228,6 +233,8 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                     val updated = current.copy(
                         isComputing = false,
                         computation = computation,
+                        computationHotelDayKey = hotelDayClock?.refresh()
+                            ?: HotelTimeEngine.currentHotelDayKey(),
                         amountText = CurrencyFormatter.formatAmount(computation.remaining)
                     )
                     if (cap <= 0.0) {
@@ -253,7 +260,10 @@ class CreateDebtFromBookingViewModel @Inject constructor(
      * Dart _createDebt (l.442-495) — ينشئ الدين ويُرجع للقائمة،
      * ببوابة `debts.create` نفسها في شاشة الديون والمدفوعات.
      */
-    fun createDebt() {
+    fun createDebt(
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         if (userSessionManager.currentUser.value?.canPerform("debts", "create") != true) {
             enqueueError("ليست لديك صلاحية إنشاء دين — راجع مدير النظام")
             return
@@ -278,6 +288,19 @@ class CreateDebtFromBookingViewModel @Inject constructor(
         _state.value = _state.value.copy(isProcessing = true)
         viewModelScope.launch {
             try {
+                // لحظة التزام واحدة: يوم المعاينة مقابل اليوم
+                // الحالي وصلاحية إنشاء الدين من الجلسة الآن.
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey
+                        ?: _state.value.computationHotelDayKey,
+                    hotelDayClock?.refresh()
+                        ?: HotelTimeEngine.currentHotelDayKey(),
+                    crossingAcknowledged
+                )
+                check(
+                    userSessionManager.currentUser.value
+                        ?.canPerform("debts", "create") == true
+                ) { "ليست لديك صلاحية إنشاء دين — راجع مدير النظام" }
                 // إعادة فحص التغطية لحظة الإنشاء: دين أُنشئ بعد الحساب
                 // (أو نقرة مكررة) لا يكرر الدين.
                 val coveredNow = debtsRepository.getByBookingOnce(
@@ -294,7 +317,8 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                     }
                     return@launch
                 }
-                val today = HotelTimeEngine.currentHotelDayKey()
+                val today = hotelDayClock?.refresh()
+                    ?: HotelTimeEngine.currentHotelDayKey()
                 val from = _state.value.fromDate
                 val to = _state.value.toDate
                 debtsRepository.insert(

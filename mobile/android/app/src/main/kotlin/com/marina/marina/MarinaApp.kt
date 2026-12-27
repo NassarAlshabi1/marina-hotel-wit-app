@@ -2,6 +2,7 @@ package com.marina.marina
 
 import android.app.Application
 import com.marina.marina.data.sync.AutoSyncEngine
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.presentation.blacklist.BlacklistAlertService
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
@@ -24,9 +25,13 @@ class MarinaApp : Application() {
      */
     @Inject lateinit var blacklistAlertService: BlacklistAlertService
 
+    /** مصدر اليوم الفندقي التفاعلي الواحد — يبدأ مع العملية. */
+    @Inject lateinit var hotelDayClock: HotelDayClock
+
     override fun onCreate() {
         super.onCreate()
         // Initialize Firebase, Crashlytics, etc.
+        hotelDayClock.refresh()
         autoSyncEngine.start()
         blacklistAlertService.initialize()
     }

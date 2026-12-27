@@ -139,5 +139,5 @@ object ConflictReport {
 
     fun formatTime(millis: Long): String =
         if (millis <= 0L) "وقت غير معروف"
-        else SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date(millis))
+        else SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(millis))
 }

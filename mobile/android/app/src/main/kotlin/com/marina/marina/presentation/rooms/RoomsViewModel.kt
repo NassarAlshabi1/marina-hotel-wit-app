@@ -77,7 +77,8 @@ class RoomsViewModel @Inject constructor(
     private val roomsRepository: RoomsRepository,
     private val bookingsRepository: BookingsRepository,
     private val priceAdjustmentService: RoomPriceAdjustmentService,
-    private val sessionManager: UserSessionManager
+    private val sessionManager: UserSessionManager,
+    private val hotelDayClock: com.marina.marina.domain.util.HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(RoomsUiState(isLoading = true))
@@ -96,7 +97,16 @@ class RoomsViewModel @Inject constructor(
 
     private fun observe() {
         observeJob?.cancel()
-        observeJob =         combine(roomsRepository.getAll(), bookingsRepository.getAll()) { rooms, bookings ->
+        observeJob = combine(
+            roomsRepository.getAll(),
+            bookingsRepository.getAll(),
+            // عبور 14:01 يعيد اشتقاق حالة الغرف المفتوحة.
+            hotelDayClock?.hotelDayKey
+                ?: kotlinx.coroutines.flow.MutableStateFlow(
+                    com.marina.marina.domain.util.HotelTimeEngine
+                        .currentHotelDayKey()
+                )
+        ) { rooms, bookings, _ ->
             // Latest active booking per room (latest check-in wins).
             val activeByRoom = bookings
                 .filter { StatusUtils.isBookingActive(it.status) }

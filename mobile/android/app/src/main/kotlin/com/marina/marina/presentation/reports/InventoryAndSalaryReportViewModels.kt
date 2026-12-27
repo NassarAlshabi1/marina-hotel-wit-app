@@ -10,6 +10,7 @@ import com.marina.marina.domain.repository.InventoryRepository
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.BookingFinancials
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SalaryMirrorMatcher
 import com.marina.marina.domain.util.StatusUtils
@@ -61,13 +62,19 @@ data class InventoryReportUiState(
 
 @HiltViewModel
 class InventoryReportViewModel @Inject constructor(
-    private val inventoryRepository: InventoryRepository
+    private val inventoryRepository: InventoryRepository,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(InventoryReportUiState())
     val state: StateFlow<InventoryReportUiState> = _state.asStateFlow()
 
-    init { fetch() }
+    init {
+        fetch()
+        hotelDayClock.followReportRange(
+            viewModelScope, { _state.value.range }
+        ) { setRange(it) }
+    }
 
     fun setRange(range: ReportDateRange) {
         _state.value = _state.value.copy(range = range)
@@ -318,13 +325,19 @@ internal fun dedupeMirrorDuplicates(
 class SalaryReportViewModel @Inject constructor(
     private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
     private val expensesRepository: ExpensesRepository,
-    private val employeesRepository: EmployeesRepository
+    private val employeesRepository: EmployeesRepository,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SalaryReportUiState())
     val state: StateFlow<SalaryReportUiState> = _state.asStateFlow()
 
-    init { fetch() }
+    init {
+        fetch()
+        hotelDayClock.followReportRange(
+            viewModelScope, { _state.value.range }
+        ) { setRange(it) }
+    }
 
     fun setRange(range: ReportDateRange) {
         _state.value = _state.value.copy(range = range)

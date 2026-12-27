@@ -13,6 +13,7 @@ import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.SalaryWithdrawalsRepository
 import com.marina.marina.domain.util.BookingFinancials
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SalaryExpenseClassifier
 import com.marina.marina.domain.util.SalaryMirrorMatcher
@@ -218,7 +219,8 @@ class IncomeExpenseReportViewModel @Inject constructor(
     private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
     private val bookingsRepository: BookingsRepository,
     private val debtsRepository: DebtsRepository,
-    private val employeesRepository: EmployeesRepository
+    private val employeesRepository: EmployeesRepository,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(IncomeExpenseReportUiState())
@@ -231,7 +233,12 @@ class IncomeExpenseReportViewModel @Inject constructor(
         const val TAG = "IncomeExpenseReport"
     }
 
-    init { fetch() }
+    init {
+        fetch()
+        hotelDayClock.followReportRange(
+            viewModelScope, { _state.value.range }
+        ) { setRange(it) }
+    }
 
     fun setRange(range: ReportDateRange) {
         _state.value = _state.value.copy(range = range)

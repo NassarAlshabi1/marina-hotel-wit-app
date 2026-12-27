@@ -16,6 +16,7 @@ import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.repository.PaymentsRepository
 import com.marina.marina.domain.repository.RoomsRepository
 import com.marina.marina.domain.session.UserSessionManager
+import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.RoomPaymentStatusCalculator
 import com.marina.marina.domain.util.StatusUtils
@@ -69,7 +70,8 @@ class DashboardViewModel @Inject constructor(
     private val expensesRepository: ExpensesRepository,
     private val syncManager: SyncRepository,
     private val realtimeSync: RealtimeSyncRepository,
-    private val sessionManager: UserSessionManager
+    private val sessionManager: UserSessionManager,
+    private val hotelDayClock: HotelDayClock
 ) : ViewModel() {
 
     /** حالة المزامنة الفورية (Realtime) — شارة «تغييرات من أجهزة أخرى». */
@@ -79,19 +81,8 @@ class DashboardViewModel @Inject constructor(
     // Tickers (ports of hotelDayTickerProvider and the 1-minute room timer)
     // -------------------------------------------------------------------------
 
-    /** Emits the hotel-day key now, then again whenever the day rolls over. */
-    private val hotelDayKeyFlow = flow {
-        var last = HotelTimeEngine.currentHotelDayKey()
-        emit(last)
-        while (true) {
-            delay(HOTEL_DAY_TICK_MS)
-            val current = HotelTimeEngine.currentHotelDayKey()
-            if (current != last) {
-                last = current
-                emit(current)
-            }
-        }
-    }
+    /** اليوم الفندقي من المصدر التفاعلي الواحد (14:01 عدن). */
+    private val hotelDayKeyFlow = hotelDayClock.hotelDayKey
 
     /**
      * One-minute recompute signal for room lateness. Emits once immediately
@@ -134,8 +125,11 @@ class DashboardViewModel @Inject constructor(
     val roomsWithStatus: StateFlow<List<RoomWithPaymentStatus>> = combine(
         roomsRepository.getAll(),
         bookingsFlow,
-        alertWindowTick
-    ) { rooms, bookings, _ -> deriveRoomsWithStatus(rooms, bookings) }
+        alertWindowTick,
+        // عبور 14:01 يعيد اشتقاق حالة/ألوان الغرف ولو خارج
+        // نافذة تنبيه 22:00–05:00 (الألوان نفسها لا تتغير).
+        hotelDayKeyFlow
+    ) { rooms, bookings, _, _ -> deriveRoomsWithStatus(rooms, bookings) }
         .flowOn(Dispatchers.Default)
         .distinctUntilChanged()
         // الخطأ يُعرض عبر roomsError؛ القائمة الفارغة هنا لا تُرسم
@@ -399,7 +393,6 @@ class DashboardViewModel @Inject constructor(
 
     companion object {
         private const val MINUTE_MS = 60_000L
-        private const val HOTEL_DAY_TICK_MS = 30_000L
         private const val ALERT_WINDOW_START_HOUR = 22
         private const val ALERT_WINDOW_END_HOUR = 5
     }

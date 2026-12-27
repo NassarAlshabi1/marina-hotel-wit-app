@@ -58,6 +58,8 @@ data class SettingsUiState(
     val isSyncing: Boolean = false,
     val isError: Boolean = false,
     val nightAuditReport: String? = null,
+    /** اليوم الفندقي الذي بُني له التقرير — إرسال يوم سابق ممنوع. */
+    val nightAuditHotelDayKey: String? = null,
     val isBuildingNightAudit: Boolean = false,
     val isSendingTelegram: Boolean = false,
     val telegramConfigured: Boolean = false,
@@ -79,7 +81,8 @@ class SettingsViewModel @Inject constructor(
     private val telegramConfigSync: TelegramConfigSyncCoordinator,
     private val telegramReportSender: TelegramReportSender,
     private val sessionManager: UserSessionManager,
-    private val enhancedCalculation: EnhancedBookingCalculationService? = null
+    private val enhancedCalculation: EnhancedBookingCalculationService? = null,
+    private val hotelDayClock: com.marina.marina.domain.util.HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -106,6 +109,7 @@ class SettingsViewModel @Inject constructor(
                 isSyncing = _state.value.isSyncing,
                 isError = _state.value.isError,
                 nightAuditReport = _state.value.nightAuditReport,
+                nightAuditHotelDayKey = _state.value.nightAuditHotelDayKey,
                 isBuildingNightAudit = _state.value.isBuildingNightAudit,
                 isSendingTelegram = _state.value.isSendingTelegram,
                 telegramConfigured = _state.value.telegramConfigured,
@@ -243,9 +247,12 @@ class SettingsViewModel @Inject constructor(
         _state.update { it.copy(isBuildingNightAudit = true) }
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val now = System.currentTimeMillis()
+                // لحظة حساب واحدة للتقرير كله.
+                val now = hotelDayClock?.nowMillis()
+                    ?: System.currentTimeMillis()
+                val reportHotelDayKey = HotelTimeEngine.hotelDayKey(now)
                 val summary = NightAuditReportBuilder.build(
-                    hotelDayKey = HotelTimeEngine.hotelDayKey(now),
+                    hotelDayKey = reportHotelDayKey,
                     generatedAtLabel = HotelTimeEngine.formatIso(now).replace('T', ' '),
                     rooms = roomsRepository.getAllOnce(),
                     // أرصدة معاد حسابها بأفق منقضٍ موحد لتقرير
@@ -267,6 +274,7 @@ class SettingsViewModel @Inject constructor(
                     it.copy(
                         isBuildingNightAudit = false,
                         nightAuditReport = NightAuditReportFormatter.format(summary),
+                        nightAuditHotelDayKey = reportHotelDayKey,
                         telegramConfigured = telegramSettingsStore.isConfigured()
                     )
                 }
@@ -301,6 +309,27 @@ class SettingsViewModel @Inject constructor(
         }
         val report = _state.value.nightAuditReport ?: return
         if (_state.value.isSendingTelegram) return
+        // حوار مفتوح عبر 14:01: لا إرسال لتقرير اليوم السابق
+        // صامتاً — يُعاد بناؤه باليوم الجديد ويُراجَع قبل الإرسال.
+        val currentHotelDayKey = hotelDayClock?.refresh()
+            ?: HotelTimeEngine.currentHotelDayKey()
+        if (_state.value.nightAuditHotelDayKey != null &&
+            _state.value.nightAuditHotelDayKey != currentHotelDayKey
+        ) {
+            _state.update {
+                it.copy(
+                    events = it.events.enqueue(
+                        UiMessage(
+                            "تغيّر اليوم الفندقي أثناء فتح التقرير — " +
+                                "أُعيد بناؤه باليوم الجديد، راجعه ثم أرسله",
+                            isError = true
+                        )
+                    )
+                )
+            }
+            buildNightAuditReport()
+            return
+        }
         val credentials = telegramSettingsStore.credentials()
         if (credentials == null) {
             _state.update {

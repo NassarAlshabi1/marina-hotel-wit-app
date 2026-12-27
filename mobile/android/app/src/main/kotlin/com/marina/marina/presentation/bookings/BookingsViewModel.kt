@@ -86,7 +86,8 @@ class BookingsViewModel @Inject constructor(
     roomsRepository: RoomsRepository,
     paymentsRepository: PaymentsRepository,
     private val syncRepository: SyncRepository,
-    blacklistAlertService: BlacklistAlertService
+    blacklistAlertService: BlacklistAlertService,
+    private val hotelDayClock: com.marina.marina.domain.util.HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(BookingsUiState())
@@ -97,8 +98,13 @@ class BookingsViewModel @Inject constructor(
             bookingsRepository.getAll(),
             roomsRepository.getAll(),
             paymentsRepository.getAll(),
-            blacklistAlertService.alertsFlow
-        ) { bookings, rooms, payments, alerts ->
+            blacklistAlertService.alertsFlow,
+            // عبور 14:01 يعيد حساب الليالي الديناميكية للقائمة.
+            hotelDayClock?.hotelDayKey
+                ?: kotlinx.coroutines.flow.MutableStateFlow(
+                    HotelTimeEngine.currentHotelDayKey()
+                )
+        ) { bookings, rooms, payments, alerts, _ ->
             // شارة تنبيه قائم بالUUID حصرًا (فحص #16).
             val alertBookingUuids = alerts.map { it.bookingUuid }.toSet()
             Triple(bookings, rooms, payments) to alertBookingUuids

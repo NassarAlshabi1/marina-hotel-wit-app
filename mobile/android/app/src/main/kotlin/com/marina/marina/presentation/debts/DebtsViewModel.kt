@@ -13,6 +13,8 @@ import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.CurrencyFormatter
+import com.marina.marina.domain.util.HotelDayClock
+import com.marina.marina.domain.util.HotelDayCommitGuard
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -46,7 +48,9 @@ data class DebtsUiState(
     val events: UiEventQueue<DebtsUiMessage> = UiEventQueue(),
     val share: DebtsWhatsAppShare? = null,
     val isSendingWhatsApp: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    /** اليوم الفندقي التفاعلي — فلتر التأخر يتبعه عند العبور. */
+    val hotelDayKey: String = HotelTimeEngine.currentHotelDayKey()
 ) {
     /** Dart debts_list l.270-313 — search + status filter + sorting, verbatim. */
     val filtered: List<Debt>
@@ -93,7 +97,8 @@ class DebtsViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepositoryImpl,
     private val bookingsRepository: BookingsRepository,
     private val syncRepository: SyncRepository,
-    private val userSessionManager: UserSessionManager
+    private val userSessionManager: UserSessionManager,
+    private val hotelDayClock: HotelDayClock? = null
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DebtsUiState())
@@ -106,6 +111,11 @@ class DebtsViewModel @Inject constructor(
 
     init {
         observe()
+        hotelDayClock?.hotelDayKey?.onEach { key ->
+            if (_state.value.hotelDayKey != key) {
+                _state.value = _state.value.copy(hotelDayKey = key)
+            }
+        }?.launchIn(viewModelScope)
     }
 
     /** سحب-للتحديث: إعادة اشتراك مصادر القائمة الحية. */
@@ -201,12 +211,37 @@ class DebtsViewModel @Inject constructor(
      * Dart partial payment (debts_list l.983-1204): validations, paid/remaining
      * update, JSON payment log appended to the note, and the colored snackbar.
      */
-    fun addPartialPayment(debt: Debt, amount: Double, paymentDate: String, note: String) {
+    fun addPartialPayment(
+        debt: Debt,
+        amount: Double,
+        paymentDate: String,
+        note: String,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
+    ) {
         if (!canSettle()) {
             rejectSettle()
             return
         }
         viewModelScope.launch {
+            // يوم المعاينة/الالتزام وصلاحية الجلسة الحالية لحظة
+            // التنفيذ: سحب الصلاحية أو عبور الحدّ أثناء الحوار
+            // لا يمرّ صامتاً.
+            try {
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey,
+                    hotelDayClock?.refresh()
+                        ?: HotelTimeEngine.currentHotelDayKey(),
+                    crossingAcknowledged
+                )
+            } catch (e: IllegalStateException) {
+                _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("⚠️ ${e.message}", DebtsMsgKind.ERROR_RED))) }
+                return@launch
+            }
+            if (!canSettle()) {
+                rejectSettle()
+                return@launch
+            }
             // ريالات كاملة فقط: أي كسر مدخل يُقصّ نحو الصفر.
             val wholeAmount = CurrencyFormatter.truncate(amount)
             if (wholeAmount <= 0) {
@@ -262,11 +297,26 @@ class DebtsViewModel @Inject constructor(
         debtReason: String,
         pledge: String?,
         pledgeType: String?,
-        note: String?
+        note: String?,
+        previewHotelDayKey: String? = null,
+        crossingAcknowledged: Boolean = false
     ) {
         viewModelScope.launch {
             try {
-                val today = HotelTimeEngine.currentHotelDayKey()
+                val today = hotelDayClock?.refresh()
+                    ?: HotelTimeEngine.currentHotelDayKey()
+                HotelDayCommitGuard.requireFreshOrAcknowledged(
+                    previewHotelDayKey, today, crossingAcknowledged
+                )
+                val user = userSessionManager.currentUser.value
+                val allowed = if (existing == null) {
+                    user?.canPerform("debts", "create") == true
+                } else {
+                    user?.canPerform("debts", "update") == true
+                }
+                check(allowed) {
+                    "ليست لديك صلاحية حفظ الدين — راجع مدير النظام"
+                }
                 // ريالات كاملة فقط في إنشاء/تعديل الدين.
                 val wholeTotal = CurrencyFormatter.truncate(totalAmount)
                 val wholePaid = CurrencyFormatter.truncate(paidAmount)

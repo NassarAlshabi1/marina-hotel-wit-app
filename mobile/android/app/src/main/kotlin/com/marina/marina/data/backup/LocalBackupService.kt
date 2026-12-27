@@ -294,7 +294,7 @@ class LocalBackupService @Inject constructor(
         withContext(Dispatchers.IO) {
             val backupDir = getBackupDirectory()
             val now = System.currentTimeMillis()
-            val dayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(now))
+            val dayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(now))
             val baseName = "$BACKUP_FILE_PREFIX${dayIso}_$now"
             val deviceLabel = "Android Local"
 
@@ -526,7 +526,7 @@ class LocalBackupService @Inject constructor(
     }
 
     private fun isoTimestamp(millis: Long): String =
-        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).format(Date(millis))
+        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date(millis))
 
     // ─── الاستعادة ───────────────────────────────────────────────
 
