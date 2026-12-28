@@ -213,11 +213,8 @@ class RoomPriceAdjustmentService @Inject constructor(
         priceAdjustmentsDao.getByHotelDayRange(startHotelDay, endHotelDay)
 
     private suspend fun activeBookingsForRoom(roomNumber: String): List<BookingEntity> =
-        bookingsDao.getAllOnce().filter { booking ->
-            booking.roomNumber == roomNumber &&
-                booking.deletedAt == null &&
-                booking.actualCheckout.isNullOrBlank() &&
-                StatusUtils.isBookingActive(booking.status)
+        bookingsDao.getActiveCandidatesByRoom(roomNumber).filter { booking ->
+            StatusUtils.isBookingActive(booking.status)
         }
 
     private suspend fun createAuditLog(

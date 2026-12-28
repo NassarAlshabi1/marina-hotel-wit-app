@@ -222,8 +222,7 @@ class PaymentsRepositoryImpl @Inject constructor(
         if (debtId > 0) db.debtsDao().getById(debtId)?.let { return it }
         val uuid = linkedDebtUuid?.takeIf { it.isNotBlank() } ?: return null
         db.debtsDao().getByLocalUuid(uuid)?.let { return it }
-        return db.debtsDao().listAllIncludingDeleted()
-            .firstOrNull { it.debtUuid == uuid && it.deletedAt == null }
+        return db.debtsDao().getByDebtUuid(uuid)
     }
 
     /** تطبيق مبلغ سداد على دينه المرتبط وحده (لا توزيع تلقائي). */

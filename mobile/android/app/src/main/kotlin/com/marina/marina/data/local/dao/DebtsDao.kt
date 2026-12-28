@@ -65,6 +65,9 @@ interface DebtsDao {
     @Query("SELECT * FROM debts WHERE local_uuid = :localUuid LIMIT 1")
     suspend fun getByLocalUuid(localUuid: String): DebtEntity?
 
+    @Query("SELECT * FROM debts WHERE debt_uuid = :debtUuid AND deleted_at IS NULL LIMIT 1")
+    suspend fun getByDebtUuid(debtUuid: String): DebtEntity?
+
     /** البحث الشامل — كل الصفوف بما فيها المحذوفة ناعمياً (تدقيق المدير). */
     @Query("SELECT * FROM debts")
     suspend fun listAllIncludingDeleted(): List<DebtEntity>

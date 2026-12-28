@@ -33,6 +33,13 @@ interface BookingsDao {
     @Query("SELECT * FROM bookings WHERE room_number = :roomNumber AND deleted_at IS NULL ORDER BY checkin_date DESC")
     fun getByRoom(roomNumber: String): Flow<List<BookingEntity>>
 
+    @Query(
+        "SELECT * FROM bookings WHERE room_number = :roomNumber " +
+            "AND deleted_at IS NULL AND (actual_checkout IS NULL OR TRIM(actual_checkout) = '') " +
+            "ORDER BY checkin_date DESC"
+    )
+    suspend fun getActiveCandidatesByRoom(roomNumber: String): List<BookingEntity>
+
     @Query("SELECT * FROM bookings WHERE status = :status AND deleted_at IS NULL ORDER BY checkin_date DESC")
     fun getByStatus(status: String): Flow<List<BookingEntity>>
 

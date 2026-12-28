@@ -67,7 +67,7 @@ class SalaryWithdrawalsRepositoryImpl @Inject constructor(
     override suspend fun softDelete(id: Long) {
       db.withTransaction {
         val now = SyncEpochs.nowSeconds()
-        val entity = salaryWithdrawalsDao.getAllOnce().find { it.id == id } ?: return@withTransaction
+        val entity = salaryWithdrawalsDao.getById(id) ?: return@withTransaction
         salaryWithdrawalsDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
         val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
         outboxRepository.enqueueObject("salary_withdrawals", "delete", deleted.localUuid, deleted)

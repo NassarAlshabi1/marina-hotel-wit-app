@@ -17,6 +17,9 @@ interface SalaryWithdrawalsDao {
     @Query("SELECT * FROM salary_withdrawals WHERE deleted_at IS NULL ORDER BY withdraw_date DESC")
     suspend fun getAllOnce(): List<SalaryWithdrawalEntity>
 
+    @Query("SELECT * FROM salary_withdrawals WHERE id = :id AND deleted_at IS NULL LIMIT 1")
+    suspend fun getById(id: Long): SalaryWithdrawalEntity?
+
     @Query("SELECT * FROM salary_withdrawals WHERE deleted_at IS NULL AND employee_id = :employeeId ORDER BY withdraw_date DESC")
     fun getByEmployee(employeeId: Long): Flow<List<SalaryWithdrawalEntity>>
 

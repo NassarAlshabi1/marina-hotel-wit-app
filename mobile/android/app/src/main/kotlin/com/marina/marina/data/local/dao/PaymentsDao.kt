@@ -202,6 +202,12 @@ interface PaymentsDao {
     @Query("SELECT * FROM payments")
     suspend fun listAllIncludingDeleted(): List<PaymentEntity>
 
+    @Query(
+        "SELECT * FROM payments WHERE deleted_at IS NULL " +
+            "AND LOWER(REPLACE(local_uuid, '-', '')) = :comparable LIMIT 1"
+    )
+    suspend fun getByLocalUuidComparable(comparable: String): PaymentEntity?
+
     /**
      * ربط محلي مشتق من UUID فقط (معالجة ليلية ⑥): دفعة تحمل
      * booking_uuid_cache بلا booking_local_id صحيح تُربط بصف الحجز

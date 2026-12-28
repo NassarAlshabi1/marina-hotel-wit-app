@@ -1012,10 +1012,8 @@ class SyncIngestorRegistry @Inject constructor(
      */
     private suspend fun reconcilePaymentWithLocalVoids(paymentUuid: String) {
         if (paymentUuid.isBlank()) return
-        val voidRecord = paymentVoidsDao.getAllOnce().firstOrNull {
-            uuidComparable(it.originalPaymentUuid) == uuidComparable(paymentUuid) ||
-                it.paymentUuid?.let { p -> uuidComparable(p) == uuidComparable(paymentUuid) } == true
-        } ?: return
+        val voidRecord = paymentVoidsDao.getByPaymentUuidComparable(uuidComparable(paymentUuid))
+            ?: return
         val payment = findPaymentByUuidVariants(paymentUuid) ?: return
         markPaymentVoided(
             payment = payment,
@@ -1028,9 +1026,7 @@ class SyncIngestorRegistry @Inject constructor(
     /** بحث دفعة بالـUUID بصيغتيه (شرطات/مضغوط، بلا حساسية حالة). */
     private suspend fun findPaymentByUuidVariants(uuid: String): PaymentEntity? {
         paymentsDao.getByLocalUuid(uuid.trim())?.let { return it }
-        val comparable = uuidComparable(uuid)
-        return paymentsDao.getAllIncludingVoided()
-            .firstOrNull { uuidComparable(it.localUuid) == comparable }
+        return paymentsDao.getByLocalUuidComparable(uuidComparable(uuid))
     }
 
     /** تعليم الإلغاء فقط — لا طوابع مزامنة ولا version (عقد Dart). */
