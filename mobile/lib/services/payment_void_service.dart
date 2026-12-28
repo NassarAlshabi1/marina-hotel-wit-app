@@ -124,20 +124,25 @@ class PaymentVoidService {
         // 1.5) حل bookingUuid و hotelDayKey من الدفعة أو من الحجز المرتبط
         // ✅ OCR Comment #2: معالجة حالة عدم التمكن من حل bookingUuid/hotelDayKey
         String bookingUuid = payment.bookingUuidCache ?? '';
-        final hotelDayKey = HotelTimeEngine.resolvePaymentHotelDayKey(
+        final resolvedHotelDayKey = HotelTimeEngine.resolvePaymentHotelDayKey(
           storedHotelDayKey: payment.hotelDayKey,
           paymentDate: payment.paymentDate,
         );
-        if (hotelDayKey == null) {
-          throw StateError('تعذر تحديد اليوم الفندقي للدفعة المراد إلغاؤها');
-        }
+        // سجل الإلغاء لا يحمل "" أبداً (نظير Kotlin 7a886f6): مخزّن
+        // غير فارغ، وإلا مشتق من paymentDate، وإلا اليوم الحالي.
+        final hotelDayKey =
+            resolvedHotelDayKey ??
+            HotelTimeEngine.getHotelDayKey(dateTime: now);
 
         // قرار المالك: إلغاء الدفعات لليوم الفندقي الحالي فقط (14:01 عدن)،
         // يُفرض في الخدمة لا الواجهة فقط. الحسم اليدوي للمعلّقة الإرثية
-        // مستثنى لأنه قرار مستقل.
+        // مستثنى لأنه قرار مستقل. البوابة على المفتاح المحلول من
+        // الدفعة نفسها لا على fallback اليوم الحالي، فدفعة فاسدة
+        // التاريخ لا تمرّ كأنها دفعة اليوم.
         if (!payment.isPendingBalance &&
             !allowOutsideCurrentHotelDayForBookingDeletion &&
-            hotelDayKey != HotelTimeEngine.getHotelDayKey(dateTime: now)) {
+            resolvedHotelDayKey !=
+                HotelTimeEngine.getHotelDayKey(dateTime: now)) {
           dlog(() => '⚠️ PaymentVoid: إلغاء دفعات يوم سابق ممنوع');
           return false;
         }
@@ -157,13 +162,10 @@ class PaymentVoidService {
         // دفعة دين: حل الحجز من الدين المرتبط عند غيابه عن الدفعة.
         if (bookingUuid.isEmpty &&
             (payment.linkedDebtUuid ?? '').trim().isNotEmpty) {
-          final debt =
-              await (_db.select(_db.debts)
-                    ..where(
-                      (t) => t.localUuid.equals(payment.linkedDebtUuid!.trim()),
-                    )
-                    ..limit(1))
-                  .getSingleOrNull();
+          final debt = await _findLinkedDebt(
+            payment.linkedDebtUuid!.trim(),
+            excludeDeleted: false,
+          );
           bookingUuid = (debt?.bookingUuidCache ?? '').trim();
           if (bookingUuid.isEmpty && debt?.bookingLocalId != null) {
             final booking =
@@ -300,15 +302,10 @@ class PaymentVoidService {
         // مع outbox للدين وسجل دفعاته في note.
         final linkedDebtUuid = (payment.linkedDebtUuid ?? '').trim();
         if (linkedDebtUuid.isNotEmpty) {
-          final debt =
-              await (_db.select(_db.debts)
-                    ..where(
-                      (t) =>
-                          t.localUuid.equals(linkedDebtUuid) &
-                          t.deletedAt.isNull(),
-                    )
-                    ..limit(1))
-                  .getSingleOrNull();
+          final debt = await _findLinkedDebt(
+            linkedDebtUuid,
+            excludeDeleted: true,
+          );
           if (debt != null) {
             final totalWhole = debt.totalAmount.truncateToDouble();
             final paidWhole = debt.paidAmount.truncateToDouble();
@@ -472,12 +469,50 @@ class PaymentVoidService {
     return payment?.isVoided ?? false;
   }
 
-  /// جلب سجل الإلغاء لدفعة معينة
+  /// جلب سجل الإلغاء لدفعة معينة — استعلام مستهدف بمطابقة UUID
+  /// مُطبَّعة (حالة/شرطات) على الرجلين، الأحدث أولاً، بلا محذوفة
+  /// (نظير Kotlin 1aa92215 getByPaymentUuidComparable).
   Future<PaymentVoid?> getVoidForPayment(String paymentUuid) async {
-    return (_db.select(_db.paymentVoids)
-          ..where((t) => t.originalPaymentUuid.equals(paymentUuid))
-          ..limit(1))
-        .getSingleOrNull();
+    final comparable = paymentUuid.trim().toLowerCase().replaceAll('-', '');
+    if (comparable.isEmpty) return null;
+    final rows = await _db
+        .customSelect(
+          'SELECT * FROM payment_voids WHERE deleted_at IS NULL '
+          'AND (LOWER(REPLACE(original_payment_uuid, \'-\', \'\')) = ? '
+          'OR (payment_uuid IS NOT NULL AND '
+          'LOWER(REPLACE(payment_uuid, \'-\', \'\')) = ?)) '
+          'ORDER BY id DESC LIMIT 1',
+          variables: [
+            drift.Variable.withString(comparable),
+            drift.Variable.withString(comparable),
+          ],
+          readsFrom: {_db.paymentVoids},
+        )
+        .get();
+    return rows.isEmpty ? null : _db.paymentVoids.map(rows.first.data);
+  }
+
+  /// دين مرتبط بهويته: local_uuid أولاً ثم debt_uuid التراثي
+  /// (نظير Kotlin getByDebtUuid) — استعلام مستهدف واحد.
+  Future<Debt?> _findLinkedDebt(
+    String linkedDebtUuid, {
+    required bool excludeDeleted,
+  }) async {
+    final rows = await _db
+        .customSelect(
+          'SELECT * FROM debts WHERE '
+          '(local_uuid = ? OR debt_uuid = ?) '
+          '${excludeDeleted ? 'AND deleted_at IS NULL ' : ''}'
+          'ORDER BY CASE WHEN local_uuid = ? THEN 0 ELSE 1 END LIMIT 1',
+          variables: [
+            drift.Variable.withString(linkedDebtUuid),
+            drift.Variable.withString(linkedDebtUuid),
+            drift.Variable.withString(linkedDebtUuid),
+          ],
+          readsFrom: {_db.debts},
+        )
+        .get();
+    return rows.isEmpty ? null : _db.debts.map(rows.first.data);
   }
 
   /// جلب كل عمليات الإلغاء في يوم فندقي معين

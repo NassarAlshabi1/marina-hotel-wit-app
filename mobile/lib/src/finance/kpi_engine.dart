@@ -342,19 +342,19 @@ class KpiEngine {
     );
   }
 
-  /// يوم خروج فندقي محلول (المخزّن يغلب للخروج الفعلي).
+  /// يوم خروج فندقي محلول: الفعلي يُشتق وحده والمخزّن للمخطط.
   static DateTime? _effectiveCheckout(db.Booking b) {
     final a = b.actualCheckout;
     if (a != null && a.trim().isNotEmpty) {
-      final d = hotelDayLabelDate(
-        storedHotelDayKey: b.hotelDayCheckout,
-        date: a,
-      );
+      final d = hotelDayLabelDate(date: a);
       if (d != null) return d;
     }
     final c = b.checkoutDate;
     if (c != null && c.trim().isNotEmpty) {
-      final d = hotelDayLabelDate(date: c);
+      final d = hotelDayLabelDate(
+        storedHotelDayKey: b.hotelDayCheckout,
+        date: c,
+      );
       if (d != null) return d;
     }
     final ci = hotelDayLabelDate(

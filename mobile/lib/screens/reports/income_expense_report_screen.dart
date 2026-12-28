@@ -693,7 +693,8 @@ class _IncomeExpenseReportScreenState
                       Expanded(
                         child: NeuDateButton(
                           icon: Icons.event_rounded,
-                          label: 'إلى: ${_dateFormat.format(_toDate!)}',
+                          label:
+                              'إلى: ${_dateFormat.format(DateFilterController.hotelDayOfEnd(_toDate!))}',
                           onTap: onPickTo,
                         ),
                       ),

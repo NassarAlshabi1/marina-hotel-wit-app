@@ -164,14 +164,20 @@ class _GlobalSearchScreenState extends ConsumerState<GlobalSearchScreen> {
   }
 
   Future<void> _pickCustomRange() async {
-    final now = DateTime.now();
+    // الابتدائي باليوم الفندقي الحالي بعدن، وإعادة الفتح تعرض
+    // النطاق المخصص الحالي لا نطاقًا جديدًا كل مرة.
+    final currentHotelDay = HotelTimeEngine.getHotelDay(
+      HotelTimeEngine.calculationMoment(),
+    );
     final picked = await showDateRangePicker(
       context: context,
-      firstDate: DateTime(now.year - 3),
-      lastDate: DateTime(now.year + 1),
+      firstDate: DateTime(currentHotelDay.year - 3),
+      lastDate: DateTime(currentHotelDay.year + 1),
       initialDateRange: DateTimeRange(
-        start: now.subtract(const Duration(days: 30)),
-        end: now,
+        start:
+            DateTime.tryParse(_customFromDay ?? '') ??
+            currentHotelDay.subtract(const Duration(days: 30)),
+        end: DateTime.tryParse(_customToDay ?? '') ?? currentHotelDay,
       ),
       helpText: 'نطاق البحث',
     );

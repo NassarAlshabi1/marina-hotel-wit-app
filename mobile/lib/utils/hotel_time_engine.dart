@@ -304,6 +304,34 @@ class HotelTimeEngine {
     }
   }
 
+  /// حسم مفتاح تعديل سعر (نظير Worker database.ts بعد 7a886f6):
+  /// المخزّن غير الفارغ يغلب، وإلا `effectiveDate` (تاريخ فقط =
+  /// نفسه، وtimestamp بحدّ 14:01 عدن)، وإلا `appliedAt` epoch
+  /// (ثوانٍ، وقيم المللي ثانية تُطبَّع) بحدّ 14:01. لا يعيد فارغًا
+  /// إلا إذا غابت كل المصادر.
+  static String? deriveAdjustmentHotelDayKey({
+    String? storedHotelDayKey,
+    String? effectiveDate,
+    int? appliedAtEpoch,
+  }) {
+    final fromEffective = resolveHotelDayKey(
+      storedHotelDayKey: storedHotelDayKey,
+      date: effectiveDate ?? '',
+    );
+    if (fromEffective != null) return fromEffective;
+    final applied = appliedAtEpoch;
+    if (applied != null && applied > 0) {
+      final seconds = applied > 4102444800 ? applied ~/ 1000 : applied;
+      return getHotelDayKey(
+        dateTime: DateTime.fromMillisecondsSinceEpoch(
+          seconds * 1000,
+          isUtc: true,
+        ),
+      );
+    }
+    return null;
+  }
+
   /// نظير [hotelDateTime] للدفعات.
   static DateTime? paymentHotelDateTime({
     required String? storedHotelDayKey,

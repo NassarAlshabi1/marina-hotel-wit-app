@@ -1112,7 +1112,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
     DateTime selectedDate = DateTime.parse(previewHotelDayKey);
     var selectedMethod = _kDebtPaymentMethods.first;
     final dateController = TextEditingController(
-      text: DateFormat('yyyy-MM-dd').format(selectedDate),
+      text: DateFormat('yyyy-MM-dd', 'en_US').format(selectedDate),
     );
     final noteController = TextEditingController();
     final fmt = NumberFormat('#,##0', 'en_US');
@@ -1347,7 +1347,10 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
           .clamp(0, double.infinity)
           .toDouble();
       final isSettled = newRemaining <= 0 ? 1 : 0;
-      final paymentDateStr = DateFormat('yyyy-MM-dd').format(selectedDate);
+      final paymentDateStr = DateFormat(
+        'yyyy-MM-dd',
+        'en_US',
+      ).format(selectedDate);
 
       // ✅ تحديث سجل الدفعات في note
       final payments = _parsePaymentHistory(debt);
@@ -1404,7 +1407,7 @@ class _DebtsListScreenState extends ConsumerState<DebtsListScreen>
       RootSaveNotifications.instance.showMessage(
         scope: 'debt_partial_payment',
         message:
-            '✅ تم تسجيل دفعة ${fmt.format(amount)} بتاريخ ${DateFormat('yyyy-MM-dd').format(selectedDate)}'
+            '✅ تم تسجيل دفعة ${fmt.format(amount)} بتاريخ ${DateFormat('yyyy-MM-dd', 'en_US').format(selectedDate)}'
             '${isSettled == 1 ? " — تمت تسوية الدين بالكامل" : ""}',
         backgroundColor: Colors.blue,
       );

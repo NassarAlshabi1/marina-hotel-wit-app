@@ -165,12 +165,13 @@ class PaymentProfileAnalyzer {
 
     DateTime? out;
     if (b.actualCheckout != null && b.actualCheckout!.trim().isNotEmpty) {
-      out = hotelDayLabelDate(
-        storedHotelDayKey: b.hotelDayCheckout,
-        date: b.actualCheckout,
-      );
+      // الفعلي يُشتق وحده؛ المخزّن دلالته المخطط فقط.
+      out = hotelDayLabelDate(date: b.actualCheckout);
     }
-    out ??= hotelDayLabelDate(date: b.checkoutDate);
+    out ??= hotelDayLabelDate(
+      storedHotelDayKey: b.hotelDayCheckout,
+      date: b.checkoutDate,
+    );
     out ??= checkin.add(Duration(days: b.calculatedNights));
 
     // ليلة اليوم تحتسب إذا كان يوم الخروج الفندقي بعد اليوم.

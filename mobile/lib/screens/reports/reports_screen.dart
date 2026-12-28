@@ -326,10 +326,13 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     if (checkin == null || checkin.compareTo(dayKey) > 0) {
       return false;
     }
-    final endRaw = b.actualCheckout ?? b.checkoutDate;
+    final hasActual =
+        b.actualCheckout != null && b.actualCheckout!.trim().isNotEmpty;
+    final endRaw = hasActual ? b.actualCheckout : b.checkoutDate;
     if (endRaw != null && endRaw.trim().isNotEmpty) {
+      // الفعلي يُشتق من actualCheckout وحده؛ المخزّن للمخطط فقط.
       final end = HotelTimeEngine.resolveHotelDayKey(
-        storedHotelDayKey: b.actualCheckout != null ? b.hotelDayCheckout : null,
+        storedHotelDayKey: hasActual ? null : b.hotelDayCheckout,
         date: endRaw,
       );
       if (end != null && end.compareTo(dayKey) <= 0) {

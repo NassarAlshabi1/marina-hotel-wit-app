@@ -52,6 +52,7 @@ class DateFilterController {
     HotelTimeEngine.boundaryHour,
     0,
     59,
+    999,
   );
 
   /// اليوم الفندقي الذي تمثّله نهاية نطاق [to] (14:00:59 غدًا ←
@@ -100,6 +101,7 @@ class DateFilterController {
       HotelTimeEngine.boundaryHour,
       0,
       59,
+      999,
     );
     switch (type) {
       case 'week':
@@ -282,7 +284,13 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
             HotelTimeEngine.boundaryHour,
             HotelTimeEngine.boundaryMinute,
           );
-          if (_fromDate.isAfter(_toDate)) {
+          // مقارنة بمفتاح اليوم الفندقي لا باللحظة المطلقة: الافتراضي
+          // TZDateTime عدن والمختار جداري ساذج، فالمقارنة المطلقة
+          // تخطئ على جهاز بمنطقة غير عدن ولا تصحح الانقلاب.
+          if (HotelTimeEngine.getHotelDayKey(dateTime: _fromDate).compareTo(
+                HotelTimeEngine.getHotelDayKey(dateTime: _toDate),
+              ) >
+              0) {
             // نهاية اليوم الفندقي = 14:00:59 من اليوم التالي
             _toDate = DateFilterController.hotelDayEndFor(picked);
           }
@@ -290,7 +298,10 @@ class _ReportDateFilterWidgetState extends State<ReportDateFilterWidget> {
           // نهاية اليوم الفندقي المختار نفسه: 14:00:59 من اليوم
           // التالي — اختيار «إلى» لا ينزاح لليوم السابق.
           _toDate = DateFilterController.hotelDayEndFor(picked);
-          if (_toDate.isBefore(_fromDate)) {
+          if (HotelTimeEngine.getHotelDayKey(dateTime: _toDate).compareTo(
+                HotelTimeEngine.getHotelDayKey(dateTime: _fromDate),
+              ) <
+              0) {
             _fromDate = _toDate.subtract(const Duration(days: 1));
             _fromDate = DateTime(
               _fromDate.year,

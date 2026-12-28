@@ -185,7 +185,9 @@ const List<FkRule> fkRules = [
     nullWhenUnresolvable: true,
     uuidOnly: true,
   ),
-  // تسويات السعر → الحجز (بالمعرّفين معاً).
+  // تسويات السعر → الحجز (بالمعرّفين معاً). الحسم الفعلي في
+  // CloudflareSyncManager نظير Kotlin 85cbd466: رجل واردة بلا
+  // حجز محلي تأجيل لا إسقاط رابط، وغياب الرجلين يبقي القائم.
   FkRule(
     entity: 'booking_price_adjustments',
     column: 'booking_local_id',
@@ -196,7 +198,7 @@ const List<FkRule> fkRules = [
     uuidCacheColumn: 'booking_uuid',
     legacyServerBookingId: true,
     uuidOnly: true,
-    nullWhenUnresolvable: true,
+    deferWhenCompanionUnresolved: true,
   ),
   // ✅ (2026-11-05) المفتاح الطبيعي booking_local_uuid قد يصل قديماً
   // (نسخة أقدم من الحجز قبل استعادة نسخة احتياطية أعادت بناء local_uuid

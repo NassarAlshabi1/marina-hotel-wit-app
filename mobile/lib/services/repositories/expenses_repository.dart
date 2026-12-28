@@ -211,16 +211,43 @@ class ExpensesRepository {
     String? employeeUuid,
     bool originIsServer = false,
   }) async {
+    final existing = await dao.getById(id);
     if (!originIsServer) {
       // تعديل مصروف راتب قائم (ولو بلا تغيير نوع) أو تحويل مصروف
       // إلى راتب: نفس البوابة. التحويل بعيداً عن الراتب مسموح.
-      final effectiveType = expenseType ?? (await dao.getById(id))?.expenseType;
+      final effectiveType = expenseType ?? existing?.expenseType;
       await _requireWithdrawIfSalaryType(effectiveType);
     }
     try {
       final normalizedDate = date != null
           ? Time.safeIsoToDateString(date)
           : null;
+      // إعادة حسم hotelDayKey (نظير Kotlin 7a886f6): الوارد غير
+      // الفارغ يُقبل إن لم يتغير التاريخ أو تغيّر المفتاح عن القديم؛
+      // وإلا يُشتق من التاريخ الجديد بحدّ 14:01، فلا يلتصق مفتاح
+      // قديم بتاريخ جديد ولا يُكتب "" فارغ. null = القديم، و"" =
+      // إعادة حسم صريحة.
+      final oldKey = existing?.hotelDayKey?.trim();
+      final incoming = (hotelDayKey ?? oldKey)?.trim();
+      final dateChanged =
+          normalizedDate != null && normalizedDate != existing?.date;
+      final effectiveHotelDayKey =
+          (incoming != null &&
+              incoming.isNotEmpty &&
+              (!dateChanged || incoming != oldKey))
+          ? incoming
+          : date != null
+          ? _hotelDayKeyForExpenseDate(
+              sourceDate: date,
+              calendarDate: normalizedDate!,
+            )
+          : (oldKey != null && oldKey.isNotEmpty)
+          ? oldKey
+          : HotelTimeEngine.resolveHotelDayKey(
+                  storedHotelDayKey: null,
+                  date: existing?.date ?? '',
+                ) ??
+                HotelTimeEngine.getHotelDayKey();
       final result = await dao.updateById(
         id,
         ExpensesCompanion(
@@ -237,17 +264,7 @@ class ExpensesRepository {
           date: normalizedDate != null
               ? d.Value(normalizedDate)
               : const d.Value.absent(),
-          // يحترم وقت العملية إن زوّد المصدر سلسلة ISO كاملة.
-          hotelDayKey: hotelDayKey != null
-              ? d.Value(hotelDayKey)
-              : date != null
-              ? d.Value(
-                  _hotelDayKeyForExpenseDate(
-                    sourceDate: date,
-                    calendarDate: normalizedDate!,
-                  ),
-                )
-              : const d.Value.absent(),
+          hotelDayKey: d.Value(effectiveHotelDayKey),
           // ✅ التوصية 1: employeeUuid — فارغ = مسح، null = لا تغيير.
           employeeUuid: employeeUuid == null
               ? const d.Value.absent()

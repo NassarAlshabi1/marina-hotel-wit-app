@@ -103,9 +103,20 @@ class EnhancedBookingCalculationService {
       hotelDayCheckin: HotelTimeEngine.getHotelDayKey(
         dateTime: context.checkin,
       ),
-      hotelDayCheckout: HotelTimeEngine.getHotelDayKey(
-        dateTime: context.checkout,
-      ),
+      // hotel_day_checkout دلالته يوم المغادرة المخططة فقط (نظير
+      // Worker/Kotlin): اشتقاقه من context.checkout كان يكتب يوم
+      // اللحظة للحجز النشط فيختفي المتأخر من overdue ويظهر في
+      // مغادرات اليوم. بلا مخطط يبقى المخزّن، وإلا يوم الدخول.
+      hotelDayCheckout:
+          HotelTimeEngine.resolveHotelDayKey(
+            storedHotelDayKey: null,
+            date: booking.checkoutDate ?? '',
+          ) ??
+          (booking.hotelDayCheckout?.trim().isNotEmpty == true
+              ? booking.hotelDayCheckout!.trim()
+              : HotelTimeEngine.getHotelDayKey(
+                  dateTime: context.checkin,
+                )),
     );
   }
 

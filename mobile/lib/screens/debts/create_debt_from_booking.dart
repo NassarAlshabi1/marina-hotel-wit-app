@@ -34,7 +34,7 @@ class _CreateDebtFromBookingScreenState
   DateTime _toDate = DateTime.now();
   final _amountController = TextEditingController();
   final _notesController = TextEditingController();
-  final _dateFormat = DateFormat('yyyy-MM-dd');
+  final _dateFormat = DateFormat('yyyy-MM-dd', 'en_US');
   static const _titleStyle = TextStyle(
     fontSize: 14,
     fontWeight: FontWeight.bold,

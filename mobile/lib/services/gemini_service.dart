@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' hide Column;
 import 'package:firebase_ai/firebase_ai.dart';
 import 'package:uuid/uuid.dart';
 
+import '../utils/counted_payment.dart';
 import '../utils/debug_log.dart';
 import '../utils/hotel_time_engine.dart';
 import '../utils/hotel_timezone.dart';
@@ -263,6 +264,19 @@ class GeminiService {
       date: date,
     );
     return key != null && key.compareTo(from) >= 0 && key.compareTo(to) <= 0;
+  }
+
+  /// المسند الموحّد لإيراد AI: المعلّقة والملغاة بأي علامة وردّ
+  /// مغادرة حجز نشط خارجة، لا علم isVoided وحده.
+  static Future<List<Payment>> _onlyCounted(
+    AppDatabase db,
+    Iterable<Payment> payments,
+  ) async {
+    final bookings = await (db.select(
+      db.bookings,
+    )..where((b) => b.deletedAt.isNull())).get();
+    final counted = CountedPaymentPredicate(bookings);
+    return payments.where(counted).toList();
   }
 
   static const _uuid = Uuid();
@@ -693,10 +707,13 @@ class GeminiService {
       final tomorrowDate = _hotelTodayDate().add(const Duration(days: 1));
       final tomorrow =
           '${tomorrowDate.year}-${tomorrowDate.month.toString().padLeft(2, '0')}-${tomorrowDate.day.toString().padLeft(2, '0')}';
+      // المخطط: المخزّن يغلب وإلا اشتقاق checkoutDate بحدّ 14:01.
       String? checkoutHotelDay(Booking b) => b.checkoutDate == null
-          ? null
+          ? (b.hotelDayCheckout?.trim().isNotEmpty == true
+                ? b.hotelDayCheckout!.trim()
+                : null)
           : HotelTimeEngine.resolveHotelDayKey(
-              storedHotelDayKey: null,
+              storedHotelDayKey: b.hotelDayCheckout,
               date: b.checkoutDate!,
             );
       final checkoutToday = activeBookings
@@ -815,9 +832,7 @@ class GeminiService {
               .toList();
 
       // المعلّقة لا تدخل إيراد اليوم (تُعرض وحدها لاحقًا).
-      final settledTodayPayments = todayPayments
-          .where((p) => !p.isPendingBalance)
-          .toList();
+      final settledTodayPayments = await _onlyCounted(db, todayPayments);
       final totalIncome = settledTodayPayments.fold<double>(
         0,
         (s, p) => s + p.amount,
@@ -1002,7 +1017,11 @@ class GeminiService {
                     to: pastDate,
                   ),
                 );
-        final dayIncome = dayPayments.fold<double>(0, (s, p) => s + p.amount);
+        final countedDayPayments = await _onlyCounted(db, dayPayments);
+        final dayIncome = countedDayPayments.fold<double>(
+          0,
+          (s, p) => s + p.amount,
+        );
         final dayExpense = dayExpenses.fold<double>(0, (s, e) => s + e.amount);
         final dayNet = dayIncome - dayExpense;
         final isToday = i == 0;
@@ -1265,8 +1284,12 @@ class GeminiService {
       // توزيع الحجوزات على أيام فندقية
       final hotelDayMap = <String, int>{};
       for (final b in activeBookings) {
-        final hd = b.hotelDayCheckin;
-        if (hd != null && hd.isNotEmpty) {
+        // المخزّن يغلب وإلا اشتقاق من checkinDate — الفارغ لا يُحذف.
+        final hd = HotelTimeEngine.resolveHotelDayKey(
+          storedHotelDayKey: b.hotelDayCheckin,
+          date: b.checkinDate,
+        );
+        if (hd != null) {
           hotelDayMap[hd] = (hotelDayMap[hd] ?? 0) + 1;
         }
       }
@@ -2356,7 +2379,13 @@ class GeminiService {
                   lastModified: Value(now.millisecondsSinceEpoch),
                   createdAtIso: Value(now.toIso8601String()),
                   updatedAtIso: Value(now.toIso8601String()),
-                  hotelDayCheckin: Value(checkinDate),
+                  hotelDayCheckin: Value(
+                    HotelTimeEngine.resolveHotelDayKey(
+                          storedHotelDayKey: null,
+                          date: checkinDate,
+                        ) ??
+                        HotelTimeEngine.getHotelDayKey(),
+                  ),
                 ),
               );
 
@@ -2841,7 +2870,7 @@ class GeminiService {
             guestNationality: json['guest_nationality'] as String? ?? 'يمني',
             checkinDate:
                 json['checkin_date'] as String? ??
-                DateTime.now().toIso8601String().split('T')[0],
+                HotelTimeEngine.getHotelDayKey(),
             expectedNights: json['expected_nights'] as int? ?? 1,
             price: json['price'] != null
                 ? (json['price'] as num).toDouble()
@@ -3005,7 +3034,11 @@ class GeminiService {
               ),
             )
             .toList();
-    final totalIncome = todayPayments.fold<double>(0, (s, p) => s + p.amount);
+    final countedTodayPayments = await _onlyCounted(db, todayPayments);
+    final totalIncome = countedTodayPayments.fold<double>(
+      0,
+      (s, p) => s + p.amount,
+    );
 
     // المصروفات
     final todayExpenses =
@@ -3140,7 +3173,9 @@ class GeminiService {
               (b) =>
                   b.actualCheckout != null &&
                   _inHotelRange(
-                    storedHotelDayKey: b.hotelDayCheckout,
+                    // المغادرة الفعلية تُشتق من actualCheckout وحده؛
+                    // المخزّن دلالته المخطط.
+                    storedHotelDayKey: null,
                     date: b.actualCheckout!,
                     from: today,
                     to: today,
@@ -3203,17 +3238,18 @@ class GeminiService {
             )
             .toList();
 
-    final totalIncome = payments.fold<double>(0, (s, p) => s + p.amount);
+    final countedPayments = await _onlyCounted(db, payments);
+    final totalIncome = countedPayments.fold<double>(0, (s, p) => s + p.amount);
 
     // تجميع حسب طريقة الدفع
     final byMethod = <String, double>{};
-    for (final p in payments) {
+    for (final p in countedPayments) {
       byMethod[p.paymentMethod] = (byMethod[p.paymentMethod] ?? 0) + p.amount;
     }
 
     // تجميع حسب النوع
     final byType = <String, double>{};
-    for (final p in payments) {
+    for (final p in countedPayments) {
       byType[p.revenueType] = (byType[p.revenueType] ?? 0) + p.amount;
     }
 
@@ -3512,7 +3548,8 @@ class GeminiService {
             )
             .toList();
 
-    final totalIncome = payments.fold<double>(0, (s, p) => s + p.amount);
+    final countedPayments = await _onlyCounted(db, payments);
+    final totalIncome = countedPayments.fold<double>(0, (s, p) => s + p.amount);
     final totalExpenses = expenses.fold<double>(0, (s, e) => s + e.amount);
     final totalPayroll =
         salaryPayments.fold<int>(0, (s, p) => s + p.amount) +
@@ -3523,7 +3560,7 @@ class GeminiService {
 
     lines.add('ملخص تنفيذي:');
     lines.add(
-      '  - الإيرادات: ${totalIncome.toStringAsFixed(0)} ريال (${payments.length})',
+      '  - الإيرادات: ${totalIncome.toStringAsFixed(0)} ريال (${countedPayments.length})',
     );
     lines.add(
       '  - المصروفات: ${totalExpenses.toStringAsFixed(0)} ريال (${expenses.length})',
@@ -3538,7 +3575,7 @@ class GeminiService {
 
     final byRevenueType = <String, double>{};
     final byPayMethod = <String, double>{};
-    for (final p in payments) {
+    for (final p in countedPayments) {
       byRevenueType[p.revenueType] =
           (byRevenueType[p.revenueType] ?? 0) + p.amount;
       byPayMethod[p.paymentMethod] =

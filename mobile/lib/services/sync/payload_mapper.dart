@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import '../../utils/debug_log.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/time.dart';
 import '../appwrite_config.dart';
 import '../appwrite_sync_utils.dart';
@@ -671,7 +672,17 @@ class PayloadMapper {
       'reason': row.reason,
       'effectiveDate': row.effectiveDate,
       'appliedBy': row.appliedBy,
-      'hotelDayKey': row.hotelDayKey,
+      // لا فارغ صاعدًا: اشتقاق من effective/applied عند الحاجة.
+      'hotelDayKey':
+          HotelTimeEngine.deriveAdjustmentHotelDayKey(
+            storedHotelDayKey: row.hotelDayKey,
+            effectiveDate: row.effectiveDate,
+            appliedAtEpoch: row.appliedAt,
+          ) ??
+          row.hotelDayKey,
+      'adjustmentMode': row.adjustmentMode,
+      'bookingUuid': row.bookingUuid,
+      'appliedAt': row.appliedAt,
       'isReversed': row.isReversed,
       'reversedAt': row.reversedAt,
       'reversedBy': row.reversedBy,
@@ -884,14 +895,29 @@ class PayloadMapper {
       'adjustmentType': adj.adjustmentType,
       'adjustmentMode': adj.adjustmentMode,
       'amount': adj.amount.round(),
-      'effectiveHotelDay': adj.effectiveHotelDay,
+      'effectiveHotelDay':
+          HotelTimeEngine.deriveAdjustmentHotelDayKey(
+            storedHotelDayKey: adj.effectiveHotelDay,
+            appliedAtEpoch: adj.appliedAt,
+          ) ??
+          adj.effectiveHotelDay,
       // ✅ إصلاح 2026-07-26: hotelDayKey مطلوب على Appwrite Cloud (required attribute,
       // created 2026-07-03). محلياً BookingPriceAdjustments لا يملك عمود hotelDayKey
       // منفصل — effectiveHotelDay IS the hotel day key (same value, different name).
       // نرسله تحت الاسمين للحفاظ على التوافق مع المخطط المحلي والمطلوب من Appwrite.
-      'hotelDayKey': adj.effectiveHotelDay,
+      'hotelDayKey':
+          HotelTimeEngine.deriveAdjustmentHotelDayKey(
+            storedHotelDayKey: adj.effectiveHotelDay,
+            appliedAtEpoch: adj.appliedAt,
+          ) ??
+          adj.effectiveHotelDay,
       // ✅ appliedDate: التاريخ الذي طُبِّق فيه التعديل (نفس effectiveHotelDay)
-      'appliedDate': adj.effectiveHotelDay,
+      'appliedDate':
+          HotelTimeEngine.deriveAdjustmentHotelDayKey(
+            storedHotelDayKey: adj.effectiveHotelDay,
+            appliedAtEpoch: adj.appliedAt,
+          ) ??
+          adj.effectiveHotelDay,
       'isActive': adj.isActive,
     };
 

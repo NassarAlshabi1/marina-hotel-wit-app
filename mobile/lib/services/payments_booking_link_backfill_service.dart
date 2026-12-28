@@ -51,8 +51,8 @@ class PaymentsBookingLinkBackfillService {
           'p.local_uuid AS payment_uuid '
           'FROM payments p '
           'JOIN bookings b '
-          'ON replace(b.local_uuid, \'-\', \'\') '
-          '= replace(p.booking_uuid_cache, \'-\', \'\') '
+          'ON lower(replace(b.local_uuid, \'-\', \'\')) '
+          '= lower(replace(p.booking_uuid_cache, \'-\', \'\')) '
           'WHERE p.booking_local_id IS NULL '
           'AND p.deleted_at IS NULL '
           "AND p.booking_uuid_cache IS NOT NULL AND p.booking_uuid_cache <> '' "
@@ -86,7 +86,8 @@ class PaymentsBookingLinkBackfillService {
     }
     if (linked > 0) {
       dlog(
-        () => '✅ PaymentsBookingLinkBackfill: ربط $linked دفعة '
+        () =>
+            '✅ PaymentsBookingLinkBackfill: ربط $linked دفعة '
             'غير مرتبطة محلياً بحجوزاتها (عبر UUID)',
       );
     }

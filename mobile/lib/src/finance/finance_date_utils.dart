@@ -41,10 +41,9 @@ int daysBetween(DateTime a, DateTime b) =>
 /// من وقت التسجيل بحدّ 14:01 Asia/Aden — دفعة 2026-12-25 01:00
 /// تعود بتاريخ 2026-12-24.
 DateTime? hotelDayLabelDate({String? storedHotelDayKey, String? date}) {
-  if (date == null) return null;
   final key = HotelTimeEngine.resolveHotelDayKey(
     storedHotelDayKey: storedHotelDayKey,
-    date: date,
+    date: date ?? '',
   );
   return key == null ? null : DateTime.tryParse(key);
 }

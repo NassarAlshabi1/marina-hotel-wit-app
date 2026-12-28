@@ -629,14 +629,25 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                       ),
                       trailing: const Icon(Icons.calendar_today),
                       onTap: () async {
+                        // الابتدائي/الأخير باليوم الفندقي الحالي بعدن
+                        // لا تقويم الجهاز؛ والانقلاب يُصحح الطرف الآخر
+                        // لليوم نفسه بدل قائمة فارغة.
+                        final currentHotelDay = HotelTimeEngine.getHotelDay(
+                          HotelTimeEngine.calculationMoment(),
+                        );
                         final date = await showDatePicker(
                           context: ctx,
-                          initialDate: _fromDate ?? DateTime.now(),
+                          initialDate: _fromDate ?? currentHotelDay,
                           firstDate: DateTime(2020),
-                          lastDate: DateTime.now(),
+                          lastDate: currentHotelDay,
                         );
                         if (date != null) {
-                          setDialogState(() => _fromDate = date);
+                          setDialogState(() {
+                            _fromDate = date;
+                            if (_toDate != null && _toDate!.isBefore(date)) {
+                              _toDate = date;
+                            }
+                          });
                         }
                       },
                     ),
@@ -649,14 +660,22 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
                       ),
                       trailing: const Icon(Icons.calendar_today),
                       onTap: () async {
+                        final currentHotelDay = HotelTimeEngine.getHotelDay(
+                          HotelTimeEngine.calculationMoment(),
+                        );
                         final date = await showDatePicker(
                           context: ctx,
-                          initialDate: _toDate ?? DateTime.now(),
+                          initialDate: _toDate ?? currentHotelDay,
                           firstDate: DateTime(2020),
-                          lastDate: DateTime.now(),
+                          lastDate: currentHotelDay,
                         );
                         if (date != null) {
-                          setDialogState(() => _toDate = date);
+                          setDialogState(() {
+                            _toDate = date;
+                            if (_fromDate != null && _fromDate!.isAfter(date)) {
+                              _fromDate = date;
+                            }
+                          });
                         }
                       },
                     ),

@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' as d;
 
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../local_db.dart';
@@ -49,6 +50,22 @@ class PriceAdjustmentsAdapter
         refs.lastModifiedEpoch ??
         _epoch(json, 'lastModified', src) ??
         createdAt;
+    final appliedAt =
+        _epoch(json, 'appliedAt', src) ?? _epoch(json, 'applied_at', src);
+    final effectiveDate =
+        _asString(json, 'effectiveDate', src) ??
+        _asString(json, 'effective_date', src) ??
+        '';
+    // لا hotel_day_key فارغ من السحب: اشتقاق من effective/applied.
+    final resolvedHotelDayKey =
+        HotelTimeEngine.deriveAdjustmentHotelDayKey(
+          storedHotelDayKey:
+              _asString(json, 'hotelDayKey', src) ??
+              _asString(json, 'hotel_day_key', src),
+          effectiveDate: effectiveDate,
+          appliedAtEpoch: appliedAt,
+        ) ??
+        '';
 
     return PriceAdjustmentsCompanion(
       id: _vInt(json, 'id', src),
@@ -106,13 +123,7 @@ class PriceAdjustmentsAdapter
       ),
       newValue: _vDouble(json, 'newValue', src, altKey: 'new_value'),
       reason: _vStr(json, 'reason', src),
-      effectiveDate: _vStr(
-        json,
-        'effectiveDate',
-        src,
-        altKey: 'effective_date',
-        fallback: '',
-      ),
+      effectiveDate: d.Value(effectiveDate),
       appliedBy: _vStr(
         json,
         'appliedBy',
@@ -120,13 +131,11 @@ class PriceAdjustmentsAdapter
         altKey: 'applied_by',
         fallback: '',
       ),
-      hotelDayKey: _vStr(
-        json,
-        'hotelDayKey',
-        src,
-        altKey: 'hotel_day_key',
-        fallback: '',
-      ),
+      hotelDayKey: d.Value(resolvedHotelDayKey),
+      bookingUuid: _vStr(json, 'bookingUuid', src, altKey: 'booking_uuid'),
+      appliedAt: appliedAt == null
+          ? const d.Value.absent()
+          : d.Value(appliedAt),
       isReversed: _vBool(
         json,
         'isReversed',
@@ -191,7 +200,16 @@ class PriceAdjustmentsAdapter
       _k(src, 'reason', 'reason'): model.reason,
       _k(src, 'effectiveDate', 'effective_date'): model.effectiveDate,
       _k(src, 'appliedBy', 'applied_by'): model.appliedBy,
-      _k(src, 'hotelDayKey', 'hotel_day_key'): model.hotelDayKey,
+      _k(src, 'hotelDayKey', 'hotel_day_key'):
+          HotelTimeEngine.deriveAdjustmentHotelDayKey(
+            storedHotelDayKey: model.hotelDayKey,
+            effectiveDate: model.effectiveDate,
+            appliedAtEpoch: model.appliedAt,
+          ) ??
+          model.hotelDayKey,
+      _k(src, 'adjustmentMode', 'adjustment_mode'): model.adjustmentMode,
+      _k(src, 'bookingUuid', 'booking_uuid'): model.bookingUuid,
+      _k(src, 'appliedAt', 'applied_at'): model.appliedAt,
       _k(src, 'isReversed', 'is_reversed'): model.isReversed,
       _k(src, 'reversedAt', 'reversed_at'): model.reversedAt,
       _k(src, 'reversedBy', 'reversed_by'): model.reversedBy,

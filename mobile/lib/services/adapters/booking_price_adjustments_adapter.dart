@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' as d;
 
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../local_db.dart';
@@ -81,6 +82,32 @@ class BookingPriceAdjustmentsAdapter
         refs.lastModifiedEpoch ??
         _epoch(json, 'lastModified', src) ??
         createdAt;
+    // أول قيمة غير فارغة من الأسماء الثلاثة، وإلا اشتقاق من
+    // appliedAt بحدّ 14:01 — "" الصريحة لا تحجب الـfallback.
+    String? firstNonEmpty(List<String?> values) {
+      for (final v in values) {
+        if (v != null && v.trim().isNotEmpty) return v.trim();
+      }
+      return null;
+    }
+
+    final appliedAtEpoch =
+        _epoch(json, 'appliedAt', src) ?? _epoch(json, 'applied_at', src);
+    final resolvedEffectiveHotelDay =
+        HotelTimeEngine.deriveAdjustmentHotelDayKey(
+          storedHotelDayKey: firstNonEmpty([
+            _asString(json, 'effectiveHotelDay', src),
+            _asString(json, 'effective_hotel_day', src),
+            _asString(json, 'hotelDayKey', src),
+            _asString(json, 'hotel_day_key', src),
+          ]),
+          effectiveDate: firstNonEmpty([
+            _asString(json, 'appliedDate', src),
+            _asString(json, 'applied_date', src),
+          ]),
+          appliedAtEpoch: appliedAtEpoch,
+        ) ??
+        '';
     return BookingPriceAdjustmentsCompanion(
       id: _vInt(json, 'id', src),
       localUuid: d.Value(
@@ -131,16 +158,7 @@ class BookingPriceAdjustmentsAdapter
       // لم يقرأهما كـ fallback — فإذا أرسل Cloud hotelDayKey بدل effectiveHotelDay
       // (وهو ما يحدث فعلياً)، تُفقد القيمة ويُحفظ effectiveHotelDay كـ ''.
       // الآن: نقرأ effectiveHotelDay أولاً، ثم hotelDayKey، ثم appliedDate.
-      effectiveHotelDay: _vStr(
-        json,
-        'effectiveHotelDay',
-        src,
-        altKey: 'effective_hotel_day',
-        fallback:
-            _asString(json, 'hotelDayKey', src) ??
-            _asString(json, 'appliedDate', src) ??
-            '',
-      ),
+      effectiveHotelDay: d.Value(resolvedEffectiveHotelDay),
       endHotelDay: _vStr(json, 'endHotelDay', src, altKey: 'end_hotel_day'),
       isActive: _vBool(
         json,
@@ -216,11 +234,25 @@ class BookingPriceAdjustmentsAdapter
           model.amount, // ✅ Appwrite: double (fixed 2026-07-26)
       // ✅ amount أُضيف إلى Appwrite Cloud (2026-05-15)
       _k(src, 'effectiveHotelDay', 'effective_hotel_day'):
+          HotelTimeEngine.deriveAdjustmentHotelDayKey(
+            storedHotelDayKey: model.effectiveHotelDay,
+            appliedAtEpoch: model.appliedAt,
+          ) ??
           model.effectiveHotelDay,
       // ✅ إصلاح 2026-07-26: hotelDayKey مطلوب على Appwrite Cloud
       // محلياً effectiveHotelDay = hotelDayKey (نفس القيمة، اسم مختلف)
-      _k(src, 'hotelDayKey', 'hotel_day_key'): model.effectiveHotelDay,
-      _k(src, 'appliedDate', 'applied_date'): model.effectiveHotelDay,
+      _k(src, 'hotelDayKey', 'hotel_day_key'):
+          HotelTimeEngine.deriveAdjustmentHotelDayKey(
+            storedHotelDayKey: model.effectiveHotelDay,
+            appliedAtEpoch: model.appliedAt,
+          ) ??
+          model.effectiveHotelDay,
+      _k(src, 'appliedDate', 'applied_date'):
+          HotelTimeEngine.deriveAdjustmentHotelDayKey(
+            storedHotelDayKey: model.effectiveHotelDay,
+            appliedAtEpoch: model.appliedAt,
+          ) ??
+          model.effectiveHotelDay,
       _k(src, 'endHotelDay', 'end_hotel_day'): model.endHotelDay,
       _k(src, 'isActive', 'is_active'): model.isActive,
       _k(src, 'reason', 'reason'): model.reason,

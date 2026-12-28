@@ -122,7 +122,10 @@ class PaymentsRepository {
       "AND TRIM(COALESCE(b.actual_checkout, '')) = '' "
       'AND ( '
       "(TRIM(COALESCE(payments.booking_uuid_cache, '')) <> '' "
-      'AND b.local_uuid = payments.booking_uuid_cache) '
+      // نظير Worker 85cbd466: مطابقة UUID مُطبَّعة (حالة/شرطات)
+      // لا تامة، فلا يفلت ردّ مغادرة ملغاة بصيغة مختلفة.
+      "AND LOWER(REPLACE(b.local_uuid, '-', '')) = "
+      "LOWER(REPLACE(payments.booking_uuid_cache, '-', ''))) "
       "OR (TRIM(COALESCE(payments.booking_uuid_cache, '')) = '' "
       'AND b.id = payments.booking_local_id) '
       ')'
@@ -681,6 +684,10 @@ class PaymentsRepository {
   Future<int> update(
     int id, {
     int? bookingLocalId,
+    // نقل بالهوية العالمية وحدها (نظير Kotlin 85cbd466): غياب
+    // الرقمي لا يعني فكّ الربط، وUUID مختلف يعني نقلة تُحلّ من
+    // الحجز نفسه وتُحدَّث معها كل الرفقاء (cache/server/غرفة).
+    String? bookingUuidCache,
     int? serverBookingId,
     String? roomNumber,
     double? amount,
@@ -689,33 +696,122 @@ class PaymentsRepository {
     String? paymentMethod,
     String? revenueType,
     bool? isPendingBalance,
+    bool? isVoided,
   }) async {
     try {
-      final before = await (db.select(
-        db.payments,
-      )..where((p) => p.id.equals(id))).getSingleOrNull();
-      final oldBookingId = before?.bookingLocalId;
-
-      final hotelDayKey = paymentDate != null
-          ? HotelTimeEngine.resolvePaymentHotelDayKey(
-              storedHotelDayKey: null,
-              paymentDate: paymentDate,
-            )
-          : null;
-
-      // ✅ تغليف العملية في معاملة لضمان اتساق البيانات
+      // ✅ تغليف العملية في معاملة لضمان اتساق البيانات — القراءة
+      // والحسم والكتابة وتحديث المشتقات لحظة واحدة.
       final result = await db.transaction(() async {
+        final before = await (db.select(
+          db.payments,
+        )..where((p) => p.id.equals(id))).getSingleOrNull();
+        if (before == null) return 0;
+        // دفعة ملغاة لا يُفكّ إبطالها بتعديل (نظير Kotlin).
+        if (before.isVoided && isVoided == false) {
+          throw StateError('لا يمكن فك إبطال دفعة ملغاة');
+        }
+        final oldBookingId = before.bookingLocalId;
+
+        String? cleanUuid(String? v) {
+          final t = v?.trim();
+          return (t == null || t.isEmpty) ? null : t;
+        }
+
+        final incomingUuid = cleanUuid(bookingUuidCache);
+        final oldUuid = cleanUuid(before.bookingUuidCache);
+        final moved = bookingLocalId != null
+            ? oldBookingId != bookingLocalId
+            : incomingUuid != null
+            ? oldUuid == null ||
+                  BookingPaymentMatcher.normalizeUuid(oldUuid) !=
+                      BookingPaymentMatcher.normalizeUuid(incomingUuid)
+            : false;
+
+        Future<Booking?> bookingByUuid(String uuid) async {
+          final rows = await db
+              .customSelect(
+                'SELECT * FROM bookings WHERE '
+                "LOWER(REPLACE(local_uuid, '-', '')) = ? LIMIT 2",
+                variables: [
+                  d.Variable.withString(
+                    BookingPaymentMatcher.normalizeUuid(uuid),
+                  ),
+                ],
+                readsFrom: {db.bookings},
+              )
+              .get();
+          if (rows.length > 1) {
+            throw StateError('الحجز غير موجود');
+          }
+          return rows.isEmpty ? null : db.bookings.map(rows.first.data);
+        }
+
+        final Booking? newBooking;
+        if (moved) {
+          newBooking = bookingLocalId != null
+              ? await (db.select(
+                  db.bookings,
+                )..where((b) => b.id.equals(bookingLocalId))).getSingleOrNull()
+              : await bookingByUuid(incomingUuid!);
+          if (newBooking == null) {
+            throw StateError('الحجز غير موجود');
+          }
+        } else {
+          newBooking = null;
+        }
+        final linkedBooking = moved
+            ? newBooking
+            : (bookingLocalId != null
+                      ? await (db.select(db.bookings)
+                              ..where((b) => b.id.equals(bookingLocalId)))
+                            .getSingleOrNull()
+                      : null) ??
+                  (oldBookingId != null
+                      ? await (db.select(db.bookings)
+                              ..where((b) => b.id.equals(oldBookingId)))
+                            .getSingleOrNull()
+                      : null) ??
+                  ((incomingUuid ?? oldUuid) != null
+                      ? await bookingByUuid((incomingUuid ?? oldUuid)!)
+                      : null);
+        final resolvedBookingLocalId = moved
+            ? newBooking?.id
+            : bookingLocalId ?? oldBookingId ?? linkedBooking?.id;
+        final resolvedUuidCache = moved
+            ? newBooking?.localUuid
+            : oldUuid ?? linkedBooking?.localUuid;
+
+        // إعادة حسم hotelDayKey (نظير Kotlin 7a886f6): تاريخ ثابت
+        // والمخزّن صالح ← المخزّن يغلب؛ تاريخ متغيّر ← اشتقاق بحدّ
+        // 14:01؛ اشتقاق فاسد ← القديم ثم اليوم الفندقي الحالي، فلا
+        // يبقى "" فارغ ولا مفتاح قديم مع تاريخ جديد صالح.
+        final oldKey = before.hotelDayKey?.trim();
+        final dateUnchanged =
+            paymentDate == null || paymentDate == before.paymentDate;
+        final hotelDayKey =
+            (dateUnchanged && oldKey != null && oldKey.isNotEmpty)
+            ? oldKey
+            : HotelTimeEngine.resolvePaymentHotelDayKey(
+                    storedHotelDayKey: null,
+                    paymentDate: paymentDate ?? before.paymentDate,
+                  ) ??
+                  (oldKey != null && oldKey.isNotEmpty ? oldKey : null) ??
+                  HotelTimeEngine.getHotelDayKey();
+
         final updated = await dao.updateById(
           id,
           PaymentsCompanion(
-            bookingLocalId: bookingLocalId != null
-                ? d.Value(bookingLocalId)
-                : const d.Value.absent(),
-            serverBookingId: serverBookingId != null
+            bookingLocalId: d.Value(resolvedBookingLocalId),
+            bookingUuidCache: d.Value(resolvedUuidCache),
+            serverBookingId: moved
+                ? d.Value(newBooking?.serverBookingId)
+                : serverBookingId != null
                 ? d.Value(serverBookingId)
                 : const d.Value.absent(),
             roomNumber: roomNumber != null
                 ? d.Value(roomNumber)
+                : moved
+                ? d.Value(newBooking?.roomNumber)
                 : const d.Value.absent(),
             amount: amount != null ? d.Value(amount) : const d.Value.absent(),
             paymentDate: paymentDate != null
@@ -728,23 +824,22 @@ class PaymentsRepository {
             revenueType: revenueType != null
                 ? d.Value(revenueType)
                 : const d.Value.absent(),
-            hotelDayKey: hotelDayKey != null
-                ? d.Value(hotelDayKey)
-                : const d.Value.absent(),
+            hotelDayKey: d.Value(hotelDayKey),
             isPendingBalance: isPendingBalance != null
                 ? d.Value(isPendingBalance)
+                : const d.Value.absent(),
+            isVoided: isVoided != null
+                ? d.Value(isVoided)
                 : const d.Value.absent(),
           ),
         );
         if (updated > 0) {
-          final newBookingId = bookingLocalId ?? oldBookingId;
-          final bookingIds = <int>{};
-          if (oldBookingId != null) {
-            bookingIds.add(oldBookingId);
-          }
-          if (newBookingId != null) {
-            bookingIds.add(newBookingId);
-          }
+          final bookingIds = <int>{
+            ?oldBookingId,
+            ?resolvedBookingLocalId,
+            ?newBooking?.id,
+            ?linkedBooking?.id,
+          };
           for (final bId in bookingIds) {
             await derivedFields.refreshForBookingId(bId);
           }

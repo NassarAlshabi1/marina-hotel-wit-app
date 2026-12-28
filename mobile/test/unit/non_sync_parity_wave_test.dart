@@ -76,9 +76,9 @@ void main() {
   });
 
   group('date picker to-end hotel day', () {
-    test('end is next day 14:00:59 and maps back to picked day', () {
+    test('end is next day 14:00:59.999 and maps back to picked day', () {
       final end = DateFilterController.hotelDayEndFor(DateTime(2026, 12, 25));
-      expect(end, DateTime(2026, 12, 26, 14, 0, 59));
+      expect(end, DateTime(2026, 12, 26, 14, 0, 59, 999));
       expect(
         DateFilterController.hotelDayOfEnd(end),
         DateTime(2026, 12, 25),
@@ -86,7 +86,7 @@ void main() {
       // نهاية شهر/سنة لا تنكسر.
       expect(
         DateFilterController.hotelDayEndFor(DateTime(2026, 12, 31)),
-        DateTime(2027, 1, 1, 14, 0, 59),
+        DateTime(2027, 1, 1, 14, 0, 59, 999),
       );
     });
   });

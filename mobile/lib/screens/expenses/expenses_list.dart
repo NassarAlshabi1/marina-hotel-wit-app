@@ -323,9 +323,20 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
   }
 
   Future<void> _pickDate({required bool isFrom}) async {
+    // الابتدائي هو اليوم الفندقي الذي يمثّله الطرف: «إلى» مخزّن
+    // نهايةً (14:00:59 غدًا) ففتحه خامًا يعرض الغد ويزيح الاختيار
+    // يومًا كاملًا عند التأكيد بلا تغيير؛ وعند عدم التحديد اليوم
+    // الفندقي الحالي بعدن لا تقويم الجهاز (نظير Kotlin 7a886f6).
+    final currentHotelDay = HotelTimeEngine.getHotelDay(
+      HotelTimeEngine.calculationMoment(),
+    );
     final initial = isFrom
-        ? (_fromDate ?? DateTime.now())
-        : (_toDate ?? DateTime.now());
+        ? (_fromDate != null
+              ? HotelTimeEngine.getHotelDay(_fromDate!)
+              : currentHotelDay)
+        : (_toDate != null
+              ? HotelTimeEngine.getHotelDay(_toDate!)
+              : currentHotelDay);
     final picked = await showDatePicker(
       context: context,
       initialDate: initial,
@@ -356,6 +367,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           HotelTimeEngine.boundaryHour,
           0,
           59,
+          999,
         );
         if (_fromDate!.isAfter(_toDate!)) {
           _toDate = DateTime(
@@ -376,6 +388,7 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           HotelTimeEngine.boundaryHour,
           0,
           59,
+          999,
         );
         // إذا لم يكن "من" محدد، اجعله بداية نفس اليوم الفندقي
         _fromDate ??= DateTime(
@@ -1370,7 +1383,10 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
                           suffixIcon: Icon(Icons.calendar_today),
                         ),
                         child: Text(
-                          DateFormat('yyyy-MM-dd').format(selectedDate),
+                          DateFormat(
+                            'yyyy-MM-dd',
+                            'en_US',
+                          ).format(selectedDate),
                           style: Theme.of(ctx).textTheme.bodyMedium,
                         ),
                       ),
@@ -1427,7 +1443,10 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
 
       final parsedAmount = CurrencyFormatter.parseAmount(amount.text) ?? 0;
       final trimmedDescription = description.text.trim();
-      final trimmedDate = DateFormat('yyyy-MM-dd').format(selectedDate);
+      final trimmedDate = DateFormat(
+        'yyyy-MM-dd',
+        'en_US',
+      ).format(selectedDate);
       final isSalaryExpense = selectedType == _salaryType;
       if (isSalaryExpense && !canWithdrawEmployee) {
         RootSaveNotifications.instance.showMessageOnce(
@@ -1652,9 +1671,9 @@ class _ExpensesListScreenState extends ConsumerState<ExpensesListScreen>
           final maxKey = savedHotelDayKey.compareTo(currentToKey) > 0
               ? savedHotelDayKey
               : currentToKey;
-          _fromDate = DateTime.parse('${minKey}T14:00:00');
+          _fromDate = DateTime.parse('${minKey}T14:01:00');
           _toDate = DateTime.parse(
-            '${maxKey}T13:59:59',
+            '${maxKey}T14:00:59.999',
           ).add(const Duration(days: 1));
         }
 

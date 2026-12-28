@@ -12,7 +12,6 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:collection/collection.dart';
-import 'package:drift/drift.dart' hide Column;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -22,6 +21,7 @@ import '../src/finance/finance_models.dart';
 import '../src/finance/forecast_engine.dart';
 import '../src/finance/kpi_engine.dart';
 import '../src/finance/payment_profile_analyzer.dart';
+import '../utils/counted_payment.dart';
 import '../utils/safe_prefs.dart';
 import 'cloudflare_providers.dart';
 import 'repository_providers.dart';
@@ -154,9 +154,14 @@ final financeDataBundleProvider = FutureProvider<FinanceDataBundle>((
   final bookings = await (database.select(
     database.bookings,
   )..where((b) => b.deletedAt.isNull())).get();
-  final payments = await (database.select(
+  final allPayments = await (database.select(
     database.payments,
-  )..where((p) => p.deletedAt.isNull() & p.isVoided.equals(false))).get();
+  )..where((p) => p.deletedAt.isNull())).get();
+  // المسند الموحّد عند التحميل: المعلّقة والملغاة بأي علامة وردّ
+  // مغادرة حجز نشط خارجة من كل محركات المالية دفعة واحدة (نظير
+  // Worker finance-data بعد 7a886f6).
+  final counted = CountedPaymentPredicate(bookings);
+  final payments = allPayments.where(counted).toList();
   final expenses = await (database.select(
     database.expenses,
   )..where((e) => e.deletedAt.isNull())).get();

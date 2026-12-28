@@ -3520,6 +3520,29 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
         }
         row = lowerRows.isEmpty ? null : lowerRows.first;
       }
+      // صيغة مضغوطة/مشرّطة مختلطة بين الطرفين (نظير Kotlin
+      // getByLocalUuidComparable): مقارنة مُطبَّعة في SQL مستهدفة،
+      // لا مسح جدول في الذاكرة. الغموض يُرفض كسابقه.
+      if (row == null && keyColumn == 'local_uuid' && keyValue is String) {
+        final comparable = _uuidComparable(keyValue);
+        if (comparable != null) {
+          final normRows = await _db!
+              .customSelect(
+                'SELECT id FROM $parentTable '
+                "WHERE lower(replace(local_uuid, '-', '')) = ? LIMIT 2",
+                variables: [Variable(comparable)],
+              )
+              .get();
+          if (normRows.length > 1) {
+            _logFkOnce(
+              'ambiguous parent $parentTable.$keyColumn=$keyValue '
+              '(normalized ${normRows.length} rows) — rejected',
+            );
+            return null;
+          }
+          row = normRows.isEmpty ? null : normRows.first;
+        }
+      }
       final id = row?.data['id'] as Object?;
       // نتيجة موجبة فقط تُحفظ — راجع تعليق [_fkParentIdCache] أعلاه.
       if (id != null) {
@@ -3543,6 +3566,20 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
   );
   static bool _looksLikeUuid(String value) =>
       value.length == 36 && _uuidShape.hasMatch(value);
+
+  static final RegExp _compactUuidShape = RegExp('^[0-9a-fA-F]{32}');
+
+  /// صيغة مقارنة UUID (نظير Kotlin 1aa92215): بلا شرطات وبحروف
+  /// صغيرة، للصيغتين المشروطة والمضغوطة فقط — غير UUID يعيد null
+  /// فلا تُطبَّع مفاتيح طبيعية نصية أخرى.
+  static String? _uuidComparable(String? value) {
+    final t = value?.trim() ?? '';
+    if (_looksLikeUuid(t) ||
+        (t.length == 32 && _compactUuidShape.hasMatch(t))) {
+      return t.toLowerCase().replaceAll('-', '');
+    }
+    return null;
+  }
 
   /// ✅ (وثيقة §5.1 — 2026-11-05) يجلب local_uuid الأب الفعلي من قيمة
   /// مفتاح عالمي وارد (تطابق تام ثم lower لقيم UUID) — تُستخدم في شفاء
@@ -3568,6 +3605,19 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
               variables: [Variable(uuidValue)],
             )
             .getSingleOrNull();
+      }
+      if (row == null) {
+        final comparable = _uuidComparable(uuidValue);
+        if (comparable != null) {
+          final normRows = await _db!
+              .customSelect(
+                'SELECT local_uuid FROM $parentTable '
+                "WHERE lower(replace(local_uuid, '-', '')) = ? LIMIT 2",
+                variables: [Variable(comparable)],
+              )
+              .get();
+          if (normRows.length == 1) row = normRows.first;
+        }
       }
       return row?.data['local_uuid']?.toString();
     } catch (_) {
@@ -3679,6 +3729,18 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             )
             .getSingleOrNull();
       }
+      if (row == null && keyColumn == 'local_uuid' && keyValue is String) {
+        final comparable = _uuidComparable(keyValue);
+        if (comparable != null) {
+          row = await _db!
+              .customSelect(
+                'SELECT 1 AS hit FROM $parentTable '
+                "WHERE lower(replace(local_uuid, '-', '')) = ? LIMIT 1",
+                variables: [Variable(comparable)],
+              )
+              .getSingleOrNull();
+        }
+      }
       return row != null;
     } catch (_) {
       return false;
@@ -3783,6 +3845,76 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
           return false;
         }
       }
+    }
+
+    if (entity == 'booking_price_adjustments') {
+      // نظير Kotlin 85cbd466: رابط التسوية بالحجز يُحسم من
+      // الرجلين معاً (booking_local_uuid ثم booking_uuid)،
+      // وغيابهما يبقي رابط الصف القائم، وحضور أحدهما بلا حجز
+      // محلي تأجيل لا كتابة يتيمة برقم/رابط مقطوع. الحل الناجح
+      // يُقنّن الرجلين إلى local_uuid الحجز الفعلي.
+      String? clean(Object? v) {
+        final t = v?.toString().trim();
+        return (t == null || t.isEmpty) ? null : t;
+      }
+
+      final incomingLocalUuid = clean(record['booking_local_uuid']);
+      final incomingUuid = clean(record['booking_uuid']);
+      Future<({Object? id, String uuid})?> lookupBooking(
+        String? uuid,
+      ) async {
+        if (uuid == null) return null;
+        final comparable = _uuidComparable(uuid);
+        final rows = comparable != null
+            ? await _db!
+                  .customSelect(
+                    'SELECT id, local_uuid FROM bookings '
+                    "WHERE lower(replace(local_uuid, '-', '')) = ? LIMIT 2",
+                    variables: [Variable(comparable)],
+                  )
+                  .get()
+            : await _db!
+                  .customSelect(
+                    'SELECT id, local_uuid FROM bookings '
+                    'WHERE local_uuid = ? LIMIT 2',
+                    variables: [Variable(uuid)],
+                  )
+                  .get();
+        if (rows.length != 1) return null;
+        final canonical = clean(rows.first.data['local_uuid']);
+        if (canonical == null) return null;
+        return (id: rows.first.data['id'], uuid: canonical);
+      }
+
+      final resolved =
+          await lookupBooking(incomingLocalUuid) ??
+          await lookupBooking(incomingUuid);
+      if (resolved != null) {
+        record['booking_local_id'] = resolved.id;
+        record['booking_local_uuid'] = resolved.uuid;
+        record['booking_uuid'] = resolved.uuid;
+        return true;
+      }
+      if (incomingLocalUuid != null || incomingUuid != null) {
+        // الرقمي الخام لا يُكتب حتى في مسار حارس الحذفية الذي
+        // يتجاهل قيمة الإرجاع.
+        record['booking_local_id'] = null;
+        return false;
+      }
+      if (existing != null && existing['booking_local_id'] != null) {
+        record['booking_local_id'] = existing['booking_local_id'];
+        final existingLocalUuid = clean(existing['booking_local_uuid']);
+        if (existingLocalUuid != null) {
+          record['booking_local_uuid'] = existingLocalUuid;
+        }
+        final existingUuid = clean(existing['booking_uuid']);
+        if (existingUuid != null) {
+          record['booking_uuid'] = existingUuid;
+        }
+        return true;
+      }
+      record['booking_local_id'] = null;
+      return true;
     }
 
     final rules = fkRulesByEntity[entity];

@@ -216,19 +216,19 @@ class ForecastEngine {
   }
 
   /// تاريخ المغادرة الفعلي المتوقع مع بدائل منطقية.
-  /// يوم خروج فندقي محلول (المخزّن يغلب للخروج الفعلي).
+  /// يوم خروج فندقي محلول: الفعلي يُشتق وحده والمخزّن للمخطط.
   static DateTime _effectiveCheckout(db.Booking b, DateTime checkin) {
     final actual = _nonEmpty(b.actualCheckout);
     if (actual != null) {
-      final d = hotelDayLabelDate(
-        storedHotelDayKey: b.hotelDayCheckout,
-        date: actual,
-      );
+      final d = hotelDayLabelDate(date: actual);
       if (d != null) return d;
     }
     final planned = _nonEmpty(b.checkoutDate);
     if (planned != null) {
-      final d = hotelDayLabelDate(date: planned);
+      final d = hotelDayLabelDate(
+        storedHotelDayKey: b.hotelDayCheckout,
+        date: planned,
+      );
       if (d != null) return d;
     }
     return checkin.add(Duration(days: b.calculatedNights));

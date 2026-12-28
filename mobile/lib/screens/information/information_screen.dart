@@ -18,6 +18,7 @@ import '../../providers/appwrite_providers.dart' as appwrite;
 import '../../providers/repository_providers.dart';
 import '../../services/local_db.dart';
 import '../../utils/debug_log.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/pdf_utils.dart';
 import '../../utils/safe_prefs.dart';
 
@@ -382,7 +383,9 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
     final entryDateController = TextEditingController(
       text: existing != null
           ? (existing.entryDate ?? '')
-          : DateFormat('yyyy-MM-dd').format(DateTime.now()),
+          // الافتراضي هو اليوم الفندقي الحالي (14:01 Asia/Aden) لا
+          // اليوم التقويمي على ساعة الجهاز.
+          : HotelTimeEngine.getHotelDayKey(),
     );
 
     String selectedIdType = existing?.idType ?? _idTypes.first;
@@ -634,7 +637,7 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
       lastDate: DateTime(2100),
     );
     if (picked != null) {
-      controller.text = DateFormat('yyyy-MM-dd').format(picked);
+      controller.text = DateFormat('yyyy-MM-dd', 'en_US').format(picked);
     }
   }
 
@@ -649,7 +652,7 @@ class _InformationScreenState extends ConsumerState<InformationScreen>
       lastDate: DateTime(2100),
     );
     if (picked != null) {
-      controller.text = DateFormat('yyyy-MM-dd').format(picked);
+      controller.text = DateFormat('yyyy-MM-dd', 'en_US').format(picked);
     }
   }
 

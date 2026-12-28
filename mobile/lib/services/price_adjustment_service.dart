@@ -42,11 +42,19 @@ class PriceAdjustmentService {
     String? reason,
     DateTime? effectiveFrom,
   }) async {
-    final now = DateTime.now();
+    final now = HotelTimeEngine.calculationMoment();
     final effectiveDate = effectiveFrom ?? now;
-    final effectiveHotelDay = HotelTimeEngine.getHotelDayKey(
-      dateTime: effectiveDate,
-    );
+    // منتصف الليل تمامًا من منتقي تاريخ يعني ذلك اليوم الفندقي
+    // نفسه، لا اليوم السابق بحدّ 14:01.
+    final isDateOnlyMidnight =
+        effectiveDate.hour == 0 &&
+        effectiveDate.minute == 0 &&
+        effectiveDate.second == 0 &&
+        effectiveDate.millisecond == 0;
+    final effectiveHotelDay = isDateOnlyMidnight
+        ? Time.dateToString(effectiveDate)
+        : HotelTimeEngine.getHotelDayKey(dateTime: effectiveDate);
+    final appliedAtEpoch = now.millisecondsSinceEpoch ~/ 1000;
 
     final room = await (db.select(
       db.rooms,
@@ -56,6 +64,14 @@ class PriceAdjustmentService {
       return PriceAdjustmentResult(
         success: false,
         error: 'الغرفة غير موجودة: $roomNumber',
+      );
+    }
+    // نظير Kotlin 85cbd466: تعديل بلا هوية غرفة عالمية لا يُنشأ —
+    // targetUuid فارغ يكسر الربط عبر الأجهزة صمتاً.
+    if (room.localUuid.trim().isEmpty) {
+      return PriceAdjustmentResult(
+        success: false,
+        error: 'الغرفة بلا معرّف UUID: $roomNumber',
       );
     }
 
@@ -76,6 +92,7 @@ class PriceAdjustmentService {
       effectiveDate: Value(effectiveDate.toIso8601String()),
       appliedBy: Value(appliedBy),
       hotelDayKey: Value(effectiveHotelDay),
+      appliedAt: Value(appliedAtEpoch),
       isReversed: const Value(false),
     );
 
@@ -98,6 +115,7 @@ class PriceAdjustmentService {
         'effectiveDate': effectiveDate.toIso8601String(),
         'appliedBy': appliedBy,
         'hotelDayKey': effectiveHotelDay,
+        'appliedAt': appliedAtEpoch,
         'isReversed': false,
       },
       clientTs: Time.nowEpoch(),
@@ -198,6 +216,7 @@ class PriceAdjustmentService {
 
     for (final entry in auditEntries) {
       await _createAuditLog(
+        adjustmentUuid,
         action: 'price_adjustment_applied',
         details: entry,
         performedBy: appliedBy,
@@ -229,15 +248,22 @@ class PriceAdjustmentService {
       'checked_in',
     ];
 
-    return (db.select(db.bookings)
-          ..where((b) => b.roomNumber.equals(roomNumber))
-          ..where((b) => b.deletedAt.isNull())
-          ..where((b) => b.actualCheckout.isNull())
-          ..where((b) => b.status.isIn(activeStatuses)))
-        .get();
+    // استعلام مستهدف بالغرفة (نظير Kotlin 1aa92215) لا مسح جدول:
+    // المرشحات بالغرفة والحالة في SQL، والمغادرة الفارغة نصياً
+    // ('' أو مسافات) إقامة مفتوحة كـ NULL تماماً.
+    final candidates =
+        await (db.select(db.bookings)
+              ..where((b) => b.roomNumber.equals(roomNumber))
+              ..where((b) => b.deletedAt.isNull())
+              ..where((b) => b.status.isIn(activeStatuses)))
+            .get();
+    return candidates
+        .where((b) => (b.actualCheckout?.trim() ?? '').isEmpty)
+        .toList();
   }
 
-  Future<void> _createAuditLog({
+  Future<void> _createAuditLog(
+    String entityUuid, {
     required String action,
     required String details,
     required String performedBy,
@@ -252,7 +278,9 @@ class PriceAdjustmentService {
             localUuid: Value(auditUuid),
             operationType: Value(action),
             entityType: const Value('booking_nights'),
-            entityUuid: const Value(''),
+            // نظير Kotlin 85cbd466: التدقيق مربوط بهوية التعديل
+            // نفسه لا ""، فيُتتبَّع أثره عبر الأجهزة.
+            entityUuid: Value(entityUuid),
             previousState: const Value(null),
             newState: Value(details),
             performedBy: Value(performedBy),
@@ -282,7 +310,7 @@ class PriceAdjustmentService {
         'local_uuid': auditUuid,
         'operation_type': action,
         'entity_type': 'booking_nights',
-        'entity_uuid': '',
+        'entity_uuid': entityUuid,
         'new_state': details,
         'performed_by': performedBy,
         'device_id': 'app',

@@ -1,6 +1,7 @@
 import 'package:drift/drift.dart' as d;
 
 import '../../utils/debug_log.dart';
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../local_db.dart';
@@ -55,6 +56,28 @@ class PaymentVoidsAdapter
         _epoch(json, 'lastModified', src) ??
         createdAt;
     final voidedAt = _epoch(json, 'voidedAt', src) ?? now;
+    // لا يُكتب hotel_day_key فارغاً من المزامنة: الوارد غير الفارغ
+    // يغلب، وإلا يُشتق من وقت الإلغاء بحدّ 14:01 Asia/Aden.
+    final incomingHotelDayKey =
+        (_asString(json, 'hotelDayKey', src) ??
+                _asString(json, 'hotel_day_key', src))
+            ?.trim();
+    final resolvedHotelDayKey =
+        (incomingHotelDayKey != null && incomingHotelDayKey.isNotEmpty)
+        ? incomingHotelDayKey
+        : HotelTimeEngine.resolveHotelDayKey(
+                storedHotelDayKey: null,
+                date:
+                    _asString(json, 'voidedAtIso', src) ??
+                    _asString(json, 'voided_at_iso', src) ??
+                    '',
+              ) ??
+              HotelTimeEngine.getHotelDayKey(
+                dateTime: DateTime.fromMillisecondsSinceEpoch(
+                  voidedAt * 1000,
+                  isUtc: true,
+                ),
+              );
 
     return PaymentVoidsCompanion(
       id: _vInt(json, 'id', src),
@@ -106,13 +129,7 @@ class PaymentVoidsAdapter
           voidedAt * 1000,
         ).toIso8601String(),
       ),
-      hotelDayKey: _vStr(
-        json,
-        'hotelDayKey',
-        src,
-        altKey: 'hotel_day_key',
-        fallback: '',
-      ),
+      hotelDayKey: d.Value(resolvedHotelDayKey),
       reversalPaymentUuid: _vStr(
         json,
         'reversalPaymentUuid',

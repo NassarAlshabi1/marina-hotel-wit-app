@@ -1,5 +1,6 @@
 import 'package:drift/drift.dart' as d;
 
+import '../../utils/hotel_time_engine.dart';
 import '../../utils/id.dart';
 import '../../utils/time.dart';
 import '../daos/outbox_dao.dart';
@@ -58,6 +59,8 @@ class GuestInfosRepository {
     return _db.transaction(() async {
       final now = Time.nowEpoch();
       final nowIso = Time.nowIso();
+      // الافتراضي اليوم الفندقي الحالي (14:01 Asia/Aden) لا التقويمي.
+      final resolvedEntryDate = entryDate ?? HotelTimeEngine.getHotelDayKey();
       final uuid = IdGen.uuid();
 
       final id = await _db
@@ -73,7 +76,7 @@ class GuestInfosRepository {
               issuePlace: d.Value(issuePlace),
               governorate: d.Value(governorate),
               notes: d.Value(notes),
-              entryDate: d.Value(entryDate ?? nowIso.substring(0, 10)),
+              entryDate: d.Value(resolvedEntryDate),
               localUuid: d.Value(uuid),
               createdAt: d.Value(now),
               updatedAt: d.Value(now),
@@ -103,7 +106,7 @@ class GuestInfosRepository {
             'issuePlace': issuePlace,
             'governorate': governorate,
             'notes': notes,
-            'entryDate': entryDate ?? nowIso.substring(0, 10),
+            'entryDate': resolvedEntryDate,
           },
           clientTs: now,
         );

@@ -7,6 +7,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../utils/booking_payment_matcher.dart';
 import '../utils/debug_log.dart';
+import '../utils/hotel_time_engine.dart';
 import '../utils/id.dart';
 import '../utils/status_utils.dart';
 import '../utils/time.dart';
@@ -773,24 +774,31 @@ class RestoreFixService {
         db.bookings,
       )..where((b) => b.deletedAt.isNull())).get();
 
-      // مقارنة بالتاريخ فقط (نظير Kotlin substr(checkin_date,1,10)):
-      // checkin_date يحمل وقتاً فمقارنته نصياً بيوم مجرد كانت
-      // تستبعد دخول اليوم نفسه وتحرّر غرفة مشغولة، وخروج فارغ
-      // كان يفشل شرط > فيحرّرها أيضاً.
-      final today = Time.nowDateString();
-      String dayPart(String? raw) {
-        final trimmed = raw?.trim() ?? '';
-        return trimmed.length >= 10 ? trimmed.substring(0, 10) : trimmed;
-      }
+      // اليوم الفندقي الحالي (14:01 Asia/Aden) لا اليوم التقويمي:
+      // تشغيل الإصلاح قبل 14:01 كان يحرّر غرفة خروجها اليوم التقويمي
+      // وهي ما تزال ضمن اليوم الفندقي السابق حتى 14:00:59، أو يشغل
+      // غرفة دخولها مجدول اليوم بعد 14:01. المفتاح المخزّن يغلب،
+      // وبدونه يُشتق من وقت الدخول/الخروج بحدّ 14:01، والخروج
+      // الفارغ يعني إقامة مفتوحة (نظير Kotlin 7a886f6).
+      final todayHotelDay = HotelTimeEngine.getHotelDayKey();
 
       final activeBookings = allBookings.where((b) {
         if (!StatusUtils.isActiveBooking(b.status)) return false;
         if (b.actualCheckout != null && b.actualCheckout!.trim().isNotEmpty) {
           return false;
         }
-        if (dayPart(b.checkinDate).compareTo(today) > 0) return false;
-        final checkoutDay = dayPart(b.checkoutDate);
-        return checkoutDay.isEmpty || checkoutDay.compareTo(today) > 0;
+        final checkinDay = HotelTimeEngine.resolveHotelDayKey(
+          storedHotelDayKey: b.hotelDayCheckin,
+          date: b.checkinDate,
+        );
+        if (checkinDay != null && checkinDay.compareTo(todayHotelDay) > 0) {
+          return false;
+        }
+        final checkoutDay = HotelTimeEngine.resolveHotelDayKey(
+          storedHotelDayKey: b.hotelDayCheckout,
+          date: b.checkoutDate ?? '',
+        );
+        return checkoutDay == null || checkoutDay.compareTo(todayHotelDay) > 0;
       }).toList();
       final occupiedRooms = activeBookings.map((b) => b.roomNumber).toSet();
       final rooms = await (db.select(
