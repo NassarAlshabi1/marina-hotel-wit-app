@@ -158,6 +158,27 @@ class BookingFinanceOperations @Inject constructor(
             "تم تسجيل مغادرة هذا الحجز مسبقاً — لا رد نقدي ثانٍ"
         }
 
+        // إلغاء أي ليلة زائدة أُضيفت تلقائياً بعد اليوم الفندقي للمغادرة الفعلية
+        // (مثلاً: نسيان تسجيل المغادرة ثم تسجيلها بأثر رجعي قبل بداية اليوم الفندقي الجديد).
+        val bookingUuid = fresh.localUuid.ifBlank { updatedBooking.localUuid }
+        val checkoutHotelDayKey = HotelTimeEngine.computeHotelDayKey(updatedBooking.actualCheckout)
+        if (!checkoutHotelDayKey.isNullOrBlank()) {
+            val nowSec = System.currentTimeMillis() / 1000L
+            val extraNights = db.bookingNightsDao()
+                .getByBookingOrUuid(fresh.id, bookingUuid.ifBlank { null })
+                .filter { night ->
+                    night.deletedAt == null && night.hotelDayKey > checkoutHotelDayKey
+                }
+            for (night in extraNights) {
+                db.bookingNightsDao().softDelete(
+                    id = night.id,
+                    deletedAt = nowSec,
+                    updatedAt = nowSec,
+                    lastModified = nowSec
+                )
+            }
+        }
+
         var preparedRefund: Payment? = null
         var refundAmount = 0.0
         if (refundPayment != null) {
@@ -165,7 +186,6 @@ class BookingFinanceOperations @Inject constructor(
             require(refundPayment.amount < 0 && refundAmount > 0 &&
                 BookingFinancials.isWholeAmount(refundPayment.amount)
             ) { "مبلغ الرد النقدي يجب أن يكون ريالات صحيحة موجبة" }
-            val bookingUuid = fresh.localUuid.ifBlank { updatedBooking.localUuid }
             val payments = db.paymentsDao()
                 .getByBookingOrUuidOnce(fresh.id, bookingUuid.ifBlank { null })
             val priorRefunds = payments.filter {

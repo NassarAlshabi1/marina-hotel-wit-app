@@ -554,12 +554,19 @@ internal fun CheckoutConfirmDialog(
     val canCheckoutLive = rememberCurrentUser()
         ?.canCheckoutBookings == true
     val summary = state.summary ?: return
+    val baseNights = summary.nightsCount.coerceAtLeast(1)
+    val effectiveDue = if (selectedNights != null && selectedNights < baseNights) {
+        BookingFinancials.wholeAmount(summary.totalAmount * (selectedNights.toDouble() / baseNights))
+    } else {
+        BookingFinancials.wholeAmount(summary.totalAmount)
+    }
+    val paidWhole = BookingFinancials.wholeAmount(summary.paidAmount)
     // متبقي الملخص نفسه: يشمل الخصم الكلي والليلي والزيادة والصفر
     // الحقيقي — لا مجموع دفتر خام يتجاهل الخصم الكلي فيحذّر خطأً.
-    val effectiveRemaining = summary.remainingAmount
+    val effectiveRemaining = (effectiveDue - paidWhole).coerceAtLeast(0.0)
     val hasRemaining = effectiveRemaining > 0
     // قرار المالك: الرصيد الدائن يُرد نقداً عند المغادرة بتأكيد صريح.
-    val creditRefund = summary.creditAmount
+    val creditRefund = (paidWhole - effectiveDue).coerceAtLeast(0.0)
 
     AlertDialog(
         onDismissRequest = onDismiss,
