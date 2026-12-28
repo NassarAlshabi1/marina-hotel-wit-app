@@ -763,8 +763,8 @@ fun BookingPaymentScreen(
         CheckoutConfirmDialog(
             state = state,
             onDismiss = { showCheckoutConfirm = false },
-            onConfirm = { previewDay, crossingAck ->
-                viewModel.completeCheckout(previewDay, crossingAck)
+            onConfirm = { previewDay, crossingAck, checkoutAtMillis ->
+                viewModel.completeCheckout(previewDay, crossingAck, checkoutAtMillis)
                 showCheckoutConfirm = false
             }
         )

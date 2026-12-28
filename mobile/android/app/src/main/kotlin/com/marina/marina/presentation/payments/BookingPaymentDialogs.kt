@@ -42,6 +42,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,8 +60,10 @@ import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.theme.AppColors
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -533,12 +536,20 @@ internal fun ReceiptDialog(
 internal fun CheckoutConfirmDialog(
     state: BookingPaymentUiState,
     onDismiss: () -> Unit,
-    onConfirm: (String, Boolean) -> Unit
+    onConfirm: (String, Boolean, Long) -> Unit
 ) {
     val currentHotelDayKey = rememberHotelDayKey()
     val crossing = rememberHotelDayCrossing(currentHotelDayKey)
-    val checkoutTimeDisplay = remember(currentHotelDayKey) {
-        HotelTimeEngine.formatDisplay(System.currentTimeMillis())
+    val context = LocalContext.current
+    val hotelTimeZone = remember { TimeZone.getTimeZone(HotelTimeEngine.zone) }
+    val checkinMillis = remember(state.booking?.checkinDate) {
+        state.booking?.checkinDate?.let { HotelTimeEngine.parseDate(it) }
+    }
+    var selectedCheckoutMillis by remember { mutableStateOf(System.currentTimeMillis()) }
+    val checkoutTimeDisplay = HotelTimeEngine.formatDisplay(selectedCheckoutMillis)
+    val selectedHotelDayKey = HotelTimeEngine.hotelDayKey(selectedCheckoutMillis)
+    val selectedNights = checkinMillis?.let {
+        HotelTimeEngine.nightsWithCutoff(it, maxOf(selectedCheckoutMillis, it + 60_000L))
     }
     val canCheckoutLive = rememberCurrentUser()
         ?.canCheckoutBookings == true
@@ -638,10 +649,72 @@ internal fun CheckoutConfirmDialog(
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Text(
-                            "اليوم الفندقي: $currentHotelDayKey",
+                            buildString {
+                                append("اليوم الفندقي: ")
+                                append(selectedHotelDayKey)
+                                if (selectedNights != null) {
+                                    append(" • ")
+                                    append(selectedNights)
+                                    append(" ليلة")
+                                }
+                            },
                             color = AppColors.TextSecondary,
                             style = MaterialTheme.typography.bodySmall
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            TextButton(
+                                onClick = {
+                                    val cal = Calendar.getInstance(hotelTimeZone).apply {
+                                        timeInMillis = selectedCheckoutMillis
+                                    }
+                                    android.app.DatePickerDialog(
+                                        context,
+                                        { _, year, month, dayOfMonth ->
+                                            val updated = Calendar.getInstance(hotelTimeZone).apply {
+                                                timeInMillis = selectedCheckoutMillis
+                                                set(Calendar.YEAR, year)
+                                                set(Calendar.MONTH, month)
+                                                set(Calendar.DAY_OF_MONTH, dayOfMonth)
+                                            }.timeInMillis
+                                            selectedCheckoutMillis = checkinMillis?.let {
+                                                maxOf(updated, it + 60_000L)
+                                            } ?: updated
+                                        },
+                                        cal.get(Calendar.YEAR),
+                                        cal.get(Calendar.MONTH),
+                                        cal.get(Calendar.DAY_OF_MONTH)
+                                    ).show()
+                                }
+                            ) { Text("تغيير التاريخ") }
+                            TextButton(
+                                onClick = {
+                                    val cal = Calendar.getInstance(hotelTimeZone).apply {
+                                        timeInMillis = selectedCheckoutMillis
+                                    }
+                                    android.app.TimePickerDialog(
+                                        context,
+                                        { _, hourOfDay, minute ->
+                                            val updated = Calendar.getInstance(hotelTimeZone).apply {
+                                                timeInMillis = selectedCheckoutMillis
+                                                set(Calendar.HOUR_OF_DAY, hourOfDay)
+                                                set(Calendar.MINUTE, minute)
+                                                set(Calendar.SECOND, 0)
+                                                set(Calendar.MILLISECOND, 0)
+                                            }.timeInMillis
+                                            selectedCheckoutMillis = checkinMillis?.let {
+                                                maxOf(updated, it + 60_000L)
+                                            } ?: updated
+                                        },
+                                        cal.get(Calendar.HOUR_OF_DAY),
+                                        cal.get(Calendar.MINUTE),
+                                        false
+                                    ).show()
+                                }
+                            ) { Text("تغيير الساعة") }
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
@@ -664,7 +737,8 @@ internal fun CheckoutConfirmDialog(
                 onClick = {
                     onConfirm(
                         crossing.openedHotelDayKey,
-                        !crossing.needsAcknowledgement(currentHotelDayKey)
+                        !crossing.needsAcknowledgement(currentHotelDayKey),
+                        selectedCheckoutMillis
                     )
                 },
                 enabled = canCheckoutLive &&

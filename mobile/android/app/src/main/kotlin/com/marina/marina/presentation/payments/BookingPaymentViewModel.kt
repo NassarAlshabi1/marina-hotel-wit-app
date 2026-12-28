@@ -861,7 +861,8 @@ class BookingPaymentViewModel @Inject constructor(
      */
     fun completeCheckout(
         previewHotelDayKey: String? = null,
-        crossingAcknowledged: Boolean = false
+        crossingAcknowledged: Boolean = false,
+        checkoutAtMillis: Long? = null
     ) {
         if (_state.value.finished) return
         if (rejectCheckout()) return
@@ -877,15 +878,20 @@ class BookingPaymentViewModel @Inject constructor(
                     userSessionManager.currentUser.value
                         ?.canCheckoutBookings == true
                 ) { "سُحبت صلاحية تسجيل المغادرة — راجع مدير النظام" }
-                val now = hotelDayClock.nowMillis()
-                val checkin = HotelTimeEngine.parseDate(booking.checkinDate) ?: now
-                val finalNights = HotelTimeEngine.nightsWithCutoff(checkin, now)
+                val effectiveCheckout = checkoutAtMillis ?: hotelDayClock.nowMillis()
+                val checkin = HotelTimeEngine.parseDate(booking.checkinDate) ?: effectiveCheckout
+                val boundedCheckout = if (effectiveCheckout > checkin) {
+                    effectiveCheckout
+                } else {
+                    checkin + 60_000L
+                }
+                val finalNights = HotelTimeEngine.nightsWithCutoff(checkin, boundedCheckout)
                 val summary = _state.value.summary
                 val credit = BookingFinancials.wholeAmount(summary?.creditAmount ?: 0.0)
                 val result = financeOperations.checkout(
                     updatedBooking = booking.copy(
                         status = "مكتمل",
-                        actualCheckout = HotelTimeEngine.formatIso(now),
+                        actualCheckout = HotelTimeEngine.formatIso(boundedCheckout),
                         calculatedNights = finalNights
                     ),
                     refundPayment = if (credit > 0) {
