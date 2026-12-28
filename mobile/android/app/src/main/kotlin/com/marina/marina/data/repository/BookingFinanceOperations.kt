@@ -228,9 +228,13 @@ class BookingFinanceOperations @Inject constructor(
                 val credit = BookingFinancials.wholeAmount(
                     paid - BookingFinancials.wholeAmount(due)
                 )
-                check(credit == refundAmount) {
-                    "تغيّر رصيد النزيل قبل التأكيد (الدائن الآن " +
-                        "${credit.coerceAtLeast(0.0).toLong()} ريال) — راجع المبلغ وأعد التأكيد"
+                if (extraNightsVoided && credit > 0) {
+                    refundAmount = credit
+                } else {
+                    check(credit == refundAmount) {
+                        "تغيّر رصيد النزيل قبل التأكيد (الدائن الآن " +
+                            "${credit.coerceAtLeast(0.0).toLong()} ريال) — راجع المبلغ وأعد التأكيد"
+                    }
                 }
             }
             preparedRefund = refundPayment.copy(
