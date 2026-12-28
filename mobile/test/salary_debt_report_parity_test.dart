@@ -18,7 +18,7 @@ void main() {
         now: DateTime.utc(2026, 5, 31, 22, 30),
       );
       expect(range.from, DateTime(2026, 5, 1, 14, 1));
-      expect(range.to, DateTime(2026, 6, 1, 14, 0, 59));
+      expect(range.to, DateTime(2026, 6, 1, 14, 0, 59, 999));
     });
 
     test('السنة والأسبوع من بداية فترتهما الفندقية', () {
@@ -33,7 +33,7 @@ void main() {
         now: now,
       );
       expect(week.from, DateTime(2025, 12, 29, 14, 1)); // الاثنين
-      expect(week.to, DateTime(2026, 1, 2, 14, 0, 59));
+      expect(week.to, DateTime(2026, 1, 2, 14, 0, 59, 999));
     });
   });
 
