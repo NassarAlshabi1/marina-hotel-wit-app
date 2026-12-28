@@ -172,7 +172,9 @@ class OutboxRepository @Inject constructor(
                 // حقول أسقطها الخادم (بند 13): القيم المحلية المعروضة
                 // لا وجود لها في D1 — اعتماد record الراجع عند وجوده
                 // (أو جلبه) يمسحها بدل بقائها معروضة كأنها محفوظة.
-                !result.droppedFields.isNullOrEmpty() ||
+                // مفاتيح التحكم الداخلية وحدها لا تستدعي اعتماداً:
+                // ليست قيماً معروضة أصلاً.
+                PushWireContract.visibleDroppedFields(result.droppedFields).isNotEmpty() ||
                 result.serverWinnerRecord() != null
 
         /**
@@ -197,7 +199,7 @@ class OutboxRepository @Inject constructor(
             result.status in setOf("lost_race", "duplicate", "superseded", "deleted") ||
                 result.isSuperseded() ||
                 !result.mergeConflicts.isNullOrEmpty() ||
-                !result.droppedFields.isNullOrEmpty()
+                PushWireContract.visibleDroppedFields(result.droppedFields).isNotEmpty()
     }
 
     /** حصيلة تصريف واحدة: مطبَّق فعلاً مقابل متجاوز/مكرر وفشل عابر. */
@@ -557,6 +559,12 @@ class OutboxRepository @Inject constructor(
         // مفاتيح idempotency (لا ازدواج): إدراج الدفعة ثم تحديث
         // إلغائها ثم payment_voids ثم المصروف — كل الكيانات.
         runCatchingCancellable {
+            // ضجيج العلامة الداخلية التاريخي يُخفى بلا حذف (الترحيل
+            // 83→84 يخفي القائم عند الترقية؛ هذا يغطي قاعدة مستعادة
+            // تحمل الصف ظاهراً). الصفوف ذات حقل مجهول تبقى ظاهرة.
+            syncConflictsDao.hideInternalDroppedFlagConflicts(
+                System.currentTimeMillis()
+            )
             syncConflictsDao.deleteDuplicateConflicts()
             outboxDao.getDeadLetterContractErrors().forEach { buried ->
                 outboxDao.retryDeadLetter(buried.id)
@@ -701,13 +709,17 @@ class OutboxRepository @Inject constructor(
                                 // التسليم. إعادة التشغيل بنفس المفتاح
                                 // (skipped) لا تكرر التسجيل.
                                 if (opResult.skipped != true) {
-                                    opResult.droppedFields?.takeIf { it.isNotEmpty() }?.let { dropped ->
-                                        recordConflict(
-                                            row, "dropped_fields",
-                                            "dropped_fields: ${dropped.joinToString(", ")}",
-                                            resolution = "dropped_fields:${dropped.joinToString(",")}"
-                                        )
-                                    }
+                                    // مفاتيح التحكم الداخلية تُصفّى قبل
+                                    // التسجيل: إسقاطها وحده ليس تعارضاً،
+                                    // وأي حقل مجهول مرافق يبقى مرئياً.
+                                    PushWireContract.visibleDroppedFields(opResult.droppedFields)
+                                        .takeIf { it.isNotEmpty() }?.let { dropped ->
+                                            recordConflict(
+                                                row, "dropped_fields",
+                                                "dropped_fields: ${dropped.joinToString(", ")}",
+                                                resolution = "dropped_fields:${dropped.joinToString(",")}"
+                                            )
+                                        }
                                     if (opResult.status == "duplicate") {
                                         recordConflict(
                                             row, "duplicate",
@@ -763,8 +775,10 @@ class OutboxRepository @Inject constructor(
                                 // لهذا الصف. إعادة التشغيل skipped
                                 // تعيد الاعتماد (idempotent) دون تكرار
                                 // تسجيل التعارض أعلاه.
+                                var adoptionVerified = !needsServerWinnerAdoption(opResult)
                                 if (needsServerWinnerAdoption(opResult)) {
                                     val adopted = adoptServerWinner(row, opResult)
+                                    adoptionVerified = adopted
                                     if (!adopted && opResult.skipped != true) {
                                         recordConflict(
                                             row, "adoption_failed",
@@ -780,7 +794,7 @@ class OutboxRepository @Inject constructor(
                                 // مسار السحب؛ والحذف المؤكد يزيله.
                                 if (!isSupersededOutcome(opResult) &&
                                     opResult.mergeConflicts.isNullOrEmpty() &&
-                                    opResult.droppedFields.isNullOrEmpty()
+                                    PushWireContract.visibleDroppedFields(opResult.droppedFields).isEmpty()
                                 ) {
                                     runCatchingCancellable {
                                         if (PushWireContract.mapOperation(row.op) == "delete") {
@@ -814,6 +828,30 @@ class OutboxRepository @Inject constructor(
                                     syncConflictsDao.deleteResolvedDeadLetterConflicts(
                                         row.entity, row.localUuid
                                     )
+                                    // رفع نظيف مطبَّق لنفس الصف تحققٌ أن
+                                    // المحلي صار نسخة الخادم: تعارض
+                                    // adoption_failed:merged التاريخي له
+                                    // يُخفى بلا حذف. merged نفسه لا يخفي
+                                    // (اعتماده الناجح يخفي عبر ingestor،
+                                    // وفشله سجّل صفاً جديداً تواً)، وإعادة
+                                    // التشغيل skipped لا تخفي وحدها.
+                                    if (opResult.skipped != true &&
+                                        opResult.status != "merged" &&
+                                        adoptionVerified
+                                    ) {
+                                        runCatchingCancellable {
+                                            syncConflictsDao.hideAdoptionFailedMerged(
+                                                row.entity, row.localUuid,
+                                                System.currentTimeMillis()
+                                            )
+                                        }.onFailure {
+                                            Log.w(
+                                                "OutboxRepository",
+                                                "تعذر إخفاء adoption_failed تاريخي لـ${row.entity}/${row.localUuid}",
+                                                it
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             isDuplicateRejection(opResult) -> {

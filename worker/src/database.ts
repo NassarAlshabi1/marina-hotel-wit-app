@@ -279,7 +279,12 @@ export function publicPushErrorMessage(message: string): string {
  * Wire-only control fields consumed by the normalizers — never stored,
  * never reported as dropped (gap #20).
  */
-const WIRE_CONTROL_FIELDS = new Set(['clear_employee_link']);
+const WIRE_CONTROL_FIELDS = new Set([
+  'clear_employee_link',
+  // ✅ علم عميل محلي (صف ليلة يحمل إجماليات الحجز): يوجّه رفع العميل
+  // فقط، فلا يُكتب عموداً ولا يُبلَّغ dropped_fields.
+  '__upload_booking_totals',
+]);
 
 // ─── الدمج الثلاثي لكل حقل جوهري (2026-12-16، أمر المالك) ──────
 //
@@ -310,6 +315,7 @@ const NON_SUBSTANTIVE_FIELDS = new Set([
   'id', 'local_uuid', 'server_id', 'version', 'vector_clock',
   'idempotency_key', 'origin', 'device_id', 'deleted_at',
   'clear_employee_link', 'employee_link_cleared',
+  '__upload_booking_totals',
 ]);
 
 /**
@@ -388,7 +394,7 @@ export function mergeValuesEqual(a: unknown, b: unknown): boolean {
 export interface ThreeWayMergePlan {
   /** الحمولة التي تُطبَّق فعلاً (الوارد منقّى من حقول الخادم/التعارض). */
   data: Record<string, unknown>;
-  /** حقول غيّرها الجهاز وحده وستُطبَّق. */
+  /** حقول غيّرها الجهاز وحده وستُطبَّق (+ محسوبة تختلف عن المخزّن). */
   appliedFields: string[];
   /** حقول غيّرها الخادم وحده وبقيت قيمته (كانت ستُطمس بـLWW). */
   serverKeptFields: string[];
@@ -437,6 +443,20 @@ export function planThreeWayMerge(
     } else {
       conflictFields.push(key);
       delete data[key];
+    }
+  }
+  // ✅ الحقول المحسوبة (كاش الحجز) كتابة مقصودة بذاتها: اختلاف أي
+  // وارد منها عن المخزّن يدخله appliedFields فيُكتب الكاش فعلياً،
+  // وإلا ابتلعته merged بلا كتابة حين لا حقل جوهرياً تغيّر فبقي
+  // الكاش الخادمي قديماً رغم وصول الإجماليات الجديدة. المطابق
+  // تماماً للمخزّن لا يدخل، فيبقى noop بلا رفع version/طابع.
+  for (const key of Object.keys(data)) {
+    if (
+      COMPUTED_BOOKING_FIELDS.has(key) &&
+      data[key] !== undefined &&
+      !mergeValuesEqual(data[key], existing[key])
+    ) {
+      appliedFields.push(key);
     }
   }
   // علم الربط خادمي (بند 2): اختلافه عن المخزّن كتابة مقصودة بذاتها

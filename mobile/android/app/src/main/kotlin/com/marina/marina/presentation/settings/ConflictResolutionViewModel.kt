@@ -35,7 +35,10 @@ class ConflictResolutionViewModel @Inject constructor(
 ) : ViewModel() {
 
     data class UiState(
+        /** الظاهرة فقط — للعرض والعدّ. */
         val conflicts: List<SyncConflictEntity> = emptyList(),
+        /** الكل شاملاً المخفية تاريخياً — لتقرير التصدير وحده. */
+        val allConflicts: List<SyncConflictEntity> = emptyList(),
         val errors: List<SyncErrorRecord> = emptyList(),
         val busyConflictId: Long? = null,
         val events: UiEventQueue<UiMessage> = UiEventQueue()
@@ -52,15 +55,23 @@ class ConflictResolutionViewModel @Inject constructor(
         syncConflictsDao.getAll().flowOn(Dispatchers.Default).onEach { conflicts ->
             _state.value = _state.value.copy(conflicts = conflicts)
         }.launchIn(viewModelScope)
+        syncConflictsDao.getAllIncludingHidden().flowOn(Dispatchers.Default)
+            .onEach { conflicts ->
+                _state.value = _state.value.copy(allConflicts = conflicts)
+            }.launchIn(viewModelScope)
     }
 
     fun refreshErrors() {
         _state.value = _state.value.copy(errors = syncPreferences.getSyncErrorHistory())
     }
 
-    /** التقرير الكامل الواحد لزر «نسخ كل الأخطاء». */
+    /**
+     * التقرير الكامل الواحد لزر «نسخ كل الأخطاء» — يشمل المخفية
+     * تاريخياً بعلامة إخفائها (محفوظة قابلة للتصدير)، بينما
+     * العرض والعدّ في الشاشة للظاهرة فقط.
+     */
     fun fullReport(deadLetterRows: List<OutboxEntity>): String = ConflictReport.fullReport(
-        conflicts = _state.value.conflicts,
+        conflicts = _state.value.allConflicts,
         errors = _state.value.errors,
         deadLetter = deadLetterRows,
         generatedAtMillis = System.currentTimeMillis()

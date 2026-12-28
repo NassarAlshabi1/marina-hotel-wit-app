@@ -50,6 +50,22 @@ object PushWireContract {
     const val ACTOR_PAYLOAD_KEY = "__actor"
 
     /**
+     * مفاتيح التحكم الداخلية المحجوزة داخل حمولة outbox: تُستهلك
+     * محلياً ولا تسافر داخل `data` أبداً، فإسقاط الخادم لها (صف
+     * تاريخي سافر قبل إصلاح التجريد، أو Worker أقدم) ليس فقدان
+     * بيانات ولا يستحق تعارضاً مرئياً. أي حقل آخر يُسقطه الخادم
+     * يبقى مرئياً — ومنه `clear_employee_link`، تعليمة سلك جوهرية
+     * إسقاطها يعني أن فكّ الربط لم يحدث فعلاً.
+     */
+    val INTERNAL_CONTROL_KEYS: Set<String> = setOf(
+        BASE_PAYLOAD_KEY, UPLOAD_BOOKING_TOTALS_KEY, ACTOR_PAYLOAD_KEY
+    )
+
+    /** حقول `dropped_fields` الجوهرية وحدها — الداخلية تُصفّى. */
+    fun visibleDroppedFields(dropped: List<String>?): List<String> =
+        dropped.orEmpty().filter { it !in INTERNAL_CONTROL_KEYS }
+
+    /**
      * actor من هوية جلسة: uuid فارغ/غائب (admin المدمج) = لا
      * actor إطلاقاً — لا تُخترع هوية. النسخة تُرسل كما هي ولو 0
      * (حساب إرثي) ليقارنها الخادم بالحية عنده.
@@ -89,8 +105,14 @@ object PushWireContract {
         // تسافر داخل data أبداً — حقلها على السلك `base` في العملية،
         // وللتحديث فقط (الإنشاء/الحذف بلا أساس يقارن به الخادم).
         val rawPayload = decodePayload(row.payload).toMutableMap()
+        // التجريد غير مشروط قبل حساب السماح (نظير Dart
+        // payload_normalizer.dart): الليالي المسموحة تحمل العلامة
+        // في حمولتها المخزنة، وقصر دائرة `&&` كان يمنع تنفيذ
+        // remove لغير bookings فتسافر العلامة مع كل ليلة ويرجعها
+        // Worker في dropped_fields تعارضاً مرئياً لكل ليلة.
+        val uploadTotalsMarker = rawPayload.remove(UPLOAD_BOOKING_TOTALS_KEY)
         val uploadBookingTotals = entity == "bookings" &&
-            isTruthyMarker(rawPayload.remove(UPLOAD_BOOKING_TOTALS_KEY))
+            isTruthyMarker(uploadTotalsMarker)
         val rawBase = rawPayload.remove(BASE_PAYLOAD_KEY) as? Map<*, *>
         val actor = parseStoredActor(rawPayload.remove(ACTOR_PAYLOAD_KEY))
         val base = if (operation == "update" && rawBase != null) {

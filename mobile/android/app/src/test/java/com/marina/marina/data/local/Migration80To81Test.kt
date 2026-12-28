@@ -126,11 +126,11 @@ class Migration80To81Test {
         }
         try {
             val room = Room.databaseBuilder(context, AppDatabase::class.java, name).addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-                .addMigrations(DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83)
+                .addMigrations(DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83, DatabaseModule.MIGRATION_83_84)
                 .allowMainThreadQueries().build()
             try {
                 val db = room.openHelper.writableDatabase
-                assertEquals(83, db.version)
+                assertEquals(84, db.version)
 
                 // لا فقد: 3 غرف، أول مكرر يحتفظ بهويته والباقي repair:* فريد.
                 val roomUuids = mutableListOf<String>()

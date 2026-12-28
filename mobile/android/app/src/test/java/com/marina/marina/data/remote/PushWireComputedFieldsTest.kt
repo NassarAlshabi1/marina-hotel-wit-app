@@ -76,6 +76,60 @@ class PushWireComputedFieldsTest {
     }
 
     @Test
+    fun bookingNightMarkerIsStrippedFromWireData() {
+        // الليلة المسموحة تحمل العلامة في حمولتها المخزنة؛ التجريد
+        // غير المشروط يمنع سفرها مع الليلة (كانت ترجع dropped_fields
+        // تعارضاً مرئياً لكل ليلة بقصر دائرة &&).
+        val payload = """
+            {
+              "local_uuid": "night-1",
+              "booking_uuid_cache": "booking-1",
+              "hotel_day_key": "2026-01-01",
+              "__upload_booking_totals": 1,
+              "night_price": 15000
+            }
+        """.trimIndent()
+        val row = OutboxEntity(
+            entity = "booking_nights",
+            op = "update",
+            localUuid = "night-1",
+            payload = payload,
+            clientTs = 1_700_000_000_000L,
+            idempotencyKey = "booking_nights_update_night-1_k1"
+        )
+        val operation = PushWireContract.buildOperation(row, "device-A")
+        assertFalse(operation.data.containsKey("__upload_booking_totals"))
+        assertEquals("night-1", operation.data["local_uuid"])
+        assertEquals(15000L, (operation.data["night_price"] as Number).toLong())
+    }
+
+    @Test
+    fun visibleDroppedFieldsFiltersInternalControlKeysOnly() {
+        // الداخلية وحدها: لا تعارض. المجهول يبقى مرئياً، ومنه
+        // clear_employee_link الجوهرية.
+        assertEquals(
+            emptyList<String>(),
+            PushWireContract.visibleDroppedFields(listOf("__upload_booking_totals"))
+        )
+        assertEquals(
+            emptyList<String>(),
+            PushWireContract.visibleDroppedFields(
+                listOf("__base", "__actor", "__upload_booking_totals")
+            )
+        )
+        assertEquals(
+            listOf("mystery_field", "clear_employee_link"),
+            PushWireContract.visibleDroppedFields(
+                listOf("__upload_booking_totals", "mystery_field", "clear_employee_link")
+            )
+        )
+        assertEquals(
+            emptyList<String>(),
+            PushWireContract.visibleDroppedFields(null)
+        )
+    }
+
+    @Test
     fun nonBookingEntitiesKeepSameNamedFields() {
         // القيود على الحجوزات فقط — لا جدول آخر يحمل هذه الأسماء أصلاً،
         // والفلتر لا يمس حمولاتها لو ظهرت لأي سبب.

@@ -171,6 +171,10 @@ abstract class AppDatabase : RoomDatabase() {
         /** 82: قيد فريد جزئي (booking_uuid_cache, hotel_day_key) على
          *  الليالي الحية ذات المفاتيح غير الفارغة — نظير فهرس D1 في
          *  0019، مع backfill للذاكرة الفارغة وdedupe حتمي للمكرر الحي. */
-        const val SCHEMA_VERSION = 83
+        /** 83: sync_origin للجداول الستة المتبقية. */
+        /** 84: sync_conflicts.hidden_at — إخفاء تاريخي بلا حذف لضجيج
+         *  dropped_fields:__upload_booking_totals بالضبط، ولاحقاً
+         *  adoption_failed:merged بعد تحقق فقط. */
+        const val SCHEMA_VERSION = 84
     }
 }

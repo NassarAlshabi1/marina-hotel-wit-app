@@ -354,6 +354,7 @@ private fun SyncConflictEntity.toDiagnosticText(): String = buildString {
     appendLine("UUID: $uuid")
     appendLine("الحسم: $resolution")
     appendLine("وقت التسجيل: $createdAt")
+    hiddenAt?.let { appendLine("الحالة: مخفي تاريخياً منذ ${formatErrorTime(it)}") }
     appendLine("الحمولة المحلية:")
     appendLine(localPayload)
     appendLine("الحمولة الخادمية:")

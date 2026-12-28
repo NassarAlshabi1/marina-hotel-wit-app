@@ -60,6 +60,25 @@ class ConflictReportTest {
     }
 
     @Test
+    fun hiddenConflictIsMarkedInExportTextAndHeader() {
+        val hidden = conflict().copy(
+            id = 8,
+            resolution = "dropped_fields:__upload_booking_totals",
+            hiddenAt = 1_700_000_050_000
+        )
+        assertTrue(ConflictReport.conflictText(hidden).contains("مخفي تاريخياً"))
+        assertTrue(!ConflictReport.conflictText(conflict()).contains("مخفي تاريخياً"))
+        val report = ConflictReport.fullReport(
+            conflicts = listOf(conflict(), hidden),
+            errors = emptyList(),
+            deadLetter = emptyList(),
+            generatedAtMillis = 1_700_000_100_000
+        )
+        assertTrue(report.contains("التعارضات: 2 (منها مخفية تاريخياً: 1)"))
+        assertTrue(report.contains("dropped_fields:__upload_booking_totals"))
+    }
+
+    @Test
     fun fullReportEmptyStatesClearly() {
         val report = ConflictReport.fullReport(emptyList(), emptyList(), emptyList(), 1_700_000_000_000)
         assertTrue(report.contains("لا توجد تعارضات أو أخطاء أو صفوف مدفونة محفوظة."))

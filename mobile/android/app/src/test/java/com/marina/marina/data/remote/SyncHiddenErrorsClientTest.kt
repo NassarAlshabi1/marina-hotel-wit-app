@@ -100,6 +100,25 @@ class SyncHiddenErrorsClientTest {
             droppedFields = listOf("nonexistent_field")
         )
         assertTrue(OutboxRepository.needsServerWinnerAdoption(result))
+        assertTrue(OutboxRepository.isSupersededOutcome(result))
+    }
+
+    @Test
+    fun `internal control key dropped alone is clean applied`() {
+        // إسقاط علامة التحكم الداخلية وحده: لا اعتماد فائز، ولا
+        // يُحسب متجاوزاً — تطبيق نظيف.
+        val result = WorkerPushResult(
+            idempotencyKey = "k",
+            success = true,
+            entity = "booking_nights",
+            entityId = "night-1",
+            error = null,
+            skipped = false,
+            status = "applied",
+            droppedFields = listOf("__upload_booking_totals")
+        )
+        assertFalse(OutboxRepository.needsServerWinnerAdoption(result))
+        assertFalse(OutboxRepository.isSupersededOutcome(result))
     }
 
     @Test

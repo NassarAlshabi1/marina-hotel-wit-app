@@ -767,6 +767,26 @@ object DatabaseModule {
     }
 
     /**
+     * إخفاء تاريخي بلا حذف: عمود `hidden_at` على sync_conflicts،
+     * وإخفاء صفوف `dropped_fields:__upload_booking_totals` بالضبط
+     * (علامة تحكم داخلية سافرت مع الليالي قبل إصلاح تجريد
+     * PushWireContract فأسقطها Worker — ضجيج لا فقدان بيانات).
+     * أي صف يحمل حقلاً مجهولاً مرافقاً يبقى ظاهراً، وصفوف
+     * `adoption_failed:merged` لا تُخفى هنا إطلاقاً — إخفاؤها
+     * مشروط بتحقق لاحق (SyncConflictsDao.hideAdoptionFailedMerged).
+     */
+    val MIGRATION_83_84 = object : Migration(83, 84) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            addColumnIfMissing(db, "sync_conflicts", "hidden_at", "INTEGER")
+            db.execSQL(
+                "UPDATE sync_conflicts SET hidden_at = ${System.currentTimeMillis()} " +
+                    "WHERE hidden_at IS NULL " +
+                    "AND resolution = 'dropped_fields:__upload_booking_totals'"
+            )
+        }
+    }
+
+    /**
      * يستبدل فهرس الليالي غير الجزئي الذي ينشئه Room من `@Index`
      * (لا دعم WHERE في Room 2.6.1) بالجزئي المطابق لـD1/MIGRATION_81_82.
      *
@@ -815,7 +835,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80, MIGRATION_80_81, MIGRATION_81_82, MIGRATION_82_83)
+            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80, MIGRATION_80_81, MIGRATION_81_82, MIGRATION_82_83, MIGRATION_83_84)
             .addCallback(BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             // Unknown historical versions fail closed; never erase financial data/Outbox.
             .build()

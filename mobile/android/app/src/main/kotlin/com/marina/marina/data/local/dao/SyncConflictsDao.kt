@@ -9,11 +9,50 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface SyncConflictsDao {
-    @Query("SELECT * FROM sync_conflicts ORDER BY id DESC")
+    /** الظاهرة فقط: المخفية تاريخياً (hidden_at) لا تُعرض ولا تُعدّ. */
+    @Query("SELECT * FROM sync_conflicts WHERE hidden_at IS NULL ORDER BY id DESC")
     fun getAll(): Flow<List<SyncConflictEntity>>
 
-    @Query("SELECT * FROM sync_conflicts ORDER BY id DESC")
+    @Query("SELECT * FROM sync_conflicts WHERE hidden_at IS NULL ORDER BY id DESC")
     suspend fun getAllOnce(): List<SyncConflictEntity>
+
+    /** الكل شاملاً المخفية — للتصدير/التقرير الكامل بعلامة إخفاء. */
+    @Query("SELECT * FROM sync_conflicts ORDER BY id DESC")
+    fun getAllIncludingHidden(): Flow<List<SyncConflictEntity>>
+
+    @Query("SELECT * FROM sync_conflicts ORDER BY id DESC")
+    suspend fun getAllOnceIncludingHidden(): List<SyncConflictEntity>
+
+    /**
+     * إخفاء ضجيج العلامة الداخلية التاريخي بالضبط
+     * (`dropped_fields:__upload_booking_totals` وحده — أي حقل
+     * مجهول مرافق يبقي الصف ظاهراً). بلا حذف، وقابل للتكرار
+     * (قاعدة مستعادة من نسخة أقدم/أحدث على حد سواء).
+     */
+    @Query("""
+        UPDATE sync_conflicts SET hidden_at = :hiddenAt
+        WHERE hidden_at IS NULL
+          AND resolution = 'dropped_fields:__upload_booking_totals'
+    """)
+    suspend fun hideInternalDroppedFlagConflicts(hiddenAt: Long): Int
+
+    /**
+     * إخفاء `adoption_failed:merged` لنفس (كيان، UUID) فقط، ويُستدعى
+     * حصراً بعد تحقق: اعتماد نسخة الخادم طُبّق محلياً فعلاً
+     * (SyncIngestorRegistry Applied) أو رفع لاحق نظيف مطبَّق لنفس
+     * الصف (OutboxRepository). بلا تحقق يبقى الصف ظاهراً.
+     */
+    @Query("""
+        UPDATE sync_conflicts SET hidden_at = :hiddenAt
+        WHERE hidden_at IS NULL
+          AND targetTable = :targetTable AND uuid = :uuid
+          AND resolution = 'adoption_failed:merged'
+    """)
+    suspend fun hideAdoptionFailedMerged(
+        targetTable: String,
+        uuid: String,
+        hiddenAt: Long
+    ): Int
 
     @Query("SELECT * FROM sync_conflicts WHERE id = :id")
     suspend fun getById(id: Long): SyncConflictEntity?
@@ -21,7 +60,8 @@ interface SyncConflictsDao {
     @Query("""
         SELECT EXISTS(
             SELECT 1 FROM sync_conflicts
-            WHERE logId = 0 AND targetTable = :targetTable AND uuid = :uuid
+            WHERE hidden_at IS NULL AND logId = 0
+              AND targetTable = :targetTable AND uuid = :uuid
               AND resolution = 'last_write_wins'
               AND localPayload = :localPayload AND remotePayload = :remotePayload
         )
@@ -33,11 +73,16 @@ interface SyncConflictsDao {
         remotePayload: String
     ): Boolean
 
-    /** نفس الصف والحسم والخطأ مسجل أصلاً — لا تعارض مكرر لكل إعادة. */
+    /**
+     * نفس الصف والحسم والخطأ مسجل ظاهراً أصلاً — لا تعارض مكرر لكل
+     * إعادة. المخفي تاريخياً لا يمنع تسجيلاً جديداً مرئياً لنفس
+     * الحسم إن عاد الفشل بعد إخفائه بتحقق سابق.
+     */
     @Query("""
         SELECT EXISTS(
             SELECT 1 FROM sync_conflicts
-            WHERE targetTable = :targetTable AND uuid = :uuid
+            WHERE hidden_at IS NULL
+              AND targetTable = :targetTable AND uuid = :uuid
               AND resolution = :resolution AND localPayload = :localPayload
               AND remotePayload = :remotePayload
         )
@@ -51,13 +96,17 @@ interface SyncConflictsDao {
     ): Boolean
 
     /**
-     * تنظيف المكرر التاريخي: يُبقى الأقدم لكل (كيان، UUID، حسم،
-     * حمولة محلية، خطأ) ويُحذف ما عداه — 5 تعارضات لأربعة صفوف
-     * مدفونة بخطأ العقد نفسه تصبح سجلاً واحداً لكل صف.
+     * تنظيف المكرر التاريخي الظاهر: يُبقى الأقدم لكل (كيان، UUID،
+     * حسم، حمولة محلية، خطأ) ويُحذف ما عداه — 5 تعارضات لأربعة
+     * صفوف مدفونة بخطأ العقد نفسه تصبح سجلاً واحداً لكل صف.
+     * المخفية تاريخياً خارج التنظيف كلياً: لا تُحذف، ولا تسبق
+     * ظاهراً جديداً مطابقاً فتحذفه.
      */
     @Query("""
-        DELETE FROM sync_conflicts WHERE id NOT IN (
+        DELETE FROM sync_conflicts
+        WHERE hidden_at IS NULL AND id NOT IN (
             SELECT MIN(id) FROM sync_conflicts
+            WHERE hidden_at IS NULL
             GROUP BY targetTable, uuid, resolution, localPayload, remotePayload
         )
     """)

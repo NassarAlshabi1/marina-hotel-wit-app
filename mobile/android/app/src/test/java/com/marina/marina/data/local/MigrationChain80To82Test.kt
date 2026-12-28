@@ -83,7 +83,7 @@ class MigrationChain80To82Test {
     private fun openRoom(name: String) =
         Room.databaseBuilder(context, AppDatabase::class.java, name)
             .addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
-            .addMigrations(DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83)
+            .addMigrations(DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82, DatabaseModule.MIGRATION_82_83, DatabaseModule.MIGRATION_83_84)
             .allowMainThreadQueries().build()
 
     @Test
@@ -133,7 +133,7 @@ class MigrationChain80To82Test {
                 val room = openRoom(name)
                 try {
                     val db = room.openHelper.writableDatabase
-                    assertEquals("open#$openIndex", 83, db.version)
+                    assertEquals("open#$openIndex", 84, db.version)
 
                     fun nightDeletedAt(localUuid: String): Long? =
                         db.query(

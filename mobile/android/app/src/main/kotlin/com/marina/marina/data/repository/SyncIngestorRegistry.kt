@@ -548,6 +548,17 @@ class SyncIngestorRegistry @Inject constructor(
                 syncConflictsDao.deleteResolvedDeadLetterConflicts(entity, uuid)
             }
         }
+        // نسخة الخادم طُبّقت محلياً فعلاً (Applied وحده — Skipped
+        // بحسم LWW ليس اعتماداً): تعارض adoption_failed:merged
+        // التاريخي لنفس الصف حُسم، فيُخفى بلا حذف. إعادة اشتقاق
+        // كاش الحجوزات المتأثرة تجري بعد الدورة كالمعتاد
+        // (affectedBookingUuids). داخل معاملة الصفحة نفسها،
+        // فتراجعها يتراجع معه الإخفاء.
+        if (outcome is ApplyOutcome.Applied && uuid.isNotBlank()) {
+            syncConflictsDao.hideAdoptionFailedMerged(
+                entity, uuid, System.currentTimeMillis()
+            )
+        }
         // ancestor الدمج الثلاثي: صف طُبّق فعلاً من الخادم هو الأساس
         // الصادق لتعديل محلي لاحق بلا لقطة صريحة من المنتج. الحفظ
         // داخل معاملة الصفحة نفسها فلا ancestor يتيم عند تراجعها،

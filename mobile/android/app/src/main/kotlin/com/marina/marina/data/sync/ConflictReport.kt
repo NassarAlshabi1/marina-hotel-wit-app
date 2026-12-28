@@ -58,6 +58,12 @@ object ConflictReport {
         appendLine("UUID: ${entry.uuid}")
         appendLine("السبب/الحسم: ${entry.resolution}")
         appendLine("وقت التسجيل: ${entry.createdAt}")
+        entry.hiddenAt?.let { hiddenAt ->
+            appendLine(
+                "الحالة: مخفي تاريخياً منذ ${formatTime(hiddenAt)} " +
+                    "(محفوظ للتصدير، لا يُعرض ولا يُعدّ في الشاشات)"
+            )
+        }
         val diffs = fieldDiffs(entry.localPayload, entry.remotePayload)
         if (diffs.isNotEmpty()) {
             appendLine("الحقول المختلفة (محلي ← خادم):")
@@ -103,7 +109,12 @@ object ConflictReport {
     ): String = buildString {
         appendLine("تقرير تعارضات وأخطاء المزامنة — مارينا")
         appendLine("أُنشئ: ${formatTime(generatedAtMillis)}")
-        appendLine("التعارضات: ${conflicts.size} · الأخطاء: ${errors.size} · الصفوف المدفونة: ${deadLetter.size}")
+        val hiddenCount = conflicts.count { it.hiddenAt != null }
+        appendLine(
+            "التعارضات: ${conflicts.size}" +
+                (if (hiddenCount > 0) " (منها مخفية تاريخياً: $hiddenCount)" else "") +
+                " · الأخطاء: ${errors.size} · الصفوف المدفونة: ${deadLetter.size}"
+        )
         if (conflicts.isNotEmpty()) {
             appendLine()
             appendLine("===== التعارضات (${conflicts.size}) =====")
