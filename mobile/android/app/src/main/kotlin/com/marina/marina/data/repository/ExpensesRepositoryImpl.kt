@@ -11,6 +11,7 @@ import com.marina.marina.domain.model.Expense
 import com.marina.marina.domain.repository.ExpensesRepository
 import com.marina.marina.domain.util.ExpenseSearchMatcher
 import com.marina.marina.domain.util.HotelTimeEngine
+import com.marina.marina.domain.util.SalaryExpenseClassifier
 import com.marina.marina.domain.model.ExpenseKind
 import com.marina.marina.data.sync.SyncEpochs
 import java.util.UUID
@@ -190,11 +191,14 @@ class ExpensesRepositoryImpl @Inject constructor(
     override fun watchTotalByHotelDayKey(hotelDayKey: String): Flow<Double> =
         // مرشحو اليوم ثم حسم 14:01 حرفياً (المفتاح المخزّن يغلب،
         // والفارغ يُشتق من وقت التسجيل) — لا بادئة تاريخ تقويمي.
+        // تسويات الاستحقاق (خصم/غياب/تسديد سلفة) غير نقدية ولا تدخل صندوق النقد.
         expensesDao.watchByHotelDayCandidates(hotelDayKey).map { entities ->
             entities.map { it.toDomain() }
                 .filter {
                     HotelTimeEngine.resolvePaymentHotelDayKey(it.hotelDayKey, it.date) ==
-                        hotelDayKey
+                        hotelDayKey &&
+                        !SalaryExpenseClassifier.isSalaryDeduction(it.expenseType) &&
+                        !SalaryExpenseClassifier.isLoanRepayment(it.expenseType)
                 }
                 .sumOf { it.amount }
         }

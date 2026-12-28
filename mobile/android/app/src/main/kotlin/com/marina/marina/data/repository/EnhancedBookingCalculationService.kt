@@ -714,8 +714,15 @@ class EnhancedBookingCalculationService @Inject constructor(
     ): Boolean = inTransaction {
         val stored = nightsDao.getByBookingOrUuid(booking.id, booking.localUuid.ifBlank { null })
         if (stored.isEmpty()) return@inTransaction false
+        val checkoutDayKey = HotelTimeEngine.computeHotelDayKey(booking.actualCheckout)
+        val clipped = if (!checkoutDayKey.isNullOrBlank()) {
+            stored.filter { it.hotelDayKey <= checkoutDayKey }
+        } else {
+            stored
+        }
+        if (clipped.isEmpty()) return@inTransaction false
         // نظير ترتيب Dart: `ORDER BY hotel_day_key ASC`.
-        val ordered = stored.sortedBy { it.hotelDayKey }
+        val ordered = clipped.sortedBy { it.hotelDayKey }
         val nightKeys = ordered.map { it.hotelDayKey }
         val adjustments = activeAdjustments(booking)
         val domainAdjustments = adjustments.map { it.toDomain() }
