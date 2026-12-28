@@ -45,7 +45,8 @@ class BookingFinanceOperations @Inject constructor(
     private val guestPriceAdjustmentService: GuestPriceAdjustmentService? = null,
     private val enhancedCalculation: EnhancedBookingCalculationService? = null,
     private val sessionManager: UserSessionManager? = null,
-    private val hotelDayClock: HotelDayClock? = null
+    private val hotelDayClock: HotelDayClock? = null,
+    private val outboxRepository: OutboxRepository? = null
 ) {
 
     /** تمديد إقامة + تسجيل الدفعة ذرياً. */
@@ -162,6 +163,7 @@ class BookingFinanceOperations @Inject constructor(
         // (مثلاً: نسيان تسجيل المغادرة ثم تسجيلها بأثر رجعي قبل بداية اليوم الفندقي الجديد).
         val bookingUuid = fresh.localUuid.ifBlank { updatedBooking.localUuid }
         val checkoutHotelDayKey = HotelTimeEngine.computeHotelDayKey(updatedBooking.actualCheckout)
+        var extraNightsVoided = false
         if (!checkoutHotelDayKey.isNullOrBlank()) {
             val nowSec = System.currentTimeMillis() / 1000L
             val extraNights = db.bookingNightsDao()
@@ -169,12 +171,20 @@ class BookingFinanceOperations @Inject constructor(
                 .filter { night ->
                     night.deletedAt == null && night.hotelDayKey > checkoutHotelDayKey
                 }
+            extraNightsVoided = extraNights.isNotEmpty()
             for (night in extraNights) {
-                db.bookingNightsDao().softDelete(
-                    id = night.id,
+                val deleted = night.copy(
                     deletedAt = nowSec,
                     updatedAt = nowSec,
-                    lastModified = nowSec
+                    lastModified = nowSec,
+                    lastModifiedEpoch = nowSec,
+                    version = night.version + 1
+                )
+                db.bookingNightsDao().update(deleted)
+                outboxRepository?.enqueueObject(
+                    "booking_nights", "delete", deleted.localUuid, deleted,
+                    baseObject = night,
+                    allowBookingNights = true
                 )
             }
         }
