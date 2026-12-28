@@ -445,18 +445,34 @@ export function planThreeWayMerge(
       delete data[key];
     }
   }
-  // ✅ الحقول المحسوبة (كاش الحجز) كتابة مقصودة بذاتها: اختلاف أي
-  // وارد منها عن المخزّن يدخله appliedFields فيُكتب الكاش فعلياً،
-  // وإلا ابتلعته merged بلا كتابة حين لا حقل جوهرياً تغيّر فبقي
-  // الكاش الخادمي قديماً رغم وصول الإجماليات الجديدة. المطابق
-  // تماماً للمخزّن لا يدخل، فيبقى noop بلا رفع version/طابع.
+  // ✅ الحقول المحسوبة (كاش الحجز) تُحسم ثلاثياً كالجوهرية، لا
+  // تُكتب لمجرد اختلافها عن المخزّن: جهاز قديم بمحسوبة قديمة لا
+  // يطمس كاشاً أحدث صحيحاً كتبه جهاز آخر بعد لقطة base. غيّرها
+  // الجهاز وحده عن base والخادم على base ← تُكتب فعلياً (وإلا
+  // ابتلعها merged بلا كتابة فبقي الكاش قديماً). لم يغيّرها الجهاز
+  // ← لقطته لا تطمس الأحدث. غيّرها الطرفان لقيمتين ← يبقى
+  // الخادمي ويُبلَّغ تعارضاً مرئياً. المطابق للمخزّن noop.
   for (const key of Object.keys(data)) {
-    if (
-      COMPUTED_BOOKING_FIELDS.has(key) &&
-      data[key] !== undefined &&
-      !mergeValuesEqual(data[key], existing[key])
-    ) {
-      appliedFields.push(key);
+    if (!COMPUTED_BOOKING_FIELDS.has(key) || data[key] === undefined) {
+      continue;
+    }
+    const baseValue = base[key];
+    const incomingValue = data[key];
+    const serverValue = existing[key];
+    const deviceChanged = !mergeValuesEqual(incomingValue, baseValue);
+    const serverChanged = !mergeValuesEqual(serverValue, baseValue);
+    if (!deviceChanged) {
+      if (serverChanged) serverKeptFields.push(key);
+      delete data[key];
+    } else if (!serverChanged) {
+      if (!mergeValuesEqual(incomingValue, serverValue)) {
+        appliedFields.push(key);
+      }
+    } else if (mergeValuesEqual(incomingValue, serverValue)) {
+      delete data[key];
+    } else {
+      conflictFields.push(key);
+      delete data[key];
     }
   }
   // علم الربط خادمي (بند 2): اختلافه عن المخزّن كتابة مقصودة بذاتها

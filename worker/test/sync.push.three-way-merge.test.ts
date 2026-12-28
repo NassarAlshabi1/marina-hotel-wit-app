@@ -429,6 +429,61 @@ describe('three-way merge: computed booking cache', () => {
     expect(await conflictRows(p.local_uuid as string)).toHaveLength(0);
   });
 
+  it('stale device computed cache does not overwrite a newer correct cache', async () => {
+    const auth = await adminAuthHeader();
+    const p = await createBooking(auth);
+    const seeded = await rowOf('bookings', p.local_uuid as string);
+    // جهاز أحدث كتب كاشاً صحيحاً بعد لقطة الجهاز القديم.
+    const serverRes = await pushOperations(auth, [
+      pushOp(
+        'bookings',
+        'update',
+        { ...p, total_due_cached: 120000, total_paid_cached: 120000, remaining_balance_cached: 0, is_fully_paid: 1 },
+        {
+          vectorClock: '{"device-A":1,"device-B":1}',
+          updatedAt: (seeded.updated_at as number) + 100,
+          deviceId: 'device-B',
+        }
+      ),
+    ]);
+    expect(((await serverRes.json()) as PushResponseBody).summary.success).toBe(1);
+
+    // جهاز قديم: محسوبة مختلفة عن base لكنها أقدم من كاش الخادم.
+    const staleRes = await pushOperations(auth, [
+      pushOp(
+        'bookings',
+        'update',
+        { ...p, total_due_cached: 90000, remaining_balance_cached: 50000 },
+        { base: { ...p } }
+      ),
+    ]);
+    const staleBody = (await staleRes.json()) as PushResponseBody;
+    expect(staleBody.summary.success).toBe(1);
+    expect(staleBody.results[0].merge_conflicts).toContain('total_due_cached');
+    let row = await rowOf('bookings', p.local_uuid as string);
+    expect(row.total_due_cached).toBe(120000);
+    expect(row.total_paid_cached).toBe(120000);
+    expect(row.remaining_balance_cached).toBe(0);
+
+    // وجهاز لم يغيّر المحسوبة عن base أصلاً: تعديله الجوهري يمر
+    // ولقطته القديمة لا تطمس الكاش الأحدث، بلا تعارض.
+    const unchangedRes = await pushOperations(auth, [
+      pushOp(
+        'bookings',
+        'update',
+        { ...p, guest_name: 'نزيل معدّل' },
+        { base: { ...p } }
+      ),
+    ]);
+    const unchangedBody = (await unchangedRes.json()) as PushResponseBody;
+    expect(unchangedBody.summary.success).toBe(1);
+    expect(unchangedBody.results[0].merge_conflicts).toBeUndefined();
+    row = await rowOf('bookings', p.local_uuid as string);
+    expect(row.guest_name).toBe('نزيل معدّل');
+    expect(row.total_due_cached).toBe(120000);
+    expect(row.remaining_balance_cached).toBe(0);
+  });
+
   it('without base the LWW path still writes computed cache (and swallows the totals flag)', async () => {
     const auth = await adminAuthHeader();
     const p = await createBooking(auth);
