@@ -947,6 +947,7 @@ internal fun CancelTodayDialog(
     val canVoidLive = rememberCurrentUser()?.canVoidPayments == true
     // بمفتاح اليوم الفندقي المحلول لا ببادئة التاريخ التقويمي.
     val todays = BookingFinancials.paymentsForHotelDay(state.payments, hotelDay)
+        .filter { it.amount > 0 }
 
     if (todays.isEmpty()) {
         AlertDialog(

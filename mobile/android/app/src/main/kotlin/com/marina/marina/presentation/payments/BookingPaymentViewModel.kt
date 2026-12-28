@@ -1027,7 +1027,7 @@ class BookingPaymentViewModel @Inject constructor(
                 // دفعة 10:00 صباحاً بلا مفتاح ليومها الفندقي السابق.
                 val todays = BookingFinancials.paymentsForHotelDay(
                     _state.value.payments, hotelDay
-                )
+                ).filter { it.amount > 0 }
                 if (todays.isEmpty()) {
                     enqueueMessage("لا توجد دفعات اليوم", MsgTone.INFO)
                     return@launch
