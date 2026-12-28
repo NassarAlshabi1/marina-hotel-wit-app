@@ -16,12 +16,14 @@ import '../../services/guest_settlement_engine.dart';
 import '../../services/local_db.dart';
 import '../../services/stay_balance_calculator.dart';
 import '../../utils/booking_night_coverage.dart';
+import '../../utils/checkout_moment.dart';
 import '../../utils/currency_formatter.dart';
 import '../../utils/date_parser.dart';
 import '../../utils/english_digits_input_formatter.dart';
 import '../../utils/hotel_date_helper.dart';
 import '../../utils/hotel_day_ticker.dart';
 import '../../utils/hotel_time_engine.dart';
+import '../../utils/hotel_timezone.dart';
 import '../../utils/root_save_notifications.dart';
 import '../../utils/time.dart';
 import 'package:marina_hotel_mobile/utils/debug_log.dart';
@@ -444,6 +446,15 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
                       if (widget.booking.actualCheckout != null)
                         Text(
                           'تاريخ المغادرة الفعلي: ${widget.booking.actualCheckout}',
+                        ),
+                      // نظير Kotlin cf3a9ed3e7: بلا مغادرة فعلية بعد
+                      // يُعرض تاريخ ووقت المغادرة الحالي واليوم الفندقي.
+                      if (actualCheckout == null)
+                        Text(
+                          'تاريخ ووقت المغادرة: '
+                          '${DateFormat('yyyy/MM/dd HH:mm', 'en_US').format(HotelTimezone.now())}'
+                          ' — اليوم الفندقي: '
+                          '${CheckoutMoment.hotelDayKey(HotelTimezone.now())}',
                         ),
                       Text('الليالي المتوقعة: $expectedNights'),
                       if (actualCheckout != null)
@@ -950,39 +961,146 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
     final checkinDate = widget.booking.checkinDate;
     setState(() => _isProcessing = true);
     try {
-      final result = await showDialog<bool>(
+      final checkinForDialog =
+          DateTime.tryParse(checkinDate) ?? HotelTimezone.now();
+      var selectedCheckout = HotelTimezone.now();
+      final result = await showDialog<DateTime>(
         context: context,
         builder: (ctx) => Directionality(
           textDirection: ui.TextDirection.rtl,
-          child: AlertDialog(
-            title: const Text('تأكيد إتمام الحجز'),
-            content: const Text(
-              'هل أنت متأكد من إتمام هذا الحجز؟ سيتم تحديث حالة الحجز إلى "مكتمل" وحالة الغرفة إلى "شاغرة".',
+          child: StatefulBuilder(
+            builder: (ctx, setDialogState) => AlertDialog(
+              title: const Text('تأكيد إتمام الحجز'),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'هل أنت متأكد من إتمام هذا الحجز؟ سيتم تحديث حالة الحجز إلى "مكتمل" وحالة الغرفة إلى "شاغرة".',
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    'تاريخ ووقت المغادرة: '
+                    '${DateFormat('yyyy/MM/dd HH:mm', 'en_US').format(selectedCheckout)}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  Text(
+                    'اليوم الفندقي: '
+                    '${CheckoutMoment.hotelDayKey(selectedCheckout)}'
+                    ' — الليالي: ${CheckoutMoment.nights(checkin: checkinForDialog, selected: selectedCheckout)}',
+                  ),
+                  const Text(
+                    'الرصيد الدائن محسوب حتى اليوم الحالي؛ تغيير '
+                    'التاريخ لتصحيح نسيان التسجيل فقط.',
+                    style: TextStyle(fontSize: 12),
+                  ),
+                  Row(
+                    children: [
+                      TextButton.icon(
+                        onPressed: () async {
+                          final nowWall = HotelTimezone.now();
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate: DateTime(
+                              selectedCheckout.year,
+                              selectedCheckout.month,
+                              selectedCheckout.day,
+                            ),
+                            firstDate: DateTime(
+                              checkinForDialog.year,
+                              checkinForDialog.month,
+                              checkinForDialog.day,
+                            ),
+                            lastDate: DateTime(
+                              nowWall.year,
+                              nowWall.month,
+                              nowWall.day,
+                            ),
+                          );
+                          if (picked == null) return;
+                          setDialogState(() {
+                            selectedCheckout = CheckoutMoment.clamp(
+                              selected: HotelTimezone.atHotelTime(
+                                picked.year,
+                                picked.month,
+                                picked.day,
+                                selectedCheckout.hour,
+                                selectedCheckout.minute,
+                              ),
+                              checkin: checkinForDialog,
+                              now: HotelTimezone.now(),
+                            );
+                          });
+                        },
+                        icon: const Icon(Icons.calendar_today, size: 16),
+                        label: const Text('تغيير التاريخ'),
+                      ),
+                      TextButton.icon(
+                        onPressed: () async {
+                          final picked = await showTimePicker(
+                            context: ctx,
+                            initialTime: TimeOfDay(
+                              hour: selectedCheckout.hour,
+                              minute: selectedCheckout.minute,
+                            ),
+                          );
+                          if (picked == null) return;
+                          setDialogState(() {
+                            selectedCheckout = CheckoutMoment.clamp(
+                              selected: HotelTimezone.atHotelTime(
+                                selectedCheckout.year,
+                                selectedCheckout.month,
+                                selectedCheckout.day,
+                                picked.hour,
+                                picked.minute,
+                              ),
+                              checkin: checkinForDialog,
+                              now: HotelTimezone.now(),
+                            );
+                          });
+                        },
+                        icon: const Icon(Icons.schedule, size: 16),
+                        label: const Text('تغيير الساعة'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.of(ctx).pop(),
+                  child: const Text('إلغاء'),
+                ),
+                ElevatedButton(
+                  onPressed: () => Navigator.of(ctx).pop(selectedCheckout),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.green,
+                  ),
+                  child: const Text('إتمام'),
+                ),
+              ],
             ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.of(ctx).pop(false),
-                child: const Text('إلغاء'),
-              ),
-              ElevatedButton(
-                onPressed: () => Navigator.of(ctx).pop(true),
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-                child: const Text('إتمام'),
-              ),
-            ],
           ),
         ),
       );
 
-      if (!(result ?? false)) {
+      if (result == null) {
         return;
       }
 
       try {
-        final nowIso = Time.nowIso();
         final checkin = DateTime.tryParse(checkinDate) ?? DateTime.now();
-        final nowDate = DateTime.parse(nowIso);
-        final actualNights = Time.nightsWithCutoff(checkin, checkout: nowDate);
+        final creditAsOf = HotelTimezone.now();
+        final checkoutMoment = CheckoutMoment.clamp(
+          selected: result,
+          checkin: checkin,
+          now: creditAsOf,
+        );
+        final nowIso = CheckoutMoment.toStoredIso(checkoutMoment);
+        final actualNights = CheckoutMoment.nights(
+          checkin: checkin,
+          selected: checkoutMoment,
+        );
 
         // ✅ تسجيل المغادرة + تحديث إشغال جميع الغرف في معاملة واحدة
         // (منطق refactor/performance-fixes-v2 — completeCheckoutAndRefreshRoomOccupancy):
@@ -998,6 +1116,7 @@ class _BookingCheckoutScreenState extends ConsumerState<BookingCheckoutScreen>
               actualCheckout: nowIso,
               calculatedNights: actualNights,
               refundNote: 'رد نقدي — رصيد دائن عند المغادرة',
+              creditAsOf: creditAsOf,
             );
         if (checkoutResult.updated == 0) {
           throw StateError('تعذر العثور على الحجز لإتمام تسجيل المغادرة');

@@ -1,4 +1,4 @@
-import 'package:drift/drift.dart' show BooleanExpressionOperators;
+import 'package:drift/drift.dart' show BooleanExpressionOperators, Value;
 
 import '../utils/booking_payment_matcher.dart';
 import '../utils/counted_payment.dart';
@@ -55,6 +55,7 @@ class CheckoutRefundService {
     required String actualCheckout,
     required int calculatedNights,
     required String refundNote,
+    DateTime? creditAsOf,
   }) async {
     var refundAmount = 0;
     String? refundPaymentUuid;
@@ -67,6 +68,7 @@ class CheckoutRefundService {
             final refund = await refundCreditBalanceInTransaction(
               bookingId: bookingId,
               refundNote: refundNote,
+              creditAsOf: creditAsOf,
             );
             refundAmount = refund.refundAmount;
             refundPaymentUuid = refund.refundPaymentUuid;
@@ -84,6 +86,7 @@ class CheckoutRefundService {
   Future<CheckoutRefundResult> refundCreditBalanceInTransaction({
     required int bookingId,
     required String refundNote,
+    DateTime? creditAsOf,
   }) async {
     final booking =
         await (db.select(db.bookings)
@@ -149,9 +152,21 @@ class CheckoutRefundService {
       if (existing == null) {
         final checkoutMoment =
             DateTime.tryParse(booking.actualCheckout ?? '') ?? DateTime.now();
-        final financials = await EnhancedBookingCalculationService(
-          db,
-        ).calculateFinancials(booking, now: checkoutMoment);
+        // قرار هادي: الرصيد الدائن يبقى محسوباً حتى اليوم الحالي،
+        // وتاريخ المغادرة المختار لتصحيح نسيان التسجيل فقط. عند
+        // تمرير creditAsOf يُحسب المستحق كما لو بقي الحجز نشطاً
+        // حتى تلك اللحظة، لا حتى actualCheckout الماضي.
+        final financials = creditAsOf == null
+            ? await EnhancedBookingCalculationService(
+                db,
+              ).calculateFinancials(booking, now: checkoutMoment)
+            : await EnhancedBookingCalculationService(db).calculateFinancials(
+                booking.copyWith(
+                  status: 'محجوزة',
+                  actualCheckout: const Value(null),
+                ),
+                now: creditAsOf,
+              );
         final credit = creditFrom(
           totalDue: financials.totalDue,
           totalPaid: financials.totalPaid,

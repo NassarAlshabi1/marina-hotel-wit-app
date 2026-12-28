@@ -1212,8 +1212,15 @@ class EnhancedBookingCalculationService {
       // baseObject للصف القائم) — بلا تغيير أي طابع/هوية.
       final writtenNights =
           <({String localUuid, String op, BookingNight? base})>[];
+      // نظير Kotlin d679e9dac7: خريطة الليالي الحية تُحدَّث فور
+      // إحياء ليلة أو إدراجها، فلا يتعامل باقي الحلقة مع خريطة
+      // قديمة فيولّد ليلة مكررة لنفس اليوم الفندقي.
+      final handledDays = <String>{};
       await db.batch((batch) async {
         for (final night in breakdown) {
+          if (!handledDays.add(night.hotelDayKey)) {
+            continue;
+          }
           sequence += 1;
           final appliedJson = night.appliedAdjustments.isEmpty
               ? null
