@@ -200,6 +200,8 @@ class AutoNightProcessingService internal constructor(
                 ).distinctBy { it.id }
             val liveByDay = existing.filter { it.deletedAt == null }
                 .groupBy { it.hotelDayKey }
+                .mapValues { (_, rows) -> rows.toMutableList() }
+                .toMutableMap()
             if (writeNights) calculation.breakdown.forEachIndexed { index, night ->
                 val live = liveByDay[night.hotelDayKey]?.firstOrNull()
                 if (live != null) {
@@ -247,6 +249,7 @@ class AutoNightProcessingService internal constructor(
                         }
                     )
                     nightsDao.update(revived)
+                    liveByDay.getOrPut(night.hotelDayKey) { mutableListOf() }.add(revived)
                 } else {
                     // إدراج الغائبة بمعرّف حتمي، بلا outbox مثل Dart.
                     val inserted = BookingNightEntity(
@@ -271,7 +274,9 @@ class AutoNightProcessingService internal constructor(
                         version = 1,
                         origin = "derived"
                     )
-                    nightsDao.insert(inserted)
+                    val insertedId = nightsDao.insert(inserted)
+                    liveByDay.getOrPut(night.hotelDayKey) { mutableListOf() }
+                        .add(inserted.copy(id = insertedId))
                 }
             }
             // ⑥ الإجماليات والأرصدة في bookings — محسوبة محلياً،
