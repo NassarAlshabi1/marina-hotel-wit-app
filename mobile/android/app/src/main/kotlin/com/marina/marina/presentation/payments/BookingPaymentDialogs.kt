@@ -537,6 +537,9 @@ internal fun CheckoutConfirmDialog(
 ) {
     val currentHotelDayKey = rememberHotelDayKey()
     val crossing = rememberHotelDayCrossing(currentHotelDayKey)
+    val checkoutTimeDisplay = remember(currentHotelDayKey) {
+        HotelTimeEngine.formatDisplay(System.currentTimeMillis())
+    }
     val canCheckoutLive = rememberCurrentUser()
         ?.canCheckoutBookings == true
     val summary = state.summary ?: return
@@ -619,6 +622,29 @@ internal fun CheckoutConfirmDialog(
                     }
                     Spacer(Modifier.height(16.dp))
                 }
+                MarinaCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    variant = MarinaCardVariant.Cell,
+                    containerColor = AppColors.SurfaceColor
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            "تاريخ ووقت المغادرة: $checkoutTimeDisplay",
+                            fontWeight = FontWeight.SemiBold,
+                            color = AppColors.TextPrimary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            "اليوم الفندقي: $currentHotelDayKey",
+                            color = AppColors.TextSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
                 Text("هل تريد تسجيل مغادرة العميل وتحرير الغرفة؟")
                 HotelDayCrossingNotice(
                     crossing = crossing,

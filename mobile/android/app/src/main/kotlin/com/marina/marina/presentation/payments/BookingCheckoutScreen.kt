@@ -163,10 +163,15 @@ fun BookingCheckoutScreen(
                                     "تاريخ المغادرة المخطط",
                                     HotelTimeEngine.parseDate(booking.checkoutDate)?.let { HotelTimeEngine.formatDisplay(it) } ?: "—"
                                 )
-                                booking.actualCheckout?.let {
+                                if (booking.actualCheckout != null) {
                                     CheckoutDetailRow(
                                         "المغادرة الفعلي",
-                                        HotelTimeEngine.parseDate(it)?.let { d -> HotelTimeEngine.formatDisplay(d) } ?: "—"
+                                        HotelTimeEngine.parseDate(booking.actualCheckout)?.let { d -> HotelTimeEngine.formatDisplay(d) } ?: "—"
+                                    )
+                                } else {
+                                    CheckoutDetailRow(
+                                        "تاريخ ووقت المغادرة",
+                                        HotelTimeEngine.formatDisplay(System.currentTimeMillis())
                                     )
                                 }
                                 CheckoutDetailRow("الليالي المتوقعة", "${state.expectedNights}")
