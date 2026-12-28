@@ -116,6 +116,7 @@ class RoomPriceAdjustmentService @Inject constructor(
         val wholeOld = CurrencyFormatter.truncate(oldPrice)
         val wholeNew = CurrencyFormatter.truncate(newPrice)
 
+        check(room.localUuid.isNotBlank()) { "الغرفة بلا معرّف UUID: $roomNumber" }
         val adjustmentUuid = UUID.randomUUID().toString()
         val adjustment = PriceAdjustmentEntity(
             targetType = "room",
@@ -188,7 +189,7 @@ class RoomPriceAdjustmentService @Inject constructor(
         }
 
         for (entry in auditEntries) {
-            createAuditLog(entry, appliedBy, now, nowIso)
+            createAuditLog(adjustmentUuid, entry, appliedBy, now, nowIso)
         }
 
         RoomPriceAdjustmentResult(
@@ -220,6 +221,7 @@ class RoomPriceAdjustmentService @Inject constructor(
         }
 
     private suspend fun createAuditLog(
+        entityUuid: String,
         details: String,
         performedBy: String,
         now: Long,
@@ -230,7 +232,7 @@ class RoomPriceAdjustmentService @Inject constructor(
             operationType = "price_adjustment_applied",
             action = "price_adjustment_applied",
             entityType = "booking_nights",
-            entityUuid = "",
+            entityUuid = entityUuid,
             newState = details,
             performedBy = performedBy,
             hotelDayKey = HotelTimeEngine.hotelDayKey(System.currentTimeMillis()),

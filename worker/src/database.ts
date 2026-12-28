@@ -3830,7 +3830,7 @@ export class Database {
                 COUNT(p.local_uuid) AS payments
          FROM bookings b
          LEFT JOIN payments p
-           ON p.booking_uuid_cache = b.local_uuid
+           ON LOWER(REPLACE(p.booking_uuid_cache, '-', '')) = LOWER(REPLACE(b.local_uuid, '-', ''))
           AND p.deleted_at IS NULL
           AND COALESCE(p.is_voided, 0) = 0
           AND COALESCE(p.is_pending_balance, 0) = 0

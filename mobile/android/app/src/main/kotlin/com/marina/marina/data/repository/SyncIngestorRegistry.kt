@@ -1184,7 +1184,8 @@ class SyncIngestorRegistry @Inject constructor(
                 "payments", "expenses", "debts", "salary_cycles", "salary_payments",
                 "salary_withdrawals", "salary_carry_over_logs", "payment_voids",
                 "cash_transactions", "audit_logs", "inventory_transactions",
-                "booking_nights", "booking_notes"
+                "booking_nights", "booking_notes", "booking_price_adjustments",
+                "price_adjustments"
             )
         ) {
             asString(mapped["local_uuid"])?.trim()?.takeIf { it.isNotEmpty() }?.let { fetchExisting(entity, it) }
@@ -1275,11 +1276,39 @@ class SyncIngestorRegistry @Inject constructor(
             "booking_price_adjustments" -> {
                 // رجلان: booking_local_uuid مفتاح طبيعي ثم booking_uuid
                 // (تكافؤ قاعدتَي Dart لهذا الجدول) — nullable=true.
-                val resolvedAdj = resolveBookingByLocalUuid(
-                    asString(mapped["booking_local_uuid"])
-                ) ?: resolveBookingId(uuid = asString(mapped["booking_uuid"]))
-                if (resolvedAdj != null) mapped["booking_local_id"] = resolvedAdj
-                else mapped.remove("booking_local_id")
+                val existingAdj = existingForLink as? BookingPriceAdjustmentEntity
+                val incomingLocalUuid = asString(mapped["booking_local_uuid"])
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+                val incomingUuid = asString(mapped["booking_uuid"])
+                    ?.trim()?.takeIf { it.isNotEmpty() }
+                val lookupLocalUuid = incomingLocalUuid
+                    ?: existingAdj?.bookingLocalUuid?.takeIf { it.isNotBlank() }
+                val lookupUuid = incomingUuid
+                    ?: existingAdj?.bookingUuid?.takeIf { it.isNotBlank() }
+                val resolvedAdj = resolveBookingByLocalUuid(lookupLocalUuid)
+                    ?: resolveBookingId(uuid = lookupUuid)
+                when {
+                    resolvedAdj != null -> {
+                        mapped["booking_local_id"] = resolvedAdj
+                        val canonicalUuid = bookingsDao.getById(resolvedAdj)?.localUuid
+                            ?.takeIf { it.isNotBlank() }
+                            ?: lookupLocalUuid
+                            ?: lookupUuid
+                        canonicalUuid?.let {
+                            mapped["booking_local_uuid"] = it
+                            mapped["booking_uuid"] = it
+                        }
+                    }
+                    incomingLocalUuid != null || incomingUuid != null -> return ApplyOutcome.Deferred
+                    existingAdj?.bookingLocalId != null -> {
+                        mapped["booking_local_id"] = existingAdj.bookingLocalId
+                        existingAdj.bookingLocalUuid.takeIf { it.isNotBlank() }
+                            ?.let { mapped["booking_local_uuid"] = it }
+                        existingAdj.bookingUuid?.takeIf { it.isNotBlank() }
+                            ?.let { mapped["booking_uuid"] = it }
+                    }
+                    else -> mapped.remove("booking_local_id")
+                }
             }
             "debts" -> {
                 // الديون كانت خارج كتلة ترجمة FK إطلاقاً: الرقمي

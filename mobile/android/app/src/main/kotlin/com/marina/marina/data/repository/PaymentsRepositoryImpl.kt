@@ -402,17 +402,37 @@ class PaymentsRepositoryImpl @Inject constructor(
     override suspend fun update(payment: Payment) {
         db.withTransaction {
             val old = requireNotNull(paymentsDao.getById(payment.id)) { "الدفعة غير موجودة" }
-            val moved = old.bookingLocalId != payment.bookingLocalId
-            val newBooking = if (moved && payment.bookingLocalId != null) {
-                requireNotNull(db.bookingsDao().getById(payment.bookingLocalId)) { "الحجز غير موجود" }
+            val incomingUuid = payment.bookingUuidCache?.trim()?.takeIf { it.isNotEmpty() }
+            val oldUuid = old.bookingUuidCache?.trim()?.takeIf { it.isNotEmpty() }
+            val moved = when {
+                payment.bookingLocalId != null -> old.bookingLocalId != payment.bookingLocalId
+                incomingUuid != null -> oldUuid == null ||
+                    oldUuid.replace("-", "").lowercase() != incomingUuid.replace("-", "").lowercase()
+                else -> false
+            }
+            val newBooking = if (moved) {
+                when {
+                    payment.bookingLocalId != null ->
+                        requireNotNull(db.bookingsDao().getById(payment.bookingLocalId)) { "الحجز غير موجود" }
+                    incomingUuid != null ->
+                        requireNotNull(db.bookingsDao().getByLocalUuid(incomingUuid)) { "الحجز غير موجود" }
+                    else -> null
+                }
             } else null
-            val linkedBooking = if (moved) newBooking else payment.bookingLocalId?.let {
-                db.bookingsDao().getById(it)
+            val linkedBooking = if (moved) newBooking else {
+                payment.bookingLocalId?.let { db.bookingsDao().getById(it) }
+                    ?: old.bookingLocalId?.let { db.bookingsDao().getById(it) }
+                    ?: (incomingUuid ?: oldUuid)?.let { db.bookingsDao().getByLocalUuid(it) }
+            }
+            val resolvedBookingLocalId = when {
+                moved -> newBooking?.id
+                else -> payment.bookingLocalId ?: old.bookingLocalId ?: linkedBooking?.id
             }
             val nowSeconds = SyncEpochs.nowSeconds()
             val prepared = payment.copy(amount = wholeRiyals(payment.amount),
                 localUuid = old.localUuid, serverId = old.serverId,
                 createdAt = old.createdAt, updatedAt = nowSeconds)
+            if (old.isVoided) check(prepared.isVoided) { "لا يمكن فك إبطال دفعة ملغاة" }
             // Keep fields absent from the domain model (UUID caches, audit and sync metadata).
             val incomingKey = prepared.hotelDayKey?.trim()?.takeIf { it.isNotEmpty() }
             val dateChanged = prepared.paymentDate.trim() != old.paymentDate.trim()
@@ -425,7 +445,7 @@ class PaymentsRepositoryImpl @Inject constructor(
             val updated = old.copy(
                 lastModified = nowSeconds,
                 lastModifiedEpoch = nowSeconds,
-                bookingLocalId = prepared.bookingLocalId, roomNumber = prepared.roomNumber,
+                bookingLocalId = resolvedBookingLocalId, roomNumber = prepared.roomNumber,
                 bookingUuidCache = if (moved) newBooking?.localUuid
                     else old.bookingUuidCache?.takeIf { it.isNotBlank() } ?: linkedBooking?.localUuid,
                 serverBookingId = if (moved) newBooking?.serverBookingId
@@ -443,7 +463,7 @@ class PaymentsRepositoryImpl @Inject constructor(
             paymentsDao.update(updated)
             outboxRepository.enqueueObject("payments", "update", updated.localUuid, updated, baseObject = old)
             // Refresh both sides if the payment was moved; never add a second payment.
-            setOfNotNull(old.bookingLocalId, prepared.bookingLocalId).forEach {
+            setOfNotNull(old.bookingLocalId, updated.bookingLocalId, newBooking?.id, linkedBooking?.id).forEach {
                 bookingsRepository.refreshFinancialCache(it)
             }
         }
