@@ -1618,9 +1618,12 @@ class GeminiService {
         }
       }
 
-      final recentConflicts = await (db.select(
-        db.syncConflicts,
-      )..orderBy([(c) => OrderingTerm.desc(c.createdAt)])).get();
+      // المخفي (ضجيج سقوط علم التحكم) خارج التقرير التشخيصي.
+      final recentConflicts =
+          await (db.select(db.syncConflicts)
+                ..where((c) => c.hiddenAt.isNull())
+                ..orderBy([(c) => OrderingTerm.desc(c.createdAt)]))
+              .get();
       if (recentConflicts.isNotEmpty) {
         s.writeln();
         final limit = recentConflicts.length < 20 ? recentConflicts.length : 20;

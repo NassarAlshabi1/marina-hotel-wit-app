@@ -32079,6 +32079,17 @@ class $SyncConflictsTable extends SyncConflicts
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _hiddenAtMeta = const VerificationMeta(
+    'hiddenAt',
+  );
+  @override
+  late final GeneratedColumn<String> hiddenAt = GeneratedColumn<String>(
+    'hidden_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -32089,6 +32100,7 @@ class $SyncConflictsTable extends SyncConflicts
     localPayload,
     remotePayload,
     createdAt,
+    hiddenAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -32170,6 +32182,12 @@ class $SyncConflictsTable extends SyncConflicts
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('hidden_at')) {
+      context.handle(
+        _hiddenAtMeta,
+        hiddenAt.isAcceptableOrUnknown(data['hidden_at']!, _hiddenAtMeta),
+      );
+    }
     return context;
   }
 
@@ -32211,6 +32229,10 @@ class $SyncConflictsTable extends SyncConflicts
         DriftSqlType.string,
         data['${effectivePrefix}created_at'],
       )!,
+      hiddenAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}hidden_at'],
+      ),
     );
   }
 
@@ -32229,6 +32251,7 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
   final String localPayload;
   final String remotePayload;
   final String createdAt;
+  final String? hiddenAt;
   const SyncConflictRow({
     required this.id,
     required this.logId,
@@ -32238,6 +32261,7 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
     required this.localPayload,
     required this.remotePayload,
     required this.createdAt,
+    this.hiddenAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -32250,6 +32274,9 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
     map['local_payload'] = Variable<String>(localPayload);
     map['remote_payload'] = Variable<String>(remotePayload);
     map['created_at'] = Variable<String>(createdAt);
+    if (!nullToAbsent || hiddenAt != null) {
+      map['hidden_at'] = Variable<String>(hiddenAt);
+    }
     return map;
   }
 
@@ -32263,6 +32290,9 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
       localPayload: Value(localPayload),
       remotePayload: Value(remotePayload),
       createdAt: Value(createdAt),
+      hiddenAt: hiddenAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(hiddenAt),
     );
   }
 
@@ -32280,6 +32310,7 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
       localPayload: serializer.fromJson<String>(json['localPayload']),
       remotePayload: serializer.fromJson<String>(json['remotePayload']),
       createdAt: serializer.fromJson<String>(json['createdAt']),
+      hiddenAt: serializer.fromJson<String?>(json['hiddenAt']),
     );
   }
   @override
@@ -32294,6 +32325,7 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
       'localPayload': serializer.toJson<String>(localPayload),
       'remotePayload': serializer.toJson<String>(remotePayload),
       'createdAt': serializer.toJson<String>(createdAt),
+      'hiddenAt': serializer.toJson<String?>(hiddenAt),
     };
   }
 
@@ -32306,6 +32338,7 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
     String? localPayload,
     String? remotePayload,
     String? createdAt,
+    Value<String?> hiddenAt = const Value.absent(),
   }) => SyncConflictRow(
     id: id ?? this.id,
     logId: logId ?? this.logId,
@@ -32315,6 +32348,7 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
     localPayload: localPayload ?? this.localPayload,
     remotePayload: remotePayload ?? this.remotePayload,
     createdAt: createdAt ?? this.createdAt,
+    hiddenAt: hiddenAt.present ? hiddenAt.value : this.hiddenAt,
   );
   SyncConflictRow copyWithCompanion(SyncConflictsCompanion data) {
     return SyncConflictRow(
@@ -32334,6 +32368,7 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
           ? data.remotePayload.value
           : this.remotePayload,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      hiddenAt: data.hiddenAt.present ? data.hiddenAt.value : this.hiddenAt,
     );
   }
 
@@ -32347,7 +32382,8 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
           ..write('resolution: $resolution, ')
           ..write('localPayload: $localPayload, ')
           ..write('remotePayload: $remotePayload, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('hiddenAt: $hiddenAt')
           ..write(')'))
         .toString();
   }
@@ -32362,6 +32398,7 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
     localPayload,
     remotePayload,
     createdAt,
+    hiddenAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -32374,7 +32411,8 @@ class SyncConflictRow extends DataClass implements Insertable<SyncConflictRow> {
           other.resolution == this.resolution &&
           other.localPayload == this.localPayload &&
           other.remotePayload == this.remotePayload &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.hiddenAt == this.hiddenAt);
 }
 
 class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRow> {
@@ -32386,6 +32424,7 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRow> {
   final Value<String> localPayload;
   final Value<String> remotePayload;
   final Value<String> createdAt;
+  final Value<String?> hiddenAt;
   const SyncConflictsCompanion({
     this.id = const Value.absent(),
     this.logId = const Value.absent(),
@@ -32395,6 +32434,7 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRow> {
     this.localPayload = const Value.absent(),
     this.remotePayload = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.hiddenAt = const Value.absent(),
   });
   SyncConflictsCompanion.insert({
     this.id = const Value.absent(),
@@ -32405,6 +32445,7 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRow> {
     required String localPayload,
     required String remotePayload,
     required String createdAt,
+    this.hiddenAt = const Value.absent(),
   }) : logId = Value(logId),
        targetTable = Value(targetTable),
        uuid = Value(uuid),
@@ -32421,6 +32462,7 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRow> {
     Expression<String>? localPayload,
     Expression<String>? remotePayload,
     Expression<String>? createdAt,
+    Expression<String>? hiddenAt,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -32431,6 +32473,7 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRow> {
       if (localPayload != null) 'local_payload': localPayload,
       if (remotePayload != null) 'remote_payload': remotePayload,
       if (createdAt != null) 'created_at': createdAt,
+      if (hiddenAt != null) 'hidden_at': hiddenAt,
     });
   }
 
@@ -32443,6 +32486,7 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRow> {
     Value<String>? localPayload,
     Value<String>? remotePayload,
     Value<String>? createdAt,
+    Value<String?>? hiddenAt,
   }) {
     return SyncConflictsCompanion(
       id: id ?? this.id,
@@ -32453,6 +32497,7 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRow> {
       localPayload: localPayload ?? this.localPayload,
       remotePayload: remotePayload ?? this.remotePayload,
       createdAt: createdAt ?? this.createdAt,
+      hiddenAt: hiddenAt ?? this.hiddenAt,
     );
   }
 
@@ -32483,6 +32528,9 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRow> {
     if (createdAt.present) {
       map['created_at'] = Variable<String>(createdAt.value);
     }
+    if (hiddenAt.present) {
+      map['hidden_at'] = Variable<String>(hiddenAt.value);
+    }
     return map;
   }
 
@@ -32496,7 +32544,8 @@ class SyncConflictsCompanion extends UpdateCompanion<SyncConflictRow> {
           ..write('resolution: $resolution, ')
           ..write('localPayload: $localPayload, ')
           ..write('remotePayload: $remotePayload, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('hiddenAt: $hiddenAt')
           ..write(')'))
         .toString();
   }
@@ -69458,6 +69507,7 @@ typedef $$SyncConflictsTableCreateCompanionBuilder =
       required String localPayload,
       required String remotePayload,
       required String createdAt,
+      Value<String?> hiddenAt,
     });
 typedef $$SyncConflictsTableUpdateCompanionBuilder =
     SyncConflictsCompanion Function({
@@ -69469,6 +69519,7 @@ typedef $$SyncConflictsTableUpdateCompanionBuilder =
       Value<String> localPayload,
       Value<String> remotePayload,
       Value<String> createdAt,
+      Value<String?> hiddenAt,
     });
 
 final class $$SyncConflictsTableReferences
@@ -69543,6 +69594,11 @@ class $$SyncConflictsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get hiddenAt => $composableBuilder(
+    column: $table.hiddenAt,
+    builder: (column) => ColumnFilters(column),
+  );
+
   $$SyncLogTableFilterComposer get logId {
     final $$SyncLogTableFilterComposer composer = $composerBuilder(
       composer: this,
@@ -69611,6 +69667,11 @@ class $$SyncConflictsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get hiddenAt => $composableBuilder(
+    column: $table.hiddenAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   $$SyncLogTableOrderingComposer get logId {
     final $$SyncLogTableOrderingComposer composer = $composerBuilder(
       composer: this,
@@ -69673,6 +69734,9 @@ class $$SyncConflictsTableAnnotationComposer
   GeneratedColumn<String> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
 
+  GeneratedColumn<String> get hiddenAt =>
+      $composableBuilder(column: $table.hiddenAt, builder: (column) => column);
+
   $$SyncLogTableAnnotationComposer get logId {
     final $$SyncLogTableAnnotationComposer composer = $composerBuilder(
       composer: this,
@@ -69733,6 +69797,7 @@ class $$SyncConflictsTableTableManager
                 Value<String> localPayload = const Value.absent(),
                 Value<String> remotePayload = const Value.absent(),
                 Value<String> createdAt = const Value.absent(),
+                Value<String?> hiddenAt = const Value.absent(),
               }) => SyncConflictsCompanion(
                 id: id,
                 logId: logId,
@@ -69742,6 +69807,7 @@ class $$SyncConflictsTableTableManager
                 localPayload: localPayload,
                 remotePayload: remotePayload,
                 createdAt: createdAt,
+                hiddenAt: hiddenAt,
               ),
           createCompanionCallback:
               ({
@@ -69753,6 +69819,7 @@ class $$SyncConflictsTableTableManager
                 required String localPayload,
                 required String remotePayload,
                 required String createdAt,
+                Value<String?> hiddenAt = const Value.absent(),
               }) => SyncConflictsCompanion.insert(
                 id: id,
                 logId: logId,
@@ -69762,6 +69829,7 @@ class $$SyncConflictsTableTableManager
                 localPayload: localPayload,
                 remotePayload: remotePayload,
                 createdAt: createdAt,
+                hiddenAt: hiddenAt,
               ),
           withReferenceMapper: (p0) => p0
               .map(

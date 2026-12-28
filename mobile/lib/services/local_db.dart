@@ -8,6 +8,7 @@ import '../data/sync_models.dart' as sync_models;
 import '../utils/weak_device_optimizer.dart';
 import 'app_db_connection_web.dart'
     if (dart.library.io) 'app_db_connection_io.dart';
+import 'sync/sync_closure_policy.dart' show droppedUploadTotalsResolution;
 
 part 'local_db.g.dart';
 
@@ -84,6 +85,25 @@ const List<String> kMigration77Statements = [
   'ALTER TABLE app_users ADD COLUMN sync_origin TEXT',
   'ALTER TABLE devices ADD COLUMN sync_origin TEXT',
 ];
+
+/// ✅ (migration 78 — مطابقة Kotlin) إخفاء ضجيج تعارضات سقوط علم
+/// `__upload_booking_totals`: عمود hidden_at nullable على
+/// sync_conflicts، والصفوف ذات resolution المطابقة حرفياً
+/// ([droppedUploadTotalsResolution]) تُختم مخفية دون حذف —
+/// تبقى للتدقيق والنسخ الاحتياطي وتخرج من العرض والعدّ.
+/// Dart نفسه لم يكتب تلك الصيغة (يكتب `<status>:push_outcome`)
+/// لكن الصفوف قد تصل باستعادة نسخة أو بناء أقدم، فالإخفاء
+/// دفاعي ومطابق. لا تُخفى أي resolution أخرى بهذا الترحيل.
+const List<String> kMigration78Statements = [
+  'ALTER TABLE sync_conflicts ADD COLUMN hidden_at TEXT',
+];
+
+/// عبارة ختم الإخفاء — معاملها الأول طابع ISO والثاني
+/// [droppedUploadTotalsResolution]. آمنة للتكرار: المخفي سلفاً
+/// لا يُعاد ختمه، ولا صف يُحذف.
+const String kHideDroppedUploadTotalsConflictsStatement =
+    'UPDATE sync_conflicts SET hidden_at = ? '
+    'WHERE resolution = ? AND hidden_at IS NULL';
 
 const String _dbFileName = 'marina_hotel.db';
 
@@ -1247,6 +1267,9 @@ class SyncConflicts extends Table {
   TextColumn get localPayload => text()();
   TextColumn get remotePayload => text()();
   TextColumn get createdAt => text()();
+  // ✅ (migration 78) ختم إخفاء ضجيج سقوط علم التحكم — غير
+  // فارغ = خارج العرض والعدّ، والصف محفوظ بلا حذف.
+  TextColumn get hiddenAt => text().named('hidden_at').nullable()();
 
   List<Index> get indexes => [
     Index(
@@ -1584,7 +1607,7 @@ class AppDatabase extends _$AppDatabase {
   AppDatabase.forTesting(QueryExecutor executor) : this._internal(executor);
 
   @override
-  int get schemaVersion => 77;
+  int get schemaVersion => 78;
 
   @override
   MigrationStrategy get migration => MigrationStrategy(
@@ -1612,6 +1635,27 @@ class AppDatabase extends _$AppDatabase {
         );
       } catch (_) {
         // العمود موجود أصلاً — لا شيء لإضافته.
+      }
+      // ✅ (migration 78) ضمان hidden_at وإخفاء ضجيج سقوط علم
+      // التحكم على كل فتح (idempotent): يغطي قاعدة مستعادة من
+      // نسخة أقدم بلا العمود أو بصفوف ضجيج عادت بالاستعادة.
+      // كل عبارة بمفردها try/catch فغياب الجدول في قاعدة مصغّرة
+      // لا يمنع الفتح، ولا صف يُحذف أبداً هنا.
+      try {
+        await customStatement(kMigration78Statements.single);
+      } catch (_) {
+        // العمود موجود أصلاً أو الجدول غائب — لا شيء لإضافته.
+      }
+      try {
+        await customStatement(kHideDroppedUploadTotalsConflictsStatement, [
+          DateTime.now().toUtc().toIso8601String(),
+          droppedUploadTotalsResolution,
+        ]);
+      } catch (e) {
+        developer.log(
+          'beforeOpen: hide dropped-upload-totals conflicts skipped: $e',
+          name: 'db.migration',
+        );
       }
       // تحسينات الأداء: WAL mode للقراءة والكتابة المتوازية
       await customStatement('PRAGMA journal_mode = WAL');
@@ -1690,6 +1734,36 @@ class AppDatabase extends _$AppDatabase {
       }
     },
     onUpgrade: (m, from, to) async {
+      // ✅ Migration 78 (مطابقة Kotlin): hidden_at على
+      // sync_conflicts + ختم إخفاء صفوف ضجيج
+      // dropped_fields:__upload_booking_totals حرفياً دون حذف.
+      // beforeOpen يعيد الضمان نفسه idempotent بعد الترقية.
+      if (from < 78) {
+        for (final stmt in kMigration78Statements) {
+          try {
+            await m.database.customStatement(stmt);
+          } catch (e) {
+            developer.log(
+              'Migration 78: statement skipped ($stmt): $e',
+              name: 'db.migration',
+            );
+          }
+        }
+        try {
+          await m.database.customStatement(
+            kHideDroppedUploadTotalsConflictsStatement,
+            [
+              DateTime.now().toUtc().toIso8601String(),
+              droppedUploadTotalsResolution,
+            ],
+          );
+        } catch (e) {
+          developer.log(
+            'Migration 78: hide statement skipped: $e',
+            name: 'db.migration',
+          );
+        }
+      }
       // ✅ Migration 77 (مطابقة جداول/حقول Kotlin): أعمدة حفظ
       // nullable فقط — رفقاء UUID الغائبة وحقول الطرف الآخر
       // (sync_origin/action/employee_name/applied_date/…) كانت

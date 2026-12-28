@@ -130,6 +130,9 @@ class ConflictManager {
                   ? jsonEncode(conflict.resolution)
                   : '',
             ),
+            // تعارض جديد فوق صف مخفي (ضجيج علم) يعيده مرئياً —
+            // الإخفاء لضجيج قديم لا لحادثة حقيقية جديدة.
+            hiddenAt: const Value(null),
           ),
         );
       } else {
@@ -217,7 +220,9 @@ class ConflictManager {
     try {
       final conflicts =
           await (db.select(db.syncConflicts)
-                ..where((t) => t.resolution.equals(''))
+                ..where(
+                  (t) => t.resolution.equals('') & t.hiddenAt.isNull(),
+                )
                 ..orderBy([(t) => OrderingTerm.desc(t.id)]))
               .get();
 
@@ -268,7 +273,10 @@ class ConflictManager {
         await (db.delete(db.syncConflicts)..where(
               (t) =>
                   t.createdAt.isSmallerOrEqualValue(cutoff.toIso8601String()) &
-                  (t.resolution.equals('')).not(),
+                  (t.resolution.equals('')).not() &
+                  // المخفي (ضجيج علم) محفوظ للتدقيق — الإخفاء
+                  // دون حذف، فلا يبتلعه تنظيف المحلولة.
+                  t.hiddenAt.isNull(),
             ))
             .go();
     if (rows > 0) {

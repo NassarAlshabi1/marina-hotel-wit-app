@@ -34,6 +34,37 @@ const String uploadBookingTotalsKey = '__upload_booking_totals';
 /// أو بلا جلسة) — لا تُخترع هوية ولا يُرسل `actor: null`.
 const String actorPayloadKey = '__actor';
 
+/// مفاتيح تحكم داخلية محجوزة في حمولة outbox — ليست بيانات
+/// ولا أعمدة D1، وتُستهلك/تُجرَّد عند حد الرفع فلا تسافر داخل
+/// `data`. إن عاد أيٌّ منها في `dropped_fields` من الخادم (علم
+/// سافر من عميل آخر أو نسخة أقدم) فهو ضجيج عقد لا فقد بيانات:
+/// لا يُسجَّل تعارضاً مرئياً ولا يُحسب العملية متجاوزة بسببه.
+const Set<String> internalControlPayloadKeys = <String>{
+  basePayloadKey,
+  uploadBookingTotalsKey,
+  actorPayloadKey,
+};
+
+/// resolution صفوف ضجيج العلم في Kotlin — تُخفى في Dart أيضاً
+/// إن وُجدت (استعادة نسخة/بناء أقدم) دون حذف، migration 78.
+const String droppedUploadTotalsResolution =
+    'dropped_fields:$uploadBookingTotalsKey';
+
+/// `dropped_fields` كما يجب أن تظهر للمستخدم: مفاتيح التحكم
+/// الداخلية المعروفة مصفّاة، والمجهول (اسم حقل حقيقي أو قيمة
+/// غير نصية) يبقى مرئياً كما هو — إخفاء المجهول كان سيخفي
+/// فقداً حقيقياً. فارغة = لا تعارض مرئياً من هذا الباب.
+List<dynamic> visibleDroppedFields(List<dynamic>? droppedFields) {
+  if (droppedFields == null) return const <dynamic>[];
+  return droppedFields
+      .where(
+        (field) =>
+            field is! String ||
+            !internalControlPayloadKeys.contains(field.trim()),
+      )
+      .toList();
+}
+
 /// منفّذ عملية رفع كما يفهمه عقد Worker: هوية حساب `app_users`
 /// المتزامن ونسخة اعتماداته لحظة نسبة العملية إليه.
 class PushActor {
@@ -434,6 +465,9 @@ PushFailureKind classifyPushFailure({String? status, String? error}) {
 /// نجاح شكلي لم تُطبَّق فيه العملية كما هي (تكافؤ Kotlin
 /// isSupersededOutcome): يُحسب متجاوزاً لا مرفوعاً، ويُسجَّل
 /// تعارضاً مرئياً ويُعتمد الفائز، ولا يُحفظ ancestor.
+/// `dropped_fields` لا تُتجاوز إلا بعد تصفية مفاتيح التحكم
+/// الداخلية ([visibleDroppedFields]): سقوط العلم وحده ليس
+/// تجاوزاً — العملية طُبّقت كاملة فيحفظ ancestor كنجاح تام.
 bool isSupersededPushOutcome({
   String? status,
   bool? skipped,
@@ -447,7 +481,7 @@ bool isSupersededPushOutcome({
       s == 'deleted' ||
       skipped == true ||
       (mergeConflicts?.isNotEmpty ?? false) ||
-      (droppedFields?.isNotEmpty ?? false);
+      visibleDroppedFields(droppedFields).isNotEmpty;
 }
 
 /// هل تحتاج النتيجة اعتماد نسخة الخادم محلياً؟

@@ -1964,11 +1964,16 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             : item['mergeConflicts'] is List
             ? item['mergeConflicts'] as List
             : null;
-        final droppedFields = item['dropped_fields'] is List
-            ? item['dropped_fields'] as List
-            : item['droppedFields'] is List
-            ? item['droppedFields'] as List
-            : null;
+        // مفاتيح التحكم الداخلية (__upload_booking_totals/__base/
+        // __actor) ليست بيانات: سقوطها خادمياً لا يُسجَّل تعارضاً
+        // مرئياً لكل ليلة ولا يُحسب تجاوزاً — المجهول وحده يبقى.
+        final droppedFields = visibleDroppedFields(
+          item['dropped_fields'] is List
+              ? item['dropped_fields'] as List
+              : item['droppedFields'] is List
+              ? item['droppedFields'] as List
+              : null,
+        );
         final skipped = item['skipped'] == true;
         final supersededOutcome = isSupersededPushOutcome(
           status: opStatus,
@@ -1991,7 +1996,7 @@ class CloudflareSyncManager with CloudflareLegacyDocumentSync {
             '${opStatus ?? 'superseded'} | $key | عملية '
             '${outboxItem.entity}/${outboxItem.localUuid} تجاوزها '
             'الخادم (merge=${mergeConflicts ?? []} '
-            'dropped=${droppedFields ?? []} skipped=$skipped)',
+            'dropped=$droppedFields skipped=$skipped)',
           );
           await _upsertConflictRecord(
             entity: outboxItem.entity,

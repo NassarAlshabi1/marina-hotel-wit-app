@@ -344,9 +344,10 @@ class SyncConflictResolver {
 
   /// جلب جميع التعارضات غير المحلولة
   Future<List<SyncConflictRow>> getPendingConflicts() async {
-    return (db.select(
-      db.syncConflicts,
-    )..where((t) => t.resolution.equals(''))).get();
+    return (db.select(db.syncConflicts)..where(
+          (t) => t.resolution.equals('') & t.hiddenAt.isNull(),
+        ))
+        .get();
   }
 
   /// جلب التعارضات حسب الجدول
@@ -394,7 +395,9 @@ class SyncConflictResolver {
 
     // ✅ customUpdate يُرجع عدد الصفوف المُحذوفة
     final resolvedConflicts = await db.customUpdate(
-      'DELETE FROM sync_conflicts WHERE resolution != ? AND created_at < ?',
+      // المخفي (hidden_at) محفوظ للتدقيق — الإخفاء دون حذف.
+      'DELETE FROM sync_conflicts WHERE resolution != ? AND created_at < ? '
+      'AND hidden_at IS NULL',
       updates: {db.syncConflicts},
       variables: [const Variable<String>(''), Variable<String>(cutoff)],
     );
@@ -409,7 +412,8 @@ class SyncConflictResolver {
   Future<int> getPendingConflictCount() async {
     final result = await db
         .customSelect(
-          'SELECT COUNT(*) as cnt FROM sync_conflicts WHERE resolution = ?',
+          'SELECT COUNT(*) as cnt FROM sync_conflicts '
+          'WHERE resolution = ? AND hidden_at IS NULL',
           variables: [const Variable<String>('')],
         )
         .getSingleOrNull();

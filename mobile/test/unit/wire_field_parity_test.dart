@@ -124,8 +124,10 @@ void main() {
       return {for (final r in rows) r.data['name'].toString()};
     }
 
-    test('schemaVersion 77 وعبارات الترحيل مكتملة', () {
-      expect(db.schemaVersion, 77);
+    test('schemaVersion 78 وعبارات الترحيل مكتملة', () {
+      // 78: hidden_at على sync_conflicts (إخفاء ضجيج سقوط علم
+      // __upload_booking_totals دون حذف).
+      expect(db.schemaVersion, 78);
       // 13 عموداً خاصاً + sync_origin على 26 جدولاً.
       expect(kMigration77Statements.length, 39);
     });
