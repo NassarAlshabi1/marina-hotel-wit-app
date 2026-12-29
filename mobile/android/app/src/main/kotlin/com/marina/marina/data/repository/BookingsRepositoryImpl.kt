@@ -44,30 +44,30 @@ class BookingsRepositoryImpl @Inject constructor(
         bookingsDao.getById(id)?.toDomain()
 
     override suspend fun insert(booking: Booking): Long {
-        // إعادة إدراج بنفس UUID (نقرة مزدوجة/إعادة محاولة): إعادة آمنة
-        // تعيد الصف القائم بلا كتابة ثانية ولا محو (ABORT لا REPLACE).
         val suppliedUuid = booking.localUuid.trim()
-        if (suppliedUuid.isNotEmpty()) {
-            bookingsDao.getByLocalUuid(suppliedUuid)?.let { existing ->
-                check(existing.deletedAt == null) { "حجز بنفس الهوية محذوف سابقاً" }
-                return existing.id
-            }
-        }
         // ✅ (2026-10-06) الطوابع بالثواني — نظير `bookings_dao.dart:insertOne`
         // (`createdAt/updatedAt/lastModified = Time.nowEpoch()`)، ونموذج
         // المجال لا يحمل `last_modified` أصلاً فكان يُكتب صفراً ⇒ يفوز صف
         // الخادم الأقدم على تعديلنا في «آخر كتابة تفوز».
         val now = SyncEpochs.nowSeconds()
         val prepared = booking.copy(
-            localUuid = booking.localUuid.ifBlank { UUID.randomUUID().toString() },
+            localUuid = suppliedUuid.ifBlank { UUID.randomUUID().toString() },
             createdAt = if (booking.createdAt == 0L) now else booking.createdAt,
             updatedAt = now
         )
-        // معاملة واحدة: الصف + outbox + الحقول المشتقة. Dart يفعل الثلاثة داخل
-        // `db.transaction` (bookings_repository.dart create l.78-99) — والتجزئة
-        // إلى كتابتين منفصلتين تُظهر للمراقبين (Flow) لحظةً تكون فيها الحقول
-        // المشتقة قديمة قبل تحديثها.
+        // معاملة واحدة: فحص الهوية + الصف + outbox + الحقول المشتقة. Dart يفعل
+        // الثلاثة داخل `db.transaction` (bookings_repository.dart create l.78-99)
+        // — والتجزئة إلى كتابتين منفصلتين تُظهر للمراقبين (Flow) لحظةً تكون فيها
+        // الحقول المشتقة قديمة قبل تحديثها.
         return db.withTransaction {
+            // إعادة إدراج بنفس UUID (نقرة مزدوجة/إعادة محاولة): إعادة آمنة
+            // تعيد الصف القائم بلا كتابة ثانية ولا محو (ABORT لا REPLACE).
+            if (suppliedUuid.isNotEmpty()) {
+                bookingsDao.getByLocalUuid(suppliedUuid)?.let { existing ->
+                    check(existing.deletedAt == null) { "حجز بنفس الهوية محذوف سابقاً" }
+                    return@withTransaction existing.id
+                }
+            }
             // حارس ازدواج الغرفة داخل معاملة الكتابة نفسها: فحص خارجها
             // كان يترك نافذة سباق بين الفحص والإدراج.
             assertNoConflictingActiveBooking(prepared)

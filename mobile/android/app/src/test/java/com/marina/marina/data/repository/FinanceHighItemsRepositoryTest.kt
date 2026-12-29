@@ -951,4 +951,55 @@ class FinanceHighItemsRepositoryTest {
         assertEquals("total", row.adjustmentMode)
         assertEquals("جديد", row.reason)
     }
+
+    @Test
+    fun retryingCreateBookingWithAdvanceSameUuidIsIdempotent() = runBlocking {
+        seedRoom("105", price = 15_000.0)
+        val bookingUuid = "b-idempotent-retry-1"
+        val paymentUuid = "p-idempotent-retry-1"
+        val requestBooking = Booking(
+            roomNumber = "105",
+            guestName = "نزيل اختبار الإعادة",
+            guestIdNumber = "123456",
+            guestPhone = "967700000000",
+            guestNationality = "يمني",
+            checkinDate = "2026-10-01 14:00:00",
+            status = "محجوزة",
+            expectedNights = 1,
+            calculatedNights = 1,
+            hotelDayCheckin = "2026-10-01",
+            localUuid = bookingUuid
+        )
+        val requestAdvance = Payment(
+            roomNumber = "105",
+            amount = 5_000.0,
+            paymentDate = "2026-10-01 14:05:00",
+            paymentMethod = "نقدي",
+            revenueType = "deposit",
+            localUuid = paymentUuid
+        )
+
+        val firstId = operations.createBookingWithAdvance(requestBooking, requestAdvance)
+        val secondId = operations.createBookingWithAdvance(requestBooking, requestAdvance)
+
+        assertEquals(firstId, secondId)
+        val bookingRows = db.bookingsDao().getAllOnce().filter { it.localUuid == bookingUuid }
+        assertEquals(1, bookingRows.size)
+        val paymentRows = db.paymentsDao().getAllOnce().filter { it.localUuid == paymentUuid }
+        assertEquals(1, paymentRows.size)
+
+        val pending = db.outboxDao().getPendingPrimary().first()
+        assertEquals(
+            1,
+            pending.count {
+                it.entity == "bookings" && it.op == "insert" && it.localUuid == bookingUuid
+            }
+        )
+        assertEquals(
+            1,
+            pending.count {
+                it.entity == "payments" && it.op == "insert" && it.localUuid == paymentUuid
+            }
+        )
+    }
 }

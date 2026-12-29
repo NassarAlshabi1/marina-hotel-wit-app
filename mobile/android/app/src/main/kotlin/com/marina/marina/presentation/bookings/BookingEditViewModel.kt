@@ -28,6 +28,7 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -126,6 +127,20 @@ class BookingEditViewModel @Inject constructor(
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
     private val preselectedRoom: String = savedStateHandle.get<String>("roomNumber") ?: ""
+
+    /** مفتاحا idempotency ثابتان لطلب الإنشاء/الدفعة المقدمة عبر إعادة المحاولة وإعادة إنشاء الشاشة. */
+    private val pendingBookingLocalUuid: String by lazy {
+        savedStateHandle.get<String>(KEY_PENDING_BOOKING_UUID)?.takeIf { it.isNotBlank() }
+            ?: UUID.randomUUID().toString().also {
+                savedStateHandle[KEY_PENDING_BOOKING_UUID] = it
+            }
+    }
+    private val pendingAdvancePaymentLocalUuid: String by lazy {
+        savedStateHandle.get<String>(KEY_PENDING_ADVANCE_UUID)?.takeIf { it.isNotBlank() }
+            ?: UUID.randomUUID().toString().also {
+                savedStateHandle[KEY_PENDING_ADVANCE_UUID] = it
+            }
+    }
 
     private val _state = MutableStateFlow(
         BookingEditUiState(
@@ -435,7 +450,8 @@ class BookingEditViewModel @Inject constructor(
                             paymentDate = HotelTimeEngine.formatIso(commitMoment),
                             notes = form.advanceNotes.trim().ifEmpty { null },
                             paymentMethod = form.advanceMethod,
-                            revenueType = "deposit"
+                            revenueType = "deposit",
+                            localUuid = pendingAdvancePaymentLocalUuid
                         )
                     } else null
                 } else null
@@ -461,7 +477,8 @@ class BookingEditViewModel @Inject constructor(
                             notes = notes,
                             expectedNights = expectedNights,
                             calculatedNights = calculatedNights,
-                            hotelDayCheckin = checkinMillis?.let { HotelTimeEngine.hotelDayKey(it) }
+                            hotelDayCheckin = checkinMillis?.let { HotelTimeEngine.hotelDayKey(it) },
+                            localUuid = pendingBookingLocalUuid
                         )
                     )
                 } else {
@@ -661,5 +678,10 @@ class BookingEditViewModel @Inject constructor(
         }
         if (normalized.startsWith("967")) return normalized
         return "967$normalized"
+    }
+
+    private companion object {
+        const val KEY_PENDING_BOOKING_UUID = "pendingBookingLocalUuid"
+        const val KEY_PENDING_ADVANCE_UUID = "pendingAdvanceLocalUuid"
     }
 }
