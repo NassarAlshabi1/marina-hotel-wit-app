@@ -701,11 +701,15 @@ class FinanceHighItemsRepositoryTest {
     @Test
     fun backdatedCheckoutRecomputesRefundAfterVoidingExtraNight() = runBlocking {
         seedRoom("101", price = 10_000.0)
-        // دخول 2026-09-01 الساعة 15:00 ومغادرة فعلية 2026-09-03 الساعة
-        // 12:00 (قبل حد 14:01): المستحق الصحيح لليلتين 20,000، لكن
+        // دخول 2026-09-02 الساعة 01:00 (يُسند لليوم الفندقي السابق)
+        // ومغادرة فعلية 2026-09-03 الساعة 12:00 (قبل حد 14:01):
+        // المستحق الصحيح لليلتين 20,000، لكن
         // شاشة تأكيد المغادرة القديمة ما زالت تعرض ليلة تلقائية زائدة
         // فتُظهر مستحق 30,000 ورداً أولياً 7,000.
         val bookingId = seedCreditBooking("b-backdated-refund", paid = 37_000.0)
+        db.bookingsDao().getById(bookingId)!!.let { seeded ->
+            db.bookingsDao().update(seeded.copy(checkinDate = "2026-09-02 01:00"))
+        }
         // بعد عبور 14:01 في 2026-09-03 أضيفت ليلة بهذا المفتاح،
         // وهو اليوم الفندقي التالي لخروج النزيل الحقيقي.
         db.bookingNightsDao().insert(
