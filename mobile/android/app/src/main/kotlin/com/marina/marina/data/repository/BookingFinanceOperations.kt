@@ -228,7 +228,17 @@ class BookingFinanceOperations @Inject constructor(
                 val credit = BookingFinancials.wholeAmount(
                     paid - BookingFinancials.wholeAmount(due)
                 )
-                if (extraNightsVoided && credit > 0) {
+                // التجاوز مشروط باتساق لقطة الشاشة مع المدفوعات الحالية:
+                // الرد المطلوب يجب أن يساوي (المدفوع − المستحق عند
+                // التأكيد) حتى يكون اختلافه عن الرصيد المعاد حسابه
+                // ناتجاً فقط عن إلغاء الليالي الزائدة. مبلغ متقادم
+                // لا يتسق مع أي لقطة يُرفض كما كان قبل التجاوز.
+                val snapshotCredit = BookingFinancials.wholeAmount(
+                    paid - BookingFinancials.wholeAmount(totalDueAtCheckout)
+                )
+                if (extraNightsVoided && credit > 0 &&
+                    refundAmount == snapshotCredit
+                ) {
                     refundAmount = credit
                 } else {
                     check(credit == refundAmount) {

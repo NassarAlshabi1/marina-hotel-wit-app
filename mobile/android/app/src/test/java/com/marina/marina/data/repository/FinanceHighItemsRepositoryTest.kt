@@ -699,6 +699,39 @@ class FinanceHighItemsRepositoryTest {
     }
 
     @Test
+    fun backdatedCheckoutRecomputesRefundAfterVoidingExtraNight() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        // مدفوع 37,000؛ لقطة الشاشة (مستحق 30,000) تُظهر دائناً 7,000.
+        val bookingId = seedCreditBooking("b-backdated-refund", paid = 37_000.0)
+        // ليلة تلقائية بعد يوم الخروج الفندقي (2026-09-03) ستُلغى.
+        db.bookingNightsDao().insert(
+            BookingNightEntity(
+                bookingLocalId = bookingId, hotelDayKey = "2026-09-04",
+                nightStart = "2026-09-04 14:01", nightEnd = "2026-09-05 14:00",
+                nightlyRate = 10_000.0, sequence = 4, baseRate = 10_000.0,
+                finalRate = 10_000.0, bookingUuidCache = "b-backdated-refund",
+                localUuid = "night-extra-backdated"
+            )
+        )
+        val booking = bookings.getById(bookingId)!!
+        // الرد المطلوب متسق مع لقطة الشاشة، لكن المستحق المعاد
+        // حسابه بعد إلغاء الليلة الزائدة 20,000 ← رد كامل 17,000.
+        val result = operations.checkout(
+            updatedBooking = booking.copy(
+                status = "مكتمل", actualCheckout = "2026-09-04 12:00",
+                calculatedNights = 2
+            ),
+            refundPayment = refundPayment(bookingId, "b-backdated-refund", 7_000.0),
+            totalDueAtCheckout = 30_000.0
+        )
+        assertEquals(17_000.0, result.refundAmount, 0.0)
+        val refund = db.paymentsDao().getByBookingOnce(bookingId).single { it.amount < 0 }
+        assertEquals(-17_000.0, refund.amount, 0.0)
+        assertTrue(db.bookingNightsDao().getByLocalUuid("night-extra-backdated")!!.deletedAt != null)
+        assertEquals("مكتمل", bookings.getById(bookingId)?.status)
+    }
+
+    @Test
     fun earlyCheckoutRefundAndVoidReversalRestoreCredit() = runBlocking {
         seedRoom("101", price = 10_000.0)
         // مدفوع 50,000 لخمس ليالٍ، مغادرة بعد ليلتين (تكلفة 20,000)

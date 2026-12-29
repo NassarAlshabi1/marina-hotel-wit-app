@@ -215,8 +215,12 @@ class BookingDerivedRefreshParityTest {
 
     private fun remoteNight(uuid: String, bookingUuid: String, rate: Double): Map<String, Any> = mapOf(
         "_entity" to "booking_nights", "id" to 77, "local_uuid" to uuid,
-        "booking_uuid_cache" to bookingUuid, "hotel_day_key" to todayIso(),
-        "night_start" to "${todayIso()} 14:00", "night_end" to "${todayIso()} 12:00",
+        // ليلة الإقامة نفسها: مفتاحها يوم الخروج الفندقي (أمس 23:00
+        // → أمس) لا اليوم التقويمي، وإلا قصّها تجميد المكتمل
+        // (hotel_day_key <= checkoutDay) عند التشغيل بعد 14:01 وسقط
+        // الحساب للصيغة بسعر الغرفة بدل دفتر الليالي.
+        "booking_uuid_cache" to bookingUuid, "hotel_day_key" to yesterdayIso(),
+        "night_start" to "${yesterdayIso()} 14:00", "night_end" to "${yesterdayIso()} 12:00",
         "nightly_rate" to rate, "final_rate" to rate, "base_rate" to rate,
         "updated_at" to 1_000L, "last_modified" to 1_000L
     )
