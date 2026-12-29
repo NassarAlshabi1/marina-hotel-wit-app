@@ -46,7 +46,14 @@ class ExpensesRepositoryImpl @Inject constructor(
             createdAt = if (linkedExpense.createdAt == 0L) now else linkedExpense.createdAt,
             updatedAt = now
         )
-        check(expensesDao.getByLocalUuid(prepared.localUuid) == null) { "المصروف موجود؛ استخدم التعديل بدلاً من إعادة الإنشاء" }
+        // ✅ (مراجعة 2026-12-30) هوية ثابتة من الـViewModel عبر إعادات المحاولة:
+        // إعادة الإنشاء بنفس الهوية بعد ضياع حدث النجاح تعيد الصف القائم
+        // بدل رمي استثناء (الرمي يُظهر فشلاً لعملية نُفِّذت). المحذوف
+        // بهذه الهوية يرفض كما كان.
+        expensesDao.getByLocalUuid(prepared.localUuid)?.let { existing ->
+            check(existing.deletedAt == null) { "المصروف محذوف سابقاً بهذه الهوية؛ لا يمكن إعادة إنشائه" }
+            return@withTransaction existing.id
+        }
         val id = expensesDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
         outboxRepository.enqueueObject("expenses", "insert", prepared.localUuid, prepared)
         saveMirror(prepared.copy(id = id), allowCreate = true)

@@ -109,15 +109,54 @@ class OutboxRepository @Inject constructor(
                         com.google.gson.annotations.SerializedName::class.java
                     )?.value ?: field.name
                     if (wireName in existingKeys || wireName in out) continue
-                    val value = runCatching {
+                    // فشل القراءة الانعكاسية ليس قيمة null: معالجته كـnull
+                    // كانت ترسل مسحاً صريحاً (JsonNull) للحقل فيُفرَّغ عمود
+                    // D1 صامتاً. الحقل الذي تعذّرت قراءته يُترك لقيمته
+                    // المتسلسلة أصلاً (غائب = لا تغيير) ويُسجَّل تحذير.
+                    val value = try {
                         field.isAccessible = true
                         field.get(payloadObject)
-                    }.getOrNull()
+                    } catch (error: ReflectiveOperationException) {
+                        Log.w(
+                            "OutboxRepository",
+                            "تعذّرت قراءة حقل ${payloadObject.javaClass.name}.${field.name} للمسح الصريح — تُرك كما هو",
+                            error
+                        )
+                        continue
+                    } catch (error: SecurityException) {
+                        Log.w(
+                            "OutboxRepository",
+                            "تعذّرت قراءة حقل ${payloadObject.javaClass.name}.${field.name} للمسح الصريح — تُرك كما هو",
+                            error
+                        )
+                        continue
+                    }
                     if (value == null) out[wireName] = JsonNull.INSTANCE
                 }
                 clazz = clazz.superclass
             }
             return out
+        }
+
+        /**
+         * سقف رفضات «base must be an object» المتتالية لصف واحد قبل أن
+         * يصبح مرئياً للمراجعة بدل إعادة إرسال أبدية (كل دورة دفع)
+         * بلا أثر. العدّ يُحمل في نص الخطأ المحفوظ للصف (بلا عمود جديد)
+         * ويبدأ من جديد عند إعادة المحاولة اليدوية التي تصفّر الخطأ.
+         */
+        internal const val MAX_CONTRACT_ERROR_RETRIES = 5
+        internal const val CONTRACT_ERROR_PREFIX = "contract_error"
+        internal const val CONTRACT_ERROR_LIMIT_PREFIX = "contract_error_limit"
+
+        /** نص العدّ المحفوظ: `contract_error (n/MAX): …`. */
+        internal fun contractErrorText(count: Int, error: String?): String =
+            "$CONTRACT_ERROR_PREFIX ($count/$MAX_CONTRACT_ERROR_RETRIES): ${error ?: "rejected"}"
+
+        /** عدد رفضات العقد السابقة المستخرج من نص الخطأ المحفوظ (0 إن لم تكن). */
+        internal fun priorContractErrorCount(lastError: String?): Int {
+            val text = lastError?.trim()?.removePrefix(CONTRACT_ERROR_PREFIX) ?: return 0
+            val match = Regex("""\s*\((\d+)/\d+\)""").find(text) ?: return 0
+            return match.groupValues[1].toIntOrNull() ?: 0
         }
 
         /**
@@ -131,6 +170,11 @@ class OutboxRepository @Inject constructor(
                 status == PERMISSION_REVOKED_STATUS
 
         internal const val PERMISSION_REVOKED_STATUS = "permission_revoked"
+
+        /** رفض إدراج بلا هوية مزامنة: الصف المحلي بلا local_uuid. */
+        internal const val BLANK_LOCAL_UUID_MESSAGE =
+            "blank_local_uuid: الصف المحلي بلا هوية مزامنة (local_uuid) — " +
+                "أعد حفظه من الشاشة ليُمنح معرّفاً، ولا يمكن رفع تعديله بدونه"
 
         /** رسالة عربية صريحة للمستخدم/السجل عند سحب الصلاحية. */
         internal const val PERMISSION_REVOKED_MESSAGE =
@@ -304,6 +348,44 @@ class OutboxRepository @Inject constructor(
             )
             return -1L
         }
+        // ✅ (مراجعة 2026-12-30) localUuid فارغ لا يدخل الطابور: هوية
+        // المزامنة UUID حصراً، والصف الفارغ كان يُدرج pending بلا ساعة
+        // ولا تجميع ثم يُرفع بـ`local_uuid: ""` ليُرفض خادمياً. يُسجَّل
+        // تعارضاً مرئياً (الصف المحلي إرثي بلا هوية — إعادة حفظه من
+        // المستودع تمنحه UUID) وتُرفض الإضافة قبل أي أثر جانبي.
+        if (localUuid.isBlank()) {
+            val errorText = BLANK_LOCAL_UUID_MESSAGE
+            Log.w("OutboxRepository", "$errorText ($canonicalEntity/$op)")
+            runCatchingCancellable {
+                val refused = OutboxEntity(
+                    entity = canonicalEntity,
+                    op = op,
+                    localUuid = localUuid,
+                    payload = payload.toString(),
+                    clientTs = System.currentTimeMillis(),
+                    idempotencyKey = null
+                )
+                if (!syncConflictsDao.hasConflict(
+                        refused.entity, refused.localUuid, "blank_local_uuid",
+                        refused.payload, errorText
+                    )
+                ) {
+                    syncConflictsDao.insert(
+                        SyncConflictEntity(
+                            logId = 0L,
+                            targetTable = refused.entity,
+                            uuid = refused.localUuid,
+                            resolution = "blank_local_uuid",
+                            localPayload = refused.payload,
+                            remotePayload = errorText,
+                            createdAt = com.marina.marina.domain.util.HotelTimeEngine
+                                .formatIso(System.currentTimeMillis())
+                        )
+                    )
+                }
+            }.onFailure { Log.w("OutboxRepository", "تعذر تسجيل رفض localUuid الفارغ", it) }
+            return -1L
+        }
         // ✅ (2026-10-06) أسماء السلك: بعض الأعمدة الخادمية تختلف تسميتها عن
         // المحلية (مثال: `inventory_items.quantity` ↔ `current_quantity`)،
         // والخادم يفلتر الأعمدة غير المعروفة — فكان الرفع يفقد قيمة الكمية
@@ -367,14 +449,13 @@ class OutboxRepository @Inject constructor(
         // التزامن وحسم تعادل last_modified. فشل الحفظ لا يمنع الإدراج:
         // الحمولة تحمل الساعة المرفوعة على أي حال.
         val deviceId = preferences.getDeviceId().orEmpty()
+        var bumpedClock: String? = null
         if (deviceId.isNotBlank() && localUuid.isNotBlank()) {
             val rawClock = (wirePayload["vector_clock"] as? String)
                 ?: (wirePayload["vectorClock"] as? String)
-            val bumped = com.marina.marina.data.sync.VectorClock.bump(rawClock, deviceId)
-            wirePayload["vector_clock"] = bumped
+            bumpedClock = com.marina.marina.data.sync.VectorClock.bump(rawClock, deviceId)
+            wirePayload["vector_clock"] = bumpedClock
             wirePayload.remove("vectorClock")
-            runCatchingCancellable { syncIngestorRegistry.persistVectorClock(canonicalEntity, localUuid, bumped) }
-                .onFailure { Log.w("OutboxRepository", "تعذر حفظ vectorClock محلياً لـ$canonicalEntity/$localUuid", it) }
         }
         val outbox = OutboxEntity(
             entity = canonicalEntity,
@@ -385,7 +466,6 @@ class OutboxRepository @Inject constructor(
             // Each mutation has its own key; retries reuse this persisted row/key.
             idempotencyKey = "${canonicalEntity}_${op}_${localUuid}_${UUID.randomUUID()}"
         )
-        if (localUuid.isBlank()) return outboxDao.insert(outbox)
         // ✅ (فجوة #17 + تدقيق 2026-12-20 بند 9) تجميع ذرّي: تعديلات
         // متتالية على الكيان نفسه قبل أي إرسال (attempts=0) تندمج في
         // أحدث صف معلّق بدل تضخيم الطابور — الحمولات تُدمج (الأحدث
@@ -393,12 +473,20 @@ class OutboxRepository @Inject constructor(
         // إنشاء كاملة. القراءة والدمج والكتابة/الإدراج داخل معاملة
         // DAO واحدة (coalesceOrInsert): خارجها كان enqueueان
         // متزامنان يدمجان فوق اللقطة نفسها فيضيع حقل أحدهما.
-        return outboxDao.coalesceOrInsert(
+        val queuedId = outboxDao.coalesceOrInsert(
             canonicalEntity, localUuid, op, outbox.clientTs, outbox,
             PushWireContract.BASE_PAYLOAD_KEY,
             PushWireContract.UPLOAD_BOOKING_TOTALS_KEY,
             PushWireContract.ACTOR_PAYLOAD_KEY
         )
+        // مرآة الساعة على الصف المحلي تُحفظ بعد إدراج الصف لا قبله: كان
+        // الحفظ السابق يبقى بعد فشل الإدراج فيحمل الصف درجةً لم تُوضع
+        // في الطابور.
+        bumpedClock?.let { bumped ->
+            runCatchingCancellable { syncIngestorRegistry.persistVectorClock(canonicalEntity, localUuid, bumped) }
+                .onFailure { Log.w("OutboxRepository", "تعذر حفظ vectorClock محلياً لـ$canonicalEntity/$localUuid", it) }
+        }
+        return queuedId
     }
 
     /**
@@ -930,7 +1018,27 @@ class OutboxRepository @Inject constructor(
                                 // الدفن للرفض الدائم وحده. يبقى pending
                                 // مع تصعيد backoff، وسقف WorkManager
                                 // يمنع إعادة أبدية ساخنة.
-                                val errorText = opResult.error ?: "temporary failure"
+                                var errorText = opResult.error ?: "temporary failure"
+                                val contractError = isRecoverableContractError(opResult)
+                                if (contractError) {
+                                    // خطأ عقد قابل للإصلاح له سقف متتالٍ: بلا سقف
+                                    // كان الصف يُعاد إرساله كل دورة (الدفن
+                                    // بالمحاولات أُلغي) فلا يُدفن ولا يظهر
+                                    // للمراجعة أبداً. العدّ في نص الخطأ المحفوظ.
+                                    val count = priorContractErrorCount(row.primaryLastError) + 1
+                                    errorText = if (count >= MAX_CONTRACT_ERROR_RETRIES) {
+                                        "$CONTRACT_ERROR_LIMIT_PREFIX ($count/$MAX_CONTRACT_ERROR_RETRIES): ${opResult.error ?: "rejected"}"
+                                    } else {
+                                        contractErrorText(count, opResult.error)
+                                    }
+                                }
+                                if (contractError && errorText.startsWith(CONTRACT_ERROR_LIMIT_PREFIX)) {
+                                    Log.w("OutboxRepository", "خطأ عقد استنفد السقف لـ${row.entity}/${row.localUuid}: $errorText")
+                                    recordConflict(row, "contract_error_limit", errorText)
+                                    outboxDao.markDeadLetterPrimary(row.id, errorText)
+                                    outboxDao.markProcessing(row.id, "completed", System.currentTimeMillis(), WORKER_NAME)
+                                    return@forEachIndexed
+                                }
                                 outboxDao.markAttemptError(row.id, errorText)
                                 outboxDao.unrecordHttpAttempt(row.id)
                                 lastDrainHadTransientFailure = true
@@ -1240,11 +1348,20 @@ class OutboxRepository @Inject constructor(
             return report?.applied == 1 && !report.hasFailures && !report.hasDeferred
         }
 
+        // الطوابع تُطبَّع لثوانٍ قبل المقارنة: طابع محلي إرثي بالميلي
+        // (≈1.7e12) كان يُقارن بطابع خادمي بالثواني (≈1.7e9) فيفوز
+        // محلياً دائماً فيُعاد الإرسال بلا جدوى حتى ينتهي السقف.
+        fun epochSeconds(value: Any?): Long? = when (value) {
+            is Number -> com.marina.marina.data.sync.SyncEpochs.toSeconds(value.toLong())
+            is String -> value.trim().toLongOrNull()
+                ?.let { com.marina.marina.data.sync.SyncEpochs.toSeconds(it) }
+            else -> null
+        }
         return when (
             SyncReconciliation.decide(
-                localLastModifiedSec = (local["last_modified"] as? Number)?.toLong(),
+                localLastModifiedSec = epochSeconds(local["last_modified"]),
                 localVersion = (local["version"] as? Number)?.toInt(),
-                remoteLastModifiedSec = (serverRow["last_modified"] as? Number)?.toLong(),
+                remoteLastModifiedSec = epochSeconds(serverRow["last_modified"]),
                 remoteVersion = (serverRow["version"] as? Number)?.toInt(),
                 localVectorClock = local["vector_clock"] as? String,
                 remoteVectorClock = serverRow["vector_clock"] as? String
@@ -1258,17 +1375,22 @@ class OutboxRepository @Inject constructor(
                 val originalBase = (payload.remove(PushWireContract.BASE_PAYLOAD_KEY)
                     as? Map<*, *>)?.entries
                     ?.filter { it.key is String }
-                    ?.associate { (it.key as String) to it.value } as? Map<String, Any?>
+                    ?.associate { (it.key as String) to it.value }
                 payload["vector_clock"] = SyncReconciliation.bumpVectorClock(
                     local["vector_clock"] as? String,
                     deviceId
                 )
                 // العملية الأصلية كما هي: حذف مرفوض يبقى حذفاً، لا
                 // يتحول update فيحيي الصف على الخادم.
+                // ليلة تعديل سعر مُعلَّمة تحتفظ بسماح رفعها: منعه كان
+                // يجعل LOCAL_ADOPT لصف booking_nights مستحيلاً (المرجع
+                // -1 ← تعارض وdead-letter) رغم قرار التسوية.
                 val requeued = enqueue(
                     entity = row.entity, op = row.op,
                     localUuid = row.localUuid, payload = payload,
-                    base = originalBase
+                    base = originalBase,
+                    allowBookingNights = row.entity == "booking_nights" &&
+                        PushWireContract.isTruthyMarker(payload[PushWireContract.UPLOAD_BOOKING_TOTALS_KEY])
                 )
                 if (requeued == -1L) {
                     // بوابة outbox رفضت (devices/ليلة عادية): لا

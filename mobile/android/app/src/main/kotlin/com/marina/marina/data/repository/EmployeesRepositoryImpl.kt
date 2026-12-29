@@ -34,6 +34,11 @@ class EmployeesRepositoryImpl @Inject constructor(
                 createdAt = if (employee.createdAt == 0L) now else employee.createdAt,
                 updatedAt = now
             )
+            // ✅ (مراجعة 2026-12-30) إعادة المحاولة بهوية ثابتة تعيد الصف القائم.
+            employeesDao.getByLocalUuid(prepared.localUuid)?.let { existing ->
+                check(existing.deletedAt == null) { "الموظف محذوف سابقاً بهذه الهوية؛ لا يمكن إعادة إنشائه" }
+                return@databaseTransaction existing.id
+            }
             val id = employeesDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
             outboxRepository.enqueueObject("employees", "insert", prepared.localUuid, prepared)
             return@databaseTransaction id
@@ -45,10 +50,18 @@ class EmployeesRepositoryImpl @Inject constructor(
         databaseTransaction {
             val now = SyncEpochs.nowSeconds()
             val existing = employeesDao.getById(employee.id)
-            val prepared = employee.copy(updatedAt = now)
+            // ✅ (مراجعة 2026-12-30) الهوية تُحل على النموذج المُعد مرة
+            // واحدة: صف إرثي بلا UUID (أو استدعاء بلا UUID) يرث هوية
+            // الصف القائم، وإن لم توجد تُمنح جديدة — فيصل الكيان المحلي
+            // والحمولة المرفوعة بهوية واحدة. كان الصف يُكتب بالهوية
+            // المحلولة بينما تُرفع الحمولة بـ"" فتُرفض خادمياً.
+            val prepared = employee.copy(
+                updatedAt = now,
+                localUuid = employee.localUuid.ifBlank { existing?.localUuid.orEmpty() }
+                    .ifBlank { UUID.randomUUID().toString() }
+            )
             employeesDao.update(
                 prepared.toEntity().copy(
-                    localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
                     createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
                     lastModified = now,
                     lastModifiedEpoch = now,

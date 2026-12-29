@@ -94,10 +94,19 @@ class DebtsRepositoryImpl @Inject constructor(
             val prepared = debt.copy(
                 localUuid = localUuid,
                 debtUuid = debt.debtUuid?.takeIf { it.isNotBlank() } ?: localUuid,
-                bookingUuidCache = debt.bookingUuidCache?.takeIf { it.isNotBlank() } ?: bookingUuid,
+                // الحجز المرقومي هو مصدر الحقيقة لذكراه: حلّ UUID من الحجز
+                // نفسه يغلب ذاكرة المستدعي (كما في المدفوعات) فلا يُخزَّن
+                // رقمان لحجزين مختلفين على صف واحد.
+                bookingUuidCache = bookingUuid ?: debt.bookingUuidCache?.takeIf { it.isNotBlank() },
                 createdAt = if (debt.createdAt == 0L) now else debt.createdAt,
                 updatedAt = now
             )
+            // ✅ (مراجعة 2026-12-30) إعادة المحاولة بهوية ثابتة (من الـViewModel)
+            // تعيد الصف القائم بدل SQLiteConstraintException من الفهرس الفريد.
+            debtsDao.getByLocalUuid(prepared.localUuid)?.let { existing ->
+                check(existing.deletedAt == null) { "الدين محذوف سابقاً بهذه الهوية؛ لا يمكن إعادة إنشائه" }
+                return existing.id
+            }
             val id = debtsDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
             outboxRepository.enqueueObject("debts", "insert", prepared.localUuid, prepared)
             id
@@ -111,10 +120,22 @@ class DebtsRepositoryImpl @Inject constructor(
             val localUuid = debt.localUuid.ifBlank { existing?.localUuid.orEmpty() }
             // @Update يكتب الصف كاملاً — أعمدة UUID التي يحملها الصف الموجود (من
             // السحابة أو كتابة سابقة) يجب أن تُعاد إلى الصف الجديد وإلا محاها التعديل.
-            val bookingUuid = debt.bookingUuidCache?.takeIf { it.isNotBlank() }
-                ?: existing?.bookingUuidCache?.takeIf { it.isNotBlank() }
-                ?: debt.bookingLocalId?.let { db.bookingsDao().getById(it)?.localUuid }
-                    ?.trim()?.takeIf { it.isNotEmpty() }
+            val resolvedBookingUuid = debt.bookingLocalId
+                ?.let { db.bookingsDao().getById(it)?.localUuid }
+                ?.trim()?.takeIf { it.isNotEmpty() }
+            // ✅ (مراجعة 2026-12-30) نقل الدين إلى حجز آخر (تغيّر
+            // booking_local_id عن الصف القائم) يعيد حلّ ذاكرة UUID من الحجز
+            // الجديد: كانت ذاكرة الصف القديم تغلب فيبقى الرقم على الحجز
+            // الجديد والـUUID على القديم فتحاسب الأجهزة الأخرى الحجز الخطأ.
+            val bookingChanged = debt.bookingLocalId != null &&
+                debt.bookingLocalId != existing?.bookingLocalId
+            val bookingUuid = if (bookingChanged) {
+                resolvedBookingUuid
+            } else {
+                debt.bookingUuidCache?.takeIf { it.isNotBlank() }
+                    ?: existing?.bookingUuidCache?.takeIf { it.isNotBlank() }
+                    ?: resolvedBookingUuid
+            }
             val prepared = debt.copy(
                 localUuid = localUuid,
                 debtUuid = debt.debtUuid?.takeIf { it.isNotBlank() }

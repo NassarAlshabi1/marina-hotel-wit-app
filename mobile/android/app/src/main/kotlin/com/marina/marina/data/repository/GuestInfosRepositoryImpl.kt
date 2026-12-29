@@ -52,10 +52,18 @@ class GuestInfosRepositoryImpl @Inject constructor(
         databaseTransaction {
             val now = SyncEpochs.nowSeconds()
             val existing = dao.getById(guest.id)
-            val prepared = guest.copy(updatedAt = now)
+            // ✅ (مراجعة 2026-12-30) الهوية تُحل على النموذج المُعد مرة
+            // واحدة: صف إرثي بلا UUID (أو استدعاء بلا UUID) يرث هوية
+            // الصف القائم، وإن لم توجد تُمنح جديدة — فيصل الكيان المحلي
+            // والحمولة المرفوعة بهوية واحدة. كان الصف يُكتب بالهوية
+            // المحلولة بينما تُرفع الحمولة بـ"" فتُرفض خادمياً.
+            val prepared = guest.copy(
+                updatedAt = now,
+                localUuid = guest.localUuid.ifBlank { existing?.localUuid.orEmpty() }
+                    .ifBlank { UUID.randomUUID().toString() }
+            )
             dao.update(
                 prepared.toEntity().copy(
-                    localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
                     createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
                     lastModified = now,
                     lastModifiedEpoch = now,

@@ -84,6 +84,9 @@ interface OutboxDao {
         "SELECT * FROM outbox WHERE delivered_to_primary = 1 " +
             "AND primary_processing_status = 'failed' AND source = 'local' " +
             "AND primary_last_error LIKE '%base must be an object%' " +
+            // صف استنفد سقف رفضات العقد (OutboxRepository.MAX_CONTRACT_ERROR_RETRIES)
+            // لا يُستعاد تلقائياً: إعادة المحاولة اليدوية وحدها تفتح له دورة جديدة.
+            "AND primary_last_error NOT LIKE 'contract_error_limit%' " +
             "ORDER BY client_ts ASC, id ASC"
     )
     suspend fun getDeadLetterContractErrors(): List<OutboxEntity>
@@ -361,6 +364,14 @@ interface OutboxDao {
      * حمولة قائمة تالفة لا تُدمج ولا تُطمس: يُدرج الجديد صفاً
      * مستقلاً والتالف يُدفن موثّقاً عند التصريف كالمعتاد.
      *
+     * إنشاء لم يُطلق قط ثم حذف يبقى صف `delete` واحداً (العقد الموثّق
+     * أعلاه، ويؤكده OutboxCoalesceAndMigrationGuardTest): قد يبدو حذفاً
+     * لصف لم يره الخادم، لكن Worker يعامل حذف local_uuid مجهول كنجاح
+     * idempotent (`status: deleted`)، وإسقاط العملية كان سيُخفي حذفاً
+     * محلياً لو تبيّن لاحقاً أن الإنشاء وصل (إطلاق ضاع رده قبل تسجيل
+     * الانطلاق). أما الصف الذي سُجّل انطلاقه فلا يُجمَّع أصلاً (شرط
+     * primary_attempts = 0) فيصير الحذف صفّاً مستقلاً بعده.
+     *
      * @return id الصف المجمَّع فيه أو المُدرج حديثاً.
      */
     @Transaction
@@ -486,4 +497,6 @@ interface OutboxDao {
             "ORDER BY id DESC LIMIT 1"
     )
     suspend fun newestPending(entity: String, localUuid: String): OutboxEntity?
+
+
 }

@@ -64,14 +64,20 @@ class SalaryRepositoryImpl @Inject constructor(
             require(employeeUuid.isNotEmpty()) { "لا يمكن مزامنة دورة راتب بلا employee_uuid" }
             val now = SyncEpochs.nowSeconds()
             val existing = cyclesDao.getById(cycle.id)
+            // ✅ (مراجعة 2026-12-30) الهوية تُحل على النموذج المُعد مرة
+            // واحدة: صف إرثي بلا UUID (أو استدعاء بلا UUID) يرث هوية
+            // الصف القائم، وإن لم توجد تُمنح جديدة — فيصل الكيان المحلي
+            // والحمولة المرفوعة بهوية واحدة. كان الصف يُكتب بالهوية
+            // المحلولة بينما تُرفع الحمولة بـ"" فتُرفض خادمياً.
             val prepared = cycle.copy(
                 employeeUuid = employeeUuid,
                 updatedAt = now,
-                remainingAmount = cycle.expectedAmount - cycle.actualPaid
+                remainingAmount = cycle.expectedAmount - cycle.actualPaid,
+                localUuid = cycle.localUuid.ifBlank { existing?.localUuid.orEmpty() }
+                    .ifBlank { UUID.randomUUID().toString() }
             )
             cyclesDao.update(
                 prepared.toEntity().copy(
-                    localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
                     createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
                     lastModified = now,
                     lastModifiedEpoch = now,

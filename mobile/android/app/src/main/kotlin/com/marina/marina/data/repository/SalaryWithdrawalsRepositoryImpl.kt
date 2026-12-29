@@ -56,8 +56,13 @@ class SalaryWithdrawalsRepositoryImpl @Inject constructor(
             createdAt = if (withdrawal.createdAt == 0L) now else withdrawal.createdAt,
             updatedAt = now
         )
-        check(salaryWithdrawalsDao.getByLocalUuid(prepared.localUuid) == null) {
-            "السحب موجود أو محذوف سابقاً؛ لا يمكن إعادة إنشائه تحت الهوية نفسها"
+        // ✅ (مراجعة 2026-12-30) إعادة المحاولة بهوية ثابتة تعيد الصف القائم
+        // (إدراجاً أول نُفِّذ وضاع حدث نجاحه)؛ المحذوف بهذه الهوية يرفض كما كان.
+        salaryWithdrawalsDao.getByLocalUuid(prepared.localUuid)?.let { existing ->
+            check(existing.deletedAt == null) {
+                "السحب محذوف سابقاً؛ لا يمكن إعادة إنشائه تحت الهوية نفسها"
+            }
+            return@withTransaction existing.id
         }
         val id = salaryWithdrawalsDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
         outboxRepository.enqueueObject("salary_withdrawals", "insert", prepared.localUuid, prepared)

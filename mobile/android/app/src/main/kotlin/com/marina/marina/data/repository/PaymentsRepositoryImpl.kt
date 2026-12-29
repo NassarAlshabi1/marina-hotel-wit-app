@@ -59,13 +59,19 @@ class PaymentsRepositoryImpl @Inject constructor(
         // إعادة إدراج بنفس UUID (نقرة مزدوجة/إعادة محاولة): إعادة
         // آمنة تعيد الصف القائم بلا دفعة ثانية ولا توزيع سداد مكرر —
         // مع ABORT لا محو صامت للأصلية.
-        if (payment.localUuid.isNotBlank()) {
-            paymentsDao.getByLocalUuid(payment.localUuid.trim())?.let { existing ->
-                check(existing.deletedAt == null) { "دفعة بنفس الهوية محذوفة سابقاً" }
-                return existing.id
+        // ✅ (مراجعة 2026-12-30) الفحص داخل المعاملة وعلى الهوية المحلولة
+        // (prepared.localUuid): خارجه كان سباقاً — إدراجان متزامنان بنفس
+        // الهوية يجتازان الفحص معاً فيرمي الخاسر SQLiteConstraintException
+        // بدل إعادة الصف القائم.
+        return db.withTransaction {
+            prepared.localUuid.trim().takeIf { it.isNotEmpty() }?.let { uuid ->
+                paymentsDao.getByLocalUuid(uuid)?.let { existing ->
+                    check(existing.deletedAt == null) { "دفعة بنفس الهوية محذوفة سابقاً" }
+                    return@withTransaction existing.id
+                }
             }
+            insertPreparedInTransaction(prepared)
         }
-        return db.withTransaction { insertPreparedInTransaction(prepared) }
     }
 
     /**
@@ -80,7 +86,12 @@ class PaymentsRepositoryImpl @Inject constructor(
         amount: Double,
         paymentDate: String,
         debtNote: String?,
-        paymentNotes: String?
+        paymentNotes: String?,
+        // ✅ (مراجعة 2026-12-30) هوية ثابتة من الـViewModel عبر إعادات المحاولة:
+        // بلاها كانت كل إعادة محاولة بعد ضياع حدث النجاح تُنشئ دفعة سداد
+        // ثانية (الطريق هذا كان يستدعي insertPreparedInTransaction مباشرة
+        // فلا يمرّ بفحص التكرار في insert).
+        paymentLocalUuid: String = ""
     ): Long {
         val wholeAmount = wholeRiyals(amount)
         require(wholeAmount > 0) { "مبلغ سداد الدين غير صالح" }
@@ -93,10 +104,14 @@ class PaymentsRepositoryImpl @Inject constructor(
                 paymentMethod = "نقدي",
                 revenueType = "room",
                 notes = paymentNotes,
-                linkedDebtUuid = debt.localUuid.ifBlank { debt.debtUuid }
+                linkedDebtUuid = debt.localUuid.ifBlank { debt.debtUuid },
+                localUuid = paymentLocalUuid
             )
         )
         return db.withTransaction {
+            payment.localUuid.trim().takeIf { it.isNotEmpty() }?.let { uuid ->
+                paymentsDao.getByLocalUuid(uuid)?.let { settled -> return@withTransaction settled.id }
+            }
             val entity = findDebtEntity(debt.id, payment.linkedDebtUuid)
                 ?: throw IllegalStateException("الدين غير موجود")
             check(entity.deletedAt == null) { "الدين محذوف" }
