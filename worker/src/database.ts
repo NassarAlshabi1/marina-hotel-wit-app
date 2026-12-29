@@ -3567,24 +3567,30 @@ export class Database {
   async employeeFinancialHistoryCount(
     employeeUuid: string
   ): Promise<Record<string, number> | null> {
-    const dashless = String(employeeUuid).replace(/-/g, '');
+    // ✅ (مراجعة 2026-12-30) المطابقة بصيغتي الـUUID (بشرطات/بلا) بدل
+    // REPLACE على العمود: الدالة على العمود تعطّل كل فهرس employee_uuid /
+    // local_uuid فتمسح الجداول الخمسة كاملة عند كل حذف موظف.
+    const dashed = String(employeeUuid);
+    const dashless = dashed.replace(/-/g, '');
+    const matches = (alias: string, column: string): string =>
+      `(${alias}.${column} = ? OR ${alias}.${column} = ?)`;
     return await this.db
       .prepare(
         `SELECT
           (SELECT COUNT(*) FROM salary_withdrawals w WHERE
-             w.employee_uuid IS NOT NULL AND REPLACE(w.employee_uuid,'-','') = ?) AS withdrawals,
+             w.employee_uuid IS NOT NULL AND ${matches('w', 'employee_uuid')}) AS withdrawals,
           (SELECT COUNT(*) FROM salary_cycles c WHERE
-             c.employee_uuid IS NOT NULL AND REPLACE(c.employee_uuid,'-','') = ?) AS cycles,
+             c.employee_uuid IS NOT NULL AND ${matches('c', 'employee_uuid')}) AS cycles,
           (SELECT COUNT(*) FROM salary_payments p WHERE
-             p.employee_uuid IS NOT NULL AND REPLACE(p.employee_uuid,'-','') = ?) AS payments,
+             p.employee_uuid IS NOT NULL AND ${matches('p', 'employee_uuid')}) AS payments,
           (SELECT COUNT(*) FROM salary_carry_over_logs k WHERE
-             k.employee_uuid IS NOT NULL AND REPLACE(k.employee_uuid,'-','') = ?) AS carryovers,
+             k.employee_uuid IS NOT NULL AND ${matches('k', 'employee_uuid')}) AS carryovers,
           (SELECT COUNT(*) FROM expenses x WHERE
-             x.employee_uuid IS NOT NULL AND REPLACE(x.employee_uuid,'-','') = ?) AS expenses
+             x.employee_uuid IS NOT NULL AND ${matches('x', 'employee_uuid')}) AS expenses
         FROM employees e
-        WHERE REPLACE(e.local_uuid,'-','') = ?`
+        WHERE ${matches('e', 'local_uuid')}`
       )
-      .bind(dashless, dashless, dashless, dashless, dashless, dashless)
+      .bind(dashed, dashless, dashed, dashless, dashed, dashless, dashed, dashless, dashed, dashless, dashed, dashless)
       .first<Record<string, number>>();
   }
 

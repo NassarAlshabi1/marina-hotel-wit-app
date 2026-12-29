@@ -306,3 +306,23 @@ describe('pull query indexes (migration 0021)', () => {
     expect(await indexNames('rooms')).toContain('idx_rooms_updated_uuid');
   });
 });
+
+// ─── 5) عدّاد التاريخ المالي للموظف بصيغتي UUID ──────────────────────────
+
+describe('employeeFinancialHistoryCount matches dashed and dashless uuids without REPLACE', () => {
+  it('counts history rows stored in either uuid form', async () => {
+    const dashed = '11111111-2222-3333-4444-555555555555';
+    const dashless = dashed.replace(/-/g, '');
+    await env.DB.prepare(
+      "INSERT INTO employees (local_uuid, name, basic_salary, status, created_at, updated_at) VALUES (?, 'موظف اختبار', 1000, 'نشط', 1, 1)"
+    ).bind(dashed).run();
+    await env.DB.prepare(
+      "INSERT INTO salary_withdrawals (local_uuid, employee_id, employee_uuid, amount, withdraw_date, created_at, updated_at) VALUES (?, 1, ?, 100, '2026-12-30', 1, 1)"
+    ).bind(uniqueUuid('wd'), dashless).run();
+    const db = new Database(env.DB);
+    const history = await db.employeeFinancialHistoryCount(dashed);
+    expect(history).not.toBeNull();
+    expect(history!.withdrawals).toBe(1);
+    expect(history!.cycles).toBe(0);
+  });
+});
