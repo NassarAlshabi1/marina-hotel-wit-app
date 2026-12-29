@@ -21,7 +21,7 @@ import org.robolectric.annotation.Config
  * ترحيل 83→84: `sync_conflicts.hidden_at` وإخفاء تاريخي بلا حذف.
  * قاعدة 80 حقيقية من مخطط 80.json المصدَّر (نفس نمط
  * MigrationChain80To82Test) تُبذر بصفوف تعارض ثم تُفتح بـRoom
- * عبر السلسلة 80→84 — فتح Room يشغّل تحقق المخطط الكامل.
+ * عبر السلسلة 80→85 — فتح Room يشغّل تحقق المخطط الكامل.
  *
  * المثبت: صف `dropped_fields:__upload_booking_totals` بالضبط
  * يُخفى ويبقى محفوظاً للتصدير؛ صف بحقل مجهول مرافق وصف
@@ -100,11 +100,11 @@ class Migration83To84Test {
             .addCallback(DatabaseModule.BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             .addMigrations(
                 DatabaseModule.MIGRATION_80_81, DatabaseModule.MIGRATION_81_82,
-                DatabaseModule.MIGRATION_82_83, DatabaseModule.MIGRATION_83_84
+                DatabaseModule.MIGRATION_82_83, DatabaseModule.MIGRATION_83_84, DatabaseModule.MIGRATION_84_85
             )
             .allowMainThreadQueries().build()
         try {
-            assertEquals(84, room.openHelper.writableDatabase.version)
+            assertEquals(85, room.openHelper.writableDatabase.version)
             val dao = room.syncConflictsDao()
             runBlocking {
                 // لا حذف: الكل محفوظ للتصدير.

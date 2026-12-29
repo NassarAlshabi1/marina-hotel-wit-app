@@ -175,6 +175,8 @@ abstract class AppDatabase : RoomDatabase() {
         /** 84: sync_conflicts.hidden_at — إخفاء تاريخي بلا حذف لضجيج
          *  dropped_fields:__upload_booking_totals بالضبط، ولاحقاً
          *  adoption_failed:merged بعد تحقق فقط. */
-        const val SCHEMA_VERSION = 84
+        /** 85: فهرس ancestor_cache(entity, localUuid) لاستعلامات الهوية —
+         *  CREATE INDEX فقط (مراجعة UUID 2026-12-30، S14). */
+        const val SCHEMA_VERSION = 85
     }
 }

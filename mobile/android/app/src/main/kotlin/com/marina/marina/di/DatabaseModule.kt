@@ -787,6 +787,22 @@ object DatabaseModule {
     }
 
     /**
+     * ✅ 84→85 (مراجعة UUID والمزامنة 2026-12-30 — S14): فهرس
+     * ancestor_cache(entity, localUuid). استعلامات الهوية في
+     * AncestorCacheDao كانت تمسح الجدول كاملاً. الفهرس فقط — لا عمود ولا
+     * صف يُمسّ؛ الاسم هو ما يتوقعه Room من `@Index` ليتحقق المخطط عند
+     * الفتح. IF NOT EXISTS: آمن على قاعدة أنشأت الفهرس خارجه.
+     */
+    val MIGRATION_84_85 = object : Migration(84, 85) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_ancestor_cache_entity_localUuid` " +
+                    "ON `ancestor_cache` (`entity`, `localUuid`)"
+            )
+        }
+    }
+
+    /**
      * يستبدل فهرس الليالي غير الجزئي الذي ينشئه Room من `@Index`
      * (لا دعم WHERE في Room 2.6.1) بالجزئي المطابق لـD1/MIGRATION_81_82.
      *
@@ -835,7 +851,7 @@ object DatabaseModule {
             AppDatabase::class.java,
             AppDatabase.DATABASE_NAME
         )
-            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80, MIGRATION_80_81, MIGRATION_81_82, MIGRATION_82_83, MIGRATION_83_84)
+            .addMigrations(MIGRATION_70_71, MIGRATION_71_72, MIGRATION_72_73, MIGRATION_73_74, MIGRATION_74_75, MIGRATION_75_76, MIGRATION_76_77, MIGRATION_77_78, MIGRATION_78_79, MIGRATION_79_80, MIGRATION_80_81, MIGRATION_81_82, MIGRATION_82_83, MIGRATION_83_84, MIGRATION_84_85)
             .addCallback(BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK)
             // Unknown historical versions fail closed; never erase financial data/Outbox.
             .build()
