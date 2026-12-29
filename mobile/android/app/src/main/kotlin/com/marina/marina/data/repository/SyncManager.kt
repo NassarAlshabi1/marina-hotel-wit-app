@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import com.marina.marina.data.sync.runCatchingCancellable
 
 /**
  * Unified sync orchestrator — the Kotlin counterpart of the Flutter app's
@@ -86,7 +87,7 @@ class SyncManager @Inject constructor(
      * داخل العملية الحية البوابةَ حتى إعادة تشغيل التطبيق.
      */
     private suspend fun pullGateBlockCount(): Int {
-        runCatching { outboxRepository.recoverTimedOutProcessing() }
+        runCatchingCancellable { outboxRepository.recoverTimedOutProcessing() }
         return outboxRepository.pullProtectionCount().firstOrNull() ?: 0
     }
 
@@ -224,7 +225,7 @@ class SyncManager @Inject constructor(
             publishState { it.copy(lastMessage = "Realtime سحب معلق: ${unacknowledged} عملية محلية تنتظر تأكيد الخادم") }
             return false
         }
-        val pulled = runCatching { pullOnly(silent = true) }.getOrNull() ?: -1
+        val pulled = runCatchingCancellable { pullOnly(silent = true) }.getOrNull() ?: -1
         return pulled >= 0
     }
 
@@ -453,7 +454,7 @@ class SyncManager @Inject constructor(
         // استرداد processing العالق ثم عدّ طازج: صفر معلّق يردّ
         // صراحة دون تسجيل دخول أو شبكة (#3/#8) — ولو وُجد
         // dead-letter وحده فهو ليس معلّقاً وتعرضه الواجهة منفصلاً.
-        runCatching { outboxRepository.recoverTimedOutProcessing() }
+        runCatchingCancellable { outboxRepository.recoverTimedOutProcessing() }
         val outstanding = outboxRepository.undeliveredCount()
             .firstOrNull() ?: 0
         if (outstanding == 0) {
@@ -689,7 +690,7 @@ class SyncManager @Inject constructor(
         // سبب العزل قد يزول: وصول الأب، أو إصلاح قيمة على الخادم، أو ترقية
         // التطبيق نفسها (أعمدة/تحويلات كانت ناقصة) — فينجو الصف بلا انتظار
         // إعادة بثّه من الخادم.
-        val healed = runCatching { ingestorRegistry.healQuarantinedBatch() }.getOrNull()
+        val healed = runCatchingCancellable { ingestorRegistry.healQuarantinedBatch() }.getOrNull()
         affectedBookingUuids += healed?.affectedBookingUuids.orEmpty()
         // المُشفى يدخل عدّاد الاستيعاب (نظير Dart: onApplied يُحسب تطبيقاً فعلياً).
         ingested += healed?.applied ?: 0
@@ -1004,7 +1005,7 @@ class SyncManager @Inject constructor(
         ) {
             return emptySet()
         }
-        val outcome = runCatching { sweepHistoricalTombstones() }.getOrNull()
+        val outcome = runCatchingCancellable { sweepHistoricalTombstones() }.getOrNull()
             ?: return emptySet()
         // بلوغ سقف الدورة ليس اكتمالاً: المؤشر المحفوظ يستأنف البقية،
         // والعلم يبقى مفتوحاً (لا يجوز إسقاط صفحات حذفيات لم تُطبَّق).
@@ -1059,15 +1060,33 @@ class SyncManager @Inject constructor(
                 tombstonesOnly = true
             )
             val response = result.getOrNull() ?: return incomplete()
+            // ✅ (مراجعة 2026-12-30) جدول فشل خادمياً = صفحة فاشلة كما في
+            // السحب الرئيسي: كان يُتجاهل فيُقدَّم مؤشر المسح فوق صفحات
+            // الحذفيات ويُضبط علم الاكتمال، فتبقى السجلات المحذوفة حية
+            // محلياً بلا مسار يصلها.
+            if (!response.errors.isNullOrEmpty()) return incomplete()
+            // ✅ تغيّر جيل D1 (استعادة/إعادة استيراد) أثناء المسح: مؤشر
+            // المسح المحفوظ من جيل سابق لا يصف قاعدة البيانات الحالية —
+            // يُصفَّر ويُستأنف المسح من أوله في الدورة القادمة.
+            val epochDecision = SyncEpochPolicy.evaluate(
+                storedEpoch = preferences.getSyncEpoch(),
+                responseEpoch = response.epoch,
+                pageBuiltFromZero = cursor == 0L
+            )
+            if (epochDecision.restartFromZero) {
+                preferences.clearTombstoneSweepCursor()
+                return incomplete()
+            }
             val changes = response.changes.orEmpty()
             if (changes.isNotEmpty()) {
-                // أفضل جهد: فشل تطبيق صف فردي لا يوقف المسح ولا يُفشل الدورة
-                // (Dart: report.errors → متابعة) — المؤشر الرئيسي غير معني.
-                val report = runCatching { ingestorRegistry.ingestPage(changes) }.getOrNull()
-                if (report != null) {
-                    handled += report.applied
-                    affectedBookingUuids += report.affectedBookingUuids
-                }
+                // ✅ فشل تطبيق الصفحة لا يُتجاوز: كان الاستثناء يُبتلع
+                // (getOrNull) ثم يُقدَّم المؤشر فوق صفحة لم تُطبَّق
+                // فتُفقد حذفياتها نهائياً. الآن دورة غير مكتملة تُستأنف
+                // من المؤشر نفسه؛ والإلغاء يُعاد كما هو لا يُبتلع.
+                val report = runCatchingCancellable { ingestorRegistry.ingestPage(changes) }
+                    .getOrElse { return incomplete() }
+                handled += report.applied
+                affectedBookingUuids += report.affectedBookingUuids
             }
             val serverCursor = response.cursor?.toLongOrNull() ?: return incomplete()
             val hasMore = response.hasMore ?: return incomplete()

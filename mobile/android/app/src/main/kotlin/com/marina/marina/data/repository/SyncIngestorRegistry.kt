@@ -1177,8 +1177,14 @@ class SyncIngestorRegistry @Inject constructor(
                 // الاعتماد القسري سجّل مستدعيه التعارض أصلاً.
                 if (!forceAdopt) recordEditVsTombstoneConflict(entity, existing, record)
                 val affected = affectedBookingUuids(entity, existing, null)
-                applyRemoteTombstone(entity, existing.id, deletionStamp,
-                    asLong(mapped["updated_at"]) ?: deletionStamp)
+                applyRemoteTombstone(
+                    entity, existing.id, deletionStamp,
+                    asLong(mapped["updated_at"]) ?: deletionStamp,
+                    localVersion = existing.version,
+                    remoteVersion = (mapped["version"] as? Number)?.toInt(),
+                    remoteVectorClock = asString(mapped["vector_clock"]),
+                    remoteServerId = (mapped["server_id"] as? Number)?.toInt()
+                )
                 return ApplyOutcome.Applied(
                     affected,
                     ancestorUuids = setOf(deletionUuid, existing.localUuid),
@@ -1609,7 +1615,13 @@ class SyncIngestorRegistry @Inject constructor(
             val remote = entityGson.fromJson(entityGson.toJson(mapped), clazz) as? BaseSyncEntity
                 ?: return ApplyOutcome.Failed("invalid_record: $entity")
             if (remote.localUuid.isBlank()) return ApplyOutcome.Failed("missing_local_uuid: $entity")
-            val remoteLastModified = (record["last_modified"] as? Number)?.toLong() ?: 0L
+            // من السجل المطبَّع لا الخام: قيمة رقمية كنص (عميل قديم) كانت
+            // تُقرأ 0 فلا يفوز الوارد زمنياً أبداً.
+            val remoteLastModified = when (val rawLastModified = mapped["last_modified"]) {
+                is Number -> rawLastModified.toLong()
+                is String -> rawLastModified.trim().toLongOrNull() ?: 0L
+                else -> 0L
+            }
 
             val existing = fetchExisting(entity, remote.localUuid)
                 ?: fetchByNaturalKey(entity, remote)
@@ -1688,6 +1700,10 @@ class SyncIngestorRegistry @Inject constructor(
                             entity = entity,
                             localId = existing.id,
                             deletedAt = remoteDeletedAtStamp,
+                            localVersion = existing.version,
+                            remoteVersion = remote.version,
+                            remoteVectorClock = remote.vectorClock,
+                            remoteServerId = remote.serverId,
                             // Some legacy tombstone payloads omit updated_at;
                             // the deletion timestamp is still authoritative.
                             updatedAt = maxOf(remote.updatedAt, remoteDeletedAtStamp)
@@ -1723,7 +1739,7 @@ class SyncIngestorRegistry @Inject constructor(
                     // ✅ تدقيق المزامنة (2026-12-13): قبل الاستبدال — إن كان
                     // لهذا الصف تعديل محلي لم يُرفع بعد (outbox غير مُسلَّم)،
                     // فالاستبدال التالي يُسقط ذلك التعديل صامتاً بلا أي أثر.
-                    recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
+                    recordPullOverwriteConflict(entity, existing.localUuid, existing, remote)
                     // تحديث الصف المحلي نفسه في مكانه (ذات id المحلي، بلا حذف/إعادة إدراج).
                     val affected = affectedBookingUuids(entity, existing, remote)
                     val applied = preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id)
@@ -1744,7 +1760,7 @@ class SyncIngestorRegistry @Inject constructor(
                 (com.marina.marina.data.sync.SyncEpochs.toSeconds(remoteLastModified) ?: 0L) ==
                     (com.marina.marina.data.sync.SyncEpochs.toSeconds(existing.lastModified) ?: 0L) -> {
                     if (remoteWinsOnTie(existing, remote)) {
-                        recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
+                        recordPullOverwriteConflict(entity, existing.localUuid, existing, remote)
                         val affected = affectedBookingUuids(entity, existing, remote)
                         val applied = preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id)
                         store(
@@ -1769,7 +1785,7 @@ class SyncIngestorRegistry @Inject constructor(
                 // دلتا قادمة). التطابق مع Dart: `remoteVersion > localVersion`
                 // ⇒ مضيّ بالوارد، وإلا تخطٍّ (المحلي يفوز).
                 remote.version > existing.version -> {
-                    recordPullOverwriteConflict(entity, remote.localUuid, existing, remote)
+                    recordPullOverwriteConflict(entity, existing.localUuid, existing, remote)
                     val affected = affectedBookingUuids(entity, existing, remote)
                     val applied = preserveNaturalIdentity(entity, existing, remote).copyWithId(existing.id)
                     store(
@@ -1883,14 +1899,23 @@ class SyncIngestorRegistry @Inject constructor(
         runCatching {
             val clazz = entityClass(entity) ?: return@runCatching
             val gson = gsonFor(clazz)
+            val localPayload = gson.toJson(existing)
+            val remotePayload = gson.toJson(remote).take(2_000)
+            // لا سجل مكرر لنفس الاستبدال (إعادة تشغيل الصفحة نفسها/سحب
+            // متكرر لنفس النسخة) — الفهرس الفريد لا يحمي هذا الجدول.
+            if (syncConflictsDao.hasConflict(
+                    entity, localUuid, "pull_overwrite_local_pending",
+                    localPayload, remotePayload
+                )
+            ) return@runCatching
             syncConflictsDao.insert(
                 SyncConflictEntity(
                     logId = 0L,
                     targetTable = entity,
                     uuid = localUuid,
                     resolution = "pull_overwrite_local_pending",
-                    localPayload = gson.toJson(existing),
-                    remotePayload = gson.toJson(remote).take(2_000),
+                    localPayload = localPayload,
+                    remotePayload = remotePayload,
                     createdAt = HotelTimeEngine.formatIso(System.currentTimeMillis())
                 )
             )
@@ -2065,18 +2090,41 @@ class SyncIngestorRegistry @Inject constructor(
             (localDeletedAt == null && remoteDeletedAt < localLastModified && !remoteVersionIsNewer)
     }
 
-    /** Apply only deletion metadata, preserving newer local business fields. */
+    /**
+     * Apply only deletion metadata, preserving newer local business fields.
+     *
+     * ✅ (مراجعة 2026-12-30) القبر يحمل بيانات الخادم الوصفية كاملة:
+     * الطابع لا يتأخر عن وقت الحذف (قبر `updated_at < deleted_at` كان يرجّع
+     * `last_modified` المحلي لما دونه)، و`version`/`vector_clock`/`server_id`
+     * من القبر الوارد — بلا ذلك يبقى الصف بساعة ما قبل الحذف فيُصنَّف
+     * سجل حي لاحق له بأنه «متزامن» فيُسجَّل تعارض last_write_wins وهمي،
+     * ولا يتعلم الصف هويته الخادمية أبداً.
+     */
     private fun applyRemoteTombstone(
         entity: String,
         localId: Long,
         deletedAt: Long,
-        updatedAt: Long
+        updatedAt: Long,
+        localVersion: Int = 0,
+        remoteVersion: Int? = null,
+        remoteVectorClock: String? = null,
+        remoteServerId: Int? = null
     ) {
         val table = localTableName(entity)
             ?: throw IllegalArgumentException("No local table for tombstoned entity: $entity")
+        val stamp = maxOf(updatedAt, deletedAt)
+        val sets = mutableListOf("deleted_at = ?", "updated_at = ?", "last_modified = ?")
+        val args = mutableListOf<Any?>(deletedAt, stamp, stamp)
+        remoteVersion?.let { version ->
+            sets += "version = ?"
+            args += maxOf(version, localVersion)
+        }
+        remoteVectorClock?.let { sets += "vector_clock = ?"; args += it }
+        remoteServerId?.let { sets += "server_id = ?"; args += it }
+        args += localId
         db.openHelper.writableDatabase.execSQL(
-            "UPDATE $table SET deleted_at = ?, updated_at = ?, last_modified = ? WHERE id = ?",
-            arrayOf<Any?>(deletedAt, updatedAt, updatedAt, localId)
+            "UPDATE $table SET ${sets.joinToString(", ")} WHERE id = ?",
+            args.toTypedArray()
         )
     }
 

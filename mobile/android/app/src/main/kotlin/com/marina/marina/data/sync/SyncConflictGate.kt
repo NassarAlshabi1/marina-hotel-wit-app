@@ -48,10 +48,24 @@ object SyncConflictGate {
     private fun substantiveFields(payload: Map<String, Any?>): Map<String, Any?> =
         payload.filterKeys { key -> !isNonSubstantiveKey(key) }
 
+    /**
+     * حقول تنتهي بـ`_id`/`Id` لكنها محتوى جوهري لا رقماً محلياً: الرقم
+     * الوطني في القائمة السوداء، وروابط دورة الراتب العابرة (UUID)،
+     * ومنسوب مستلم الدفعة. استثناؤها من قاعدة «كل *_id وصفي» — كان فرق
+     * الرقم الوطني وحده يُعدّ غير جوهري فيُستبدل الصف بلا تعارض مرئي.
+     */
+    private val SUBSTANTIVE_ID_LIKE_KEYS: Set<String> = setOf(
+        "national_id", "nationalId",
+        "to_cycle_id", "toCycleId",
+        "from_cycle_id", "fromCycleId",
+        "received_by_cloud_id", "receivedByCloudId"
+    )
+
     private fun isNonSubstantiveKey(key: String): Boolean =
         key in COMPUTED_KEYS ||
             key in DESCRIPTIVE_KEYS ||
-            key == "id" || key.endsWith("_id") || key.endsWith("Id") ||
+            key == "id" ||
+            ((key.endsWith("_id") || key.endsWith("Id")) && key !in SUBSTANTIVE_ID_LIKE_KEYS) ||
             key.startsWith("created_at") || key.startsWith("createdAt") ||
             key.startsWith("updated_at") || key.startsWith("updatedAt") ||
             key.startsWith("last_modified") || key.startsWith("lastModified") ||
