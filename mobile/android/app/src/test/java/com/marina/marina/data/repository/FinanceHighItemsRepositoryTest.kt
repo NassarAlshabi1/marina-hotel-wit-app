@@ -710,6 +710,10 @@ class FinanceHighItemsRepositoryTest {
         db.bookingsDao().getById(bookingId)!!.let { seeded ->
             db.bookingsDao().update(seeded.copy(checkinDate = "2026-09-02 01:00"))
         }
+        // إدراج الدفعة في seedCreditBooking يحدث الكاش وقد يولّد ليالي
+        // حسب ساعة الجهاز الحالية؛ أزلها كي تكون بذرة هذا السيناريو
+        // حتمية ولا تصطدم بالليلة نفسها على المفتاح الطبيعي.
+        db.bookingNightsDao().deleteByBooking(bookingId)
         // بعد عبور 14:01 في 2026-09-03 أضيفت ليلة بهذا المفتاح،
         // وهو اليوم الفندقي التالي لخروج النزيل الحقيقي.
         db.bookingNightsDao().insert(
