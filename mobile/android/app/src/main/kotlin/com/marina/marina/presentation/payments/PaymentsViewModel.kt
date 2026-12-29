@@ -30,6 +30,8 @@ import kotlinx.coroutines.launch
 import com.marina.marina.presentation.common.UiEventQueue
 import com.marina.marina.presentation.common.consumeUiEvent
 import kotlinx.coroutines.flow.update
+import androidx.lifecycle.SavedStateHandle
+import com.marina.marina.presentation.common.PendingRecordUuid
 
 data class PaymentsMessage(val text: String, val tone: MsgTone = MsgTone.INFO)
 
@@ -87,8 +89,12 @@ class PaymentsViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val bookingsRepository: BookingsRepository,
     private val syncRepository: SyncRepository,
-    private val hotelDayClock: HotelDayClock
+    private val hotelDayClock: HotelDayClock,
+    savedStateHandle: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
+
+    /** هوية دفعة الشاشة قيد التسجيل — ثابتة عبر إعادات المحاولة. */
+    private val pendingPaymentUuid = PendingRecordUuid(savedStateHandle, "pendingStandalonePaymentLocalUuid")
 
     private val _state = MutableStateFlow(PaymentsUiState(isLoading = true))
     private var observeJob: Job? = null
@@ -166,9 +172,12 @@ class PaymentsViewModel @Inject constructor(
                         amount = amount,
                         paymentMethod = method,
                         revenueType = "other",
-                        notes = notes
+                        notes = notes,
+                        // هوية ثابتة: إعادة المحاولة/النقرة المزدوجة لا تنشئ دفعة ثانية.
+                        localUuid = pendingPaymentUuid.get()
                     )
                 )
+                pendingPaymentUuid.consume()
                 viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) }
                         .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("Payments", "فشلت المزامنة بعد تسجيل دفعة؛ تبقى في outbox", it) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
                 _state.update { it.copy(isSaving = false, events = it.events.enqueue(PaymentsMessage("تم تسجيل الدفعة ${CurrencyFormatter.formatAmount(amount)} بنجاح",

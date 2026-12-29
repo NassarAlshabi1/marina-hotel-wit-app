@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import com.marina.marina.presentation.common.PendingRecordUuid
 
 sealed interface BookingCheckoutEvent {
     data class Message(val text: String, val isError: Boolean = false) :
@@ -150,7 +151,7 @@ data class CheckoutUiState(
 
 @HiltViewModel
 class BookingCheckoutViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val bookingsRepository: BookingsRepository,
     private val paymentsRepository: PaymentsRepository,
     private val nightsRepository: BookingNightsRepository,
@@ -163,6 +164,8 @@ class BookingCheckoutViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
+
+    private val pendingPaymentUuid = PendingRecordUuid(savedStateHandle, "pendingCheckoutPaymentLocalUuid")
 
     private val _state = MutableStateFlow(CheckoutUiState())
 
@@ -313,9 +316,12 @@ class BookingCheckoutViewModel @Inject constructor(
                         amount = amount,
                         paymentMethod = method,
                         revenueType = revenueType,
-                        notes = notes?.takeIf { it.isNotBlank() }
+                        notes = notes?.takeIf { it.isNotBlank() },
+                        // هوية ثابتة عبر إعادات المحاولة: لا دفعة ثانية للطلب نفسه.
+                        localUuid = pendingPaymentUuid.get()
                     )
                 )
+                pendingPaymentUuid.consume()
                 viewModelScope.launch { runCatching { syncRepository.syncNow(silent = true) }
                         .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("BookingCheckout", "فشلت المزامنة بعد كتابة مالية؛ تبقى في outbox", it) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
                 enqueueMessage("تم إضافة الدفعة بنجاح") {

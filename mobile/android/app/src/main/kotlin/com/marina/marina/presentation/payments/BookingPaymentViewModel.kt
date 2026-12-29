@@ -44,6 +44,7 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.marina.marina.presentation.common.PendingRecordUuid
 
 /**
  * إقتراح التمديد التلقائي المعروض على المستخدم للتأكيد
@@ -228,7 +229,7 @@ internal fun paymentsDisplayEquals(old: List<Payment>, new: List<Payment>): Bool
 
 @HiltViewModel
 class BookingPaymentViewModel @Inject constructor(
-    savedStateHandle: SavedStateHandle,
+    private val savedStateHandle: SavedStateHandle,
     private val bookingsRepository: BookingsRepository,
     private val paymentsRepository: PaymentsRepository,
     private val roomsRepository: RoomsRepository,
@@ -242,6 +243,8 @@ class BookingPaymentViewModel @Inject constructor(
 ) : ViewModel() {
 
     private val bookingId: Long = savedStateHandle.get<Long>("bookingId") ?: 0L
+
+    private val pendingPaymentUuid = PendingRecordUuid(savedStateHandle, "pendingPaymentLocalUuid")
 
     private val _state = MutableStateFlow(BookingPaymentUiState(isLoading = true))
     val state: StateFlow<BookingPaymentUiState> = _state.asStateFlow()
@@ -1341,9 +1344,13 @@ class BookingPaymentViewModel @Inject constructor(
         isPendingBalance: Boolean,
         emitUi: Boolean = true
     ) {
+        // هوية ثابتة للطلب: إعادة المحاولة بعد ضياع حدث النجاح تعيد الدفعة
+        // نفسها ولا تنشئ دفعة ثانية (PendingRecordUuid).
         val paymentId = paymentsRepository.insert(
             paymentFor(booking, amount, method, notes, revenueType, isPendingBalance)
+                .copy(localUuid = pendingPaymentUuid.get())
         )
+        pendingPaymentUuid.consume()
         if (!emitUi) return
         emitPaymentSuccess(booking, amount, method, paymentId = paymentId, notes = notes)
     }

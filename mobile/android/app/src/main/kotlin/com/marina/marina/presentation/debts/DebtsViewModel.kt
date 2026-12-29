@@ -31,6 +31,8 @@ import kotlinx.coroutines.launch
 import com.marina.marina.presentation.common.UiEventQueue
 import com.marina.marina.presentation.common.consumeUiEvent
 import kotlinx.coroutines.flow.update
+import androidx.lifecycle.SavedStateHandle
+import com.marina.marina.presentation.common.PendingRecordUuid
 
 /** Kind mirrors the Dart SnackBar backgroundColor for exact parity. */
 enum class DebtsMsgKind { DEFAULT, SUCCESS_GREEN, ERROR_RED, ERROR_RED900, ORANGE, BLUE }
@@ -98,8 +100,14 @@ class DebtsViewModel @Inject constructor(
     private val bookingsRepository: BookingsRepository,
     private val syncRepository: SyncRepository,
     private val userSessionManager: UserSessionManager,
-    private val hotelDayClock: HotelDayClock? = null
+    private val hotelDayClock: HotelDayClock? = null,
+    savedStateHandle: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
+
+    /** هوية سداد (كامل/جزئي) ثابتة عبر إعادات المحاولة: لا دفعة سداد ثانية. */
+    private val pendingSettlementUuid = PendingRecordUuid(savedStateHandle, "pendingDebtSettlementLocalUuid")
+    /** هوية دين جديد ثابتة عبر إعادات المحاولة. */
+    private val pendingDebtUuid = PendingRecordUuid(savedStateHandle, "pendingDebtLocalUuid")
 
     private val _state = MutableStateFlow(DebtsUiState())
     private var observeJob: Job? = null
@@ -186,8 +194,10 @@ class DebtsViewModel @Inject constructor(
                         amount = amount,
                         paymentDate = today,
                         debtNote = debt.note,
-                        paymentNotes = "سداد دين ${debt.guestName}"
+                        paymentNotes = "سداد دين ${debt.guestName}",
+                        paymentLocalUuid = pendingSettlementUuid.get()
                     )
+                    pendingSettlementUuid.consume()
                 } else {
                     // لا متبقي فعلياً: إغلاق الحالة فقط، بلا دفعة صفرية.
                     debtsRepository.update(
@@ -272,8 +282,10 @@ class DebtsViewModel @Inject constructor(
                     amount = wholeAmount,
                     paymentDate = effectivePaymentDate,
                     debtNote = newNote,
-                    paymentNotes = note.trim().ifBlank { "دفعة جزئية من دين ${debt.guestName}" }
+                    paymentNotes = note.trim().ifBlank { "دفعة جزئية من دين ${debt.guestName}" },
+                    paymentLocalUuid = pendingSettlementUuid.get()
                 )
+                pendingSettlementUuid.consume()
                 pushLocalChanges()
                 _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage(
                         "✅ تم تسجيل دفعة ${CurrencyFormatter.formatAmount(wholeAmount)} بتاريخ $paymentDate" +
@@ -336,6 +348,7 @@ class DebtsViewModel @Inject constructor(
                 if (existing == null) {
                     debtsRepository.insert(
                         Debt(
+                            localUuid = pendingDebtUuid.get(),
                             guestName = guestName,
                             checkinDate = checkinDate,
                             checkoutDate = checkoutDate,
@@ -351,6 +364,7 @@ class DebtsViewModel @Inject constructor(
                             note = note
                         )
                     )
+                    pendingDebtUuid.consume()
                 } else {
                     debtsRepository.update(
                         existing.copy(

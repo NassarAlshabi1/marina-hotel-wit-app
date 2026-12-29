@@ -32,6 +32,8 @@ import com.marina.marina.presentation.common.UiEventQueue
 import com.marina.marina.presentation.common.UiMessage
 import com.marina.marina.presentation.common.consumeUiEvent
 import kotlinx.coroutines.flow.update
+import androidx.lifecycle.SavedStateHandle
+import com.marina.marina.presentation.common.PendingRecordUuid
 
 data class EmployeeWithWithdrawals(
     val employee: Employee,
@@ -85,8 +87,13 @@ class EmployeesViewModel @Inject constructor(
     private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
     private val expensesRepository: ExpensesRepository,
     private val userSessionManager: UserSessionManager,
-    private val hotelDayClock: HotelDayClock? = null
+    private val hotelDayClock: HotelDayClock? = null,
+    savedStateHandle: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
+
+    /** هويتان ثابتتان عبر إعادات المحاولة: موظف جديد، وحركة سلفة/خصم/سحب. */
+    private val pendingEmployeeUuid = PendingRecordUuid(savedStateHandle, "pendingEmployeeLocalUuid")
+    private val pendingSalaryExpenseUuid = PendingRecordUuid(savedStateHandle, "pendingEmployeeExpenseLocalUuid")
 
     private val _state = MutableStateFlow(EmployeesUiState(isLoading = true))
     private var observeJob: Job? = null
@@ -148,7 +155,13 @@ class EmployeesViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 if (employee.id == 0L) {
-                    employeesRepository.insert(employee.copy(status = employee.status.ifBlank { "نشط" }))
+                    employeesRepository.insert(
+                        employee.copy(
+                            status = employee.status.ifBlank { "نشط" },
+                            localUuid = pendingEmployeeUuid.get()
+                        )
+                    )
+                    pendingEmployeeUuid.consume()
                     _state.update { it.copy(events = it.events.enqueue(UiMessage("تمت إضافة الموظف بنجاح"))) }
                 } else {
                     employeesRepository.update(employee)
@@ -269,6 +282,7 @@ class EmployeesViewModel @Inject constructor(
                 expensesRepository.insert(
                     Expense(
                         expenseType = expenseType,
+                        localUuid = pendingSalaryExpenseUuid.get(),
                         relatedId = employee.id,
                         description = reason ?: "",
                         amount = amount,
@@ -277,6 +291,7 @@ class EmployeesViewModel @Inject constructor(
                         employeeUuid = employee.localUuid
                     )
                 )
+                pendingSalaryExpenseUuid.consume()
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تسجيل $type بمبلغ ${CurrencyFormatter.formatAmount(amount)}"))) }
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل تسجيل $type: ${e.message}", isError = true))) }

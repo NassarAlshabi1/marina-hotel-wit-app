@@ -35,6 +35,8 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import androidx.lifecycle.SavedStateHandle
+import com.marina.marina.presentation.common.PendingRecordUuid
 
 data class ExpensesMessage(val text: String, val isError: Boolean = false)
 
@@ -136,8 +138,12 @@ class ExpensesViewModel @Inject constructor(
     private val customListsRepository: CustomListsRepository,
     private val salaryWithdrawalsRepository: SalaryWithdrawalsRepository,
     private val userSessionManager: UserSessionManager,
-    private val hotelDayClock: HotelDayClock
+    private val hotelDayClock: HotelDayClock,
+    savedStateHandle: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
+
+    /** هوية السجل المالي الجاري — ثابتة عبر إعادات المحاولة (لا سجل ثانٍ). */
+    private val pendingRecordUuid = PendingRecordUuid(savedStateHandle, "pendingExpenseRecordLocalUuid")
 
     private val _state = MutableStateFlow(ExpensesUiState(isLoading = true))
     val state: StateFlow<ExpensesUiState> = _state.asStateFlow()
@@ -360,6 +366,7 @@ class ExpensesViewModel @Inject constructor(
                     }
                     salaryWithdrawalsRepository.insert(
                         SalaryWithdrawal(
+                            localUuid = pendingRecordUuid.get(),
                             employeeId = target.id,
                             employeeUuid = target.localUuid,
                             employeeName = target.name,
@@ -373,6 +380,7 @@ class ExpensesViewModel @Inject constructor(
                             description = description.ifBlank { "تسديد سلفة نقدي" }
                         )
                     )
+                    pendingRecordUuid.consume()
                     autoExpandFilterIfNeeded(hotelDayKey)
                     enqueueMessage("تم تسجيل تسديد السلفة نقدياً")
                     refresh()
@@ -381,6 +389,7 @@ class ExpensesViewModel @Inject constructor(
                 if (existing == null) {
                     expensesRepository.insert(
                         Expense(
+                            localUuid = pendingRecordUuid.get(),
                             expenseType = savedType,
                             relatedId = if (isSalary) employee?.id else null,
                             employeeUuid = if (isSalary) employee?.localUuid else null,
@@ -390,6 +399,7 @@ class ExpensesViewModel @Inject constructor(
                             hotelDayKey = hotelDayKey
                         )
                     )
+                    pendingRecordUuid.consume()
                 } else {
                     expensesRepository.update(
                         existing.copy(

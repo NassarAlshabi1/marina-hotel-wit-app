@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.SavedStateHandle
+import com.marina.marina.presentation.common.PendingRecordUuid
 
 /** Dart _DebtData (create_debt_from_booking.dart l.554-567). */
 data class DebtComputation(
@@ -84,8 +86,12 @@ class CreateDebtFromBookingViewModel @Inject constructor(
     private val debtsRepository: DebtsRepository,
     private val syncRepository: SyncRepository,
     private val userSessionManager: UserSessionManager,
-    private val hotelDayClock: HotelDayClock? = null
+    private val hotelDayClock: HotelDayClock? = null,
+    savedStateHandle: SavedStateHandle = SavedStateHandle()
 ) : ViewModel() {
+
+    /** هوية الدين الجديد — ثابتة عبر إعادات المحاولة (لا دين ثانٍ). */
+    private val pendingDebtUuid = PendingRecordUuid(savedStateHandle, "pendingDebtFromBookingLocalUuid")
 
     private val _state = MutableStateFlow(CreateDebtUiState())
     val state: StateFlow<CreateDebtUiState> = _state.asStateFlow()
@@ -324,6 +330,7 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                 debtsRepository.insert(
                     Debt(
                         bookingLocalId = booking.id,
+                        localUuid = pendingDebtUuid.get(),
                         guestName = booking.guestName,
                         guestPhone = booking.guestPhone,
                         checkinDate = from,
@@ -337,6 +344,7 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                         note = _state.value.notes.ifEmpty { null }
                     )
                 )
+                pendingDebtUuid.consume()
                 // رفع خلفي صامت: الدين حُفظ محلياً ولا انتظار شبكة.
                 viewModelScope.launch {
                     runCatching { syncRepository.pushOnly(silent = true) }
