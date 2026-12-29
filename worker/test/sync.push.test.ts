@@ -24,7 +24,8 @@ describe('push: validation', () => {
       },
       body: '{"operations":[',
     });
-    expect(res.status).toBe(500);
+    // جسم غير صالح خطأ طلب (400) لا عطل خادم (500) — مراجعة 2026-12-30.
+    expect(res.status).toBe(400);
 
     const count = await env.DB.prepare('SELECT COUNT(*) AS c FROM rooms')
       .first<{ c: number }>();

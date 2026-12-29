@@ -303,6 +303,19 @@ describe('pull: tombstones ride the delta stream', () => {
 });
 
 describe('pull: sync_log + stats + conflicts endpoints', () => {
+  it('/api/sync/log sanitises a negative or non-numeric offset to 0', async () => {
+    // مراجعة 2026-12-30: offset كان يُمرَّر إلى D1 كما هو (سالب/NaN).
+    const auth = await adminAuthHeader();
+    await seedRooms(2);
+    for (const offset of ['-5', 'abc']) {
+      const res = await fetchWithAuth(`/api/sync/log?limit=2&offset=${offset}`, auth);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { logs: unknown[]; offset: number };
+      expect(body.offset).toBe(0);
+      expect(body.logs).toHaveLength(2);
+    }
+  });
+
   it('/api/sync/log returns recorded operations with pagination', async () => {
     const auth = await adminAuthHeader();
     await seedRooms(3);

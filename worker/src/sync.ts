@@ -606,7 +606,14 @@ export async function handlePush(
       throw err;
     }
 
-    const body = JSON.parse(bodyText) as { operations: PushOperation[] };
+    // ✅ جسم غير صالح هو خطأ طلب (400) لا عطل خادم (500): كان خطأ
+    // الصياغة يخرج عبر الالتقاط الخارجي فيُسجَّل Error ويُردّ 500.
+    let body: { operations: PushOperation[] };
+    try {
+      body = JSON.parse(bodyText) as { operations: PushOperation[] };
+    } catch {
+      return jsonResponse({ error: 'invalid JSON body' }, 400);
+    }
 
     if (!body.operations || !Array.isArray(body.operations)) {
       return jsonResponse({ error: 'operations array required' }, 400);
@@ -1003,10 +1010,15 @@ export async function handlePush(
           entity: op.entity,
           entityId: atomic.entityId,
         });
+        // صف كُتب فعلاً: الطفرة المطبَّقة، الإحياء، أو قبرٌ خُتم — سواء
+        // جاء بحذف صريح أو بحذف ناعم عبر update يحمل deleted_at (كان
+        // يُستثنى لأن العملية 'update' فلا يُبثّ الحذف للأجهزة الأخرى
+        // حتى سحبها الدوري). الحالة 'deleted' مع record تعني أن التعديل
+        // خسر أمام قبر قائم (لم يُكتب شيء) فلا تُبثّ.
         const wroteRow =
           appliedStatus === undefined ||
           appliedStatus === 'revived' ||
-          (op.operation === 'delete' && appliedDeleted === true && !appliedServerRecord);
+          (appliedDeleted === true && !appliedServerRecord);
         if (wroteRow && !touched.has(op.entity)) {
           touched.set(op.entity, {
             entityId: atomic.entityId,
@@ -1082,7 +1094,8 @@ export async function handleSyncLog(
     const url = new URL(request.url);
     // ✅ (fix W-min2) منع القيم السالبة: LIMIT سالب في SQLite = بلا حدّ
     const limit = Math.max(1, Math.min(parseInt(url.searchParams.get('limit') || '50', 10) || 50, 200));
-    const offset = parseInt(url.searchParams.get('offset') || '0', 10);
+    // offset كذلك: سالب أو غير رقمي (NaN يُربَط بـD1 كما هو) يُصفَّر.
+    const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '0', 10) || 0);
 
     // Note: sync log reads go through the typed Database layer
     const logs = await db.getSyncLog(limit, offset);

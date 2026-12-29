@@ -552,6 +552,20 @@ export function normalizeAppliedAtSeconds(value: unknown): unknown {
 }
 
 /**
+ * ✅ طابع القبر في الحذف الناعم عبر update (deleted_at داخل حمولة
+ * التحديث): العمود بثوانٍ كما يختمه الحذف الصريح. قيمة بالميلي
+ * تُقسَّم، وكل ما لا يصلح طاباً (0، سالب، NaN، غير رقمي) يعيد null
+ * ليختم الخادم القبر بوقته المخصَّص — لا قبر بطابع 0 يظنه العميل
+ * حياً (deleted_at > 0) ولا طابع أطول 1000× من وحدة الأحذف الأخرى.
+ */
+export function normalizeSoftDeleteStamp(value: unknown): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return null;
+  }
+  return value > 4102444800 ? Math.floor(value / 1000) : Math.floor(value);
+}
+
+/**
  * ✅ (2026-12-19 بند 7) بصمة حمولة idempotency: مفتاح واحد لحمولتين
  * مختلفتين ليس إعادة تشغيل بل تعديل جديد أعيد استعمال مفتاحه — كان
  * يُردّ عليه بنتيجة العملية الأولى بصمت فيضيع التعديل. البصمة على
@@ -1024,7 +1038,11 @@ export class Database {
           (sum, r) => sum + Number((r.results?.[0] as { c?: number } | undefined)?.c ?? 0),
           0
         );
-        remaining = Math.max(0, totalPending - page.length);
+        // المتبقي = الإجمالي ناقص ما سُلِّم فعلاً: الصفوف المسمومة
+        // المُصلحة لم تُسلَّم في هذه الصفحة (أُعيد ختمها بطوابع أحدث
+        // فتصل في الصفحة التالية)، فكان خصمها من المتبقي يجعل المؤشر
+        // يرتفع من جديد بعد أن بلغ الصفر.
+        remaining = Math.max(0, totalPending - servedPage.length);
       } catch (err) {
         // فشل العدّاد لا يُفسد السحب أبداً — المؤشر يعمل بلا remaining.
         console.error('[SYNC/PULL] remaining count failed (pull continues):', err);
@@ -1931,11 +1949,13 @@ export class Database {
     // ✅ الدمج الثلاثي (نفس عقد المسار الذري): بحضور base يُدمج حقلاً
     // بحقل بدل رفض/قبول LWW الجملي، والتصادم الحقيقي يُسجَّل ويُرجَع
     // في merge_conflicts على الصف المرجَع.
-    const softDeleteAt =
-      typeof normalizedData.deleted_at === 'number'
-        ? normalizedData.deleted_at
-        : null;
-    const mergeBase = softDeleteAt != null ? null : usableMergeBase(base);
+    // طابع القبر مطبَّع بثوانٍ، وغير الصالح يُختم بوقت الخادم المخصَّص
+    // (نفس عقد المسار الذري — normalizeSoftDeleteStamp).
+    const softDeleteRequested = typeof normalizedData.deleted_at === 'number';
+    const softDeleteStamp = softDeleteRequested
+      ? normalizeSoftDeleteStamp(normalizedData.deleted_at)
+      : null;
+    const mergeBase = softDeleteRequested ? null : usableMergeBase(base);
     if (mergeBase) {
       const merge = planThreeWayMerge(existing, normalizedData, mergeBase);
       if (merge.conflictFields.length > 0) {
@@ -2017,13 +2037,13 @@ export class Database {
     }
     const updateResult = await this.db
       .prepare(
-        softDeleteAt != null
+        softDeleteRequested
           ? `UPDATE ${table} SET ${build.setClauses}, deleted_at = ? WHERE local_uuid = ?`
           : `UPDATE ${table} SET ${build.setClauses} WHERE local_uuid = ?`
       )
       .bind(
         ...build.values,
-        ...(softDeleteAt != null ? [softDeleteAt] : []),
+        ...(softDeleteRequested ? [softDeleteStamp ?? now] : []),
         recordId
       )
       .run();
@@ -2034,13 +2054,13 @@ export class Database {
     }
 
     // Log to sync_log
-    await this.logSync(entity, recordId, softDeleteAt != null ? 'delete' : 'update', decision.newVersion, deviceId, build.cleanUpdate);
+    await this.logSync(entity, recordId, softDeleteRequested ? 'delete' : 'update', decision.newVersion, deviceId, build.cleanUpdate);
 
     // Return updated record
     return {
       ...existing,
       ...build.cleanUpdate,
-      ...(softDeleteAt != null ? { deleted_at: softDeleteAt } : {}),
+      ...(softDeleteRequested ? { deleted_at: softDeleteStamp ?? now } : {}),
       ...(build.droppedFields.length > 0
         ? { dropped_fields: build.droppedFields }
         : {}),
@@ -2307,6 +2327,13 @@ export class Database {
       /** حارس actor ذري (actor-access.ts): شرط SQL على app_users
        *  الحالي يُدمج في المطالبة، والطفرة مشروطة بالمطالبة. */
       actorGuard?: { sql: string; binds: unknown[] };
+      /** بصمة العملية الأصلية كما يرسلها العميل. تحملها إعادة التوجيه
+       *  الداخلية (update على صف غائب ← create) كي تُخزَّن بصمة الطلب
+       *  نفسه لا بصمة الصيغة المحوّلة: إعادة محاولة العميل تحمل الطلب
+       *  الأصلي، ومقارنتها ببصمة create كانت تُقصيها كمفتاح مُعاد
+       *  استعماله لحمولة مختلفة (idempotency_key_payload_mismatch)
+       *  فتُدفن العملية رغم أنها طُبِّقت. */
+      fingerprint?: string;
     }
   ): Promise<
     | { kind: 'applied'; entityId: string; response: unknown }
@@ -2326,7 +2353,8 @@ export class Database {
     // ✅ (بند 7) بصمة الحمولة الأصلية قبل أي تطبيع خادمي، وفحص مبكر:
     // إعادة تشغيل مطابقة تُرد فوراً (لا تخطيط ولا حرق sync_clock —
     // بند 9)، ومفتاح معاد استعماله لحمولة مختلفة يُرفض صراحة.
-    const fingerprint = await payloadFingerprint(op);
+    // إعادة التوجيه الداخلية تمرّر بصمة الطلب الأصلي (انظر opts.fingerprint).
+    const fingerprint = opts?.fingerprint ?? (await payloadFingerprint(op));
     const prior = await this.checkIdempotency(op.idempotencyKey);
     if (prior.exists) {
       const savedFp = (prior.response as { _idem_fp?: string } | null)?._idem_fp;
@@ -2651,11 +2679,14 @@ export class Database {
         if (!existing) {
           // Update of a missing local_uuid retains the established idempotent
           // create behavior, but it never falls back to a numeric identifier.
+          // The stored idempotency fingerprint stays the one of the request
+          // the client actually sent (the update), so a retry of that exact
+          // request replays instead of failing with a payload mismatch.
           return this.executeOperationAtomically(
             { ...op, operation: 'create', data: { ...op.data, local_uuid: dataLocalUuid } },
             deviceId,
             role,
-            opts
+            { ...opts, fingerprint }
           );
         }
 
@@ -2702,10 +2733,14 @@ export class Database {
           // ✅ تحديث يحمل deleted_at هو حذف ناعم بآلية العميل
           // القائمة: يُحسم كحذف (حداثة/ساعة) ولا يمر من الدمج
           // متجاوزاً الحسم (بند 11) — الخاسر superseded والرابح
-          // يختم القبر بقيمة العميل وجهازه وساعته المدمجة.
-          const softDeleteAt =
-            typeof op.data.deleted_at === 'number' ? op.data.deleted_at : null;
-          const mergeBase = softDeleteAt != null ? null : usableMergeBase(op.base);
+          // يختم القبر بقيمة العميل وجهازه وساعته المدمجة. القيمة
+          // مطبَّعة بثوانٍ (normalizeSoftDeleteStamp)؛ وغير الصالحة
+          // منها يُختم بها بوقت الخادم المخصَّص كالحذف الصريح.
+          const softDeleteRequested = typeof op.data.deleted_at === 'number';
+          const softDeleteStamp = softDeleteRequested
+            ? normalizeSoftDeleteStamp(op.data.deleted_at)
+            : null;
+          const mergeBase = softDeleteRequested ? null : usableMergeBase(op.base);
           const merge = mergeBase
             ? planThreeWayMerge(existing, op.data, mergeBase)
             : null;
@@ -2784,7 +2819,7 @@ export class Database {
               entity: op.entity,
               entityId,
               operation: 'update',
-              ...(softDeleteAt != null
+              ...(softDeleteRequested
                 ? { status: 'deleted', deleted: true }
                 : {}),
               // ✅ 0019 (gap #20): report dropped fields (unknown
@@ -2831,7 +2866,7 @@ export class Database {
               }),
               this.db
                 .prepare(
-                  (softDeleteAt != null
+                  (softDeleteRequested
                     ? `UPDATE ${table} SET ${build.setClauses}, deleted_at = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
                     : `UPDATE ${table} SET ${build.setClauses} WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`) +
                     mutationClaimGuard()
@@ -2843,7 +2878,9 @@ export class Database {
                 // sanitize+1 (decision.newVersion) فتُشفى النسخة.
                 .bind(
                   ...build.values,
-                  ...(softDeleteAt != null ? [softDeleteAt] : []),
+                  ...(softDeleteRequested
+                    ? [softDeleteStamp ?? serverUpdatedAt]
+                    : []),
                   entityId,
                   existing.version,
                   ...mutationClaimBinds()
@@ -2860,7 +2897,9 @@ export class Database {
                    SELECT ?, ?, ?, ?, ?, ?, ?
                    WHERE EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? AND version = ? AND updated_at = ?)`
                 )
-                .bind(op.entity, entityId, 'update', decision.newVersion, deviceId, now, JSON.stringify(sanitizeAuditPayload(build.cleanUpdate)), entityId, decision.newVersion, serverUpdatedAt),
+                // الحذف الناعم يُسجَّل حذفاً في سجل المزامنة: كان يُسجَّل
+                // 'update' فلا يميز سجلُّ القبر عن تعديل عادي.
+                .bind(op.entity, entityId, softDeleteRequested ? 'delete' : 'update', decision.newVersion, deviceId, now, JSON.stringify(sanitizeAuditPayload(build.cleanUpdate)), entityId, decision.newVersion, serverUpdatedAt),
             ];
             if (merge) {
               // دمج منفصل الحقول ليس تعارضاً — لا تسجيل وهمي. التصادم
@@ -2877,7 +2916,10 @@ export class Database {
             } else if (decision.conflict === 'concurrent') {
               statements.push(
                 this.conflictStatement(op.entity, entityId, existing, op.data, existing.vector_clock ?? '{}', op.vectorClock, 'last_write_wins',
-                  { table, version: decision.newVersion, updatedAt: serverUpdatedAt })
+                  { table, version: decision.newVersion, updatedAt: serverUpdatedAt },
+                  // جهاز الكاتب الخاسر يُنسب كسجله الشقيق three_way_merge —
+                  // كان يُترك فارغاً فلا يعرف مراجع التعارض من أحدث.
+                  { deviceId })
               );
             }
           }
@@ -3307,17 +3349,26 @@ export class Database {
       // (حمولته تحمل updated_at الفريد للطفرة؛ والحذف حمولته
       // فارغة ونسخته بصمته). فائز سباق بنفس النسخة سجلُّه يحمل
       // updated_at مختلفاً فلا يُحتسب دليلاً زائفاً.
+      // الحدفان:
+      //  • الفرع `(delete AND payload IS NULL)` دليل لحذفٍ نحن أصحابه
+      //    فقط: تحديث خسر سباقاً أمام حذف مُلتزم بنفس النسخة كان يجد
+      //    سجلَّ ذلك الحذف فيُقيَّم كأنه التزم، فيُردّ له نجاح مخطَّط
+      //    والصف في D1 قبرٌ — يُردّ الآن lost_race كما وقع فعلاً.
+      //  • updated_at يُطابق بفاصل نهاية (`,` أو `}`) فلا يطابق رقماً
+      //    أطول يبدأ بنفس الأرقام (1700000001 مقابل 17000000010).
       const evidence = await this.db
         .prepare(
           'SELECT 1 AS ok FROM sync_log WHERE entity = ? AND entity_id = ? ' +
-            'AND version = ? AND (payload LIKE ? OR ' +
-            "(operation = 'delete' AND payload IS NULL)) LIMIT 1"
+            'AND version = ? AND (payload LIKE ? OR payload LIKE ?' +
+            " OR (operation = 'delete' AND payload IS NULL AND ? = 'delete')) LIMIT 1"
         )
         .bind(
           op.entity,
           entityId,
           transitionVersion,
-          `%"updated_at":${transitionUpdatedAt}%`
+          `%"updated_at":${transitionUpdatedAt},%`,
+          `%"updated_at":${transitionUpdatedAt}}%`,
+          op.operation
         )
         .first<{ ok: number }>();
       committed = evidence != null;

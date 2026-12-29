@@ -111,6 +111,35 @@ describe('push → realtime broadcast', () => {
     socket.close();
   });
 
+  it('soft delete via update (deleted_at in payload) is broadcast like a delete', { timeout: 30000 }, async () => {
+    // مراجعة 2026-12-30: العملية 'update' لكنها ختمت قبراً — كان شرط
+    // op.operation === 'delete' يمنع بثّها فلا تعلم الأجهزة الأخرى إلا
+    // بسحبها الدوري.
+    const { socket, received } = await connectRealtime('listener-device');
+    const payload = roomPayload();
+    const auth = await adminAuthHeader();
+    const created = await pushOperations(auth, [
+      pushOp('rooms', 'create', payload, { deviceId: 'pusher-device' }),
+    ]);
+    expect(created.status).toBe(200);
+    expect(((await created.json()) as PushResponseBody).summary.success).toBe(1);
+
+    const res = await pushOperations(auth, [
+      pushOp('rooms', 'update', { ...payload, deleted_at: 1700000500 }, { deviceId: 'pusher-device', vectorClock: '{"pusher-device":2}', updatedAt: 1700000500 }),
+    ]);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as PushResponseBody;
+    expect(body.results[0].status).toBe('deleted');
+
+    await sleep(1000);
+    const change = changeEvents(received).find((m) => m.entity === 'rooms' && m.operation === 'update')!;
+    expect(change).toBeDefined();
+    expect(change.deviceId).toBe('pusher-device');
+    expect(change.entityId).toBe(String(payload.local_uuid));
+
+    socket.close();
+  });
+
   it('two entities in one batch produce one change event each (per-entity dedupe)', { timeout: 30000 }, async () => {
     const { socket, received } = await connectRealtime('listener-device');
 
