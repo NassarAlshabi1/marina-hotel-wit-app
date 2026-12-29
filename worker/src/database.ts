@@ -3,7 +3,7 @@
 //  Handles all SQL queries with parameterized statements (SQL injection safe)
 // ═══════════════════════════════════════════════════════════════
 
-import type { D1Database } from '@cloudflare/workers-types';
+import type { D1Database, D1Result } from '@cloudflare/workers-types';
 import { expenseKind } from './expense-kind';
 import {
   canPullEntity,
@@ -33,6 +33,14 @@ export interface SyncRecord {
 export interface PullResult {
   changes: SyncRecord[];
   cursor: number;
+  /**
+   * ✅ (مراجعة UUID 2026-12-30 — W7) المكوّن الثاني لمؤشر السحب المركّب:
+   * local_uuid آخر صف سُلِّم في الصفحة. مع `cursor` يحدّد موضعًا لا يقطع
+   * مجموعة صفوف تتشارك الطابع نفسه، فتُتصفَّح مجموعة من أي حجم بلا سقف.
+   * null = المؤشر على حدّ طابع فقط (عقد cursor القديم، أو صفحة فارغة
+   * من عميل لا يرسل cursor_uuid).
+   */
+  cursor_uuid: string | null;
   has_more: boolean;
   /**
    * ✅ (2026-09-10) طلب المستخدم: «مؤشر السحب الكامل يجب أن أعرف حجم
@@ -175,6 +183,41 @@ const VALID_ENTITIES = new Set(Object.keys(ENTITY_TABLES));
  * الاستبعاد هنا في الخادم يحمي حتى العملاء القدامى من ثقل السحب.
  */
 const PULL_EXCLUDED_ENTITIES = new Set(['devices']);
+
+/** صف D1 خام → سجل مزامنة منقّى بحسب الدور وموسوم بـ`_entity`. */
+function mapPullRows(
+  raw: Record<string, unknown>[],
+  ent: string,
+  role: string | undefined
+): SyncRecord[] {
+  return raw.map((row) => {
+    // ✅ عزل الأدوار: password_hash لا يغادر أبداً، وpassword
+    // لمدير/مشرف فقط (خدمة المزامنة تنشر الحسابات للأجهزة).
+    const record = sanitizeRecordForRole(row, role) as unknown as SyncRecord;
+    // ✅ أضف _entity لكل سجل ليتمكن Flutter من معرفة الجدول
+    // بدون الحاجة لتخمين نوعه من الحقول
+    (record as Record<string, unknown>)._entity = ent;
+    return record;
+  });
+}
+
+/**
+ * ✅ W7: مقارنة ترتيب المفتاح المركّب (updated_at, local_uuid) بطريقة
+ * تطابق SQL حرفياً. SQLite يرتّب TEXT بترتيب BINARY (بايتات UTF-8)،
+ * ومقارنة نصوص JS (< / >) ترتّب وحدات UTF-16 — وهما الترتيب نفسه.
+ * أما `localeCompare` فترتيب لغوي يخالف BINARY (مثلاً 'a' < 'B' لغوياً
+ * و'B' < 'a' بايتياً)، فلو رُتّبت الصفحة به وقطعت على حدّه لَقطع
+ * المفتاح المركّب صفوفاً تخطّاها الاستعلام التالي. تُستخدم حصراً في
+ * وضع المفتاح المركّب؛ العقد القديم يُسلّم مجموعات كاملة فلا يتأثر
+ * بترتيبها الداخلي.
+ */
+export function compareKeysetRows(a: SyncRecord, b: SyncRecord): number {
+  const d = Number(a.updated_at) - Number(b.updated_at);
+  if (d !== 0) return d;
+  const x = String(a.local_uuid ?? '');
+  const y = String(b.local_uuid ?? '');
+  return x < y ? -1 : x > y ? 1 : 0;
+}
 
 export function isValidEntity(entity: string): boolean {
   return VALID_ENTITIES.has(entity);
@@ -698,6 +741,65 @@ export class Database {
 
   // ─── Delta Pull ────────────────────────────────────────────
 
+  /**
+   * ✅ W7: نافذة صفوف جدول واحد «بعد (afterTs, afterUuid)» بترتيب SQL
+   * (updated_at ASC, local_uuid ASC). يُستفيد من فهرس الترجيل 0021
+   * (updated_at, local_uuid) في الشرطين معاً. القراءة فقط — لا تُمسّ
+   * أي صفوف D1.
+   */
+  private fetchKeysetWindow(
+    table: string,
+    afterTs: number,
+    afterUuid: string,
+    delClause: string,
+    excludeDevice: string | null,
+    limit: number
+  ): Promise<D1Result<Record<string, unknown>>> {
+    const devFilter = excludeDevice
+      ? ' AND (device_id IS NULL OR device_id != ?)'
+      : '';
+    const sql =
+      `SELECT * FROM ${table} WHERE ${delClause}` +
+      '(updated_at > ? OR (updated_at = ? AND local_uuid > ?))' +
+      `${devFilter} ORDER BY updated_at ASC, local_uuid ASC LIMIT ?`;
+    return excludeDevice
+      ? this.db
+          .prepare(sql)
+          .bind(afterTs, afterTs, afterUuid, excludeDevice, limit)
+          .all<Record<string, unknown>>()
+      : this.db
+          .prepare(sql)
+          .bind(afterTs, afterTs, afterUuid, limit)
+          .all<Record<string, unknown>>();
+  }
+
+  /**
+   * ✅ W7: كل صفوف الجدول عند زوج (ts, uuid) بعينه — إكمال «تعادل»
+   * عبر الجداول: لو تساوى صفّان في جدولين مختلفين في الطابع والـUUID
+   * معاً وقُطعت الصفحة بينهما لتخطّى الاستعلام التالي الثاني (شرطه
+   * local_uuid > uuid). الحل: لا يُقطع داخل مجموعة التعادل، وهذه
+   * الدالة تجلب ما قد يكون خارج نافذة الجدول منها. UNIQUE(local_uuid)
+   * يمنع التعادل داخل الجدول الواحد، فالمجموعة صغيرة بالضرورة.
+   */
+  private fetchKeysetTieRows(
+    table: string,
+    ts: number,
+    uuid: string,
+    delClause: string,
+    excludeDevice: string | null
+  ): Promise<D1Result<Record<string, unknown>>> {
+    const devFilter = excludeDevice
+      ? ' AND (device_id IS NULL OR device_id != ?)'
+      : '';
+    const sql =
+      `SELECT * FROM ${table} WHERE ${delClause}` +
+      'updated_at = ? AND local_uuid = ?' +
+      `${devFilter} ORDER BY id ASC LIMIT 1001`;
+    return excludeDevice
+      ? this.db.prepare(sql).bind(ts, uuid, excludeDevice).all<Record<string, unknown>>()
+      : this.db.prepare(sql).bind(ts, uuid).all<Record<string, unknown>>();
+  }
+
   async pullChanges(
     entity: string | null,
     cursor: number,
@@ -715,8 +817,18 @@ export class Database {
      * الصفوف تُحجب بحسب الدور. غياب الدور = الأقل امتيازاً (موظف) —
      * معالج HTTP يمرر دور JWT دائماً، وخدمة المزامنة مدير فلا تنكسر.
      */
-    role?: string
+    role?: string,
+    /**
+     * ✅ (مراجعة UUID 2026-12-30 — W7) مؤشر مركّب (updated_at, local_uuid):
+     * يُرسله عميل يخزّن المكوّن الثاني. حين يكون نصًا غير فارغ تُجلب كل
+     * صفحة بمفتاح «بعد (cursor, cursor_uuid)» بدل «بعد cursor وحسب»،
+     * فيجوز قطع الصفحة داخل مجموعة الطابع الواحد بلا سقف MAX_PULL_WINDOW
+     * وبلا أي تعديل على صفوف D1. غيابه = العقد القديم كاملًا كما هو.
+     */
+    cursorUuid: string | null = null
   ): Promise<PullResult> {
+    const keyset = typeof cursorUuid === 'string' && cursorUuid.length > 0;
+    const keysetUuid = keyset ? (cursorUuid as string) : '';
     // ✅ (2026-12-18) devices خارج السحب حتى بطلب صريح بالكيان —
     // صفحة فارغة بلا خطأ، فلا يتعطل عميل قديم يطلبه. والكيانات
     // الحساسة خارج سحب غير المدير/المشرف (طلبها صراحةً يرفضه
@@ -742,6 +854,8 @@ export class Database {
     // whose rows share one updated_at can force large windows; past this
     // point we accept the (logged) truncation rather than grow forever.
     const MAX_PULL_WINDOW = 20_000;
+    // نافذة الجلب لكل جدول: limit + صف استقصاء يكشف وجود المزيد.
+    const window = baseLimit + 1;
 
     // ✅ (2026-09-22 تسريع full sync) الحلقة كانت تنتظر كل جدول قبل بدء
     // التالي (await متسلسل داخل for) — 24 جدولاً × ~32 صفحة full sync
@@ -796,6 +910,22 @@ export class Database {
           ? ' AND (device_id IS NULL OR device_id != ?)'
           : '';
         const devBind: unknown[] = excludeDevice ? [excludeDevice] : [];
+        if (keyset) {
+          // ── ✅ W7: صفحة بمفتاح مركّب (updated_at, local_uuid) ──
+          // «بعد (cursor, cursor_uuid)» حصراً وفق ترتيب SQL نفسه
+          // (updated_at ASC, local_uuid ASC = BINARY). القطع داخل مجموعة
+          // الطابع الواحد مشروع هنا لأن الصفحة التالية تستأنف من الصف
+          // الأخير بالضبط، فلا سقف على حجم المجموعة ولا إعادة ختم لأي
+          // صف. النافذة limit+1: صف الاستقصاء يكشف وجود المزيد.
+          const keysetRows = await this.fetchKeysetWindow(
+            table, cursor, keysetUuid, delClause, excludeDevice, window
+          );
+          return {
+            ent,
+            rows: mapPullRows(keysetRows.results, ent, role),
+            windowTruncated: undefined,
+          };
+        }
         const fullFetch = (afterTs: number, lim: number) =>
           excludeDevice
             ? this.db
@@ -872,15 +1002,7 @@ export class Database {
             }
           }
         }
-        const rows: SyncRecord[] = tableRows.map((row) => {
-          // ✅ عزل الأدوار: password_hash لا يغادر أبداً، وpassword
-          // لمدير/مشرف فقط (خدمة المزامنة تنشر الحسابات للأجهزة).
-          const record = sanitizeRecordForRole(row, role) as unknown as SyncRecord;
-          // ✅ أضف _entity لكل سجل ليتمكن Flutter من معرفة الجدول
-          // بدون الحاجة لتخمين نوعه من الحقول
-          (record as Record<string, unknown>)._entity = ent;
-          return record;
-        });
+        const rows: SyncRecord[] = mapPullRows(tableRows, ent, role);
         return {
           ent,
           rows,
@@ -910,6 +1032,61 @@ export class Database {
       if (result.windowTruncated) windowTruncated = true;
     }
 
+    let cut = 0;
+    if (keyset) {
+      // ─── ✅ W7: قصّ صفحة المفتاح المركّب ───
+      // القطع عند limit بالضبط مشروع هنا: الصفحة التالية تستأنف بعد
+      // آخر صف سُلِّم (updated_at, local_uuid) بترتيب SQL نفسه. الاستثناء
+      // الوحيد: تعادل صفّين في جدولين مختلفين في الطابع والـUUID معاً —
+      // لا يُقطع بينهما (سيُتخطى الثاني)، وتُكمل المجموعة من الجداول
+      // التي انتهت نافذتها عندها تحديداً.
+      allChanges.sort(compareKeysetRows);
+      cut = Math.min(baseLimit, allChanges.length);
+      const tieKey = (r: SyncRecord): string =>
+        `${Number(r.updated_at)}\u0000${String(r.local_uuid ?? '')}`;
+      const tieCompleted = new Set<string>();
+      for (let guard = 0; guard < 4 && cut > 0; guard++) {
+        const boundary = tieKey(allChanges[cut - 1]);
+        while (cut < allChanges.length && tieKey(allChanges[cut]) === boundary) {
+          cut++;
+        }
+        const hidden = tableResults.filter(
+          (r) =>
+            r.rows.length === window &&
+            !tieCompleted.has(`${r.ent}\u0000${boundary}`) &&
+            r.rows.length > 0 &&
+            tieKey(r.rows[r.rows.length - 1]) === boundary
+        );
+        if (hidden.length === 0) break;
+        const seen = new Set(allChanges.map((r) => `${String(r._entity)}\u0000${String(r.id)}`));
+        let added = 0;
+        for (const r of hidden) {
+          tieCompleted.add(`${r.ent}\u0000${boundary}`);
+          const table = ENTITY_TABLES[r.ent];
+          if (!table) continue;
+          const [bt, bu] = boundary.split('\u0000');
+          try {
+            const ties = await this.fetchKeysetTieRows(
+              table, Number(bt), bu, delClause, excludeDevice
+            );
+            for (const row of ties.results) {
+              const key = `${r.ent}\u0000${String(row.id)}`;
+              if (seen.has(key)) continue;
+              seen.add(key);
+              allChanges.push(...mapPullRows([row], r.ent, role));
+              added++;
+            }
+          } catch (err) {
+            // فشل إكمال التعادل يُفسد الصفحة تحفظاً: المؤشر لا يتقدم
+            // والعميل يعيد الدورة — لا يُخاطَر بتخطّي صف.
+            console.error(`[SYNC/PULL] keyset tie completion failed for ${table}:`, String(err).slice(0, 200));
+            errors.push({ entity: r.ent, error: 'keyset tie completion failed' });
+          }
+        }
+        if (added === 0) break;
+        allChanges.sort(compareKeysetRows);
+      }
+    } else {
     // Global deterministic order across tables.
     // updated_at is unique for server-written rows (sync_clock allocator);
     // local_uuid is the tie-breaker for any legacy rows.
@@ -927,7 +1104,7 @@ export class Database {
     // migration data can contain duplicates — so we extend the page to
     // carry the whole boundary group together. With unique timestamps this
     // is a no-op (group size 1).
-    let cut = Math.min(baseLimit, allChanges.length);
+    cut = Math.min(baseLimit, allChanges.length);
     if (cut > 0) {
       const boundaryTs = allChanges[cut - 1].updated_at;
       while (
@@ -936,6 +1113,7 @@ export class Database {
       ) {
         cut++;
       }
+    }
     }
     const page = allChanges.slice(0, cut);
 
@@ -990,10 +1168,16 @@ export class Database {
     }
 
     const safeToAdvance = errors.length === 0 && !windowTruncated;
+    // ✅ W7: في وضع المفتاح المركّب، نافذة ممتلئة (limit+1 صف) في أي
+    // جدول تعني صفوفاً أبعد من صفحة واحدة، حتى لو استوعب امتداد التعادل
+    // كل صفوفها في هذه الصفحة.
+    const hasMoreRows =
+      allChanges.length > cut ||
+      (keyset && tableResults.some((r) => r.rows.length === window));
     // healedPoison > 0 → has_more true حتى لو نفدت الصفوف: النسخ المُصلحة
-    // (الأحدث الآن) تُسلّم للعميل في الصفحة التالية فوراً بدل انتظار دورة.
+    // (الأحدث الآن) تُسلَّم للعميل في الصفحة التالية فوراً بدل انتظار دورة.
     const hasMore =
-      safeToAdvance && (allChanges.length > cut || healedPoison > 0);
+      safeToAdvance && (hasMoreRows || healedPoison > 0);
 
     // ✅ CRITICAL FIX: cursor must be the updated_at of the LAST SANE record
     // actually returned in this page — never the max across all fetched
@@ -1008,6 +1192,29 @@ export class Database {
         ? servedPage[servedPage.length - 1].updated_at
         : cursor;
 
+    // ✅ W7: المكوّن الثاني للمؤشر — local_uuid آخر صف سليم سُلِّم.
+    //  • المفتاح المركّب: هو الصف الأخير في ترتيب BINARY نفسه.
+    //  • العقد القديم: أكبر UUID (بترتيب BINARY) بين صفوف طابع المؤشر،
+    //    لأن الصفحة مجموعة كاملة لكن ترتيبها الداخلي لغوي؛ بهذا ينتقل
+    //    عميل حديث من المؤشر الرقمي إلى المركّب بلا تكرار ولا تخطٍّ.
+    //  • صفحة فارغة في الوضع المركّب: يُثبت الموضع كما هو.
+    //  • لا صفوف والعقد القديم: null (لا مكوّن ثانٍ).
+    let nextCursorUuid: string | null = null;
+    if (safeToAdvance && servedPage.length > 0) {
+      const lastServed = servedPage[servedPage.length - 1];
+      let uuid = String(lastServed.local_uuid ?? '');
+      if (!keyset) {
+        for (const r of servedPage) {
+          if (Number(r.updated_at) !== Number(nextCursor)) continue;
+          const candidate = String(r.local_uuid ?? '');
+          if (candidate > uuid) uuid = candidate;
+        }
+      }
+      nextCursorUuid = uuid.length > 0 ? uuid : null;
+    } else if (keyset) {
+      nextCursorUuid = keysetUuid;
+    }
+
     // ─── ✅ (2026-09-10) remaining للمؤشر التقدمي ───
     // COUNT فهرسي عبر batch (مرور شبكي واحد) على كل الجداول بنفس شروط
     // الجلب (cursor + exclude_device + tombstones). remaining = الإجمالي
@@ -1021,17 +1228,23 @@ export class Database {
         const tables = Object.entries(ENTITY_TABLES)
           .filter(([ent]) => !PULL_EXCLUDED_ENTITIES.has(ent) && canPullEntity(role, ent))
           .map(([, table]) => table);
+        // ✅ W7: العدّ بنفس نقطة الاستئناف — في الوضع المركّب تُستبعد
+        // صفوف الطابق (updated_at = cursor) التي سبقت cursor_uuid أيضاً.
+        const afterClause = keyset
+          ? '(updated_at > ? OR (updated_at = ? AND local_uuid > ?))'
+          : 'updated_at > ?';
+        const cursorBinds: unknown[] = keyset ? [cursor, cursor, keysetUuid] : [cursor];
         const counts = await this.db.batch(
           tables.map((t) =>
             excludeDevice
               ? this.db
                   .prepare(
-                    `SELECT COUNT(*) AS c FROM ${t} WHERE ${delClause}updated_at > ? AND (device_id IS NULL OR device_id != ?)`
+                    `SELECT COUNT(*) AS c FROM ${t} WHERE ${delClause}${afterClause} AND (device_id IS NULL OR device_id != ?)`
                   )
-                  .bind(cursor, excludeDevice)
+                  .bind(...cursorBinds, excludeDevice)
               : this.db
-                  .prepare(`SELECT COUNT(*) AS c FROM ${t} WHERE ${delClause}updated_at > ?`)
-                  .bind(cursor)
+                  .prepare(`SELECT COUNT(*) AS c FROM ${t} WHERE ${delClause}${afterClause}`)
+                  .bind(...cursorBinds)
           )
         );
         const totalPending = counts.reduce<number>(
@@ -1053,6 +1266,7 @@ export class Database {
     return {
       changes: servedPage,
       cursor: nextCursor,
+      cursor_uuid: nextCursorUuid,
       has_more: hasMore,
       remaining,
       errors,

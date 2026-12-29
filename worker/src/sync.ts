@@ -464,6 +464,31 @@ export async function handlePull(
     //    remaining (COUNT فهرسي batch واحد)؛ الدلتا بلا كلفة إضافية.
     const includeRemaining =
       url.searchParams.get('include_remaining') === '1';
+    // ✅ (مراجعة UUID 2026-12-30 — W7) المكوّن الثاني لمؤشر السحب:
+    // cursor_uuid = local_uuid آخر صف سُلِّم للعميل. مع cursor يحدّد
+    // موضع استئناف دقيقاً فيُجاز قطع الصفحات داخل مجموعة طابع واحد
+    // (رفع سقف MAX_PULL_WINDOW) بلا تعديل أي صف على D1. قيمة غير صالحة
+    // تُرفض 400 ولا تُهمل: إهمالها يعني العقد القديم من cursor وحده،
+    // أي تخطّي صفوف الطابق نفسه التي بعد UUID المُرسَل.
+    const cursorUuidRaw = url.searchParams.get('cursor_uuid');
+    let cursorUuid: string | null = null;
+    if (cursorUuidRaw !== null) {
+      if (cursorUuidRaw === '') {
+        cursorUuid = null;
+      } else if (
+        cursorUuidRaw !== cursorUuidRaw.trim() ||
+        cursorUuidRaw.length > PUSH_FIELD_LIMITS.localUuid ||
+        // eslint-disable-next-line no-control-regex
+        /[\u0000-\u001F\u007F]/.test(cursorUuidRaw)
+      ) {
+        return jsonResponse(
+          { error: 'cursor_uuid must be a trimmed local_uuid without control characters' },
+          400
+        );
+      } else {
+        cursorUuid = cursorUuidRaw;
+      }
+    }
 
     // ✅ Self-healing data repair is an explicit, one-time maintenance pass.
     // Ordinary delta pulls must not scan every entity table just to discover
@@ -502,7 +527,8 @@ export async function handlePull(
       excludeDevice,
       tombstonesOnly,
       includeRemaining,
-      ctx.role
+      ctx.role,
+      cursorUuid
     );
 
     // ✅ (2026-09-29) جيل البيانات — العميل يصفّر مؤشره عند تغيّره.
@@ -511,6 +537,11 @@ export async function handlePull(
     return jsonResponse({
       changes: result.changes,
       cursor: result.cursor.toString(),
+      // ✅ W7: المؤشر المركّب — المكوّان الثاني وعلم دعمه. عميل قديم
+      // يتجاهلهما؛ عميل حديث لا يرسل cursor_uuid ولا يعتمد عليه إلا بعد
+      // رؤية العلم، فيبقى آمناً أمام Worker أقدم يتجاهل المعامل.
+      cursor_uuid: result.cursor_uuid,
+      keyset_cursor: true,
       epoch,
       has_more: result.has_more,
       remaining: result.remaining,

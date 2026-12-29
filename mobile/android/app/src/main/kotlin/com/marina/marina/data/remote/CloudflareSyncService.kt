@@ -319,16 +319,24 @@ class CloudflareSyncService @Inject constructor(
         excludeDevice: String? = null,
         includeRemaining: Boolean? = null,
         normalizeTimestamps: Boolean? = null,
-        tombstonesOnly: Boolean = false
+        tombstonesOnly: Boolean = false,
+        /**
+         * ✅ (مراجعة UUID 2026-12-30 — W7) المكوّن الثاني لمؤشر السحب
+         * (local_uuid آخر صف سُلِّم) — null أو فارغ = موضع على حدّ طابق
+         * فقط (عقد cursor الرقمي، وهو ما يتوقعه Worker الأقدم).
+         */
+        cursorUuid: String? = null
     ): Result<WorkerPullResponse> = withContext(Dispatchers.IO) {
+        val requestUuid = cursorUuid?.takeIf { it.isNotBlank() }
         try {
             var response = api.pull(
                 cursor, limit, excludeDevice,
                 includeRemaining.flag01(), normalizeTimestamps.flag01(),
-                if (tombstonesOnly) FLAG_01 else null
+                if (tombstonesOnly) FLAG_01 else null,
+                cursorUuid = requestUuid
             ).execute()
             var body = response.body()
-            
+
             // ✅ P0-18: Handle 401 by re-login (token kept until a new one succeeds), then retry once
             if (response.code() == 401) {
                 val loginResult = login(config.username, config.password)
@@ -337,7 +345,8 @@ class CloudflareSyncService @Inject constructor(
                     response = api.pull(
                         cursor, limit, excludeDevice,
                         includeRemaining.flag01(), normalizeTimestamps.flag01(),
-                        if (tombstonesOnly) FLAG_01 else null
+                        if (tombstonesOnly) FLAG_01 else null,
+                        cursorUuid = requestUuid
                     ).execute()
                     body = response.body()
                 } else {
@@ -706,6 +715,8 @@ class SyncPreferences @Inject constructor(
         /** لحظة إصدار جلسة الدخول (ms) — انتهاء استعادة «تذكرني». */
         private const val KEY_SESSION_ISSUED_AT = "session_issued_at_ms"
         private const val KEY_LAST_PULL_CURSOR = "last_pull_cursor"
+        /** ✅ W7: المكوّن الثاني للمؤشر المركّب ("" = لا مكوّن ثانٍ). */
+        private const val KEY_LAST_PULL_CURSOR_UUID = "last_pull_cursor_uuid"
         private const val KEY_FULL_REPLAY_PENDING = "cf_full_replay_pending"
         private const val KEY_SYNC_EPOCH = "cf_sync_epoch"
         private const val KEY_PULL_ROLE_SCOPE = "cf_pull_role_scope"
@@ -742,6 +753,8 @@ class SyncPreferences @Inject constructor(
          */
         private const val KEY_TOMBSTONE_SWEEP_DONE = "cf_tombstone_sweep_done"
         private const val KEY_TOMBSTONE_SWEEP_CURSOR = "cf_tombstone_sweep_cursor"
+        /** ✅ W7: المكوّن الثاني لمؤشر مسح الحذفيات. */
+        private const val KEY_TOMBSTONE_SWEEP_CURSOR_UUID = "cf_tombstone_sweep_cursor_uuid"
     }
 
     /** عمق دورات السحب الجارية؛ يحميه قفل [SyncPreferences] نفسه. */
@@ -902,6 +915,7 @@ class SyncPreferences @Inject constructor(
         preferencesManager.commitValues(mapOf(
             KEY_CLOUDFLARE_SYNC to false,
             KEY_LAST_PULL_CURSOR to 0L,
+            KEY_LAST_PULL_CURSOR_UUID to "",
             KEY_LAST_PULL to 0L,
             KEY_FULL_REPLAY_PENDING to true,
             KEY_FULL_SYNC_COMPLETE to false,
@@ -909,13 +923,25 @@ class SyncPreferences @Inject constructor(
         ))
     }
 
-    fun saveLastPullCursor(cursor: Long) {
-        preferencesManager.saveLong(KEY_LAST_PULL_CURSOR, cursor)
+    /**
+     * ✅ W7: يُكتب المكوّنان معاً في تعديل واحد — مؤشر طابقه تقدّم وUUIDه
+     * لم يفعل (أو العكس) يصف موضعاً لم يصل إليه العميل قط.
+     * [cursorUuid] = null/فارغ يمسح المكوّن الثاني (حدّ طابق فقط).
+     */
+    fun saveLastPullCursor(cursor: Long, cursorUuid: String? = null) {
+        preferencesManager.saveLongAndString(
+            KEY_LAST_PULL_CURSOR, cursor,
+            KEY_LAST_PULL_CURSOR_UUID, cursorUuid?.takeIf { it.isNotBlank() } ?: ""
+        )
     }
 
     fun getLastPullCursor(): Long {
         return preferencesManager.getLong(KEY_LAST_PULL_CURSOR, 0L)
     }
+
+    /** المكوّن الثاني للمؤشر، أو null إن لم يُخزَّن (عقد cursor الرقمي). */
+    fun getLastPullCursorUuid(): String? =
+        preferencesManager.getString(KEY_LAST_PULL_CURSOR_UUID)?.takeIf { it.isNotBlank() }
 
     // ─── مسح الحذفيات التاريخي (نظير _sweepHistoricalTombstones) ───
 
@@ -930,13 +956,20 @@ class SyncPreferences @Inject constructor(
     fun getTombstoneSweepCursor(): Long =
         preferencesManager.getLong(KEY_TOMBSTONE_SWEEP_CURSOR, 0L)
 
-    fun saveTombstoneSweepCursor(cursor: Long) {
-        preferencesManager.saveLong(KEY_TOMBSTONE_SWEEP_CURSOR, cursor)
+    fun getTombstoneSweepCursorUuid(): String? =
+        preferencesManager.getString(KEY_TOMBSTONE_SWEEP_CURSOR_UUID)?.takeIf { it.isNotBlank() }
+
+    /** ✅ W7: المكوّنان معاً في تعديل واحد (انظر [saveLastPullCursor]). */
+    fun saveTombstoneSweepCursor(cursor: Long, cursorUuid: String? = null) {
+        preferencesManager.saveLongAndString(
+            KEY_TOMBSTONE_SWEEP_CURSOR, cursor,
+            KEY_TOMBSTONE_SWEEP_CURSOR_UUID, cursorUuid?.takeIf { it.isNotBlank() } ?: ""
+        )
     }
 
     /** تنظيف مؤشر الاستئناف بعد اكتمال المسح (العلم وحده يكفي بعدها). */
     fun clearTombstoneSweepCursor() {
-        preferencesManager.saveLong(KEY_TOMBSTONE_SWEEP_CURSOR, 0L)
+        saveTombstoneSweepCursor(0L, null)
     }
 
     /**
@@ -950,6 +983,7 @@ class SyncPreferences @Inject constructor(
         preferencesManager.commitValues(
             mapOf(
                 KEY_LAST_PULL_CURSOR to 0L,
+                KEY_LAST_PULL_CURSOR_UUID to "",
                 KEY_FULL_SYNC_COMPLETE to false,
                 KEY_FULL_REPLAY_PENDING to true,
                 KEY_PULL_ROLE_REPLAY_PENDING to false

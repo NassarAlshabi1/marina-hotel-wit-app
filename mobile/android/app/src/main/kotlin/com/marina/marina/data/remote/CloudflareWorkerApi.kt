@@ -83,6 +83,17 @@ data class WorkerPullResponse(
     @SerializedName("changes") val changes: List<Map<String, Any>>?,
     /** المؤشر التالي كسلسلة (الخادم يرسله toString). */
     @SerializedName("cursor") val cursor: String?,
+    /**
+     * ✅ (مراجعة UUID 2026-12-30 — W7) المكوّن الثاني لمؤشر السحب المركّب:
+     * local_uuid آخر صف سُلِّم. null = المؤشر على حدّ طابع فقط.
+     */
+    @SerializedName("cursor_uuid") val cursorUuid: String? = null,
+    /**
+     * ✅ W7: يرسله Worker الداعم للمؤشر المركّب في كل رد. غيابه (null)
+     * يعني Worker أقدم يتجاهل معامل `cursor_uuid` — فلا يُعتمد عليه
+     * العميل ولا يُرسَل، ويبقى على عقد cursor الرقمي كما هو.
+     */
+    @SerializedName("keyset_cursor") val keysetCursor: Boolean? = null,
     /** جيل قاعدة D1؛ null من Workers الأقدم قبل migration 0010. */
     @SerializedName("epoch") val epoch: String?,
     @SerializedName("has_more") val hasMore: Boolean?,
@@ -413,7 +424,13 @@ interface CloudflareWorkerApi {
          * بدل الاكتفاء بأقدم 100 صف عبر كل الجداول.
          */
         @Query("entity") entity: String? = null,
-        @Query("local_uuid") localUuid: String? = null
+        @Query("local_uuid") localUuid: String? = null,
+        /**
+         * ✅ W7: المكوّن الثاني لمؤشر السحب (local_uuid آخر صف سُلِّم).
+         * يُرسل فقط حين يخزّنه العميل من رد خادم أعلن `keyset_cursor`؛
+         * Worker أقدم يتجاهله، لذلك لا يُرسَل إلا بعد رؤية العلم.
+         */
+        @Query("cursor_uuid") cursorUuid: String? = null
     ): Call<WorkerPullResponse>
 
     /**

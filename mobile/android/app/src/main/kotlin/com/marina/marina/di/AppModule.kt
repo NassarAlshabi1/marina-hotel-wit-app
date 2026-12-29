@@ -211,10 +211,22 @@ class EncryptedSharedPreferencesManager @Inject constructor(
             when (value) {
                 is Long -> editor.putLong(key, value)
                 is Boolean -> editor.putBoolean(key, value)
+                is String -> editor.putString(key, value)
                 else -> error("Unsupported durable preference type")
             }
         }
         check(editor.commit()) { "تعذر حفظ حالة المزامنة بأمان؛ لم تبدأ الاستعادة" }
+    }
+
+    /**
+     * ✅ (W7) كتابة زوج (رقم، نص) في تعديل واحد: المكوّنان المرتبطان
+     * لمؤشر السحب المركّب لا ينفصلان بانتهاء عملية بين كتابتين.
+     */
+    fun saveLongAndString(longKey: String, longValue: Long, stringKey: String, stringValue: String) {
+        prefs().edit()
+            .putLong(longKey, longValue)
+            .putString(stringKey, stringValue)
+            .apply()
     }
 
     private fun encodeForStorage(key: String, value: String): String {

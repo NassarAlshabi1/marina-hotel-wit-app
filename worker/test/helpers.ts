@@ -232,6 +232,10 @@ export interface PushResponseBody {
 export interface PullResponseBody {
   changes: Array<Record<string, unknown>>;
   cursor: string;
+  /** ✅ W7: المكوّن الثاني للمؤشر المركّب (null = حدّ طابع فقط). */
+  cursor_uuid?: string | null;
+  /** ✅ W7: علم دعم الخادم للمؤشر المركّب (Worker أقدم لا يرسله). */
+  keyset_cursor?: boolean;
   /** ✅ (2026-09-29) جيل بيانات المزامنة — null إن تعذّر (جدول غائب). */
   epoch: string | null;
   has_more: boolean;

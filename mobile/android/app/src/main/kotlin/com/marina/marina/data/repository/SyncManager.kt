@@ -5,6 +5,7 @@ import com.marina.marina.data.remote.CloudflareSyncService
 import com.marina.marina.data.remote.SyncPreferences
 import com.marina.marina.data.sync.MAX_SANE_PULL_CURSOR_FUTURE
 import com.marina.marina.data.sync.SyncEpochPolicy
+import com.marina.marina.data.sync.PullCursorPosition
 import com.marina.marina.data.sync.SyncOperationRunner
 import com.marina.marina.data.sync.evaluateStoredCursor
 import com.marina.marina.data.sync.isPendingCursorSafeToInstall
@@ -660,6 +661,9 @@ class SyncManager @Inject constructor(
 
         val deviceId = preferences.getDeviceId()
         var cursor = preferences.getLastPullCursor()
+        // ✅ W7: المكوّن الثاني للمؤشر — لا يُخزَّن إلا من رد خادم أعلن
+        // دعمه (keyset_cursor)، فلا يُرسل أبداً إلى Worker أقدم.
+        var cursorUuid = preferences.getLastPullCursorUuid()
         // ✅ نظير Dart (cloudflare_sync_manager.dart l.1850-1851):
         // «Full Sync عملية صريحة» — سحب الدلتا لا يبدأ bootstrap صامتاً حتى
         // لو كان مؤشر هذا الجهاز صفراً؛ يبقى سحباً تفاضلياً بفلتر الصدى
@@ -715,7 +719,9 @@ class SyncManager @Inject constructor(
                 limit = batchSize,
                 excludeDevice = excludeDevice,
                 includeRemaining = includeRemaining,
-                normalizeTimestamps = normalizeTimestamps
+                normalizeTimestamps = normalizeTimestamps,
+                // الموضع صفر لا يحمل مكوّناً ثانياً (سحب من البداية).
+                cursorUuid = cursorUuid.takeIf { cursor > 0L }
             )
             val response = result.getOrNull() ?: run {
                 throw result.exceptionOrNull() ?: Exception("empty pull response")
@@ -778,8 +784,17 @@ class SyncManager @Inject constructor(
                 ?: throw Exception("Pull response is missing a valid cursor")
             val hasMore = response.hasMore
                 ?: throw Exception("Pull response is missing has_more")
-            if (nextCursor < cursor) {
-                throw Exception("Pull cursor regressed from $cursor to $nextCursor")
+            // ✅ W7: المكوّن الثاني يُعتمد من خادم يعلن دعمه فقط؛ خادم
+            // أقدم لا يرسل keyset_cursor فيبقى العميل على العقد الرقمي.
+            val nextUuid = if (response.keysetCursor == true) {
+                PullCursorPosition.of(nextCursor, response.cursorUuid).localUuid
+            } else {
+                null
+            }
+            val current = PullCursorPosition.of(cursor, cursorUuid)
+            val next = PullCursorPosition.of(nextCursor, nextUuid)
+            if (next.isBefore(current)) {
+                throw Exception("Pull cursor regressed from $current to $next")
             }
             // حارس التسمم أثناء التشغيل (Dart l.2081) — قبل تطبيق الصفحة:
             // مؤشر خادم يتقدم فوق server_time المُعلن في الرد نفسه بأكثر من
@@ -796,10 +811,10 @@ class SyncManager @Inject constructor(
                 )
             }
             val changes = response.changes.orEmpty()
-            if (changes.isNotEmpty() && nextCursor <= cursor) {
+            if (changes.isNotEmpty() && !next.isAfter(current)) {
                 throw Exception("Pull returned records without advancing the cursor")
             }
-            if (hasMore && nextCursor == cursor) {
+            if (hasMore && !next.isAfter(current)) {
                 // Acknowledged server repair may need another read of this cursor.
                 // Never accept arbitrary stalls or let repair consume the cycle
                 // budget and be reported as successful without any progress.
@@ -809,7 +824,7 @@ class SyncManager @Inject constructor(
                     pagesDone++
                     continue
                 }
-                throw Exception("Pull pagination stalled at cursor $cursor")
+                throw Exception("Pull pagination stalled at cursor $current")
             }
             repairRetries = 0
             if (changes.isNotEmpty()) {
@@ -846,9 +861,11 @@ class SyncManager @Inject constructor(
             if (!hasMore) {
                 reachedEnd = true
                 cursor = nextCursor
+                cursorUuid = nextUuid
                 break
             }
             cursor = nextCursor
+            cursorUuid = nextUuid
         }
 
         if (epochReset) {
@@ -929,7 +946,7 @@ class SyncManager @Inject constructor(
         pendingEpochToPersist?.let { epoch ->
             preferences.saveSyncEpoch(epoch)
         }
-        preferences.saveLastPullCursor(cursor)
+        preferences.saveLastPullCursor(cursor, cursorUuid)
         if (fullReplay && reachedEnd) {
             preferences.setFullReplayPending(false)
             preferences.setFullSyncComplete(true)
@@ -1048,6 +1065,7 @@ class SyncManager @Inject constructor(
         if (!syncService.hasWorkerToken()) return null
         val excludeDevice = preferences.getDeviceId()?.takeIf { it.isNotBlank() }
         var cursor = preferences.getTombstoneSweepCursor()
+        var cursorUuid = preferences.getTombstoneSweepCursorUuid()
         var handled = 0
         var pages = 0
         val affectedBookingUuids = mutableSetOf<String>()
@@ -1057,7 +1075,8 @@ class SyncManager @Inject constructor(
                 cursor = cursor,
                 limit = CloudflareConfig.DELTA_PULL_BATCH_SIZE,
                 excludeDevice = excludeDevice,
-                tombstonesOnly = true
+                tombstonesOnly = true,
+                cursorUuid = cursorUuid.takeIf { cursor > 0L }
             )
             val response = result.getOrNull() ?: return incomplete()
             // ✅ (مراجعة 2026-12-30) جدول فشل خادمياً = صفحة فاشلة كما في
@@ -1090,9 +1109,18 @@ class SyncManager @Inject constructor(
             }
             val serverCursor = response.cursor?.toLongOrNull() ?: return incomplete()
             val hasMore = response.hasMore ?: return incomplete()
-            if (serverCursor > cursor) {
+            // ✅ W7: تقدّم المسح يُقاس على الموضع المركّب كاملًا.
+            val serverUuid = if (response.keysetCursor == true) {
+                PullCursorPosition.of(serverCursor, response.cursorUuid).localUuid
+            } else {
+                null
+            }
+            if (PullCursorPosition.of(serverCursor, serverUuid)
+                    .isAfter(PullCursorPosition.of(cursor, cursorUuid))
+            ) {
                 cursor = serverCursor
-                preferences.saveTombstoneSweepCursor(cursor)
+                cursorUuid = serverUuid
+                preferences.saveTombstoneSweepCursor(cursor, cursorUuid)
             } else if (hasMore && changes.isNotEmpty()) {
                 // مؤشر متوقف مع صفوف = حلقة لا نهائية محتملة.
                 return incomplete()
