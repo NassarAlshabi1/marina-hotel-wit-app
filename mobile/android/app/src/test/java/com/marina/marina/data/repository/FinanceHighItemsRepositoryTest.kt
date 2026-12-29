@@ -701,14 +701,18 @@ class FinanceHighItemsRepositoryTest {
     @Test
     fun backdatedCheckoutRecomputesRefundAfterVoidingExtraNight() = runBlocking {
         seedRoom("101", price = 10_000.0)
-        // مدفوع 37,000؛ لقطة الشاشة (مستحق 30,000) تُظهر دائناً 7,000.
+        // دخول 2026-09-01 الساعة 15:00 ومغادرة فعلية 2026-09-03 الساعة
+        // 12:00 (قبل حد 14:01): المستحق الصحيح لليلتين 20,000، لكن
+        // شاشة تأكيد المغادرة القديمة ما زالت تعرض ليلة تلقائية زائدة
+        // فتُظهر مستحق 30,000 ورداً أولياً 7,000.
         val bookingId = seedCreditBooking("b-backdated-refund", paid = 37_000.0)
-        // ليلة تلقائية بعد يوم الخروج الفندقي (2026-09-03) ستُلغى.
+        // بعد عبور 14:01 في 2026-09-03 أضيفت ليلة بهذا المفتاح،
+        // وهو اليوم الفندقي التالي لخروج النزيل الحقيقي.
         db.bookingNightsDao().insert(
             BookingNightEntity(
-                bookingLocalId = bookingId, hotelDayKey = "2026-09-04",
-                nightStart = "2026-09-04 14:01", nightEnd = "2026-09-05 14:00",
-                nightlyRate = 10_000.0, sequence = 4, baseRate = 10_000.0,
+                bookingLocalId = bookingId, hotelDayKey = "2026-09-03",
+                nightStart = "2026-09-03 14:01", nightEnd = "2026-09-04 14:00",
+                nightlyRate = 10_000.0, sequence = 3, baseRate = 10_000.0,
                 finalRate = 10_000.0, bookingUuidCache = "b-backdated-refund",
                 localUuid = "night-extra-backdated"
             )
@@ -718,7 +722,7 @@ class FinanceHighItemsRepositoryTest {
         // حسابه بعد إلغاء الليلة الزائدة 20,000 ← رد كامل 17,000.
         val result = operations.checkout(
             updatedBooking = booking.copy(
-                status = "مكتمل", actualCheckout = "2026-09-04 12:00",
+                status = "مكتمل", actualCheckout = "2026-09-03 12:00",
                 calculatedNights = 2
             ),
             refundPayment = refundPayment(bookingId, "b-backdated-refund", 7_000.0),
