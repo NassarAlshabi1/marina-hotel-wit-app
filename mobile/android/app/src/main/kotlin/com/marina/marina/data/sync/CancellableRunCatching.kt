@@ -10,7 +10,7 @@ import kotlinx.coroutines.CancellationException
  * تعود [Result.failure] كما في runCatching.
  */
 suspend inline fun <T> runCatchingCancellable(
-    block: suspend () -> T
+    block: () -> T
 ): Result<T> = try {
     Result.success(block())
 } catch (cancelled: CancellationException) {

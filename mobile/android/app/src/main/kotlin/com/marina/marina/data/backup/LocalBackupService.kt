@@ -903,7 +903,7 @@ class LocalBackupService @Inject constructor(
             context.cacheDir.canonicalFile,
             context.filesDir.canonicalFile
         )
-        require(file.parentFile in allowedParents) {
+        require(file.parentFile?.canonicalFile in allowedParents) {
             "مسار النسخة خارج مجلد النسخ الاحتياطية"
         }
         return file

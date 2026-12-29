@@ -40,7 +40,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.HotelClass
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.PeopleOutline
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Save
@@ -757,7 +757,7 @@ private fun GuestCard(
                 ) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(
-                            Icons.Filled.Login,
+                            Icons.AutoMirrored.Filled.Login,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp)
                         )

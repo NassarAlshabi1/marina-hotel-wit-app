@@ -113,8 +113,7 @@ class MainActivity : ComponentActivity() {
                         ) {
                             if (!sessionResolved ||
                                 !authState.isAuthenticated ||
-                                telegramAccountKey == null ||
-                                currentUser == null
+                                telegramAccountKey == null
                             ) {
                                 showTelegramFirstRun = false
                                 return@LaunchedEffect

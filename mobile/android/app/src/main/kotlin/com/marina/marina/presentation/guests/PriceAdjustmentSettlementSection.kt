@@ -638,7 +638,7 @@ private fun SettlementActionDialog(
                                 SettlementActionKind.CORRECT
                             ) {
                                 GuestSettlementEngine
-                                    .parseDay(adj?.effectiveHotelDay) ?: today
+                                    .parseDay(adj.effectiveHotelDay) ?: today
                             } else {
                                 today
                             }

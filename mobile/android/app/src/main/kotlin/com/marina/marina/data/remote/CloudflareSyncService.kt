@@ -159,10 +159,10 @@ class CloudflareSyncService @Inject constructor(
                     val token = body?.token
                     if (response.isSuccessful && !token.isNullOrEmpty()) {
                         lastFailureReason = null
-                        lastLoginUser = body?.user
+                        lastLoginUser = body.user
                         preferences.saveAuthToken(token)
                         preferences.notePullRoleScope(
-                            isPrivilegedRole(body?.user?.role ?: jwtRole(token))
+                            isPrivilegedRole(body.user?.role ?: jwtRole(token))
                         )
                         return@withContext Result.success(token)
                     }
@@ -264,9 +264,9 @@ class CloudflareSyncService @Inject constructor(
                 val token = body?.token
                 if (!response.isSuccessful || token.isNullOrBlank()) return false
                 preferences.saveAuthToken(token)
-                lastLoginUser = body?.user
+                lastLoginUser = body.user
                 preferences.notePullRoleScope(
-                    isPrivilegedRole(body?.user?.role ?: jwtRole(token))
+                    isPrivilegedRole(body.user?.role ?: jwtRole(token))
                 )
                 return true
             }

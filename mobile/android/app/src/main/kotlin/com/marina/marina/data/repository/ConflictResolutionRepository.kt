@@ -78,6 +78,6 @@ class ConflictResolutionRepository @Inject constructor(
         val type = object : TypeToken<Map<String, Any>>() {}.type
         @Suppress("UNCHECKED_CAST")
         return runCatching { gson.fromJson<Map<String, Any>>(json, type) }.getOrNull()
-            ?.mapValues { (_, value) -> value ?: com.google.gson.JsonNull.INSTANCE }
+            ?.mapValues { (_, value) -> value }
     }
 }

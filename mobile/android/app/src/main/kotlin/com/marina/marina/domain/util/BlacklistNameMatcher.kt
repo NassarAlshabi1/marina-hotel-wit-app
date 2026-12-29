@@ -218,7 +218,6 @@ object BlacklistNameMatcher {
         }
         val count = pairs.size
         val cross = pairs.count { it.crossPosition }
-        val positional = count - cross
         val score = pairs.sumOf { pairScore(it) }
         val level = levelFor(
             pairs = pairs,

@@ -715,7 +715,7 @@ class GuestSettlementRepositoryTest {
                     "_entity" to operation.entity,
                     "_op" to operation.operation,
                     "last_modified" to operation.updatedAt + index
-                )) as Map<String, Any>
+                ))
             }
             val report = registry2.ingestPage(records)
             assertTrue(

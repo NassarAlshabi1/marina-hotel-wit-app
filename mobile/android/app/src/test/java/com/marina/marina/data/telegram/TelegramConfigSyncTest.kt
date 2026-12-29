@@ -673,6 +673,7 @@ class TelegramConfigSyncTest {
         handler(method.name)
     } as CloudflareWorkerApi
 
+    @Suppress("UNCHECKED_CAST")
     private fun callOf(
         response: Response<WorkerTelegramConfigResponse>
     ): Call<WorkerTelegramConfigResponse> = Proxy.newProxyInstance(

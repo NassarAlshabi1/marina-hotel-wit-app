@@ -376,7 +376,7 @@ internal fun NegotiatedRateDialog(
                             "تحذير أثر رجعي: $retroactiveNights ليلة ماضية " +
                                 "ستزيد بمجموع " +
                                 CurrencyFormatter.formatAmount(
-                                    (increase!! * retroactiveNights).toDouble()
+                                    (increase * retroactiveNights).toDouble()
                                 ) + " ريال",
                             fontWeight = FontWeight.Bold,
                             color = AppColors.DangerActionColor

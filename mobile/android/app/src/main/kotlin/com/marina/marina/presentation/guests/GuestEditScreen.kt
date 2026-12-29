@@ -27,7 +27,7 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Login
+import androidx.compose.material.icons.automirrored.filled.Login
 import androidx.compose.material.icons.filled.Numbers
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
@@ -1036,7 +1036,7 @@ private fun BookingRoomCard(
                 enabled = enabled,
                 label = { Text("تاريخ الدخول") },
                 placeholder = { Text("اضغط لتعديل تاريخ الدخول") },
-                leadingIcon = { Icon(Icons.Filled.Login, contentDescription = null) },
+                leadingIcon = { Icon(Icons.AutoMirrored.Filled.Login, contentDescription = null) },
                 trailingIcon = {
                     androidx.compose.material3.IconButton(onClick = onPickCheckin) {
                         Icon(

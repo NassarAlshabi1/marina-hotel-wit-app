@@ -24,7 +24,7 @@ class InvoiceGenerationTest {
 
     @Test
     fun `generation completes and shares even when trigger flag flips off immediately`() = runTest {
-        var trigger = true
+        var trigger: Boolean
         val generatingStates = mutableListOf<Boolean>()
         var shared: String? = null
 

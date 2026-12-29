@@ -1021,7 +1021,7 @@ class EnhancedBookingCalculationService @Inject constructor(
     ): Double {
         val inRange = nightKeys.filter { it.coversHotelDayKey(this) }
         if (inRange.isEmpty() || amount == 0.0) return 0.0
-        val mode = adjustmentMode?.ifBlank { "per_night" } ?: "per_night"
+        val mode = adjustmentMode.ifBlank { "per_night" }
         val raw = if (mode == "total") {
             // التوزيع على كامل مدة النطاق المعلنة لا الليالي المنقضية
             // فقط: نهاية مستقبلية لا تركّز الخصم في الماضي فتصنع

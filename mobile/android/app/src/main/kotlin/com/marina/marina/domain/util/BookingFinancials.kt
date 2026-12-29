@@ -366,11 +366,6 @@ object BookingFinancials {
                 val legacyShare = if (discount > 0 && discountType != "total" &&
                     perNightDiscountAppliesOn(booking, day)
                 ) discount else 0.0
-                val base = if (useLedger && index < nights.size) {
-                    storedBaseRate(nights.sortedBy { it.sequence }[index])
-                } else {
-                    roomRateWhole
-                }
                 if (share > 0) {
                     surchargeNights++
                     totalSurcharge += share

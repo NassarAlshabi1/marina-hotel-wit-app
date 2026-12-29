@@ -28,6 +28,7 @@ import org.junit.Test
  * بند 5: خطأ تقرير لا يُبتلع — حالة خطأ صريحة، صفوف سابقة موسومة قديمة،
  * وتصدير معطّل حتى تنجح إعادة المحاولة (لا PDF من نطاق سابق).
  */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class ReportLoadErrorTest {
 
     @Before
@@ -73,12 +74,12 @@ class ReportLoadErrorTest {
                     flow<List<Debt>> { throw IllegalStateException("db down") }
                 } else {
                     flowOf(listOf(debt))
-                }) as Any?
+                })
                 else -> null
             }
         }
         val bookingsRepository = proxy<BookingsRepository> { method ->
-            if (method == "getAll") flowOf(emptyList<Any>()) as Any? else null
+            if (method == "getAll") flowOf(emptyList<Any>()) else null
         }
         val viewModel = DebtsReportViewModel(debtsRepository, bookingsRepository)
 
