@@ -722,6 +722,22 @@ internal fun CheckoutConfirmDialog(
                                 }
                             ) { Text("تغيير الساعة") }
                         }
+                        TextButton(
+                            onClick = {
+                                val beforeHotelDay = Calendar.getInstance(hotelTimeZone).apply {
+                                    timeInMillis = selectedCheckoutMillis
+                                    set(Calendar.HOUR_OF_DAY, 14)
+                                    set(Calendar.MINUTE, 0)
+                                    set(Calendar.SECOND, 0)
+                                    set(Calendar.MILLISECOND, 0)
+                                }.timeInMillis
+                                selectedCheckoutMillis = checkinMillis?.let {
+                                    maxOf(beforeHotelDay, it + 60_000L)
+                                } ?: beforeHotelDay
+                            }
+                        ) {
+                            Text("اختيار 14:00 — قبل بداية اليوم الفندقي 14:01")
+                        }
                     }
                 }
                 Spacer(Modifier.height(12.dp))
