@@ -43,7 +43,10 @@ class CloudflareConfig @Inject constructor(
         const val DEFAULT_USERNAME = "admin"
 
         /** كلمة مرور حساب المزامنة الافتراضي — مُتحقق منها حياً (HTTP 200). */
-        const val DEFAULT_PASSWORD = "admin"
+        // ✅ (2027-01-02) لا كلمة مرور مضمّنة: كانت "admin" ثابتة في مستودع عام
+    // فيستطيع أي شخص الدخول إلى الـWorker بدور admin. المزامنة لا تبدأ حتى
+    // يسجّل المالك الدخول صراحةً وتُحفظ الكلمة مشفّرة. دوّر كلمة admin (SECURITY.md).
+    const val DEFAULT_PASSWORD = ""
 
         // ─── prefs keys (نفس مفاتيح Flutter للتوافق) ──────────────
         const val USERNAME_OVERRIDE_KEY = "cf_username_override"
