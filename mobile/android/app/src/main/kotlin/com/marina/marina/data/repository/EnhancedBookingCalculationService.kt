@@ -174,6 +174,12 @@ class EnhancedBookingCalculationService @Inject constructor(
         for (chunk in bookings.chunked(REPORT_BATCH_SIZE)) {
             val preloadedByBooking = runCatching {
                 preloadChunk(chunk)
+            }.onFailure { err ->
+                android.util.Log.w(
+                    "EnhancedBookingCalc",
+                    "preloadChunk failed for chunk size=${chunk.size}; falling back per-booking",
+                    err
+                )
             }.getOrNull()
             for (booking in chunk) {
                 result += runCatching {
@@ -185,6 +191,12 @@ class EnhancedBookingCalculationService @Inject constructor(
                         totalDueCached = summary.totalDue,
                         remainingBalanceCached = summary.remainingBalance,
                         totalNightsCached = summary.totalNights
+                    )
+                }.onFailure { err ->
+                    android.util.Log.w(
+                        "EnhancedBookingCalc",
+                        "withRecomputedBalances fell back to cache for bookingId=${booking.id} uuid=${booking.localUuid}",
+                        err
                     )
                 }.getOrDefault(booking)
             }

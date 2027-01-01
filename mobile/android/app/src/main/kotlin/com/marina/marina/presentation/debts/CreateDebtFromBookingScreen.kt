@@ -191,7 +191,7 @@ fun CreateDebtFromBookingScreen(
 
             state.selectedBooking?.let { booking ->
                 Spacer(Modifier.height(16.dp))
-                BookingInfo(booking)
+                BookingInfo(booking, state.computation)
                 Spacer(Modifier.height(16.dp))
                 DateRangeSelector(
                     fromDate = state.fromDate,
@@ -373,7 +373,7 @@ private fun BookingSelector(
 }
 
 @Composable
-private fun BookingInfo(booking: Booking) {
+private fun BookingInfo(booking: Booking, computation: DebtComputation? = null) {
     MarinaCard(modifier = Modifier.fillMaxWidth()) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text("معلومات الحجز", style = TitleStyle)
@@ -386,9 +386,12 @@ private fun BookingInfo(booking: Booking) {
                 InfoLine("تاريخ الخروج", booking.checkoutDate.split(" ").firstOrNull() ?: "")
             }
             InfoLine("الحالة", booking.status)
-            InfoLine("الإجمالي المستحق", CurrencyFormatter.formatAmount(booking.totalDueCached))
-            InfoLine("المدفوع", CurrencyFormatter.formatAmount(booking.totalPaidCached))
-            InfoLine("المتبقي", CurrencyFormatter.formatAmount(booking.remainingBalanceCached))
+            val totalDisplay = computation?.takeIf { it.total > 0.0 }?.total ?: booking.totalDueCached
+            val paidDisplay = computation?.paid ?: booking.totalPaidCached
+            val remainingDisplay = computation?.takeIf { it.total > 0.0 }?.remaining ?: booking.remainingBalanceCached
+            InfoLine("الإجمالي المستحق", CurrencyFormatter.formatAmount(totalDisplay))
+            InfoLine("المدفوع", CurrencyFormatter.formatAmount(paidDisplay))
+            InfoLine("المتبقي", CurrencyFormatter.formatAmount(remainingDisplay))
         }
     }
 }
