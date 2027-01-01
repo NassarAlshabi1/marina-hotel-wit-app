@@ -1012,9 +1012,7 @@ private fun SettlementActionDialog(
                         amount != null && amount > 0 &&
                         currentNet != null && baseNet != null
                     ) {
-                        GuestSettlementEngine.reductionOptions(
-                            currentNet, baseNet, amount
-                        )
+                        GuestSettlementEngine.reductionOptions(baseNet, amount)
                     } else {
                         emptyList()
                     }

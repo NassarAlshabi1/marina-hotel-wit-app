@@ -131,12 +131,12 @@ object GuestSettlementEngine {
     )
 
     /**
-     * خيارات تخفيض [amount] من صافي جارٍ [currentNet] أساسه
+     * خيارات تخفيض [amount] عن سعر ليلة أساسه
      * [baseNet]: الافتراضي العودة إلى الأساس بإيقاف الزيادة
      * (17,000 − 2,000 = 15,000 لا 13,000)، والنزول تحت الأساس
      * خيار منفصل صريح، والمقطوع مرة واحدة خيار ثالث.
      */
-    fun reductionOptions(currentNet: Long, baseNet: Long, amount: Long): List<ReductionOption> {
+    fun reductionOptions(baseNet: Long, amount: Long): List<ReductionOption> {
         require(amount > 0) { "مبلغ التخفيض يجب أن يكون أكبر من صفر" }
         return listOf(
             ReductionOption(

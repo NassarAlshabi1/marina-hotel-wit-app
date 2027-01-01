@@ -15,6 +15,7 @@ import com.marina.marina.data.sync.SyncOperationRunner
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -168,9 +169,9 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
                 withTimeout(15_000L) {
                     syncService.health().map { it.status == "ok" }.getOrDefault(false)
                 }
-            } catch (e: TimeoutCancellationException) {
+            } catch (_: TimeoutCancellationException) {
                 false
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 false
             }
             _state.value = _state.value.copy(isConnected = ok)
@@ -237,7 +238,9 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
             try {
                 syncPreferences.setSyncIntervalMinutes(minutes)
                 _state.update { it.copy(isSaving = false, syncIntervalMinutes = minutes, events = it.events.enqueue(SnackbarMessage("تم ضبط فترة المزامنة على كل $minutes دقيقة", success = true))) }
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 _state.update { it.copy(isSaving = false, events = it.events.enqueue(SnackbarMessage("تعذر تحديث فترة المزامنة. حاول مرة أخرى.", success = false))) }
             }
         }
@@ -268,7 +271,9 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
             try {
                 persist()
                 _state.update { it.copy(isSaving = false, events = it.events.enqueue(SnackbarMessage(successMessage, success = true))) }
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 _state.update { it.copy(isSaving = false, events = it.events.enqueue(SnackbarMessage("تعذر حفظ الإعداد. حاول مرة أخرى.", success = false))) }
             }
         }
@@ -307,6 +312,8 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
             try {
                 workerEndpoints.setCustomUrl(null)
                 _state.update { it.copy(customUrlField = "", hasCustomEndpoint = false, activeHost = hostOf(workerEndpoints.active), endpointProbeResult = null, endpointProbeOk = null, events = it.events.enqueue(SnackbarMessage("تم المسح — الرجوع للنطاق المدمج workers.dev", success = true))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(SnackbarMessage("تعذر المسح: $e", success = false))) }
             }
@@ -416,6 +423,8 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
                     pulled == 0 -> showSyncSnack(true, "✅ اكتمل السحب — لا توجد تغييرات جديدة على السيرفر")
                     else -> showSyncSnack(true, "✅ اكتمل السحب — استُلم $pulled سجل")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showSyncSnack(false, "❌ خطأ غير متوقع أثناء السحب: $e")
             } finally {
@@ -454,6 +463,8 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
                         syncRepository.syncState.value.lastMessage.ifBlank { "سُحب $pulled سجل من السيرفر (بدون رفع)" }
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showSyncSnack(false, "❌ خطأ غير متوقع أثناء السحب الكامل: $e")
             } finally {
@@ -511,9 +522,9 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
             withTimeout(15_000L) {
                 syncService.health().map { it.status == "ok" }.getOrDefault(false)
             }
-        } catch (e: TimeoutCancellationException) {
+        } catch (_: TimeoutCancellationException) {
             false
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
         _state.value = _state.value.copy(isConnected = ok)
@@ -536,7 +547,9 @@ class CloudflareSyncSettingsViewModel @Inject constructor(
     private fun hostOf(url: String): String {
         return try {
             java.net.URI(url).host ?: url
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             url
         }
     }

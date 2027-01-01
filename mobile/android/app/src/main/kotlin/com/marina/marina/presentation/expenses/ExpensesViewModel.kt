@@ -19,6 +19,7 @@ import com.marina.marina.presentation.common.UiEventQueue
 import com.marina.marina.presentation.reports.ReportDateRange
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Dispatchers
@@ -421,6 +422,8 @@ class ExpensesViewModel @Inject constructor(
                     else "تم إضافة المصروف بنجاح"
                 )
                 refresh()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // Dart l.1383-1393.
                 enqueueMessage("فشل حفظ المصروف: ${e.message}", isError = true)
@@ -439,6 +442,8 @@ class ExpensesViewModel @Inject constructor(
                 expensesRepository.softDelete(expense.id)
                 enqueueMessage("تم حذف المصروف بنجاح")
                 refresh()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 enqueueMessage("فشل حذف المصروف: ${e.message}", isError = true)
             }

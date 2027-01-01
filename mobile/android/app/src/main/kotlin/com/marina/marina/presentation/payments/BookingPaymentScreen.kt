@@ -94,6 +94,7 @@ import com.marina.marina.util.PdfExporter
 import com.marina.marina.components.MarinaBackButton
 import com.marina.marina.components.MarinaTopAppBar
 import com.marina.marina.components.MarinaToolbarActionButton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -585,6 +586,8 @@ fun BookingPaymentScreen(
                             buildReceiptFile(context, state, receipt)
                         }
                         PdfExporter.printPdf(context, file, "إيصال استلام")
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         snackbarHostState.showSnackbar(
                             "خطأ في طباعة الإيصال: ${e.message ?: "تعذر توليد PDF"}"
@@ -600,6 +603,8 @@ fun BookingPaymentScreen(
                             buildReceiptFile(context, state, receipt)
                         }
                         PdfExporter.sharePdf(context, file, "إيصال استلام")
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         snackbarHostState.showSnackbar(
                             "خطأ في إنشاء الإيصال: ${e.message ?: "تعذر توليد PDF"}"
@@ -906,6 +911,8 @@ fun BookingPaymentScreen(
                             context, file,
                             "كشف حساب - ${booking.guestName} - غرفة ${booking.roomNumber}"
                         )
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (e: Exception) {
                         snackbarHostState.showSnackbar(
                             "خطأ في إنشاء كشف الحساب: ${e.message ?: "تعذر توليد PDF"}"

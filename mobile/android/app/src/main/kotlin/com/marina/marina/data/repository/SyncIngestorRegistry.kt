@@ -2587,12 +2587,12 @@ class SyncIngestorRegistry @Inject constructor(
                 } else if (db.customListsDao().update(row) == 0) {
                     // update بلا صف يعني أن الصف القائم اختفى بين الجلب
                     // والكتابة — فشل صريح يُحجر، لا نجاح وهمي بلا كتابة.
-                    throw IllegalStateException("custom_list_items update matched no row: ${row.localUuid}")
+                    error("custom_list_items update matched no row: ${row.localUuid}")
                 }
             }
             // بلا فرع else كان كيان يمر من entityClass ولا يمر هنا
             // يُبتلع صامتاً ويُحسب «مطبقاً» — الآن يفشل فيُحجر بحمولته.
-            else -> throw IllegalStateException("unsupported_entity_store: $entity")
+            else -> error("unsupported_entity_store: $entity")
         }
     }
 

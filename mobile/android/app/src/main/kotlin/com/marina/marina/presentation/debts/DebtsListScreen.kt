@@ -106,6 +106,7 @@ import com.marina.marina.components.SidebarMenuButton
 import com.marina.marina.components.MarinaToolbarActionButton
 import java.util.Calendar
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.marina.marina.ui.components.MarinaCard
@@ -181,6 +182,8 @@ internal fun debtsSafeIsoToDateString(value: String?): String {
     return try {
         if (english.length >= 10 && english.contains('-')) english.take(10)
         else HotelTimeEngine.formatIso(HotelTimeEngine.parseDate(english) ?: System.currentTimeMillis()).take(10)
+    } catch (e: CancellationException) {
+        throw e
     } catch (e: Exception) {
         Log.w("DebtsList", "تعذر تحويل تاريخ دين؛ يُستخدم تاريخ اليوم", e)
         today

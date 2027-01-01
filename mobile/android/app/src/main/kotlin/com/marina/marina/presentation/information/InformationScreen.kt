@@ -95,6 +95,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -208,6 +209,8 @@ fun InformationScreen(
                     )
                 }
                 PdfExporter.sharePdf(context, file, "سجل المعلومية")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showSnack("فشل تصدير الملف: ${e.message}")
             } finally {

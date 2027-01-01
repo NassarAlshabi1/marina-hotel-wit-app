@@ -23,6 +23,7 @@ import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.components.MarinaToolbarActionButton
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -87,6 +88,8 @@ fun AppBarSyncIconButton(
                             )
                         )
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     lastError = e.toString()
                     snackbarHostState.showAppSnackbar(AppSnackbar("فشل في المزامنة: $e"))

@@ -271,7 +271,7 @@ class BookingNightsRepositoryImpl @Inject constructor(
         require(whole > 0) { "مبلغ تعديل السعر يجب أن يكون أكبر من صفر" }
         return db.withTransaction {
             val current = adjustmentsDao.getByLocalUuid(localUuid.trim())
-                ?: throw IllegalStateException("تعديل السعر غير موجود")
+                ?: error("تعديل السعر غير موجود")
             check(current.isActive && current.deletedAt == null) {
                 "تعديل السعر غير نشط"
             }
@@ -292,7 +292,7 @@ class BookingNightsRepositoryImpl @Inject constructor(
             )
             updated.bookingLocalId ?: bookingsDao.getByLocalUuid(
                 updated.bookingUuid ?: updated.bookingLocalUuid
-            )?.id ?: throw IllegalStateException("حجز تعديل السعر غير موجود")
+            )?.id ?: error("حجز تعديل السعر غير موجود")
         }
     }
 
@@ -302,7 +302,7 @@ class BookingNightsRepositoryImpl @Inject constructor(
     ): Long {
         return db.withTransaction {
             val current = adjustmentsDao.getByLocalUuid(localUuid.trim())
-                ?: throw IllegalStateException("تعديل السعر غير موجود")
+                ?: error("تعديل السعر غير موجود")
             check(current.isActive && current.deletedAt == null) {
                 "تعديل السعر غير نشط"
             }
@@ -326,7 +326,7 @@ class BookingNightsRepositoryImpl @Inject constructor(
             )
             updated.bookingLocalId ?: bookingsDao.getByLocalUuid(
                 updated.bookingUuid ?: updated.bookingLocalUuid
-            )?.id ?: throw IllegalStateException("حجز تعديل السعر غير موجود")
+            )?.id ?: error("حجز تعديل السعر غير موجود")
         }
     }
 
@@ -359,7 +359,7 @@ class BookingNightsRepositoryImpl @Inject constructor(
         }
         return db.withTransaction {
             val current = adjustmentsDao.getByLocalUuid(localUuid.trim())
-                ?: throw IllegalStateException("تعديل السعر غير موجود")
+                ?: error("تعديل السعر غير موجود")
             check(current.isActive && current.deletedAt == null) {
                 "تعديل السعر غير نشط"
             }
@@ -385,7 +385,7 @@ class BookingNightsRepositoryImpl @Inject constructor(
             )
             updated.bookingLocalId ?: bookingsDao.getByLocalUuid(
                 updated.bookingUuid ?: updated.bookingLocalUuid
-            )?.id ?: throw IllegalStateException("حجز تعديل السعر غير موجود")
+            )?.id ?: error("حجز تعديل السعر غير موجود")
         }
     }
 

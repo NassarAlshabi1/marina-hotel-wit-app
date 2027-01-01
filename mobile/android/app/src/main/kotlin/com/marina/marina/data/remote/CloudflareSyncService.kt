@@ -246,7 +246,7 @@ class CloudflareSyncService @Inject constructor(
                 if (response.isSuccessful && body?.status == "ok") Result.success(elapsed)
                 else Result.failure(Exception("HTTP ${response.code()}"))
             }
-        } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+        } catch (_: kotlinx.coroutines.TimeoutCancellationException) {
             Result.failure(Exception("انتهت المهلة (8s)"))
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
@@ -638,7 +638,7 @@ class CloudflareSyncService @Inject constructor(
             }
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             false
         }
     }

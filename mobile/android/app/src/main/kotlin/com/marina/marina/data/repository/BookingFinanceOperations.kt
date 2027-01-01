@@ -113,7 +113,7 @@ class BookingFinanceOperations @Inject constructor(
                 return@withTransaction existing.id
             }
         val service = guestPriceAdjustmentService
-            ?: throw IllegalStateException(
+            ?: error(
                 "خدمة التسوية غير متاحة — لا تفاوض خارج عقدها"
             )
         val fromDay = effectiveHotelDay?.trim()?.takeIf { it.isNotEmpty() }
@@ -141,7 +141,7 @@ class BookingFinanceOperations @Inject constructor(
             // ثانية. الدفعة الأصلية بهوية ثابتة كانت ستُعاد
             // أعلاه؛ غيابها يعني تكراراً بهوية مختلفة فيُرفض
             // صراحة بدل نجاح وهمي أو مضاعفة.
-            throw IllegalStateException(
+            error(
                 "تفاوض مطابق نُفّذ خلال 10 ثوانٍ — لم تُسجَّل دفعة ثانية"
             )
         }
@@ -188,7 +188,7 @@ class BookingFinanceOperations @Inject constructor(
         val fresh = db.bookingsDao().getById(updatedBooking.id)
             ?: updatedBooking.localUuid.takeIf { it.isNotBlank() }
                 ?.let { db.bookingsDao().getByLocalUuid(it) }
-            ?: throw IllegalStateException("الحجز غير موجود")
+            ?: error("الحجز غير موجود")
         check(fresh.deletedAt == null) { "الحجز محذوف" }
         // خروج فعلي مضى = مغادرة مسجلة؛ خروج مستقبلي مخطط لا يمنع.
         val priorCheckoutMillis = HotelTimeEngine.parseDate(fresh.actualCheckout)

@@ -8,6 +8,7 @@ import com.marina.marina.data.remote.WorkerEndpoints
 import com.marina.marina.domain.repository.SyncRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -147,6 +148,8 @@ class CloudflareConnectionViewModel @Inject constructor(
                         message = Banner(initError ?: "فشل تسجيل الدخول — راجع البيانات", MessageKind.DANGER)
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     isLoggingIn = false,

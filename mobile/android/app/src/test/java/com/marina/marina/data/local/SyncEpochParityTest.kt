@@ -110,7 +110,7 @@ class SyncEpochParityTest {
     )
 
     private fun derivedRefresh() = BookingDerivedRefreshService(
-        db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
+        db, db.bookingsDao(), db.paymentsDao(), db.bookingNightsDao(),
         EnhancedBookingCalculationService(
             db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(),
             db.paymentsDao(), db.bookingPriceAdjustmentsDao(), outboxRepository()

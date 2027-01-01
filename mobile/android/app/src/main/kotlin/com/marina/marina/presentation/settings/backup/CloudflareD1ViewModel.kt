@@ -9,6 +9,7 @@ import com.marina.marina.data.backup.D1UploadResult
 import com.marina.marina.data.backup.CloudflareD1BackupService
 import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -107,7 +108,9 @@ class CloudflareD1ViewModel @Inject constructor(
                         loadingSettings = false
                     )
                 }
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 _state.update { it.copy(loadingSettings = false) }
             }
         }
@@ -118,7 +121,9 @@ class CloudflareD1ViewModel @Inject constructor(
             try {
                 val pending = backupService.outboxPendingCount()
                 _state.update { it.copy(outboxPending = pending) }
-            } catch (e: Exception) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
                 // معلومة استشارية فقط — لا تعطل الشاشة
             }
         }
@@ -158,12 +163,16 @@ class CloudflareD1ViewModel @Inject constructor(
                 val result = backupService.probe()
                 val d1Tables = try {
                     backupService.listD1Tables()
-                } catch (e: Exception) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                     emptyList()
                 }
                 _state.update {
                     it.copy(probeResult = result, d1Tables = d1Tables, probing = false)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(probeResult = null, probing = false) }
                 enqueueSnackbar("فشل الفحص: ${e.message}")
@@ -184,6 +193,8 @@ class CloudflareD1ViewModel @Inject constructor(
                         loadingTables = false
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(loadingTables = false) }
                 enqueueSnackbar("تعذر قراءة الجداول المحلية: $e")
@@ -264,6 +275,8 @@ class CloudflareD1ViewModel @Inject constructor(
                         logs = result.errors.take(10)
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update {
                     it.copy(uploading = false, stage = "فشل الرفع: ${e.message}")

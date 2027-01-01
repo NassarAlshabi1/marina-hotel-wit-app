@@ -168,9 +168,6 @@ class CloudflareD1BackupService @Inject constructor(
         /** الميزانية الفعلية للمعاملات في نداء واحد (96). */
         const val PARAMS_BUDGET = MAX_PARAMS_PER_QUERY - PARAM_SAFETY_MARGIN
 
-        /** حجم دفعة القراءة المحلية (نظير _chunkSize = 400). */
-        private const val CHUNK_SIZE = 400
-
         /** استعلام مصدر صفوف shift_notes الحقيقية — نفس Dart shiftNotesSourceSql. */
         const val SHIFT_NOTES_SOURCE_SQL =
             "SELECT * FROM shift_notes WHERE created_by != 'blacklist'"

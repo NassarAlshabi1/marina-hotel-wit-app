@@ -12,6 +12,7 @@ import com.marina.marina.domain.util.HotelDayClock
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -171,6 +172,8 @@ class PaymentHistoryViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     message = "تم تأكيد الدفعة المعلّقة مدفوعة", error = null
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = _state.value.copy(error = e.message ?: "فشل تأكيد الدفعة")
             }
@@ -189,6 +192,8 @@ class PaymentHistoryViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     message = "تم إلغاء الدفعة المعلّقة", error = null
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = _state.value.copy(error = e.message ?: "فشل إلغاء الدفعة")
             }
@@ -282,6 +287,8 @@ class PaymentHistoryViewModel @Inject constructor(
                 _state.value = _state.value.copy(
                     message = "تم إلغاء الدفعة بنجاح", error = null
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     error = "فشل إلغاء الدفعة: ${e.message}"

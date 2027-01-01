@@ -13,6 +13,7 @@ import com.marina.marina.data.sync.SyncEpochs
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -134,7 +135,7 @@ class InventoryRepositoryImpl @Inject constructor(
                     outboxRepository.enqueueObject("inventory_transactions", "insert", txUuid, savedTx)
 
                     val updatedItem = inventoryDao.getItemById(itemId)
-                        ?: throw IllegalStateException("تعذر تحديث الصنف")
+                        ?: error("تعذر تحديث الصنف")
                     // الحمولة الكيان المحفوظ كاملاً (id/version/last_modified...) لا نموذج المجال الناقصها.
                     // baseObject = الصنف قبل الحركة: الدمج الثلاثي يحتاج
                     // صورة ما قبل تعديل الرصيد، لا الحمولة وحدها.
@@ -144,6 +145,8 @@ class InventoryRepositoryImpl @Inject constructor(
                     )
                     Result.success(updatedItem.toDomain())
         }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
         }

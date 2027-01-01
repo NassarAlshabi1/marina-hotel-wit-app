@@ -8,6 +8,7 @@ import com.marina.marina.domain.repository.BlacklistRepository
 import com.marina.marina.domain.util.ArabicNameMatcher
 import com.marina.marina.domain.util.BlacklistAckPolicy
 import com.marina.marina.domain.util.BlacklistNameMatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -159,6 +160,8 @@ class BlacklistAlertService @Inject constructor(
             if (newAlerts > 0) {
                 Log.w("BlacklistAlert", "Blacklist scan: $newAlerts new alert(s)")
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e("BlacklistAlert", "Blacklist scan failed: ${e.javaClass.simpleName}")
         }
@@ -239,6 +242,8 @@ class BlacklistAlertService @Inject constructor(
                 _alerts[alert.dedupeKey] = alert
             }
             publish()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(
                 "BlacklistAlert",

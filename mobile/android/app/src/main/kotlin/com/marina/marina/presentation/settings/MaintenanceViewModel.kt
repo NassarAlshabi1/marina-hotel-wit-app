@@ -118,18 +118,26 @@ class MaintenanceViewModel @Inject constructor(
         if (mutable.value.loading || repairs.busy.value) return
         mutable.value = mutable.value.copy(loading = true, error = null, message = null)
         viewModelScope.launch {
+            // رسائل العمليات المتوقعة (معاينة/تزامن/نسخة أمان) تُعرض كما هي؛
+            // ما عداها يُستبدل برسالة عامة بلا تفاصيل داخلية.
+            fun ownedMessage(error: Exception): String? = error.message.orEmpty().takeIf { message ->
+                listOf("انتهت المعاينة", "تغيرت", "توجد مزامنة", "لا توجد روابط", "استبدلت المعاينة",
+                    "الصيانة متاحة", "نسخة الأمان").any { message.startsWith(it) }
+            }
+            fun fail(owned: String?) {
+                mutable.value = mutable.value.copy(error = owned ?: "تعذر إتمام العملية. حدّث البيانات وراجع سجل نتائج الصيانة.")
+            }
             try {
                 check(sessions.currentUser.value?.isAdmin == true) { "الصيانة متاحة لمدير النظام فقط" }
                 block()
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (error: Exception) {
-                val ownedMessage = error.message.orEmpty().takeIf { message ->
-                    (error is IllegalStateException || error is IllegalArgumentException) &&
-                        listOf("انتهت المعاينة", "تغيرت", "توجد مزامنة", "لا توجد روابط", "استبدلت المعاينة",
-                            "الصيانة متاحة", "نسخة الأمان").any { message.startsWith(it) }
-                }
-                mutable.value = mutable.value.copy(error = ownedMessage ?: "تعذر إتمام العملية. حدّث البيانات وراجع سجل نتائج الصيانة.")
+            } catch (error: IllegalStateException) {
+                fail(ownedMessage(error))
+            } catch (error: IllegalArgumentException) {
+                fail(ownedMessage(error))
+            } catch (_: Exception) {
+                fail(null)
             } finally { mutable.value = mutable.value.copy(loading = false) }
         }
     }

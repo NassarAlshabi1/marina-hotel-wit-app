@@ -19,6 +19,7 @@ import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -259,6 +260,8 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                         updated
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(isComputing = false) }
                 e.message?.let { enqueueError(it) }
@@ -369,6 +372,8 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                         )
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 enqueueError("حدث خطأ: ${e.message}") {
                     it.copy(isProcessing = false)

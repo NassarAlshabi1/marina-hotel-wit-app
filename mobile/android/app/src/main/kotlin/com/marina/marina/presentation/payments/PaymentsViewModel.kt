@@ -16,6 +16,7 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -182,6 +183,8 @@ class PaymentsViewModel @Inject constructor(
                         .onFailure { if (it !is kotlinx.coroutines.CancellationException) Log.w("Payments", "فشلت المزامنة بعد تسجيل دفعة؛ تبقى في outbox", it) } } // أوفلاين: لا انتظار شبكة بعد الحفظ المحلي
                 _state.update { it.copy(isSaving = false, events = it.events.enqueue(PaymentsMessage("تم تسجيل الدفعة ${CurrencyFormatter.formatAmount(amount)} بنجاح",
                     tone = MsgTone.SUCCESS))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(isSaving = false, events = it.events.enqueue(PaymentsMessage("فشل تسجيل الدفعة: ${e.message}",
                     tone = MsgTone.ERROR))) }

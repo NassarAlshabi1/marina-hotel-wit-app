@@ -448,6 +448,9 @@ internal fun buildReceiptFile(
  * كشف نزيل نظير GuestStatementPdf في Dart: بطاقة ملخص حساب ومدة،
  * بطاقة مغادرة مخططة، جدول مدفوعات، وملاحظات/توقيع.
  */
+// الصفوف الاختيارية تُدمج بمواضع ثابتة داخل قائمة واحدة؛ spread صفيف صغير
+// هنا أوضح من تقسيم القائمة إلى أجزاء تُجمَّع بـ+.
+@Suppress("SpreadOperator")
 internal fun buildGuestStatementFile(
     context: android.content.Context,
     state: BookingPaymentUiState

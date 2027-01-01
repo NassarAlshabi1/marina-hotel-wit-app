@@ -17,6 +17,7 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -167,6 +168,8 @@ class EmployeesViewModel @Inject constructor(
                     employeesRepository.update(employee)
                     _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تعديل بيانات الموظف بنجاح"))) }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل حفظ الموظف: ${e.message}", isError = true))) }
             }
@@ -197,6 +200,8 @@ class EmployeesViewModel @Inject constructor(
                 ) { "ليست لديك صلاحية تعديل الموظفين — راجع مدير النظام" }
                 employeesRepository.terminate(employee.id, terminationType, terminationDate, reason)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم إنهاء خدمة ${employee.name} ($terminationType)"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل إنهاء الخدمة: ${e.message}", isError = true))) }
             }
@@ -209,6 +214,8 @@ class EmployeesViewModel @Inject constructor(
             try {
                 employeesRepository.softDelete(employee.id)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم حذف الموظف ${employee.name}"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل حذف الموظف: ${e.message}", isError = true))) }
             }
@@ -220,6 +227,8 @@ class EmployeesViewModel @Inject constructor(
             try {
                 employeesRepository.update(employee.copy(status = "نشط", terminationDate = null, terminationReason = null))
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تمت إعادة تنشيط الموظف ${employee.name}"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
@@ -293,6 +302,8 @@ class EmployeesViewModel @Inject constructor(
                 )
                 pendingSalaryExpenseUuid.consume()
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تسجيل $type بمبلغ ${CurrencyFormatter.formatAmount(amount)}"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل تسجيل $type: ${e.message}", isError = true))) }
             }

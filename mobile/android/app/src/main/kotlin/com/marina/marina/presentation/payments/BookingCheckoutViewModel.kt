@@ -24,6 +24,7 @@ import com.marina.marina.domain.util.SingleFlightGuard
 import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOn
@@ -335,6 +336,8 @@ class BookingCheckoutViewModel @Inject constructor(
                 enqueueMessage("تم إضافة الدفعة بنجاح") {
                     it.copy(isProcessing = false)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 enqueueMessage("حدث خطأ: ${e.message}", isError = true) {
                     it.copy(isProcessing = false)
@@ -410,6 +413,8 @@ class BookingCheckoutViewModel @Inject constructor(
                 // هذا يضمن تناسق جميع حالات الغرف». كان هنا تحديث غرفة واحدة فقط.
                 try {
                     roomsRepository.refreshAllRoomOccupancy()
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     // Dart: dlog فقط — أخطاء الإشغال لا تُعطّل إتمام المغادرة.
                     Log.w("BookingCheckout", "فشل تحديث إشغال الغرف بعد المغادرة", e)
@@ -434,6 +439,8 @@ class BookingCheckoutViewModel @Inject constructor(
                         )
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 enqueueMessage("حدث خطأ: ${e.message}", isError = true) {
                     it.copy(isProcessing = false)

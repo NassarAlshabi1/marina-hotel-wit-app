@@ -29,6 +29,7 @@ import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.ui.theme.ThemePrefs
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.StateFlow
@@ -376,6 +377,8 @@ class SettingsViewModel @Inject constructor(
                     } else {
                         "تمت المزامنة: رفع $pushed / سحب $pulled"
                     }))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(isSyncing = false, isError = true, events = it.events.enqueue(UiMessage("فشل في المزامنة: ${e.message ?: "سبب غير معروف"}", isError = true))) }
             }

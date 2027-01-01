@@ -32,6 +32,7 @@ import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaTone
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -64,6 +65,8 @@ fun IncomeExpenseReportScreen(
                     withContext(Dispatchers.IO) {
                         PdfExporter.copyFileToUri(context, source, uri)
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     exportError = e.message ?: "تعذر حفظ ملف PDF"
                 }
@@ -81,6 +84,8 @@ fun IncomeExpenseReportScreen(
                     withContext(Dispatchers.IO) {
                         PdfExporter.writeTextToUri(context, uri, csv)
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     exportError = e.message ?: "تعذر حفظ ملف CSV"
                 }
@@ -109,6 +114,8 @@ fun IncomeExpenseReportScreen(
                         context, file, "تقرير الدخل والمصروفات الشامل"
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 exportError = e.message ?: "تعذر تصدير ملف PDF"
             } finally {
@@ -137,6 +144,8 @@ fun IncomeExpenseReportScreen(
                         context, file, "تقرير الدخل والمصروفات", "text/csv"
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 exportError = e.message ?: "تعذر تصدير ملف CSV"
             } finally {

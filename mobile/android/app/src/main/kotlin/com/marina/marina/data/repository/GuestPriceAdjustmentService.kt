@@ -496,7 +496,7 @@ class GuestPriceAdjustmentService @Inject constructor(
                 context, fromDay.isBefore(context.today), user, reason
             )
             val closed = GuestSettlementEngine.stopFrom(current, fromDay)
-                ?: throw IllegalStateException(
+                ?: error(
                     "تخفيض عند/قبل بداية الزيادة إلغاء رجعي — للمدير فقط"
                 )
             val openedRaw = when (meaning) {
@@ -600,11 +600,11 @@ class GuestPriceAdjustmentService @Inject constructor(
                 context, stopDay.isBefore(context.today), user, reason
             )
             val closed = GuestSettlementEngine.stopFrom(current, stopDay)
-                ?: throw IllegalStateException(
+                ?: error(
                     "إيقاف عند/قبل بداية الفترة إلغاء بأثر رجعي — للمدير فقط"
                 )
             if (closed == current) {
-                throw IllegalStateException("هذا التعديل منتهٍ أصلاً قبل يوم الإيقاف")
+                error("هذا التعديل منتهٍ أصلاً قبل يوم الإيقاف")
             }
             val after = context.adjustments.map {
                 if (it.localUuid == current.localUuid) closed else it
@@ -1060,7 +1060,7 @@ class GuestPriceAdjustmentService @Inject constructor(
     ): Pair<Context, BookingPriceAdjustment> {
         val entity = db.bookingPriceAdjustmentsDao()
             .getByLocalUuid(adjustmentUuid.trim())
-            ?: throw IllegalStateException("تعديل السعر غير موجود")
+            ?: error("تعديل السعر غير موجود")
         check(entity.isActive && entity.deletedAt == null) {
             "تعديل السعر غير نشط"
         }
@@ -1068,7 +1068,7 @@ class GuestPriceAdjustmentService @Inject constructor(
             ?: db.bookingsDao().getByLocalUuid(
                 entity.bookingUuid ?: entity.bookingLocalUuid
             )?.id
-            ?: throw IllegalStateException("حجز تعديل السعر غير موجود")
+            ?: error("حجز تعديل السعر غير موجود")
         val context = loadContext(bookingId, emptyList())
         val current = context.adjustments.firstOrNull {
             it.localUuid == entity.localUuid
@@ -1081,7 +1081,7 @@ class GuestPriceAdjustmentService @Inject constructor(
         proposedAdjustments: List<BookingPriceAdjustment>
     ): Context {
         val booking = db.bookingsDao().getById(bookingId)?.toDomain()
-            ?: throw IllegalStateException("الحجز غير موجود — ربما حُذف")
+            ?: error("الحجز غير موجود — ربما حُذف")
         check(booking.localUuid.isNotBlank()) {
             "لا يمكن تعديل سعر حجز بلا local_uuid"
         }

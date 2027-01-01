@@ -373,6 +373,8 @@ class DashboardViewModel @Inject constructor(
                 roomsRepository.updateStatus(room.id, status)
                 enqueueEvent(DashboardEvent.RoomStatusUpdated(room.roomNumber, status))
                 onDone(true)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 enqueueEvent(DashboardEvent.Error("خطأ في تحديث الحالة: ${e.message}"))
                 onDone(false)

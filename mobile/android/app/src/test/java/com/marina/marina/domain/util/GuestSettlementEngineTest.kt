@@ -115,7 +115,7 @@ class GuestSettlementEngineTest {
         assertEquals(2_108_000L, settlement.totalDue)
         // تفسيرات التخفيض الثلاثة صريحة والافتراضي العودة للأساس.
         val options = GuestSettlementEngine.reductionOptions(
-            currentNet = 17_000, baseNet = 15_000, amount = 2_000
+            baseNet = 15_000, amount = 2_000
         )
         assertEquals(
             GuestSettlementEngine.ReductionMeaning.STOP_INCREASE_TO_BASE,
@@ -542,7 +542,7 @@ class GuestSettlementEngineTest {
         assertFalse(result.periods.single().baseKnown)
         assertFalse(result.periods.single().roomKnown)
         val options = GuestSettlementEngine.reductionOptions(
-            currentNet = 17_000, baseNet = 15_000, amount = 2_000
+            baseNet = 15_000, amount = 2_000
         )
         assertEquals(
             listOf(15_000L, 13_000L, 15_000L),

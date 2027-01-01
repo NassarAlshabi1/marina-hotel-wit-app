@@ -113,7 +113,7 @@ class PaymentsRepositoryImpl @Inject constructor(
                 paymentsDao.getByLocalUuid(uuid)?.let { settled -> return@withTransaction settled.id }
             }
             val entity = findDebtEntity(debt.id, payment.linkedDebtUuid)
-                ?: throw IllegalStateException("الدين غير موجود")
+                ?: error("الدين غير موجود")
             check(entity.deletedAt == null) { "الدين محذوف" }
             val fresh = entity.toDomain()
             require(wholeAmount <= wholeRiyals(fresh.remainingAmount)) {
@@ -575,7 +575,7 @@ class PaymentsRepositoryImpl @Inject constructor(
             if (originalEntity.isPendingBalance && !allowPendingResolution &&
                 !allowOutsideCurrentHotelDayForBookingDeletion
             ) {
-                throw IllegalStateException("الدفعة المعلقة لا تُلغى — احسمها يدوياً أولاً")
+                error("الدفعة المعلقة لا تُلغى — احسمها يدوياً أولاً")
             }
             if (originalEntity.deletedAt != null) return@withTransaction
             // قرار المالك الأحدث 2026-12-18: إلغاء الدفعات لليوم
@@ -591,7 +591,7 @@ class PaymentsRepositoryImpl @Inject constructor(
                     originalEntity.hotelDayKey, originalEntity.paymentDate
                 )
                 if (paymentHotelDay != HotelTimeEngine.currentHotelDayKey()) {
-                    throw IllegalStateException(
+                    error(
                         "إلغاء الدفعات مسموح لليوم الفندقي الحالي فقط"
                     )
                 }
@@ -690,7 +690,7 @@ class PaymentsRepositoryImpl @Inject constructor(
         // كل احتساب حتى يؤكدها مخوّل هنا أو يلغيها بـsoftDelete.
         val user = userSessionManager.currentUser.value
         if (user?.canVoidPayments != true) {
-            throw IllegalStateException("ليست لديك صلاحية حسم دفعة معلّقة — راجع مدير النظام")
+            error("ليست لديك صلاحية حسم دفعة معلّقة — راجع مدير النظام")
         }
         db.withTransaction {
             val old = paymentsDao.getById(id) ?: return@withTransaction
@@ -756,7 +756,7 @@ class PaymentsRepositoryImpl @Inject constructor(
         // الحالي فقط عدا الاستثناءين المسمّيين (حارس voidInternal).
         val user = userSessionManager.currentUser.value
         if (user?.canVoidPayments != true) {
-            throw IllegalStateException("ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام")
+            error("ليست لديك صلاحية إلغاء دفعة — راجع مدير النظام")
         }
         if (paymentsDao.getById(id) == null) return
         // void owns one transaction for the payment, audit row, cache rebuild,

@@ -7,6 +7,7 @@ import com.marina.marina.domain.repository.ShiftNotesRepository
 import com.marina.marina.domain.session.UserSessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,6 +89,8 @@ class NotesViewModel @Inject constructor(
                     shiftNotesRepository.update(note)
                     _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تحديث الملاحظة"))) }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
@@ -104,6 +107,8 @@ class NotesViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 shiftNotesRepository.markRead(note.id)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
@@ -115,6 +120,8 @@ class NotesViewModel @Inject constructor(
             try {
                 shiftNotesRepository.delete(note.id)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم حذف الملاحظة"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }

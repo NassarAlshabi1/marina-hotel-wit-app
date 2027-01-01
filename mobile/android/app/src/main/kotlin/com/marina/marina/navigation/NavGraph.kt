@@ -67,22 +67,6 @@ import com.marina.marina.presentation.settings.backup.LocalBackupScreen
 import com.marina.marina.presentation.settings.backup.ComprehensiveBackupScreen
 import com.marina.marina.ui.theme.AppColors
 
-/** إجراء تنقل لوجهة جانبية عليا — منطق نقي قابل لاختبار الوحدة. */
-internal sealed interface TopLevelNavAction {
-    /** الوجهة هي الحالية ووحيدة في المكدس: لا شيء (حفظ حالتها). */
-    data object NoOp : TopLevelNavAction
-
-    /** الوجهة موجودة تحت شاشات فرعية: الرجوع إليها يزيل ما فوقها. */
-    data class PopTo(val route: String) : TopLevelNavAction
-
-    /** وجهة جديدة فوق الجذر فقط، بلا تكديس أقسام فوق بعضها. */
-    data class Navigate(
-        val route: String,
-        val popUpToAnchor: String?,
-        val clearStack: Boolean = false
-    ) : TopLevelNavAction
-}
-
 /**
  * حسم تنقل جانبي من مسارات المكدس الحالية (من الجذر إلى القمة):
  *

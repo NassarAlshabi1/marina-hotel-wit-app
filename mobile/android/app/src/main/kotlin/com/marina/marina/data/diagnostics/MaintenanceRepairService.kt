@@ -99,6 +99,26 @@ class MaintenanceRepairService internal constructor(
         plan
     }
 
+    /**
+     * يسجّل تشغيلاً لم يُعتمد منه إصلاح (فشل أو انقطاع) دون لمس تدقيق
+     * معاملة مكتملة: قد تُلتزم SQLite ثم يُقاطع الـreturn، فلا تُستبدل
+     * «completed» بـ«failed». كتابة التدقيق نفسها لا تُقاطع (NonCancellable).
+     */
+    private suspend fun markUnapplied(runId: Long, run: AutoFixRunEntity, error: Exception, status: String) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            try {
+                if (db.autoFixRunsDao().getById(runId)?.status != "completed") {
+                    db.autoFixRunsDao().update(run.copy(id = runId,
+                        status = status,
+                        completedAtEpoch = System.currentTimeMillis(),
+                        errorMessage = "لم يعتمد أي إصلاح: ${error.javaClass.simpleName}"))
+                }
+            } catch (auditError: Exception) {
+                error.addSuppressed(auditError)
+            }
+        }
+    }
+
     suspend fun execute(token: String): String {
         requireAdmin()
         val approved = requireNotNull(issued?.takeIf { it.plan.token == token }) { "انتهت المعاينة؛ أعد الفحص" }
@@ -160,21 +180,11 @@ class MaintenanceRepairService internal constructor(
                             "sha256" to receipt.sha256, "scope" to "local_uuid_cache_only"))))
                 }
                 "اكتمل إصلاح ${approved.plan.entries.size} حقلاً محلياً. نسخة الأمان محفوظة؛ لم تتغير الأرصدة أو طابور الرفع."
+            } catch (cancelled: CancellationException) {
+                markUnapplied(runId, run, cancelled, "interrupted")
+                throw cancelled
             } catch (error: Exception) {
-                withContext(NonCancellable + Dispatchers.IO) {
-                    try {
-                        // Cancellation can race with the return AFTER SQLite committed.
-                        // Never overwrite the transaction's completed audit with "failed".
-                        if (db.autoFixRunsDao().getById(runId)?.status != "completed") {
-                            db.autoFixRunsDao().update(run.copy(id = runId,
-                                status = if (error is CancellationException) "interrupted" else "failed",
-                                completedAtEpoch = System.currentTimeMillis(),
-                                errorMessage = "لم يعتمد أي إصلاح: ${error.javaClass.simpleName}"))
-                        }
-                    } catch (auditError: Exception) {
-                        error.addSuppressed(auditError)
-                    }
-                }
+                markUnapplied(runId, run, error, "failed")
                 throw error
             }
         }

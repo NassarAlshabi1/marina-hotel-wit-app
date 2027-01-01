@@ -197,7 +197,7 @@ class SyncManager @Inject constructor(
             }
         } catch (cancelled: CancellationException) {
             throw cancelled
-        } catch (error: Exception) {
+        } catch (_: Exception) {
             false
         }
     }
@@ -299,7 +299,7 @@ class SyncManager @Inject constructor(
         )
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (error: Exception) {
+    } catch (_: Exception) {
         // In particular, an Android foreground-start restriction must not crash
         // screens that rely on the repository's error-state / -1 contract.
         onFailure()
@@ -804,9 +804,9 @@ class SyncManager @Inject constructor(
             }
 
             val nextCursor = response.cursor?.toLongOrNull()
-                ?: throw Exception("Pull response is missing a valid cursor")
+                ?: error("Pull response is missing a valid cursor")
             val hasMore = response.hasMore
-                ?: throw Exception("Pull response is missing has_more")
+                ?: error("Pull response is missing has_more")
             // ✅ W7: المكوّن الثاني يُعتمد من خادم يعلن دعمه فقط؛ خادم
             // أقدم لا يرسل keyset_cursor فيبقى العميل على العقد الرقمي.
             val nextUuid = if (response.keysetCursor == true) {
@@ -817,7 +817,7 @@ class SyncManager @Inject constructor(
             val current = PullCursorPosition.of(cursor, cursorUuid)
             val next = PullCursorPosition.of(nextCursor, nextUuid)
             if (next.isBefore(current)) {
-                throw Exception("Pull cursor regressed from $current to $next")
+                error("Pull cursor regressed from $current to $next")
             }
             // حارس التسمم أثناء التشغيل (Dart l.2081) — قبل تطبيق الصفحة:
             // مؤشر خادم يتقدم فوق server_time المُعلن في الرد نفسه بأكثر من
@@ -835,7 +835,7 @@ class SyncManager @Inject constructor(
             }
             val changes = response.changes.orEmpty()
             if (changes.isNotEmpty() && !next.isAfter(current)) {
-                throw Exception("Pull returned records without advancing the cursor")
+                error("Pull returned records without advancing the cursor")
             }
             if (hasMore && !next.isAfter(current)) {
                 // Acknowledged server repair may need another read of this cursor.
@@ -847,7 +847,7 @@ class SyncManager @Inject constructor(
                     pagesDone++
                     continue
                 }
-                throw Exception("Pull pagination stalled at cursor $current")
+                error("Pull pagination stalled at cursor $current")
             }
             repairRetries = 0
             if (changes.isNotEmpty()) {
@@ -911,7 +911,7 @@ class SyncManager @Inject constructor(
             if (!allowEpochRestart) {
                 // Keep the checkpoint at zero and report the repeated change;
                 // the next scheduled cycle will retry without an unbounded loop.
-                throw Exception("Sync epoch changed repeatedly during one pull cycle")
+                error("Sync epoch changed repeatedly during one pull cycle")
             }
             if (pageFailures.isNotEmpty()) ingestorRegistry.enforceQuarantineCap()
             // isFullPull=true هنا إعادة لعب كاملة *بعد* تدوير epoch (حماية

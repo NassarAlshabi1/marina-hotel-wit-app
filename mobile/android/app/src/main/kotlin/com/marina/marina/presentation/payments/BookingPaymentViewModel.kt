@@ -29,6 +29,7 @@ import com.marina.marina.domain.util.StatusUtils
 import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -564,6 +565,8 @@ class BookingPaymentViewModel @Inject constructor(
                         revenueType, isPendingBalance
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 enqueueMessage("تعذّر تسجيل الدفعة: ${e.message}", MsgTone.ERROR)
             }
@@ -745,6 +748,8 @@ class BookingPaymentViewModel @Inject constructor(
                 pendingNegotiatedPaymentUuid.consume()
                 _state.update { it.copy(negotiatedRatePrompt = null) }
                 emitPaymentSuccess(booking, prompt.amount, prompt.method, notes = prompt.notes)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 // رفض الالتزام (عبور/صلاحية) يعيد الحوار بإدخاله
                 // محفوظاً في الشاشة عبر إعادة فتح المعاينة نفسها.

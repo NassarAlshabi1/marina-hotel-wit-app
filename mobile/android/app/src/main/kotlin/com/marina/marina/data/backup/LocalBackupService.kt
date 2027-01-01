@@ -8,6 +8,8 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.marina.marina.data.local.AppDatabase
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.IOException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
@@ -415,6 +417,8 @@ class LocalBackupService @Inject constructor(
                     } else null
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.w("LocalBackup", "تعذرت قراءة ميتاداتا ${file.name}", e)
             null
@@ -590,7 +594,7 @@ class LocalBackupService @Inject constructor(
         val json = readBackupJsonCapped(filePath)
         val data = gson.fromJson<Map<String, Any>>(
             json, object : TypeToken<Map<String, Any>>() {}.type
-        ) ?: throw Exception("ملف النسخة غير صالح")
+        ) ?: throw IOException("ملف النسخة غير صالح")
 
         // Reject reports / maintenance field preimages before mutation or post-restore repair.
         require(data.keys.any { it in BACKUP_TABLE_KEYS || it == "blacklist" }) {
@@ -766,7 +770,7 @@ class LocalBackupService @Inject constructor(
     /** مشاركة نسخة عبر FileProvider — نظير shareBackup في Dart. */
     suspend fun shareBackup(filePath: String) = withContext(Dispatchers.IO) {
         val src = requireBackupFile(filePath)
-        if (!src.exists()) throw Exception("الملف غير موجود")
+        if (!src.exists()) throw IOException("الملف غير موجود")
         // انسخ إلى cache ليغطيه FileProvider (يغطي cache_path فقط)
         val cacheDir = File(context.cacheDir, "backups").apply { mkdirs() }
         val target = File(
@@ -824,12 +828,14 @@ class LocalBackupService @Inject constructor(
         }
         try {
             val input = context.contentResolver.openInputStream(uri)
-                ?: throw Exception("تعذر قراءة الملف المحدد")
+                ?: throw IOException("تعذر قراءة الملف المحدد")
             input.use { inp ->
                 FileOutputStream(dest).use { out ->
                     copyCapped(inp, out, MAX_BACKUP_FILE_BYTES)
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (failure: Exception) {
             dest.delete()
             throw failure
@@ -870,7 +876,7 @@ class LocalBackupService @Inject constructor(
                 "حجم النسخة يتجاوز سقف الإخراج المسموح"
             }
             val output = context.contentResolver.openOutputStream(destination, "wt")
-                ?: throw Exception("تعذر فتح وجهة الحفظ المختارة")
+                ?: throw IOException("تعذر فتح وجهة الحفظ المختارة")
             FileInputStream(src).use { inp ->
                 output.use { out -> copyCapped(inp, out, MAX_BACKUP_FILE_BYTES) }
             }
@@ -882,6 +888,8 @@ class LocalBackupService @Inject constructor(
                 val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
                 if (idx >= 0 && c.moveToFirst()) c.getString(idx) else null
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             android.util.Log.w("LocalBackup", "تعذرت قراءة اسم ملف الاستيراد", e)
             null
@@ -924,7 +932,9 @@ class LocalBackupService @Inject constructor(
         try {
             val dbPath = db.openHelper.writableDatabase.path ?: return@withContext 0L
             File(dbPath).length()
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             0L
         }
     }

@@ -13,6 +13,7 @@ import com.marina.marina.presentation.blacklist.BlacklistAlertService
 import com.marina.marina.presentation.common.UiEventQueue
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -282,6 +283,8 @@ class BookingsViewModel @Inject constructor(
                         BookingsSnackbar("⚠️ فشلت المزامنة: ${result.lastMessage}", isError = true)
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 enqueueSnackbar(
                     BookingsSnackbar("❌ خطأ أثناء المزامنة: $e", isError = true)
@@ -316,6 +319,8 @@ class BookingsViewModel @Inject constructor(
                         )
                     }
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 enqueueSnackbar(
                     BookingsSnackbar("فشل في المزامنة: $e", isError = true)

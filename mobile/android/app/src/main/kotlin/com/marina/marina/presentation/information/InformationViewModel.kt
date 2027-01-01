@@ -12,6 +12,7 @@ import com.marina.marina.presentation.common.AppSnackbar
 import com.marina.marina.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -120,6 +121,8 @@ class InformationViewModel @Inject constructor(
                 )
                 _state.update { it.copy(hasUnsyncedChanges = true, events = it.events.enqueue(AppSnackbar("تم حفظ السجل بنجاح"))) }
                 pushToCloud()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(AppSnackbar("فشل حفظ السجل: ${e.message}", AppColors.DangerActionColor))) }
             }
@@ -160,6 +163,8 @@ class InformationViewModel @Inject constructor(
                 )
                 _state.update { it.copy(hasUnsyncedChanges = true, events = it.events.enqueue(AppSnackbar("تم تحديث السجل بنجاح"))) }
                 pushToCloud()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(AppSnackbar("فشل حفظ السجل: ${e.message}", AppColors.DangerActionColor))) }
             }
@@ -173,6 +178,8 @@ class InformationViewModel @Inject constructor(
                 guestInfosRepository.softDelete(info.id)
                 _state.update { it.copy(hasUnsyncedChanges = true, events = it.events.enqueue(AppSnackbar("تم حذف السجل"))) }
                 pushToCloud()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(AppSnackbar("فشل حذف السجل: ${e.message}", AppColors.DangerActionColor))) }
             }

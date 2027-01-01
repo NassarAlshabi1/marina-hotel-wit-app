@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.util.PdfExporter
 import java.io.File
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,6 +62,8 @@ internal fun PdfExportButton(
                 try {
                     val file = withContext(Dispatchers.IO) { build(context) }
                     PdfExporter.sharePdf(context, file, shareTitle)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: Exception) {
                     error = e.message ?: "تعذر توليد ملف PDF"
                 } finally {

@@ -8,6 +8,7 @@ import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.presentation.common.AppSnackbar
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -94,6 +95,8 @@ class InventoryViewModel @Inject constructor(
                     )
                 )
                 _state.update { it.copy(events = it.events.enqueue(AppSnackbar("تمت إضافة الصنف"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(AppSnackbar("تعذر إضافة الصنف: ${friendlyErrorMessage(e)}"))) }
             }

@@ -23,6 +23,7 @@ import com.marina.marina.domain.session.UserSessionManager
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -828,6 +829,8 @@ class OutboxRepository @Inject constructor(
                                             row.entity,
                                             row.localUuid
                                         )
+                                    } catch (e: CancellationException) {
+                                        throw e
                                     } catch (error: Exception) {
                                         // The authoritative tombstone will be
                                         // retried through the regular pull.

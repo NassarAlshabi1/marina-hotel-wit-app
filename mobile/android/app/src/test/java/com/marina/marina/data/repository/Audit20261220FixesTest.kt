@@ -103,7 +103,7 @@ class Audit20261220FixesTest {
 
     private fun bookingsRepository(): BookingsRepositoryImpl {
         val derived = BookingDerivedRefreshService(
-            db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
+            db, db.bookingsDao(), db.paymentsDao(), db.bookingNightsDao(),
             EnhancedBookingCalculationService(
                 db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(), db.paymentsDao(),
                 db.bookingPriceAdjustmentsDao(), outbox, db

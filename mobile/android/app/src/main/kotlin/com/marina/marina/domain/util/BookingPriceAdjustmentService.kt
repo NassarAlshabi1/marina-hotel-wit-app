@@ -58,7 +58,7 @@ class BookingPriceAdjustmentService @Inject constructor(
             "الزيادة التفاوضية يجب أن تكون بين 1 و$MAX_NEGOTIATED_PER_NIGHT_INCREASE ريال لكل ليلة"
         }
         val booking = bookingsRepository.getById(bookingId)
-            ?: throw IllegalStateException("الحجز غير موجود — ربما حُذف")
+            ?: error("الحجز غير موجود — ربما حُذف")
         val bookingUuid = booking.localUuid.trim()
         check(bookingUuid.isNotEmpty()) {
             "لا يمكن التفاوض على سعر الغرفة قبل تثبيت local_uuid للحجز"

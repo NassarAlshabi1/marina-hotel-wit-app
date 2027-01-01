@@ -93,7 +93,7 @@ class BalanceDebtsGroupTest {
             db.paymentsDao(), db.bookingPriceAdjustmentsDao(), outbox, db
         )
         val derived = BookingDerivedRefreshService(
-            db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(),
+            db, db.bookingsDao(), db.paymentsDao(),
             db.bookingNightsDao(), enhanced, outbox
         )
         bookings = BookingsRepositoryImpl(db, db.bookingsDao(), outbox, derived)

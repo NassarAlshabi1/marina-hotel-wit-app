@@ -6,6 +6,7 @@ import com.marina.marina.data.local.entity.CustomListItemEntity
 import com.marina.marina.domain.repository.CustomListsRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -55,6 +56,8 @@ class CustomListsViewModel @Inject constructor(
                     isLoading = false,
                     error = null
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     isLoading = false,
@@ -77,6 +80,8 @@ class CustomListsViewModel @Inject constructor(
                 customListsRepository.insert(entity)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم إضافة '$name' بنجاح"))) }
                 loadAll()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل الإضافة: ${e.message}", isError = true))) }
             }
@@ -89,6 +94,8 @@ class CustomListsViewModel @Inject constructor(
                 customListsRepository.update(entity)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تحديث '${entity.name}' بنجاح"))) }
                 loadAll()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل التحديث: ${e.message}", isError = true))) }
             }
@@ -101,6 +108,8 @@ class CustomListsViewModel @Inject constructor(
                 customListsRepository.deleteById(id)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم الحذف بنجاح"))) }
                 loadAll()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل الحذف: ${e.message}", isError = true))) }
             }
@@ -114,6 +123,8 @@ class CustomListsViewModel @Inject constructor(
                 customListsRepository.update(updated)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم ${if (updated.isActive) "تفعيل" else "تعطيل"} '${entity.name}'"))) }
                 loadAll()
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل التغيير: ${e.message}", isError = true))) }
             }

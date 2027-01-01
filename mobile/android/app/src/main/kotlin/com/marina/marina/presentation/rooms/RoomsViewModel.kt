@@ -13,6 +13,7 @@ import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.StatusUtils
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -176,6 +177,8 @@ class RoomsViewModel @Inject constructor(
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل حفظ الغرفة: ${e.message}", isError = true))) }
             }
@@ -207,6 +210,8 @@ class RoomsViewModel @Inject constructor(
                         )
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
@@ -240,6 +245,8 @@ class RoomsViewModel @Inject constructor(
             try {
                 roomsRepository.update(room.copy(status = newStatus))
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم تغيير حالة الغرفة ${room.roomNumber} إلى $newStatus"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("فشل حفظ الغرفة: ${e.message}", isError = true))) }
             }
@@ -251,6 +258,8 @@ class RoomsViewModel @Inject constructor(
             try {
                 roomsRepository.softDelete(room.id)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم حذف الغرفة ${room.roomNumber}"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }

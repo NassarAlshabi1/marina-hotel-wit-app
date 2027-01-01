@@ -228,6 +228,8 @@ class ReportsHubViewModel @Inject constructor(
                     enqueueEvent(ReportsHubEvent("✅ تمت المزامنة بنجاح", ReportsHubEvent.EventKind.SUCCESS))
                     loadCharts()
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 enqueueEvent(ReportsHubEvent("❌ خطأ أثناء المزامنة: ${e.message}", ReportsHubEvent.EventKind.ERROR))
             }

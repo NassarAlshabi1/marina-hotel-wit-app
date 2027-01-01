@@ -261,6 +261,8 @@ interface BookingsDao {
     )
     suspend fun getCheckedInGuests(): List<CheckedInGuest>
 
+    // أسماء الحقول تحاكي أعمدة استعلام الإسقاط حرفياً (Room يطابق بالاسم).
+    @Suppress("ConstructorParameterNaming")
     data class CheckedInGuest(
         val local_uuid: String,
         val guest_name: String,

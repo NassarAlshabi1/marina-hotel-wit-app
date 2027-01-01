@@ -128,7 +128,7 @@ class SyncPullKeysetCursorTest {
         return SyncManager(
             outbox, service, prefs, registry, SyncOperationRunner(scope, Dispatchers.Unconfined),
             BookingDerivedRefreshService(
-                db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
+                db, db.bookingsDao(), db.paymentsDao(), db.bookingNightsDao(),
                 EnhancedBookingCalculationService(
                     db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(),
                     db.paymentsDao(), db.bookingPriceAdjustmentsDao(), outbox

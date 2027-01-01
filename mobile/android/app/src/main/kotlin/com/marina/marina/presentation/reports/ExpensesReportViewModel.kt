@@ -374,7 +374,7 @@ class ExpensesReportViewModel @Inject constructor(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (_: Exception) {
                 _state.value = _state.value.copy(
                     isLoading = false,
                     error = REPORT_LOAD_ERROR,

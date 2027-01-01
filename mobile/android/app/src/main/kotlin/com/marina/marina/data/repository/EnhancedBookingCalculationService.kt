@@ -35,6 +35,7 @@ import com.marina.marina.domain.util.StatusUtils
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
+import kotlinx.coroutines.CancellationException
 
 /**
  * محرك الحساب التفصيلي للحجز — P0-2 من `PLAN_SYNC_FIELDS_CALCULATIONS.md`
@@ -1260,6 +1261,8 @@ class EnhancedBookingCalculationService @Inject constructor(
         if (json.isNullOrBlank()) return emptyList()
         return try {
             gson.fromJson(json, adjustmentsTokenType) ?: emptyList()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w("EnhancedCalc", "تعذر قراءة تعديلات السعر المطبقة المخزنة؛ تُعامل فارغة", e)
             emptyList()

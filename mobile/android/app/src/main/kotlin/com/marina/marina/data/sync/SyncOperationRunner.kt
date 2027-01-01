@@ -63,6 +63,8 @@ class SyncOperationRunner internal constructor(
         // Acquire synchronously from the button callback, before the user can press Home.
         val lease = try {
             acquireForeground()
+        } catch (e: CancellationException) {
+            throw e
         } catch (error: Exception) {
             onStartFailure(error)
             return Job().apply { complete() }
@@ -72,6 +74,8 @@ class SyncOperationRunner internal constructor(
                 ensureGeneration(generation)
                 block()
             })
+        } catch (e: CancellationException) {
+            throw e
         } catch (error: Throwable) {
             lease.close()
             throw error
@@ -117,6 +121,8 @@ class SyncOperationRunner internal constructor(
                 ensureGeneration(generation)
                 operation()
             })
+        } catch (e: CancellationException) {
+            throw e
         } catch (error: Throwable) {
             try {
                 onFinished(error)

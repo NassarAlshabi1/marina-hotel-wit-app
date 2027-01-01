@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import androidx.room.withTransaction
 import com.google.gson.Gson
 import com.marina.marina.data.local.AppDatabase
-import com.marina.marina.data.local.dao.AuditLogsDao
 import com.marina.marina.data.local.dao.BookingNotesDao
 import com.marina.marina.data.local.dao.BookingPriceAdjustmentsDao
 import com.marina.marina.data.local.entity.BookingPriceAdjustmentEntity
@@ -146,7 +145,6 @@ class GuestsViewModel @Inject constructor(
     private val paymentsRepository: PaymentsRepository,
     private val debtsRepository: DebtsRepository,
     private val bookingNotesDao: BookingNotesDao,
-    private val auditLogsDao: AuditLogsDao,
     private val adjustmentsDao: BookingPriceAdjustmentsDao,
     private val nightsRepository: BookingNightsRepository,
     private val priceAdjustmentService: GuestPriceAdjustmentService,
@@ -598,7 +596,7 @@ class GuestsViewModel @Inject constructor(
         if (hasLivePayment &&
             sessionManager.currentUser.value?.canVoidPayments != true
         ) {
-            throw IllegalStateException(
+            error(
                 "ليست لديك صلاحية إلغاء دفعات هذا الحجز — راجع مدير النظام"
             )
         }
@@ -702,6 +700,8 @@ class GuestsViewModel @Inject constructor(
                             AppColors.SuccessActionColor
                         ))) }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showMessage("تعذر تعديل تاريخ الدخول: ${e.message}", isError = true)
             } finally {
@@ -839,6 +839,8 @@ class GuestsViewModel @Inject constructor(
                         AppColors.SuccessActionColor
                     ))) }
                 onDone(true)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showMessage("تعذر حفظ التغييرات: ${e.message}", isError = true)
                 onDone(false)

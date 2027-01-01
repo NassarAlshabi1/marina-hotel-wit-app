@@ -122,7 +122,7 @@ class BookingDerivedRefreshParityTest {
     )
 
     private fun derivedRefresh() = BookingDerivedRefreshService(
-        db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(), db.bookingNightsDao(),
+        db, db.bookingsDao(), db.paymentsDao(), db.bookingNightsDao(),
         enhancedCalculation(), outboxRepository()
     )
 

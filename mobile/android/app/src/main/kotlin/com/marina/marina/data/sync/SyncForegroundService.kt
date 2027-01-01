@@ -41,7 +41,7 @@ class SyncForegroundService : Service() {
         try {
             ServiceCompat.startForeground(this, NOTIFICATION_ID, notification,
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC else 0)
-        } catch (error: RuntimeException) {
+        } catch (_: RuntimeException) {
             cancelOwnedWork()
             stopSelf()
             return

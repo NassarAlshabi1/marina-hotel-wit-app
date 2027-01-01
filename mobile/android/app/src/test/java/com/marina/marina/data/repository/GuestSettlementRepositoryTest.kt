@@ -112,7 +112,7 @@ class GuestSettlementRepositoryTest {
             db.paymentsDao(), db.bookingPriceAdjustmentsDao(), outbox, db
         )
         val derived = BookingDerivedRefreshService(
-            db, db.bookingsDao(), db.roomsDao(), db.paymentsDao(),
+            db, db.bookingsDao(), db.paymentsDao(),
             db.bookingNightsDao(), enhanced, outbox
         )
         bookings = BookingsRepositoryImpl(db, db.bookingsDao(), outbox, derived)
@@ -756,7 +756,7 @@ class GuestSettlementRepositoryTest {
                 outbox2, db2
             )
             val derived2 = BookingDerivedRefreshService(
-                db2, db2.bookingsDao(), db2.roomsDao(), db2.paymentsDao(),
+                db2, db2.bookingsDao(), db2.paymentsDao(),
                 db2.bookingNightsDao(), enhanced2, outbox2
             )
             val service2 = GuestPriceAdjustmentService(

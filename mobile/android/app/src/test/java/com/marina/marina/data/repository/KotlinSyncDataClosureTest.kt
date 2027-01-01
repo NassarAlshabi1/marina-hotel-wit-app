@@ -434,7 +434,7 @@ class KotlinSyncDataClosureTest {
             priceAdjustmentsDao = db.priceAdjustmentsDao()
         )
         val derived = BookingDerivedRefreshService(
-            db = db, bookingsDao = db.bookingsDao(), roomsDao = db.roomsDao(),
+            db = db, bookingsDao = db.bookingsDao(),
             paymentsDao = db.paymentsDao(), nightsDao = db.bookingNightsDao(),
             enhancedCalculation = enhanced, outboxRepository = outbox
         )

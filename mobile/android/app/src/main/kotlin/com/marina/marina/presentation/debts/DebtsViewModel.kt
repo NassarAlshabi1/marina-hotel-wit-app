@@ -18,6 +18,7 @@ import com.marina.marina.domain.util.HotelDayCommitGuard
 import com.marina.marina.domain.util.HotelTimeEngine
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -231,6 +232,8 @@ class DebtsViewModel @Inject constructor(
                 }
                 pushLocalChanges()
                 _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("تم تسجيل سداد دين ${debt.guestName}"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("فشل تسجيل السداد: ${e.message}", DebtsMsgKind.ERROR_RED900))) }
             }
@@ -312,6 +315,8 @@ class DebtsViewModel @Inject constructor(
                             if (isSettled) " — تمت تسوية الدين بالكامل" else "",
                         DebtsMsgKind.BLUE
                     ))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("فشل تسجيل الدفعة: ${e.message}", DebtsMsgKind.ERROR_RED))) }
             }
@@ -407,6 +412,8 @@ class DebtsViewModel @Inject constructor(
                 _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage(
                         if (existing == null) "تم إضافة الدين بنجاح" else "تم تحديث الدين بنجاح"
                     ))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("فشل حفظ الدين: ${e.message}", DebtsMsgKind.ERROR_RED))) }
             }
@@ -420,6 +427,8 @@ class DebtsViewModel @Inject constructor(
                 debtsRepository.softDelete(debt.id)
                 pushLocalChanges()
                 _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("تم حذف دين ${debt.guestName}"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(DebtsUiMessage("فشل حذف الدين: ${e.message}", DebtsMsgKind.ERROR_RED900))) }
             }
@@ -440,6 +449,8 @@ class DebtsViewModel @Inject constructor(
                 phone = debt.bookingLocalId
                     ?.let { bookingsRepository.getById(it)?.guestPhone }
                     ?: ""
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "تعذر جلب هاتف نزيل الدين ${debt.id} لرسالة واتساب", e)
             }
@@ -503,6 +514,8 @@ class DebtsViewModel @Inject constructor(
                     obj.get("note")?.asString ?: ""
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "تعذر قراءة سجل دفعات الدين من الملاحظة؛ يُعامل فارغاً", e)
             emptyList()
@@ -516,6 +529,8 @@ class DebtsViewModel @Inject constructor(
         if (existing.isNotEmpty()) {
             originalNote = try {
                 JsonParser.parseString(rawNote ?: "{}").asJsonObject.get("original_note")?.asString
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "تعذر قراءة الملاحظة الأصلية لسجل دفعات الدين", e)
                 null
@@ -545,6 +560,8 @@ class DebtsViewModel @Inject constructor(
         viewModelScope.launch {
             try {
                 syncRepository.pushOnly(silent = true)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "فشل الرفع الفوري بعد كتابة دين؛ يبقى في outbox", e)
             }

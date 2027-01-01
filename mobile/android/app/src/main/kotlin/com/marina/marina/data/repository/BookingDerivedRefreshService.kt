@@ -7,7 +7,6 @@ import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.local.dao.BookingNightsDao
 import com.marina.marina.data.local.dao.BookingsDao
 import com.marina.marina.data.local.dao.PaymentsDao
-import com.marina.marina.data.local.dao.RoomsDao
 import com.marina.marina.data.local.entity.BookingNightEntity
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.remote.PushWireContract
@@ -68,7 +67,6 @@ import kotlinx.coroutines.sync.withLock
 class BookingDerivedRefreshService @Inject constructor(
     private val db: AppDatabase,
     private val bookingsDao: BookingsDao,
-    private val roomsDao: RoomsDao,
     private val paymentsDao: PaymentsDao,
     private val nightsDao: BookingNightsDao,
     private val enhancedCalculation: EnhancedBookingCalculationService,

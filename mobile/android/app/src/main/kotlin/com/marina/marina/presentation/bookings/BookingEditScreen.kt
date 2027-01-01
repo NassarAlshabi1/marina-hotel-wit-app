@@ -132,7 +132,6 @@ private val FLUTTER_GREEN_50: Color
     @Composable get() = AppColors.SuccessContainerColor
 private val FLUTTER_GREY_50: Color
     @Composable get() = AppColors.LightGray
-private val FLUTTER_RED_900 = AppColors.DangerActionColor
 
 /**
  * شاشة «إضافة/تعديل حجز» — نقل 1:1 لـ booking_edit.dart

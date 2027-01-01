@@ -9,6 +9,7 @@ import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.BlacklistNameMatcher
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -110,6 +111,8 @@ class BlacklistViewModel @Inject constructor(
                     checkResults = results,
                     checkPerformed = true,
                     )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
@@ -128,6 +131,8 @@ class BlacklistViewModel @Inject constructor(
             try {
                 if (entry.id == 0L) repository.insert(entry) else repository.update(entry)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم الحفظ"))) }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) }
             }
@@ -137,6 +142,15 @@ class BlacklistViewModel @Inject constructor(
     fun toggleActive(entry: BlacklistEntry) {
         viewModelScope.launch {
             try { repository.setActive(entry.id, !entry.active) }
+            catch (e: CancellationException) {
+                throw e
+            }
+            catch (e: CancellationException) {
+                throw e
+            }
+            catch (e: CancellationException) {
+                throw e
+            }
             catch (e: Exception) { _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) } }
         }
     }
@@ -144,6 +158,15 @@ class BlacklistViewModel @Inject constructor(
     fun delete(entry: BlacklistEntry) {
         viewModelScope.launch {
             try { repository.softDelete(entry.id) }
+            catch (e: CancellationException) {
+                throw e
+            }
+            catch (e: CancellationException) {
+                throw e
+            }
+            catch (e: CancellationException) {
+                throw e
+            }
             catch (e: Exception) { _state.update { it.copy(events = it.events.enqueue(UiMessage(e.message ?: "حدث خطأ غير متوقع", isError = true))) } }
         }
     }

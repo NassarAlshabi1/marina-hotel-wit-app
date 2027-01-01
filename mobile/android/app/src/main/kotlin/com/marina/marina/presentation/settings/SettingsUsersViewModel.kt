@@ -11,6 +11,7 @@ import com.marina.marina.domain.repository.AppUsersRepository
 import com.marina.marina.domain.session.UserSessionManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,6 +60,8 @@ class SettingsUsersViewModel @Inject constructor(
                 appUsersRepository.observeAccounts().collect { accounts ->
                     _state.update { it.copy(accounts = accounts, isLoading = false, error = null) }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update {
                     it.copy(isLoading = false, error = "تعذر تحميل المستخدمين: ${e.message}")
@@ -94,6 +97,8 @@ class SettingsUsersViewModel @Inject constructor(
                 )
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم إضافة المستخدم بنجاح"))) }
                 onResult(true, null)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onResult(false, e.userMessage("تعذر إضافة المستخدم"))
             }
@@ -136,6 +141,8 @@ class SettingsUsersViewModel @Inject constructor(
                     )
                 }
                 onResult(true, null)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onResult(false, e.userMessage("تعذر تحديث المستخدم"))
             }
@@ -148,6 +155,8 @@ class SettingsUsersViewModel @Inject constructor(
                 appUsersRepository.delete(account.localUuid, currentUsername)
                 _state.update { it.copy(events = it.events.enqueue(UiMessage("تم حذف المستخدم ${account.username}"))) }
                 onResult(true, null)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onResult(false, e.userMessage("تعذر حذف المستخدم"))
             }
@@ -170,6 +179,8 @@ class SettingsUsersViewModel @Inject constructor(
                         )
                     )
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update { it.copy(events = it.events.enqueue(UiMessage(e.userMessage("تعذر تغيير حالة المستخدم"), isError = true))) }
             } finally {
@@ -213,6 +224,8 @@ class SettingsUsersViewModel @Inject constructor(
             _state.update { it.copy(busyUuid = account.localUuid) }
             try {
                 appUsersRepository.updatePermissions(account.localUuid, next, currentUsername)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.update {
                     it.copy(

@@ -38,6 +38,7 @@ import com.marina.marina.ui.components.MarinaCardVariant
 import com.marina.marina.ui.components.MarinaSearchTextField
 import com.marina.marina.ui.components.MarinaStatusChip
 import com.marina.marina.ui.components.MarinaTone
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,13 +63,15 @@ fun GuestDetailReportScreen(
         scope.launch {
             try {
                 val file = withContext(Dispatchers.IO) {
-                    exportGuestBalancesPdf(context, state, listOf(row), singleGuest = true)
+                    exportGuestBalancesPdf(context, listOf(row), singleGuest = true)
                 }
                 PdfExporter.sharePdf(
                     context,
                     file,
                     "كشف نزيل - ${row.booking.guestName} - غرفة ${row.booking.roomNumber}"
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 exportError = e.message ?: "تعذر توليد PDF النزيل"
             } finally {
@@ -101,7 +104,7 @@ fun GuestDetailReportScreen(
                         PdfExportButton(
                             enabled = rows.isNotEmpty() && state.canExport,
                             shareTitle = "تقرير مدفوعات النزلاء التفصيلي"
-                        ) { exportGuestBalancesPdf(it, state, rows) }
+                        ) { exportGuestBalancesPdf(it, rows) }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = AppColors.SurfaceColor,
@@ -404,7 +407,6 @@ private fun MiniStat(label: String, value: String, modifier: Modifier = Modifier
  */
 internal fun exportGuestBalancesPdf(
     context: android.content.Context,
-    state: GuestDetailUiState,
     rows: List<GuestDetailRow>,
     singleGuest: Boolean = false
 ): java.io.File {
