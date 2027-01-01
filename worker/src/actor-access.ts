@@ -913,7 +913,7 @@ function gatePredicateSql(gate: ActorGate): SqlPredicate {
   );
   switch (gate) {
     case 'payments.discount':
-      return or(settlementManager, hasKeySql('payments.discount'));
+      return settlementManager;
     case 'payments.discount.retroactive':
       return settlementManager;
     case 'payments.void':
