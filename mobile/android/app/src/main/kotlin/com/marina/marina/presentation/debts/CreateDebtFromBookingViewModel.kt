@@ -224,10 +224,14 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                 val covered = existingDebts
                     .filter { !it.isSettled && it.remainingAmount > 0 }
                     .sumOf { BookingFinancials.wholeAmount(it.remainingAmount) }
-                val bookingRemaining = BookingFinancials.wholeAmount(
-                    booking.remainingBalanceCached
-                ).coerceAtLeast(0.0)
-                val cap = (bookingRemaining - covered).coerceAtLeast(0.0)
+                val liveRemaining = if (total > 0.0) {
+                    (total - paidWhole).coerceAtLeast(0.0)
+                } else {
+                    BookingFinancials.wholeAmount(
+                        booking.remainingBalanceCached
+                    ).coerceAtLeast(0.0)
+                }
+                val cap = (liveRemaining - covered).coerceAtLeast(0.0)
                 val computation = DebtComputation(
                     nights = nights,
                     roomRate = nightlyRate,
@@ -313,10 +317,13 @@ class CreateDebtFromBookingViewModel @Inject constructor(
                     booking.id, booking.localUuid.ifBlank { null }
                 ).filter { !it.isSettled && it.remainingAmount > 0 }
                     .sumOf { BookingFinancials.wholeAmount(it.remainingAmount) }
-                val capNow = (
+                val liveRemainingNow = if (computation.total > 0.0) {
+                    (computation.total - computation.paid).coerceAtLeast(0.0)
+                } else {
                     BookingFinancials.wholeAmount(booking.remainingBalanceCached)
-                        .coerceAtLeast(0.0) - coveredNow
-                    ).coerceAtLeast(0.0)
+                        .coerceAtLeast(0.0)
+                }
+                val capNow = (liveRemainingNow - coveredNow).coerceAtLeast(0.0)
                 if (amount > capNow) {
                     enqueueError("متبقي الحجز صار مغطى بدين قائم — أعد الحساب") {
                         it.copy(isProcessing = false)

@@ -177,7 +177,13 @@ class BookingsViewModel @Inject constructor(
                 ?: (if (checkin == null) expectedNights
                     else HotelTimeEngine.nightsWithCutoff(checkin, actualCheckout ?: plannedCheckout))
 
-            val totalAmount = actualNights * price
+            val rawTotal = actualNights * price
+            val discountedTotal = (rawTotal - booking.discount.coerceAtLeast(0.0)).coerceAtLeast(0.0)
+            val totalAmount = if (booking.totalDueCached > 0.0 && booking.totalNightsCached == actualNights) {
+                booking.totalDueCached
+            } else {
+                discountedTotal
+            }
             val paid = paidByBooking[booking.id] ?: 0.0
             val remaining = (totalAmount - paid).coerceIn(0.0, totalAmount)
 

@@ -276,7 +276,7 @@ class BookingDerivedRefreshService @Inject constructor(
     suspend fun refreshForBookingId(
         id: Long,
         forceRebuild: Boolean = false,
-        enqueueOutbox: Boolean = true,
+        enqueueOutbox: Boolean = false,
         uploadBookingTotals: Boolean = false,
         nowMillis: Long? = null
     ): Boolean {

@@ -64,12 +64,14 @@ class OutboxPushWorker(
             // الصفوف تبقى pending (لا دفن) وتُستأنف عند فتح التطبيق/
             // تبديل إعداد/تعديل جديد يعيد الجدولة.
             runAttemptCount >= MAX_NON_TRANSIENT_ATTEMPTS -> {
+                val message = "توقف عامل الرفع بعد $runAttemptCount محاولات " +
+                    "غير عابرة وبقاء $stillPending صفاً معلّقاً: " +
+                    (outcome.failureMessage ?: "فشل غير عابر")
+                android.util.Log.w(TAG, message)
                 runCatching {
                     preferences.recordSyncError(
                         operation = "outbox_worker_escalated",
-                        message = "توقف عامل الرفع بعد $runAttemptCount محاولات " +
-                            "غير عابرة وبقاء $stillPending صفاً معلّقاً: " +
-                            (outcome.failureMessage ?: "فشل غير عابر"),
+                        message = message,
                         pullCursor = preferences.getLastPullCursor(),
                         deviceId = preferences.getDeviceId()
                     )

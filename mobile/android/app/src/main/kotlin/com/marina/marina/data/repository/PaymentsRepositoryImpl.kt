@@ -384,7 +384,7 @@ class PaymentsRepositoryImpl @Inject constructor(
                         (!row.toDomain().isVoidedOrMarked &&
                             row.deletedAt == null))
             }
-            .sortedWith(compareBy({ it.createdAt }, { it.id }))
+            .sortedWith(compareBy({ it.createdAt }, { it.paymentDate }, { it.localUuid }, { it.id }))
         for (row in payments) {
             var left = wholeRiyals(row.amount)
             val rowLinked = row.linkedDebtUuid?.takeIf { it.isNotBlank() }
