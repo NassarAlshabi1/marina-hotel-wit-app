@@ -464,11 +464,62 @@ export interface ThreeWayMergePlan {
  * حاضر بقيمة null). حقل غائب من base يُعامل أساسه غائباً/null — لقطة
  * base كاملة من العميل، فغيابه يعني أنه كان فارغاً عنده.
  */
+/** قراعة متجهية آمنة من عمود vector_clock (نص JSON) — null إن لم تُقرأ. */
+function parseClock(value: unknown): Record<string, number> | null {
+  if (typeof value !== 'string' || value.length === 0) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    const out: Record<string, number> = {};
+    for (const [node, count] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof count === 'number' && Number.isFinite(count)) out[node] = count;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ✅ (2027-01-02 إصلاح جذري — تقرير تعارضات 120 صفًا) هل تغيّر صف الخادم
+ * منذ لقطة base بكتابات **هذا الجهاز وحده**؟
+ *
+ * الجهاز يدفع تعديلين متتاليين للصف نفسه قبل اعتماد ردّ الأول (اعتماد
+ * الفائز يؤجَّل عمداً عند وجود تعديل محلي أحدث، والـbase الثاني لا
+ * يُحدَّث)، فيرى الخادم «تغيّر الطرفان منذ base» ويُبقي قيمته — أي قيمة
+ * تعديل الجهاز السابق — ويسقط تعديله الأحدث. هذه ليست تعارضاً حقيقياً
+ * بل مراجعة الجهاز لكتابته الخاصة.
+ *
+ * القاعدة: كل عدّاد تقدّم على الخادم منذ base يجب أن يعود لعُقدة هذا
+ * الجهاز نفسه (device_id). تقدّم أي عقدة أخرى (جهاز آخر، d1_direct_upload)
+ * يعني تزامناً حقيقياً فيُترك القرار كما كان. القراعة غير المقروءة أو
+ * غياب device_id = السلوك القديم (لا تغيير).
+ */
+export function serverChangeIsSelfAuthored(
+  existing: Record<string, unknown>,
+  base: Record<string, unknown> | null | undefined,
+  deviceId: string | null | undefined
+): boolean {
+  if (!deviceId) return false;
+  const serverClock = parseClock(existing?.vector_clock);
+  if (!serverClock) return false;
+  const baseClock = parseClock(base?.vector_clock) ?? {};
+  let selfAdvanced = false;
+  for (const [node, count] of Object.entries(serverClock)) {
+    if (count > (baseClock[node] ?? 0)) {
+      if (node !== deviceId) return false;
+      selfAdvanced = true;
+    }
+  }
+  return selfAdvanced;
+}
+
 export function planThreeWayMerge(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
   base: Record<string, unknown>,
-  entity?: string
+  entity?: string,
+  deviceId?: string | null
 ): ThreeWayMergePlan {
   const data: Record<string, unknown> = { ...incoming };
   // ✅ (بند 11) الحقول غير الجوهرية لا تمر من مسار الدمج إطلاقاً:
@@ -484,6 +535,10 @@ export function planThreeWayMerge(
   const appliedFields: string[] = [];
   const serverKeptFields: string[] = [];
   const conflictFields: string[] = [];
+  // تغيّر الخادم منذ base بكتابات هذا الجهاز وحده: قيمة الجهاز الجديدة
+  // مراجعة لكتابته السابقة فتُطبَّق ولا تُعدّ تعارضاً (انظر
+  // serverChangeIsSelfAuthored). التعارض مع كاتب آخر يبقى كما كان.
+  const selfAuthored = serverChangeIsSelfAuthored(existing, base, deviceId);
   for (const key of Object.keys(incoming)) {
     if (!isSubstantiveField(key, entity)) continue;
     const baseValue = base[key];
@@ -495,7 +550,8 @@ export function planThreeWayMerge(
       // الجهاز لم يغيّره: لقطته القديمة لا تطمس قيمة الخادم الأحدث.
       if (serverChanged) serverKeptFields.push(key);
       delete data[key];
-    } else if (!serverChanged || mergeValuesEqual(incomingValue, serverValue)) {
+    } else if (!serverChanged || selfAuthored ||
+               mergeValuesEqual(incomingValue, serverValue)) {
       appliedFields.push(key);
     } else {
       conflictFields.push(key);
@@ -527,6 +583,8 @@ export function planThreeWayMerge(
       }
     } else if (mergeValuesEqual(incomingValue, serverValue)) {
       delete data[key];
+    } else if (selfAuthored) {
+      appliedFields.push(key);
     } else {
       conflictFields.push(key);
       delete data[key];
@@ -3499,7 +3557,7 @@ export class Database {
             : null;
           const mergeBase = softDeleteRequested ? null : usableMergeBase(op.base);
           const merge = mergeBase
-            ? planThreeWayMerge(existing, op.data, mergeBase, op.entity)
+            ? planThreeWayMerge(existing, op.data, mergeBase, op.entity, deviceId)
             : null;
           // ✅ (بند 10) مساواة الساعات لا تعني حداثة: وارد قديم بساعة
           // مساوية كان يُطبَّق بلا حسم. الآن يخسر superseded كغيره،
