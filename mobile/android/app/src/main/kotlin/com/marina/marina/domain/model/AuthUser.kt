@@ -51,13 +51,12 @@ data class AuthUser(
         get() = isAdmin || userType.trim().lowercase() == "manager"
 
     /**
-     * خصم/زيادة مبلغ (خطة التسوية 4.1/7): المدير كامل ولو بلا
-     * مفتاح `payments.discount`، أو صاحب المفتاح الصريح. لا
-     * المشرف ولا مفتاح `payments` القديم ولا `payments.delete`.
+     * خصم/زيادة مبلغ: سياسة المالك — فقط المدير الكامل
+     * (`isSettlementManager`) من بإمكانه إنشاء أو تعديل التخفيض
+     * أو الزيادة؛ لا مفتاح `payments.discount` ولا المشرف.
      */
     val canDiscountPayments: Boolean
-        get() = isSettlementManager ||
-            PermissionCatalog.PAYMENTS_DISCOUNT in permissions
+        get() = isSettlementManager
 
     // عرض التخفيض/الزيادة لكل المستخدمين بلا استثناء — لا
     // بوابة عرض؛ [canDiscountPayments] للتحرير/الإضافة فقط.
