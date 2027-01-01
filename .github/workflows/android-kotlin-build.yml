@@ -23,12 +23,10 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  APK_ROOTS: mobile/build/app/outputs/apk mobile/android/app/build/outputs/apk
-
-# اعتماد الدخول التلقائي للـ Worker — من الأسرار فقط (انظر SECURITY.md).
-env:
+  # اعتماد الدخول التلقائي للـ Worker — من الأسرار فقط (انظر SECURITY.md).
   MARINA_WORKER_USERNAME: ${{ secrets.MARINA_WORKER_USERNAME }}
   MARINA_WORKER_PASSWORD: ${{ secrets.MARINA_WORKER_PASSWORD }}
+  APK_ROOTS: mobile/build/app/outputs/apk mobile/android/app/build/outputs/apk
 
 jobs:
   build:
