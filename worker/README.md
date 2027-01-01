@@ -268,8 +268,9 @@ npm run typecheck # tsc للـ src وللـ tests
   لا KV (سقف الكتابة اليومي المجاني 1000/يوم وانفجار الاتساق النهائي)؛
   دلو login منفصل أصمد (20/نافذة) + `Retry-After` على 429؛ fail-open
   عند فشل الد1 للحفاظ على التوفر.
-- `/api/sync/migrate`: كل عبارة تُفحص قبل التنفيذ — INSERT فقط إلى جداول
-  كيانات مسماة، لا SELECT/DELETE/WITH/PRAGMA بعد strip النصوص؛ التنفيذ
+- `/api/sync/migrate`: كل عبارة تُحلَّل ببنية صارمة قبل التنفيذ
+  (`src/migrate-sql.ts`: `INSERT [OR IGNORE] INTO <كيان> (أعمدة) VALUES
+  (literals)` فقط — أي تعليق/استعلام فرعي/دالة/ON CONFLICT يرفض الدفعة)؛ التنفيذ
   بدفعات `db.batch()` ذرّية (50 عبارة/دفعة) مع fail-fast وإعادة محاولة
   آمنة (INSERT OR IGNORE فقط — OR REPLACE مرفوض). بعد التنفيذ تتقدم
   `sync_clock` فوق طوابع الصفوف المُرحَّلة؛ فشل التقدّم رد صريح

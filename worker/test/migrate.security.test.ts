@@ -57,6 +57,15 @@ describe('migrate: whitelist rejects destructive/injection statements', () => {
     ['semicolon multiple-statement injection', `INSERT OR IGNORE INTO rooms ${VALID_ROOM_COLS} VALUES ('m-ok', 'OK1', 't', 1, 's', 1, 1, 1, 1); DELETE FROM users;`],
     ['subquery exfiltration inside VALUES', `INSERT OR IGNORE INTO rooms ${VALID_ROOM_COLS} VALUES ((SELECT password_hash FROM users), 'S1', 't', 1, 's', 1, 1, 1, 1);`],
     ['keywords hiding inside identifiers tail', `INSERT OR IGNORE INTO rooms ${VALID_ROOM_COLS} VALUES ('m-v', 'V1', 't', 1, 's', 1, 1, 1, 1) /* injected */; DELETE FROM users;`],
+    // ✅ (2027-01-02) تعليق يحوي apostrophe كان يُفقد نازع النصوص تزامنه
+    // فيبتلع اقتباس القيمة التالية ويخفي SELECT استعلام فرعي — فيُنفَّذ
+    // على D1 ويُسحب الهاش من جدول كيانات. المُصادِق البنيوي يرفضه.
+    ['line comment with apostrophe hiding a subquery', `INSERT OR IGNORE INTO booking_notes (local_uuid, note) -- can't trust\n VALUES ('m-c1', (SELECT password_hash FROM users));`],
+    ['block comment with apostrophe hiding a subquery', `INSERT OR IGNORE INTO booking_notes (local_uuid, note) /* it's fine */ VALUES ('m-c2', (SELECT password_hash FROM users));`],
+    ['function call literal (memory abuse)', `INSERT OR IGNORE INTO rooms (local_uuid, room_number) VALUES ('m-f1', hex(randomblob(100000000)));`],
+    ['OR REPLACE disguised after a comment', `INSERT /* x */ OR REPLACE INTO rooms (local_uuid) VALUES ('m-r1');`],
+    ['RETURNING clause', `INSERT OR IGNORE INTO rooms (local_uuid) VALUES ('m-ret') RETURNING *;`],
+    ['double-quoted identifier', `INSERT OR IGNORE INTO rooms ("local_uuid") VALUES ('m-q1');`],
   ];
 
   it.each(authedRejects)('rejects %s (400, nothing executes)', async (_name, sql) => {

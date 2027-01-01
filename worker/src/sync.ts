@@ -8,6 +8,7 @@ import type { Database, PushOperation, SyncRecord } from './database';
 import { classifyPushError, getTableName, isValidEntity, publicPushErrorMessage, SYNC_ENTITY_TABLES, validatePushNightsAndDates } from './database';
 import type { AuthContext } from './auth';
 import type { RealtimeMessage } from './sync-lock';
+import { parseMigrateInsert } from './migrate-sql';
 import {
   canPullEntity,
   canPushEntity,
@@ -241,6 +242,11 @@ export function resolvePushEntityId(data: Record<string, unknown>): string {
  * single-quoted string literals (including '' escapes).
  * A naive split(';') breaks any statement whose VALUES contain a
  * semicolon inside a string (e.g. notes fields) and corrupts migrations.
+ *
+ * ليس هذا فحص أمن: التقسيم هنا لتجميع العبارات فقط، وكل عبارة ناتجة
+ * تمرّ بعد ذلك على المُصادِق البنيوي parseMigrateInsert الذي يقرأ
+ * النصوص والتعليقات قراءة صحيحة — فأي التباس تقسيم (اقتباس داخل
+ * تعليق) ينتج عبارة خارج القواعد وتُرفض الدفعة كلها (fail-closed).
  */
 export function splitSqlStatements(sqlText: string): string[] {
   const statements: string[] = [];
@@ -278,70 +284,7 @@ export function splitSqlStatements(sqlText: string): string[] {
   return statements;
 }
 
-/** Only single-statement INSERTs into whitelisted entity tables pass. */
-const MIGRATE_INSERT_RE =
-  /^INSERT\s+(?:OR\s+(?:REPLACE|IGNORE)\s+)?INTO\s+([A-Za-z_][A-Za-z0-9_]*)/i;
 const MAX_MIGRATE_STATEMENTS = 200;
-
-/**
- * Remove single-quoted string literals (quote-aware) so keyword scanning
- * only sees the structural SQL skeleton.
- */
-function stripSqlStrings(stmt: string): string {
-  let out = '';
-  let inString = false;
-  for (let i = 0; i < stmt.length; i++) {
-    const ch = stmt[i];
-    if (inString) {
-      if (ch === "'") {
-        if (stmt[i + 1] === "'") {
-          i++; // escaped quote — stays inside the string
-        } else {
-          inString = false;
-        }
-      }
-      continue; // drop literal content
-    }
-    if (ch === "'") {
-      inString = true;
-      out += ' ';
-      continue;
-    }
-    out += ch;
-  }
-  return out;
-}
-
-/**
- * Forbidden keywords ANYWHERE after the target table name. This blocks
- * semicolon-free attack vectors that still start with a valid
- * `INSERT INTO <entity>`: WITH-clause data modification
- * (`INSERT INTO rooms WITH d AS (DELETE FROM users) SELECT …`),
- * subquery exfiltration (`VALUES ((SELECT password_hash FROM users))`),
- * ON CONFLICT DO UPDATE, etc. The migration client only ever sends
- * `INSERT [OR IGNORE] INTO t (cols) VALUES (literals…)` — literals only
- * (OR REPLACE is rejected below).
- * Word-boundary matching keeps identifiers like `updated_at`/`deleted_at`
- * safe (underscore is a word character, so no boundary after UPDATE/DELETE).
- */
-const FORBIDDEN_TAIL_RE =
-  /\b(SELECT|DELETE|UPDATE|DROP|ALTER|CREATE|ATTACH|DETACH|PRAGMA|WITH|VACUUM|REINDEX|UNION|JOIN|TRIGGER|VIEW|INDEX|INSERT)\b/i;
-
-export function isAllowedMigrateStatement(stmt: string, validTargets: Set<string>): boolean {
-  const match = MIGRATE_INSERT_RE.exec(stmt);
-  const target = match?.[1];
-  if (!match || !target || !validTargets.has(target)) return false;
-  // ✅ (2026-12-19) INSERT OR REPLACE مرفوض: كان يستبدل الصف كاملاً
-  // متجاوزاً حراس الحداثة/النسخة ويحيي قبوراً خلف مؤشرات الأجهزة.
-  // وREPLACE في SQLite حذفٌ ثم إعادة إدراج: لو أُضيفت مفاتيح أجنبية
-  // ON DELETE CASCADE يوماً لمسح تحديثُ حجزٍ لياليه ودفعاته في D1.
-  // الترحيل الآمن INSERT OR IGNORE (لا يمس قائماً/قبراً) أو إدراج
-  // عادي يفشل صراحة عند التصادم.
-  if (/^INSERT\s+OR\s+REPLACE\b/i.test(stmt)) return false;
-  const skeleton = stripSqlStrings(stmt);
-  const tail = skeleton.slice(match[0].length);
-  return !FORBIDDEN_TAIL_RE.test(tail);
-}
 
 // ─── Capped request-body reader (P1 2026-09-24) ───────────────
 
@@ -1462,13 +1405,14 @@ export async function handleMigrate(
       return jsonResponse({ error: 'Empty SQL body' }, 400);
     }
 
-    // ─── Security: per-statement INSERT whitelist ─────────────
-    // The old check (first statement starts with INSERT + `;\s*KEYWORD`
-    // regex) was bypassable with SQL comments: `;/**/DELETE FROM users`
-    // slipped past the regex and was then executed. Every statement is now
-    // individually validated to be a plain INSERT into a whitelisted entity
-    // table — any comment or other prefix fails the regex and the whole
-    // batch is rejected BEFORE anything executes.
+    // ─── Security: per-statement structural allowlist ───────────
+    // Every statement is parsed against the single grammar the migration
+    // client emits (INSERT [OR IGNORE] INTO <entity> (cols) VALUES
+    // (literals)) — see migrate-sql.ts. The former keyword denylist was
+    // bypassed with a comment containing an apostrophe (`-- it's`), which
+    // desynchronised the string stripper and hid a subquery. Anything
+    // outside the grammar (comment, subquery, function call, OR REPLACE,
+    // ON CONFLICT…) rejects the whole batch BEFORE anything executes.
     // devices خارج الترحيل الخام: تسجيله له مساره المحروس، وكتابة
     // CI/محاكي فيه كانت تلوث سجل الإنتاج.
     const validTargets = new Set<string>(
@@ -1490,8 +1434,8 @@ export async function handleMigrate(
     // تُستخدم لاحقاً لتمريرة تطهير version بعد التنفيذ (انظر أسفل).
     const touchedTables = new Set<string>();
     for (let i = 0; i < statements.length; i++) {
-      const stmt = statements[i] ?? '';
-      if (!isAllowedMigrateStatement(stmt, validTargets)) {
+      const parsed = parseMigrateInsert(statements[i] ?? '', validTargets);
+      if (!parsed) {
         return jsonResponse(
           {
             error:
@@ -1501,8 +1445,7 @@ export async function handleMigrate(
           400
         );
       }
-      const target = MIGRATE_INSERT_RE.exec(stmt)?.[1];
-      if (target) touchedTables.add(target);
+      touchedTables.add(parsed.table);
     }
 
     // ─── Execute via D1 batch API in atomic chunks (plan 2.6) ─
