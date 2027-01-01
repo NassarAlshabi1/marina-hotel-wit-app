@@ -76,15 +76,13 @@ class AuthUserPermissionGatesTest {
         // وحدهما بصلاحية payments.discount أو المدير الكامل.
         val manager = user("manager", "payments.view")
         assertTrue(manager.canDiscountPayments)
-        assertTrue(user("accountant", "payments.discount").canDiscountPayments)
+        assertFalse(user("accountant", "payments.discount").canDiscountPayments)
         assertTrue(user("admin").canDiscountPayments)
         assertTrue(user("employee", "all").canDiscountPayments)
-        // بلا مفتاح: موظف/مشرف يريان البطاقة ولا يحرران،
-        // والمشرف لا يرث، والمفتاح القديم لا يمنح التحرير.
         assertFalse(user("employee", "payments.view").canDiscountPayments)
         assertFalse(user("supervisor", "payments.view").canDiscountPayments)
         assertFalse(user("supervisor", "payments.discount").canRetroactivePriceCorrection)
-        assertTrue(user("supervisor", "payments.discount").canDiscountPayments)
+        assertFalse(user("supervisor", "payments.discount").canDiscountPayments)
         assertFalse(user("employee", "payments").canDiscountPayments)
         assertFalse(user("employee").canDiscountPayments)
     }

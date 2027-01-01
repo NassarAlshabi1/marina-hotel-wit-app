@@ -402,7 +402,7 @@ class GuestSettlementRepositoryTest {
             )
         )
         service.addSettlementDiscount(
-            bookingId, 2_000, "خصم تسوية موثق", employeeWithKey
+            bookingId, 2_000, "خصم تسوية موثق", managerNoKey
         )
         val booking = db.bookingsDao().getById(bookingId)!!
         // لا خصم إرثي جديد ولا تحويل صامت.
