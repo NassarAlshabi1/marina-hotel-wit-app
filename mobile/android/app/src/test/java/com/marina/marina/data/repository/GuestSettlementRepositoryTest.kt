@@ -168,6 +168,10 @@ class GuestSettlementRepositoryTest {
                     nightEnd = "${day.plusDays(1)} 14:00",
                     nightlyRate = 15_000.0, baseRate = 15_000.0,
                     finalRate = 15_000.0,
+                    // تسلسل 1..3 زمنياً كما يكتبه الإنتاج؛ تركه 0
+                    // يجعل الدفتر متسخاً فيُرفض ويظهر أساس الماضي
+                    // مجهولاً رغم وجود صفوفه المخزنة.
+                    sequence = 3 - offset,
                     bookingUuidCache = uuid,
                     localUuid = "night-$uuid-$day"
                 )
@@ -563,7 +567,8 @@ class GuestSettlementRepositoryTest {
                         nightStart = "$day 14:01",
                         nightEnd = "${day.plusDays(1)} 14:00",
                         nightlyRate = 15_000.0, baseRate = 15_000.0,
-                        finalRate = 15_000.0, bookingUuidCache = uuid,
+                        finalRate = 15_000.0, sequence = 3 - offset,
+                        bookingUuidCache = uuid,
                         localUuid = "night-$uuid-$day"
                     )
                 )

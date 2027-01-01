@@ -146,10 +146,6 @@ class BookingDerivedRefreshParityTest {
     private fun yesterdayIso(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() - 24 * 3600 * 1000L))
 
-    /** قبل أمس بصيغة yyyy-MM-dd. */
-    private fun dayBeforeYesterdayIso(): String =
-        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis() - 2 * 24 * 3600 * 1000L))
-
     /** اسمح للمحرك بأن ينهي دورته غير المتزامنة داخل runBlocking (Dispatchers.Unconfined). */
     private suspend fun pullOnce(prefs: SyncPreferences, api: CloudflareWorkerApi): Int {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -182,14 +178,16 @@ class BookingDerivedRefreshParityTest {
             roomNumber = "DR-1", type = "single", price = 100.0,
             status = "شاغرة", cleaningStatus = "clean", localUuid = "room-dr-1"
         ))
-        // إقامة منتهية في الماضي بشكل حتمي (actual_checkout قبل اليوم): بذور
-        // قديمة بلا actual_checkout صارت مع دوران التاريخ إقامة نشطة تتوسع
-        // بالصيغة إلى اليوم فأفقدت الاختبار مسار دفتر الليالي المجمد.
+        // إقامة ليلة واحدة منتهية في الماضي بشكل حتمي: دخول أمس
+        // (يُثبَّت 14:01) وخروج أمس 23:00 في اليوم الفندقي نفسه،
+        // فالعدد 1 كما يعلن expectedNights — دخول قبل أمس كان
+        // إقامة ليلتين بدفتر ليلة واحدة فيُرفض/يُمدّد ولا يعود
+        // المستحق سعر الليلة المسحوبة وحده.
         // الحالة «مكتمل» شكل مغادرة قانوني؛ «محجوزة» + ختم ماضٍ شكل
         // إعادة تفعيل ملغي بفجوة معلّقة لا مغادرة.
         return db.bookingsDao().insert(BookingEntity(
             roomNumber = "DR-1", guestName = "ضيف المشتقات", guestPhone = "700",
-            guestNationality = "يمني", checkinDate = dayBeforeYesterdayIso(),
+            guestNationality = "يمني", checkinDate = yesterdayIso(),
             actualCheckout = "${yesterdayIso()}T23:00:00", status = "مكتمل",
             expectedNights = 1, localUuid = bookingUuid
         ))
@@ -224,6 +222,10 @@ class BookingDerivedRefreshParityTest {
         "booking_uuid_cache" to bookingUuid, "hotel_day_key" to yesterdayIso(),
         "night_start" to "${yesterdayIso()} 14:00", "night_end" to "${yesterdayIso()} 12:00",
         "nightly_rate" to rate, "final_rate" to rate, "base_rate" to rate,
+        // صف حقيقي من Worker يحمل sequence؛ غيابه يجعله 0 فيُرفض
+        // الدفتر بوصفه متسخاً (التسلسل يبدأ من 1) ويسقط الحساب
+        // لصيغة سعر الغرفة — وهو ما كان يخفيه هذا الاختبار.
+        "sequence" to 1,
         "updated_at" to 1_000L, "last_modified" to 1_000L
     )
 
