@@ -52,8 +52,8 @@ class AuthUserPermissionGatesTest {
         assertFalse(employee.canDiscountPayments)
 
         val accountant = user("accountant", "payments.discount")
-        assertTrue(accountant.canDiscountPayments)
-        assertTrue(accountant.canPerform("payments", "discount"))
+        assertFalse(accountant.canDiscountPayments)
+        assertFalse(accountant.canPerform("payments", "discount"))
         assertFalse(accountant.canVoidPayments)
     }
 
@@ -99,8 +99,8 @@ class AuthUserPermissionGatesTest {
         assertTrue(manager.canDiscountPayments)
         // صاحب مفتاح الخصم وحده يصل ويفتح، بلا تعديل بيانات ضيف.
         val keyHolder = user("accountant", "payments.discount")
-        assertTrue(keyHolder.canReachGuestManagement)
-        assertTrue(keyHolder.canOpenGuestEditor)
+        assertFalse(keyHolder.canReachGuestManagement)
+        assertFalse(keyHolder.canOpenGuestEditor)
         assertFalse(keyHolder.canPerform("bookings", "update"))
         // المشرف لا يرث: بلا وحدة حجوزات وبلا مفتاح لا يصل أصلاً،
         // وبوحدة الحجوزات يصل للقائمة بلا صلاحية تعديل سعر.

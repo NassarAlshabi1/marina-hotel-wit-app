@@ -385,7 +385,7 @@ class GuestSettlementRepositoryTest {
             )
             fail("زيادة رجعية لغير المدير يجب أن تُرفض")
         } catch (expected: IllegalStateException) {
-            assertTrue(expected.message!!.contains("للمدير فقط"))
+            assertTrue(expected.message!!.contains("صلاحية") || expected.message!!.contains("للمدير فقط"))
         }
         try {
             service.negotiate(

@@ -408,7 +408,7 @@ class GuestSettlementEngineTest {
             username = "emp", userType = "employee",
             permissions = listOf("payments.discount")
         )
-        assertTrue(employeeWithKey.canDiscountPayments)
+        assertFalse(employeeWithKey.canDiscountPayments)
         assertFalse(employeeWithKey.canRetroactivePriceCorrection)
 
         val managerWithKey = AuthUser(

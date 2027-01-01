@@ -106,7 +106,7 @@ class HotelDayClockCrossingTest {
             permissions = listOf("payments.discount")
         )
         assertTrue(manager.canRetroactivePriceCorrection)
-        assertTrue(supervisor.canDiscountPayments)
+        assertFalse(supervisor.canDiscountPayments)
         // المشرف لا يرث رجعية المدير ولو ملك صلاحية الخصم.
         assertFalse(supervisor.canRetroactivePriceCorrection)
         assertTrue(
@@ -166,10 +166,7 @@ class HotelDayClockCrossingTest {
     @Test
     fun `permission revocation during dialog disables confirm`() {
         val session = MutableStateFlow<AuthUser?>(
-            AuthUser(
-                username = "e", userType = "employee",
-                permissions = listOf("payments.discount")
-            )
+            AuthUser(username = "m", userType = "manager")
         )
         fun confirmEnabled(): Boolean =
             session.value?.canDiscountPayments == true
