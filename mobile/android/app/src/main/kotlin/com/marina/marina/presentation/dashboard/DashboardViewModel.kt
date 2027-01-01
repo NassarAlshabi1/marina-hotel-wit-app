@@ -247,6 +247,10 @@ class DashboardViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
     val deadLetterChanges: StateFlow<Int> = syncManager.deadLetterCount()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), -1)
+    /** عامل الرفع الخلفي استنفد محاولاته وبقيت تغييرات لم تُرفع —
+     * شارة تحذير على الشاشة الرئيسية بدل الاكتفاء بشاشة التشخيص. */
+    val hasEscalatedOutboxWork: StateFlow<Boolean> = syncManager.hasEscalatedOutboxWork()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
     /** Manual direction in flight: true = push, false = pull, null = none/auto.
      * يُضبط عند قبول قفل المزامنة فقط، لا عند الضغط (#6). */
     private val _manualPushing = MutableStateFlow<Boolean?>(null)

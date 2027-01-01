@@ -25,6 +25,7 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import com.marina.marina.data.sync.runCatchingCancellable
 
 /**
@@ -309,6 +310,16 @@ class SyncManager @Inject constructor(
     override fun deadLetterCount(): Flow<Int> = outboxRepository.deadLetterCount()
 
     /**
+     * ✅ علم OutboxPushWorker المستنفد × عدّ pending حي — بمجرد وصول
+     * الصفوف (أو مسحها) تصبح القيمة false تلقائياً بلا أي مسح صريح
+     * من كل مسار نجاح محتمل.
+     */
+    override fun hasEscalatedOutboxWork(): Flow<Boolean> =
+        outboxRepository.pendingCount().map { pending ->
+            pending > 0 && preferences.isOutboxWorkerEscalated()
+        }
+
+    /**
      * Runs a full sync cycle: ensure login, push local changes, then pull
      * remote deltas. Safe to call repeatedly; overlapping requests are rejected
      * atomically by SyncOperationRunner, independent of the caller lifecycle.
@@ -459,6 +470,10 @@ class SyncManager @Inject constructor(
         val outstanding = outboxRepository.undeliveredCount()
             .firstOrNull() ?: 0
         if (outstanding == 0) {
+            // لا صفوف معلّقة: أي تصعيد مرئي سابق من OutboxPushWorker
+            // لم يعد يصف الواقع — يُغلق هنا بصرف النظر عن المسار
+            // الذي أفرغ الطابور (يدوي أو خلفي).
+            runCatching { preferences.setOutboxWorkerEscalated(false) }
             publishState {
                 it.copy(
                     isSyncing = false, isError = false, pushedCount = 0,

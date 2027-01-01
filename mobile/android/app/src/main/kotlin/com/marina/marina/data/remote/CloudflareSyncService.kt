@@ -755,6 +755,14 @@ class SyncPreferences @Inject constructor(
         private const val KEY_TOMBSTONE_SWEEP_CURSOR = "cf_tombstone_sweep_cursor"
         /** ✅ W7: المكوّن الثاني لمؤشر مسح الحذفيات. */
         private const val KEY_TOMBSTONE_SWEEP_CURSOR_UUID = "cf_tombstone_sweep_cursor_uuid"
+
+        /**
+         * ✅ علم مرئي: [OutboxPushWorker] استنفد محاولاته غير العابرة
+         * وبقيت صفوف pending بلا تقدم خلفي — يُقرأ من الشاشة الرئيسية
+         * (ليس فقط شاشة تشخيص المزامنة) كي لا يكتشف المستخدم تعليق
+         * رفع مالي إلا بفتح شاشة عميقة يدوياً.
+         */
+        private const val KEY_OUTBOX_WORKER_ESCALATED = "cf_outbox_worker_escalated"
     }
 
     /** عمق دورات السحب الجارية؛ يحميه قفل [SyncPreferences] نفسه. */
@@ -789,6 +797,14 @@ class SyncPreferences @Inject constructor(
         )
         preferencesManager.saveString(KEY_SYNC_ERROR_HISTORY, syncErrorHistoryGson.toJson(updated))
     }
+
+    /** يُضبط عند تصعيد [OutboxPushWorker]، ويُمسح عند أي رفع يُستأنف. */
+    fun setOutboxWorkerEscalated(value: Boolean) {
+        preferencesManager.putBoolean(KEY_OUTBOX_WORKER_ESCALATED, value)
+    }
+
+    fun isOutboxWorkerEscalated(): Boolean =
+        preferencesManager.getBoolean(KEY_OUTBOX_WORKER_ESCALATED, false)
 
     private fun getSyncErrorHistoryRaw(): List<SyncErrorRecord> {
         val serialized = preferencesManager.getString(KEY_SYNC_ERROR_HISTORY) ?: return emptyList()

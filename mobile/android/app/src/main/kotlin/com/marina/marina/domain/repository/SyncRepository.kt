@@ -13,6 +13,14 @@ interface SyncRepository {
     fun undeliveredCount(): Flow<Int> = pendingCount()
     /** Dead-letter rows kept for manual review; never counted as pending. */
     fun deadLetterCount(): Flow<Int> = flowOf(0)
+    /**
+     * صفوف pending تجاوزت سقف محاولات [OutboxPushWorker] غير العابرة
+     * وتوقّف الوركر عن إعادة المحاولة تلقائياً — مرئية فقط عبر شاشة
+     * تشخيص المزامنة حتى الآن؛ هذه تتيح شارة تحذير على الشاشة
+     * الرئيسية أيضاً. تُبنى من علم محفوظ × عدّ pending حي، فتُغلق
+     * تلقائياً بمجرد وصول الصفوف (لا حاجة لمسح صريح من كل مسار نجاح).
+     */
+    fun hasEscalatedOutboxWork(): Flow<Boolean> = flowOf(false)
     /** مفتاح مزامنة Cloudflare الرئيسي — الواجهة تُظهر التعطيل صراحة. */
     fun isCloudflareSyncEnabled(): Boolean = true
     /** [silent]: دورة خلفية تلقائية لا تنشر حالة واجهة أبداً (لا اهتزاز شاشة). */

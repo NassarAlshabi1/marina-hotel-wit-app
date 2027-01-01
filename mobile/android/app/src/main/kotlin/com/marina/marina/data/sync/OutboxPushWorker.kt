@@ -55,7 +55,12 @@ class OutboxPushWorker(
         val outcome = entry.syncManager().pushOnlyOutcome(silent = true)
         val stillPending = entry.outboxRepository().pendingCount().first()
         return when {
-            stillPending <= 0 -> Result.success()
+            stillPending <= 0 -> {
+                // رفع استُؤنف بنجاح: العلم المرئي على الشاشة الرئيسية
+                // (إن كان مضبوطاً من تصعيد سابق) لم يعد يصف الواقع.
+                runCatching { preferences.setOutboxWorkerEscalated(false) }
+                Result.success()
+            }
             // انشغال أو فشل عابر (شبكة/خادم/دخول): إعادة بباك أوف
             // أسي حتى تصل الصفوف — قيد الشبكة يمنع الحلقة الساخنة
             // والصفوف لا تُدفن أبداً من هنا.
@@ -76,6 +81,7 @@ class OutboxPushWorker(
                         deviceId = preferences.getDeviceId()
                     )
                 }
+                runCatching { preferences.setOutboxWorkerEscalated(true) }
                 Result.failure()
             }
             else -> Result.retry()

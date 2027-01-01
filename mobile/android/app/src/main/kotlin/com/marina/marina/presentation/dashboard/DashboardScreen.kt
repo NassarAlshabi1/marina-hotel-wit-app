@@ -291,6 +291,7 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel, onNavigate: (Stri
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val pendingChanges by viewModel.pendingChanges.collectAsStateWithLifecycle()
     val deadLetterChanges by viewModel.deadLetterChanges.collectAsStateWithLifecycle()
+    val hasEscalatedOutboxWork by viewModel.hasEscalatedOutboxWork.collectAsStateWithLifecycle()
     val manualPushing by viewModel.manualPushing.collectAsStateWithLifecycle()
     val syncResult by viewModel.syncResult.collectAsStateWithLifecycle()
     val canPushChanges by viewModel.canPushChanges.collectAsStateWithLifecycle()
@@ -375,6 +376,20 @@ private fun DashboardLiveHeader(viewModel: DashboardViewModel, onNavigate: (Stri
                         Text("معالجة التعارضات")
                     }
                 }
+            }
+        }
+        // عامل الرفع الخلفي استنفد محاولاته وتوقف — تغييرات مالية
+        // فعلية (دفعات/تعديلات/مغادرات) قد تكون لم تصل للسحابة بعد،
+        // ولم يكن هذا مرئياً سابقاً إلا بفتح شاشة تشخيص المزامنة.
+        if (hasEscalatedOutboxWork) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "⚠️ توقّف الرفع التلقائي في الخلفية وبقيت تغييرات لم تُرفع — " +
+                        "اضغط «رفع التغييرات» أو تحقّق من الاتصال",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.WarningColor,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
         syncResult?.let { result ->
