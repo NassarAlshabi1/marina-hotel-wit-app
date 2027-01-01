@@ -9,9 +9,9 @@
 
 | # | ما تسرب | أين | الخطوة الواجبة على المالك |
 |---|---------|-----|---------------------------|
-| 1 | مفتاح توقيع Android `marina-hotel-key` (binary + base64) وكلمتا المرور `Marina2025!…` | `mobile/Keystore.txt`، `mobile/android/key.properties`، CI يفكّه في 4 workflows | **إنشاء مفتاح توقيع جديد** ونشر تحديث التطبيق الموقّع به (لا يمكن تغيير مفتاح تطبيق منشور على Play دون Key Rotation Policy — راجع Google Play). ثم ضبط الأسرار الجديدة (القسم 3) |
+| 1 | مفتاح توقيع Android `marina-hotel-key` (binary + base64) وكلمتا المرور `Marina2025!…` | `mobile/Keystore.txt`، `mobile/android/key.properties`، CI يفكّه في 4 workflows | **بقرار المالك (2027-01-02): المفتاح نفسه محفوظ ونُقل إلى GitHub Secrets** (`MARINA_KEYSTORE_*`) ولم يُحذف. التدوير يبقى موصى به لاحقاً لأن المفتاح كان عاماً (القسم 3) |
 | 2 | مفتاح توقيع أقدم `release.keystore` (SHA-256 يبدأ `0a3d8c88…`) | `mobile/android/app/release.keystore` | يُعدّ مكشوفاً أيضاً؛ إن كان يوقّع أي إصدار سابق فدوّره |
-| 3 | كلمة مرور حساب `admin` في الـ Worker | `CloudflareConfig.kt` (`DEFAULT_PASSWORD = "admin"`) + تاريخ Git | **تغيير كلمة مرور `admin` فوراً** عبر D1 (`UPDATE users SET password_hash = …` بعد PBKDF2) أو أداة مملوكة، ثم إعادة توزيع التطبيق |
+| 3 | كلمة مرور حساب `admin` في الـ Worker | `CloudflareConfig.kt` (`DEFAULT_PASSWORD = "admin"`) + تاريخ Git | **بقرار المالك: الدخول التلقائي باقٍ** والاعتماد يُحقن وقت البناء من الأسرار `MARINA_WORKER_USERNAME/PASSWORD` (أُنشئتا بالقيمة الحالية). غيّر كلمة `admin` على الخادم ثم حدّث السر — الكلمة نفسها ما زالت مكشوفة في التاريخ |
 | 4 | مفتاح Supabase **Service Role** + Anon key + حساب اختبار | `mobile/lib/utils/supabase_config.dart`، `test/supabase_sync_test.dart`، `CREDENTIALS_CONFIGURED.md` (history) | تدوير مفاتيح Supabase من لوحة التحكم؛ حذف مشروع Supabase إن لم يُستخدم |
 | 5 | GitHub Fine-grained PAT | `.github/workflows/summary.yml` (history) | **إبطال التوكن** من GitHub → Settings → Developer settings |
 | 6 | GitHub App token | `opencode.json` (history) | إبطال التوكن/إعادة توليده |
@@ -27,10 +27,11 @@
 - **الاستيراد من الأسرار فقط:** سكربت موحّد `.github/scripts/android-restore-signing-key.sh` يبني مادة التوقيع وقت البناء من GitHub Secrets ويتحقق من بصمة SHA-256. تستخدمه الـ workflows الأربعة بدل قراءة ملف من المستودع.
 - **فشل مبكر في Gradle:** `assembleRelease` بلا مادة توقيع يفشل برسالة واضحة بدل إنتاج APK غير موقّع بصمت (`-PmarinaUnsignedRelease` للاختبار المحلي فقط).
 - **حاجز ضد التكرار:** workflow `secrets-scan.yml` (gitleaks مثبّت على commit SHA) + `.gitleaks.toml` بقائمة سماح ضيقة موثّقة + `.gitleaksignore` لبصمات التسريبات التاريخية فقط.
-- **إزالة كلمة `admin` المضمّنة من Android:** المزامنة لا تبدأ قبل تسجيل دخول صريح.
+- **الدخول التلقائي في Android باقٍ، والاعتماد من الأسرار:** `CloudflareConfig.DEFAULT_*` تُقرأ من `BuildConfig` الذي يملؤه Gradle من `MARINA_WORKER_*` (بيئة CI أو `local.properties` محلياً). غياب السرّ = شاشة الدخول الصريحة.
+- **الأسرار أُنشئت فعلاً في المستودع (2027-01-02):** `MARINA_KEYSTORE_BASE64/PASSWORD/SHA256`، `MARINA_KEY_ALIAS`، `MARINA_KEY_PASSWORD`، `MARINA_WORKER_USERNAME/PASSWORD`.
 - **إصلاحات الـ Worker الأمنية** (تفاصيلها في `docs/SECURITY_AUDIT_2027-01-02_AR.md`).
 
-## 3. ضبط أسرار التوقيع في GitHub (مرة واحدة)
+## 3. أسرار GitHub (أُنشئت بالفعل — هذه الخطوات للتدوير أو التحديث)
 
 ```
 Settings → Secrets and variables → Actions → New repository secret
@@ -42,6 +43,14 @@ Settings → Secrets and variables → Actions → New repository secret
 ```
 
 محلياً: `cp mobile/android/key.properties.example mobile/android/key.properties` ثم تعبئة القيم (الملف متجاهَل في git).
+
+لاعتتماد الدخول التلقائي في بناء محلي أضف إلى `mobile/android/local.properties` (متجاهَل في git):
+```
+MARINA_WORKER_USERNAME=<اسم المستخدم>
+MARINA_WORKER_PASSWORD=<كلمة المرور>
+```
+
+ملاحظة: الاعتماد المُحقن يُضمَّن داخل APK (كأي اعتماد عميل) ويستخرج بفك التجميع؛ إزالته من الكود العام تغلق الوصول الحرّ إليه فقط. الحل الدائم يبقى دخولاً لكل مستخدم (القسم ب/1 من تقرير التدقيق).
 
 ## 4. تنظيف تاريخ Git (يتطلب موافقة المالك — لم يُنفَّذ)
 

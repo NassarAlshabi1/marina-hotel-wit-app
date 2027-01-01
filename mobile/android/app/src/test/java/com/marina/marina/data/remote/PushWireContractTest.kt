@@ -334,9 +334,13 @@ class PushWireContractTest {
     }
 
     @Test
-    fun `default credentials are admin-admin for auto-login`() {
-        assertEquals("admin", CloudflareConfig.DEFAULT_USERNAME)
-        assertEquals("admin", CloudflareConfig.DEFAULT_PASSWORD)
+    fun `default credentials are injected from build-time secrets, never hardcoded`() {
+        // (2027-01-02) the built-in login no longer lives in source: it is wired
+        // from BuildConfig, which Gradle fills from MARINA_WORKER_* secrets (or
+        // local.properties). Without them the values are empty and the explicit
+        // login screen is used instead of sending an empty password.
+        assertEquals(com.a.a.BuildConfig.WORKER_DEFAULT_USERNAME, CloudflareConfig.DEFAULT_USERNAME)
+        assertEquals(com.a.a.BuildConfig.WORKER_DEFAULT_PASSWORD, CloudflareConfig.DEFAULT_PASSWORD)
     }
 
     @Test

@@ -38,6 +38,11 @@ concurrency:
   group: android-launch-probe-${{ github.ref }}
   cancel-in-progress: true
 
+# اعتماد الدخول التلقائي للـ Worker — من الأسرار فقط (انظر SECURITY.md).
+env:
+  MARINA_WORKER_USERNAME: ${{ secrets.MARINA_WORKER_USERNAME }}
+  MARINA_WORKER_PASSWORD: ${{ secrets.MARINA_WORKER_PASSWORD }}
+
 jobs:
   probe:
     name: Launch on emulator (API ${{ github.event.inputs.api_level || '34' }})

@@ -13,6 +13,11 @@ permissions:
 concurrency:
   group: android-evidence-${{ github.ref }}
   cancel-in-progress: true
+# اعتماد الدخول التلقائي للـ Worker — من الأسرار فقط (انظر SECURITY.md).
+env:
+  MARINA_WORKER_USERNAME: ${{ secrets.MARINA_WORKER_USERNAME }}
+  MARINA_WORKER_PASSWORD: ${{ secrets.MARINA_WORKER_PASSWORD }}
+
 jobs:
   quality:
     runs-on: ubuntu-latest

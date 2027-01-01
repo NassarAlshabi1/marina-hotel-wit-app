@@ -34,6 +34,22 @@ signingEnv.each { k, v -> if (v) keystoreProperties[k] = v }
 def signingReady = keystoreProperties['storeFile'] && keystoreProperties['storePassword'] &&
         keystoreProperties['keyAlias'] && keystoreProperties['keyPassword']
 
+// ─── اعتماد الدخول التلقائي للـ Worker (auto-login) ─────────────────
+// ✅ (2027-01-02) كانا ثابتَين نصّيين ("admin"/"admin") في مستودع عام.
+// الآن يُحقنان وقت البناء من متغيرات البيئة MARINA_WORKER_USERNAME /
+// MARINA_WORKER_PASSWORD (CI: GitHub Secrets بنفس الاسم) أو من
+// local.properties (محلياً، متجاهَل في git). غيابهما = نصّ فارغ، فلا
+// دخول تلقائي وتظهر شاشة الدخول الصريحة. الميزة نفسها باقية؛ السرّ
+// فقط انتقل من الكود العام إلى الأسرار.
+def workerLogin = new Properties()
+def workerLocal = rootProject.file('local.properties')
+if (workerLocal.exists()) {
+    workerLocal.withInputStream { workerLogin.load(it) }
+}
+def workerUser = System.getenv('MARINA_WORKER_USERNAME') ?: workerLogin.getProperty('MARINA_WORKER_USERNAME') ?: ''
+def workerPass = System.getenv('MARINA_WORKER_PASSWORD') ?: workerLogin.getProperty('MARINA_WORKER_PASSWORD') ?: ''
+def javaString = { String v -> '"' + v.replace('\\', '\\\\').replace('"', '\\"') + '"' }
+
 // versionCode مصدر واحد (تدقيق 2026-12-20 بند 14): كان GITHUB_RUN_NUMBER
 // عدّادًا منفصلًا لكل workflow (إصدار/جلسة/فحص/جودة/benchmark) فأمكن
 // لAPK أحدث أن يحمل versionCode أصغر من المثبّت فيرفضه Android كتراجع.
@@ -109,6 +125,9 @@ android {
         versionCode marinaVersionCode
         versionName "1.0.0.${marinaBuildNumber}"
         multiDexEnabled true
+        // اعتماد الدخول التلقائي — انظر workerLogin أعلاه.
+        buildConfigField 'String', 'WORKER_DEFAULT_USERNAME', javaString(workerUser)
+        buildConfigField 'String', 'WORKER_DEFAULT_PASSWORD', javaString(workerPass)
 
         // Size optimization: keep only the locales the app actually ships
         // (Arabic UI + English fallbacks); strips every other resource set.

@@ -39,14 +39,16 @@ class CloudflareConfig @Inject constructor(
         const val BUILTIN_WORKER_URL = "https://marina-hotel-api.adenmarina2.workers.dev"
 
         // ─── Default credentials (auto-login) ────────────────────
-        /** اسم مستخدم حساب المزامنة الافتراضي (دور admin في الـ worker). */
-        const val DEFAULT_USERNAME = "admin"
+        /** اسم مستخدم حساب المزامنة الافتراضي (دور admin في الـ worker) —
+         *  يُحقن وقت البناء من الأسرار (BuildConfig) ولا يُكتب في الكود. */
+        val DEFAULT_USERNAME: String = com.a.a.BuildConfig.WORKER_DEFAULT_USERNAME
 
         /** كلمة مرور حساب المزامنة الافتراضي — مُتحقق منها حياً (HTTP 200). */
-        // ✅ (2027-01-02) لا كلمة مرور مضمّنة: كانت "admin" ثابتة في مستودع عام
-    // فيستطيع أي شخص الدخول إلى الـWorker بدور admin. المزامنة لا تبدأ حتى
-    // يسجّل المالك الدخول صراحةً وتُحفظ الكلمة مشفّرة. دوّر كلمة admin (SECURITY.md).
-    const val DEFAULT_PASSWORD = ""
+        // ✅ (2027-01-02) كلمة المرور لم تعد ثابتة نصّية في مستودع عام: تُحقن
+    // وقت البناء من الأسرار (MARINA_WORKER_PASSWORD → BuildConfig). الدخول
+    // التلقائي باقٍ كما كان؛ عند غياب السرّ يبقى النصّ فارغاً فتظهر شاشة
+    // الدخول الصريحة بدل إرسال كلمة فارغة. override المشفّر يسقطهما كلاهما.
+    val DEFAULT_PASSWORD: String = com.a.a.BuildConfig.WORKER_DEFAULT_PASSWORD
 
         // ─── prefs keys (نفس مفاتيح Flutter للتوافق) ──────────────
         const val USERNAME_OVERRIDE_KEY = "cf_username_override"
