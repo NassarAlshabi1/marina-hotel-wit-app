@@ -13,7 +13,6 @@ on:
       - arena/be8302d7-marina-hotel-wit-app
     paths:
       - 'mobile/android/**'
-      - 'mobile/Keystore.txt'
       - '.github/workflows/android-session-apk-build.yml'
   workflow_dispatch:
 
@@ -63,13 +62,13 @@ jobs:
             ${{ runner.os }}-gradle-
 
       - name: Restore signing keystore
-        working-directory: .
-        run: |
-          grep -oP '(?<=KEYSTORE_BASE64: )[A-Za-z0-9+/=]+' mobile/Keystore.txt \
-            | base64 -d > mobile/android/app/marina-hotel-key.jks
-          sha256sum mobile/android/app/marina-hotel-key.jks
-          echo "4f6e5c58abc68e20f842c868060d515fe2d64d4964572d17ecf9ac04bb7fb865  mobile/android/app/marina-hotel-key.jks" | sha256sum -c -
-
+        env:
+          MARINA_KEYSTORE_BASE64: ${{ secrets.MARINA_KEYSTORE_BASE64 }}
+          MARINA_KEYSTORE_PASSWORD: ${{ secrets.MARINA_KEYSTORE_PASSWORD }}
+          MARINA_KEY_ALIAS: ${{ secrets.MARINA_KEY_ALIAS }}
+          MARINA_KEY_PASSWORD: ${{ secrets.MARINA_KEY_PASSWORD }}
+          MARINA_KEYSTORE_SHA256: ${{ secrets.MARINA_KEYSTORE_SHA256 }}
+        run: ./.github/scripts/android-restore-signing-key.sh
       - name: Ensure Android SDK components
         run: |
           set -x

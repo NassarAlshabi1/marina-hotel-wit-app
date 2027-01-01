@@ -10,11 +10,29 @@ plugins {
 }
 apply from: '../kover.gradle'
 
+// مادة التوقيع: مصدران فقط — mobile/android/key.properties (محلي، متجاهَل
+// في .gitignore، انظر key.properties.example) أو متغيرات البيئة
+// MARINA_KEYSTORE_* التي يكتبها .github/scripts/android-restore-signing-key.sh
+// في CI. لا يجوز أبداً أن تكون المادة متتبَعة في git (راجع SECURITY.md).
+// قبيل هذا التغيير كان غياب الملف يُنتج silently APK غير موقّع؛ الآن يفشل
+// assembleRelease برسالة واضحة ما لم يُطلب صراحة بناء غير موقّع
+// (-PmarinaUnsignedRelease) لفحص R8 بلا نشر.
 def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('key.properties')
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }
+// متغيرات البيئة تتقدم على الملف: تسمح لـ CI بتوفير المادة دون كتابة
+// كلمات المرور على القرص أصلاً.
+def signingEnv = [
+        storeFile    : System.getenv('MARINA_KEYSTORE_FILE'),
+        storePassword: System.getenv('MARINA_KEYSTORE_PASSWORD'),
+        keyAlias     : System.getenv('MARINA_KEY_ALIAS'),
+        keyPassword  : System.getenv('MARINA_KEY_PASSWORD'),
+]
+signingEnv.each { k, v -> if (v) keystoreProperties[k] = v }
+def signingReady = keystoreProperties['storeFile'] && keystoreProperties['storePassword'] &&
+        keystoreProperties['keyAlias'] && keystoreProperties['keyPassword']
 
 // versionCode مصدر واحد (تدقيق 2026-12-20 بند 14): كان GITHUB_RUN_NUMBER
 // عدّادًا منفصلًا لكل workflow (إصدار/جلسة/فحص/جودة/benchmark) فأمكن
@@ -104,7 +122,7 @@ android {
 
     signingConfigs {
         unified {
-            if (keystoreProperties['keyAlias'] != null) {
+            if (signingReady) {
                 keyAlias keystoreProperties['keyAlias']
                 keyPassword keystoreProperties['keyPassword']
                 storeFile file(keystoreProperties['storeFile'])
@@ -136,6 +154,22 @@ android {
             shrinkResources !noMinify
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig signingConfigs.unified
+            // فشل مبكر بدل APK غير موقّع صامت: البوابة تُقيَّم عند طلب
+            // مهمة release فعلياً، فلا تعيق assembleDebug/testDebugUnitTest.
+            if (!signingReady && !project.hasProperty('marinaUnsignedRelease')) {
+                def releaseRequested = gradle.startParameter.taskNames.any { name ->
+                    def t = name.toLowerCase()
+                    t.contains('release') || t.contains('bundle') ||
+                            t == 'assemble' || t == 'build' ||
+                            t == ':app:assemble' || t == ':app:build'
+                }
+                if (releaseRequested) {
+                    throw new GradleException(
+                            'Signing material is missing. Provide mobile/android/key.properties ' +
+                            '(copy key.properties.example) or MARINA_KEYSTORE_* environment variables. ' +
+                            'See SECURITY.md. Use -PmarinaUnsignedRelease only for local R8 diagnostics.')
+                }
+            }
             // Crashlytics Gradle plugin v3 DSL lives INSIDE the build type
             // (verified against the plugin jar: extendBuildTypeWith +
             // "firebaseCrashlytics" + setMappingFileUploadEnabled). Mapping

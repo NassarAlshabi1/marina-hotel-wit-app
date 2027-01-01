@@ -50,16 +50,14 @@ jobs:
           distribution: temurin
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-      - name: Restore existing signing key
-        run: |
-          python3 - <<'PY'
-          import base64, pathlib, re
-          text = pathlib.Path('mobile/Keystore.txt').read_text()
-          key = re.search(r'KEYSTORE_BASE64: ([A-Za-z0-9+/=]+)', text)
-          if not key:
-              raise SystemExit('Signing key unavailable')
-          pathlib.Path('mobile/android/app/marina-hotel-key.jks').write_bytes(base64.b64decode(key.group(1)))
-          PY
+      - name: Restore signing keystore
+        env:
+          MARINA_KEYSTORE_BASE64: ${{ secrets.MARINA_KEYSTORE_BASE64 }}
+          MARINA_KEYSTORE_PASSWORD: ${{ secrets.MARINA_KEYSTORE_PASSWORD }}
+          MARINA_KEY_ALIAS: ${{ secrets.MARINA_KEY_ALIAS }}
+          MARINA_KEY_PASSWORD: ${{ secrets.MARINA_KEY_PASSWORD }}
+          MARINA_KEYSTORE_SHA256: ${{ secrets.MARINA_KEYSTORE_SHA256 }}
+        run: ./.github/scripts/android-restore-signing-key.sh
       - name: Build diagnostic APK (not a release benchmark)
         working-directory: mobile/android
         run: ./gradlew :app:assembleDebug --console=plain

@@ -1,0 +1,30 @@
+# gitleaks configuration — Marina Hotel
+#
+# Root guard against recurrence of the signing-key leak (see SECURITY.md):
+# CI runs `gitleaks detect` on every push/PR and fails the build when a new
+# secret is introduced. The allowlist below is intentionally narrow and each
+# entry carries the reason it is not a real secret. Do not add broad
+# regex/path allowlists here.
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known non-secrets (test fixtures, public client identifiers)"
+paths = [
+  # Firebase web/client key: shipped inside every APK by design and restricted
+  # by Firebase to the app's package name + SHA fingerprints. Not a credential.
+  '''mobile/android/app/google-services\.json''',
+  # Vitest workers config: fake JWT/relay secrets for the local D1 test runtime.
+  '''worker/vitest\.config\.ts''',
+  # Test fixtures use obviously fake tokens (test-only-secret-…, test-relay-secret-…).
+  '''worker/test/.*\.test\.ts''',
+  '''mobile/android/app/src/test/.*''',
+  '''mobile/android/app/src/androidTest/.*''',
+  # Room exported schemas name the `password` column; they contain no values.
+  '''mobile/android/app/schemas/.*\.json''',
+]
+regexes = [
+  '''test-only-secret-0123456789abcdef''',
+  '''test-relay-secret-0123456789abcdef''',
+]

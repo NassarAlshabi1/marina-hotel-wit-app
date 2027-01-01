@@ -1,0 +1,12 @@
+# Local signing configuration — copy to `mobile/android/key.properties`
+# (which is git-ignored) and fill in the values. CI never uses this file:
+# it provisions the same file from GitHub Secrets via
+# .github/scripts/android-restore-signing-key.sh.
+#
+#   cp mobile/android/key.properties.example mobile/android/key.properties
+#
+# Never commit the real file. See SECURITY.md for key rotation.
+storeFile=marina-hotel-key.jks
+storePassword=CHANGE_ME
+keyAlias=marina-hotel-key
+keyPassword=CHANGE_ME

@@ -27,3 +27,17 @@ __pycache__/
 performance-evidence/
 quality-evidence/
 .maestro/tests/
+
+# ─── Signing material & local secrets (never commit) ─────────────────
+# The release keystore and its passwords live ONLY in GitHub Secrets
+# (MARINA_KEYSTORE_*) and are provisioned at build time by
+# .github/scripts/android-restore-signing-key.sh. See SECURITY.md.
+mobile/Keystore.txt
+mobile/android/key.properties
+mobile/android/app/*.jks
+mobile/android/app/*.keystore
+*.jks
+*.keystore
+.env
+.env.*
+!.env.example

@@ -1,0 +1,78 @@
+# gitleaks historical-fingerprint ignore — Marina Hotel
+#
+# These fingerprints are leaks that ALREADY exist in this branch's git history
+# (they were removed from the tree; see SECURITY.md for the full list and the
+# rotation/history-rewrite procedure). They are listed here so that a
+# full-history scan (`workflow_dispatch`) stays green and keeps catching NEW
+# secrets. Every entry is commit-specific: adding the same secret in a new
+# commit will still fail the scan.
+#
+# DELETE THIS FILE once the history is rewritten with git filter-repo.
+#
+039d054ea1bf93bbe1567b46d1362a62282011e6:MARINA_HOTEL_PORTABLE/includes/functions - Copy.php:generic-api-key:71
+039d054ea1bf93bbe1567b46d1362a62282011e6:MARINA_HOTEL_PORTABLE/includes/functions.php:generic-api-key:22
+039d054ea1bf93bbe1567b46d1362a62282011e6:fix_payment_system.php:generic-api-key:129
+039d054ea1bf93bbe1567b46d1362a62282011e6:includes/functions - Copy.php:generic-api-key:71
+039d054ea1bf93bbe1567b46d1362a62282011e6:includes/functions.php:generic-api-key:22
+043b35092e73d01816ee895b8c6f9b9265dce500:mobile/Keystore.txt:generic-api-key:1
+12992da4c9501df3b49a2a5b453b82ed959db27f:mobile/test/fixtures/tunnel_certs/server.testkey:private-key:1
+17450ff503fc5821ea81f285a1d572db8f7144ac:.github/workflows/summary.yml:github-fine-grained-pat:32
+196b2f4467f204f28ced92bb32df0156de5915f1:PHP_API_IMPLEMENTATION_SUMMARY.md:curl-auth-header:132
+1e4379f8bd04e0d919a27cdfc2a43dce49117d09:mobile/lib/screens/settings/whatsapp_settings_screen.dart:generic-api-key:40
+1f096a07b45b99169f1ceef12bb4319d6a6a6809:mobile/test/unit/secure_storage_test.dart:generic-api-key:5
+22d87212ea690084d4eec41bf70a5186175540f2:mobile/test/cloudflare_auto_connection_card_test.dart:generic-api-key:60
+2477114ba773c5f44854a6bd40bfb0aeb4f176e4:mobile/lib/services/repositories/expenses_repository.dart:generic-api-key:19
+25f37cc8df2ba3aae752c5da7ef7faf3896e8b0f:mobile/lib/services/repositories/expenses_repository.dart:generic-api-key:16
+277dc198b5db13d7e24a42d40912cf672e347f7e:mobile/.env:generic-api-key:5
+30da698addb2517d2f41f4f20d854fb2316b1c33:mobile/lib/providers/repository_providers.dart:generic-api-key:101
+37c05cc803269f078668ad1ecbb4d73dfbff4ba7:.github/workflows/README.md:curl-auth-header:234
+52ffc783889d5f069b41c675c634fc2cde87b3c1:mobile/CLAUDE.md:generic-api-key:43
+56fb33b117c46e0e276a1a5491376c7e455cbd03:QUALITY_GATE.md:curl-auth-header:162
+58ff9989fe08139a44a59030daaa3a09f42156ab:mobile/lib/services/cloudflare_sync_manager.dart:generic-api-key:541
+6a5030205f522565b56e8941aa2065713e0fbd71:SUPABASE_SETUP_GUIDE.md:curl-auth-header:394
+6a5030205f522565b56e8941aa2065713e0fbd71:SUPABASE_SETUP_GUIDE.md:generic-api-key:429
+6a5030205f522565b56e8941aa2065713e0fbd71:SUPABASE_SETUP_GUIDE.md:generic-api-key:430
+6a5030205f522565b56e8941aa2065713e0fbd71:SUPABASE_SETUP_GUIDE.md:generic-api-key:443
+6a5030205f522565b56e8941aa2065713e0fbd71:SUPABASE_SETUP_GUIDE.md:generic-api-key:458
+6a5030205f522565b56e8941aa2065713e0fbd71:SUPABASE_SETUP_GUIDE.md:generic-api-key:459
+6a5030205f522565b56e8941aa2065713e0fbd71:SUPABASE_SETUP_GUIDE.md:generic-api-key:51
+6a5030205f522565b56e8941aa2065713e0fbd71:SUPABASE_SETUP_GUIDE.md:generic-api-key:52
+7394f233bbd3a991a716ed1468a7c2414e9a36da:opencode.json:github-app-token:15
+79c1cd94c08232e91d2b9ddb4acff12ceef48dfb:Keystore.txt:generic-api-key:1
+853ab6b697a35f0d5334dfad936976945aa2871c:mobile/GOOGLE_DRIVE_CONFIG_UPDATE.md:gcp-api-key:11
+87b3c07ab9d6d6d60177da1af1432668b70f9a38:mobile/test/integration/comprehensive_integration_test.dart:generic-api-key:84
+8a942a9eaf0f491d30b4d0beef8ca73fbf8a3b65:mobile/test/cloudflare_auto_connection_card_test.dart:generic-api-key:34
+8adb03acdf28b072947dbc26f0e2473bf0acd130:.github/workflows/summary.yml:github-fine-grained-pat:32
+8d8008ac37d2d827dc37cbdb585d8cb449098733:.github/workflows/summary.yml:github-fine-grained-pat:32
+96c87186c4408bd6832d4ffd012a85395b1a9408:mobile/scripts/memory/WHATSAPP_REVIEW.md:generic-api-key:263
+9ced3d4e6864f39c781bdba007fe64ddecaa7ea9:mobile/test/integration/comprehensive_integration_test.dart:generic-api-key:62
+9ced3d4e6864f39c781bdba007fe64ddecaa7ea9:mobile/test/integration/comprehensive_integration_test.dart:generic-api-key:72
+9ced3d4e6864f39c781bdba007fe64ddecaa7ea9:mobile/test/integration/comprehensive_integration_test.dart:generic-api-key:82
+9dca28006d0ae16b72f212348c5e4aa47689e157:.github/workflows/summary.yml:github-fine-grained-pat:32
+abe982dcb56971f8b8283e3e506a1a74d1503027:marina hotel/includes/functions - Copy.php:generic-api-key:71
+abe982dcb56971f8b8283e3e506a1a74d1503027:marina hotel/includes/functions.php:generic-api-key:22
+b0224f5379258addddfe6b3e784aeec3b4424b26:mobile/GOOGLE_DRIVE_CONFIG_UPDATE.md:gcp-api-key:11
+b5e49459b85967e2d4f0c78028f21e15640f1500:MARINA_HOTEL_PORTABLE/includes/functions - Copy.php:generic-api-key:71
+b5e49459b85967e2d4f0c78028f21e15640f1500:MARINA_HOTEL_PORTABLE/includes/functions.php:generic-api-key:22
+b5e49459b85967e2d4f0c78028f21e15640f1500:fix_payment_system.php:generic-api-key:129
+b5e49459b85967e2d4f0c78028f21e15640f1500:includes/functions - Copy.php:generic-api-key:71
+b5e49459b85967e2d4f0c78028f21e15640f1500:includes/functions.php:generic-api-key:22
+c17eadf68b1709df23927b7eeb6433b85d0a452c:mobile/.github/copilot_instructions.md:generic-api-key:772
+c3e4473bd8e122d76b8636f36fb3bcdf373a6e5c:Keystore.txt:generic-api-key:1
+ca647e51bbe27e13622c21849dcc41d0682f6a16:api/v1/README.md:curl-auth-header:235
+ca647e51bbe27e13622c21849dcc41d0682f6a16:api/v1/README.md:curl-auth-header:244
+d818ce1755c6b0089f18e2bbc54caf59b6701536:ZENCODER_SETUP_GUIDE.md:generic-api-key:34
+d876023ea2fe1efc3fe581f5dcdb9ed5b741d162:mobile/lib/utils/supabase_config.dart:jwt:32
+d876023ea2fe1efc3fe581f5dcdb9ed5b741d162:mobile/lib/utils/supabase_config.dart:jwt:41
+d876023ea2fe1efc3fe581f5dcdb9ed5b741d162:test/supabase_sync_test.dart:jwt:23
+e278f19b24643e54e40de330252fce1e730520c3:mobile/.env:generic-api-key:5
+e54e8438127ce985b2fe37b1ad4362ad2b46196d:mobile/lib/services/whatsapp_service.dart:generic-api-key:7
+e648ca31974c2df4d204b8fc13090d1b8559ca3a:mobile/lib/services/providers.dart:generic-api-key:25
+f13db490130d8a9b67d12c880a3b577463872ece:SUPABASE_COMMANDS.md:curl-auth-header:191
+f13db490130d8a9b67d12c880a3b577463872ece:SUPABASE_COMMANDS.md:curl-auth-header:380
+f13db490130d8a9b67d12c880a3b577463872ece:SUPABASE_COMMANDS.md:curl-auth-header:413
+f13db490130d8a9b67d12c880a3b577463872ece:SUPABASE_COMMANDS.md:curl-auth-header:434
+f13db490130d8a9b67d12c880a3b577463872ece:docs/SUPABASE_MIGRATION_GUIDE.md:curl-auth-header:164
+f3210aa472b4bbd989332c9adb12148a8064fbe4:mobile/lib/utils/env.dart:telegram-bot-api-token:34
+ff5a87767541a4cf387fb8ca5ff276b4fb58980d:scripts/appwrite/appwrite_cloud_backup.json:telegram-bot-api-token:79196
+ff5a87767541a4cf387fb8ca5ff276b4fb58980d:scripts/appwrite/appwrite_cloud_restore.py:telegram-bot-api-token:79261
