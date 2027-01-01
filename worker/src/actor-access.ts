@@ -99,6 +99,16 @@ const MAX_ACTOR_UUID_LENGTH = 256;
  * شكل actor على السلك: غائب/null = لا فحص (توافق خلفي). حاضر بشكل
  * فاسد = خطأ تحقق صريح لا تجاهل صامت — تجاهله كان سيحوّل عميلاً
  * يظن أنه يرسل هويته إلى مسار بلا فحص دون أن يعلم أحد.
+ *
+ * الهوية هنا هي `app_users.local_uuid` كما هي في D1، لا UUID حصراً.
+ * عقد هوية الكيانات (push-semantics) يقبل تحديث/حذف الصف الإرثي القائم
+ * ذي الهوية غير UUID، فالحساب البشري خلف صف إرثي من هذا النوع منشئ
+ * شرعي لعمليات جديدة تماماً كغيره. فحص شكل UUID قانوني هنا كان يرفض
+ * عملياته كلها قبل البحث في D1 — دفنٌ شامل (validation_error) لمصروفات
+ * ودفعات سليمة بينما حسابه قائم ونشط. وجود الهوية وشرعيتها يحسمه البحث
+ * عن صف app_users في handlePush/evaluateActorAccess (استعلام بمتغيرات
+ * مرتبطة): هوية لا تطابق صفاً تُرفض permission_revoked بلا كتابة. هنا
+ * شكل فقط: نص غير فارغ بلا مسافات أطراف، ضمن حد الطول، بلا محارف تحكم.
  */
 export function validateActorShape(actor: unknown): string | null {
   if (actor === undefined || actor === null) return null;
@@ -116,14 +126,12 @@ export function validateActorShape(actor: unknown): string | null {
   if (appUserUuid.length > MAX_ACTOR_UUID_LENGTH) {
     return `actor.appUserUuid too long (max ${MAX_ACTOR_UUID_LENGTH})`;
   }
-  // هوية app_users UUID قانونية (v3/v4/v5) — repair:/نص حر عند حد
-  // sync ادعاء هوية لا يمكن أن يطابق صفاً شرعياً فيُرفض صراحة.
-  if (
-    !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/.test(
-      appUserUuid
-    )
-  ) {
-    return 'actor.appUserUuid must be a canonical UUID';
+  // لا قيد UUID على هوية app_users (انظر وثيقة الدالة): الصفوف الإرثية
+  // القائمة بهويات غير UUID شرعية، والبحث في D1 يحسم الوجود. محارف
+  // التحكم لا ترد في هوية حقيقية؛ رفضها يبقي حدّ الشكل صريحاً.
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F]/.test(appUserUuid)) {
+    return 'actor.appUserUuid must not contain control characters';
   }
   if (
     typeof credentialsVersion !== 'number' ||

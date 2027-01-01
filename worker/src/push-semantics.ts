@@ -327,13 +327,22 @@ async function tableColumns(
   return result.results;
 }
 
-/** نصوص إلزامية غير فارغة عند الإنشاء (فارغها صف صفري المعنى). */
+/**
+ * نصوص إلزامية غير فارغة عند الإنشاء (فارغها صف صفري المعنى).
+ *
+ * `expenses.description` ليس منها عمداً: الوصف في عقد التطبيقين ملاحظة
+ * اختيارية — نافذة المصروف تسمح بحفظه بلا وصف وتعرضه «مصروف بدون وصف»،
+ * ومصروف الراتب (سحب/سلفة/خصم) يُنشأ غالباً بلا ملاحظة. تشترطه غير
+ * فارغ هنا كان يرفض كل مصروف بلا وصف (ومعه مرآة salary_withdrawals)
+ * رفضاً دائماً فيُدفن، فلا يصل إلى الأجهزة الأخرى أبداً. الهوية
+ * المالية للمصروف نوعه ومبلغه وتاريخه، لا ملاحظته.
+ */
 const REQUIRED_TEXT_FIELDS: Record<string, string[]> = {
   rooms: ['room_number', 'type', 'status'],
   employees: ['name', 'status'],
   bookings: ['room_number', 'guest_name', 'checkin_date', 'status'],
   payments: ['payment_date', 'payment_method', 'revenue_type'],
-  expenses: ['expense_type', 'description', 'date'],
+  expenses: ['expense_type', 'date'],
   cash_transactions: ['transaction_type', 'transaction_time'],
   debts: ['guest_name'],
   booking_nights: ['hotel_day_key', 'night_start', 'night_end'],

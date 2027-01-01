@@ -351,6 +351,62 @@ describe('actor push permission recheck (integration)', () => {
     const normal = expenseOp('normal');
     expect((await push(auth, [normal.op])).summary.success).toBe(1);
   });
+
+  it('a legacy non-UUID app_users identity is a valid actor: expenses and salary expenses are stored', async () => {
+    const auth = await adminAuthHeader();
+    // صف app_users إرثي بهوية ليست UUID (كما تُرحَّل بها بيانات قديمة) —
+    // حساب قائم ونشط: منشئ شرعي، والبحث في D1 هو الحكم لا شكل الهوية.
+    const legacyUuid = await seedAppUser({
+      local_uuid: 'user_1',
+      user_type: 'admin',
+      permissions: '["all"]',
+    });
+    const actor = { appUserUuid: legacyUuid, credentialsVersion: 1 };
+
+    const normalUuid = uniqueUuid('exp');
+    const normal = await push(auth, [pushOp('expenses', 'create', {
+      ...base,
+      local_uuid: normalUuid,
+      description: 'مع عادل',
+      amount: 4000,
+      expense_type: 'صيانة',
+      expense_kind: 'normal',
+      date: '2027-01-01',
+      hotel_day_key: '2027-01-01',
+    }, { actor })]);
+    expect(normal.results[0].success).toBe(true);
+    expect(await rowOf('expenses', normalUuid)).not.toBeNull();
+
+    const salaryUuid = uniqueUuid('exp');
+    const salary = await push(auth, [pushOp('expenses', 'create', {
+      ...base,
+      local_uuid: salaryUuid,
+      description: '',
+      amount: 6000,
+      expense_type: 'سحب راتب',
+      expense_kind: 'salary_withdrawal',
+      date: '2027-01-01',
+      hotel_day_key: '2027-01-01',
+    }, { actor })]);
+    expect(salary.results[0].success).toBe(true);
+    expect(await rowOf('expenses', salaryUuid)).not.toBeNull();
+  });
+
+  it('an actor identity that matches no app_users row is permission_revoked, never a shape error', async () => {
+    const auth = await adminAuthHeader();
+    const localUuid = uniqueUuid('exp');
+    const body = await push(auth, [pushOp('expenses', 'create', {
+      ...base,
+      local_uuid: localUuid,
+      description: 'مصروف اختبار',
+      amount: 1000,
+      expense_type: 'اخرى',
+      date: '2026-12-24',
+    }, { actor: { appUserUuid: 'user_missing', credentialsVersion: 1 } })]);
+    expect(body.results[0].success).toBe(false);
+    expect(body.results[0].status).toBe('permission_revoked');
+    expect(await rowOf('expenses', localUuid)).toBeNull();
+  });
 });
 
 
@@ -611,7 +667,11 @@ describe('actor gate rules (unit, catalog parity)', () => {
     expect(validateActorShape(undefined)).toBeNull();
     expect(validateActorShape(null)).toBeNull();
     expect(validateActorShape({ appUserUuid: '00000000-0000-4000-8000-000000000001', credentialsVersion: 0 })).toBeNull();
-    expect(validateActorShape({ appUserUuid: 'u', credentialsVersion: 0 })).not.toBeNull();
+    // الهوية هي app_users.local_uuid كما هي في D1 — هوية إرثية غير UUID شكلها سليم.
+    expect(validateActorShape({ appUserUuid: 'user_1', credentialsVersion: 0 })).toBeNull();
+    expect(validateActorShape({ appUserUuid: 'u', credentialsVersion: 0 })).toBeNull();
+    expect(validateActorShape({ appUserUuid: 'user\u00001', credentialsVersion: 0 })).not.toBeNull();
+    expect(validateActorShape({ appUserUuid: 'u'.repeat(257), credentialsVersion: 0 })).not.toBeNull();
     expect(validateActorShape({ appUserUuid: '00000000-0000-4000-8000-000000000001', credentialsVersion: 1.5 })).not.toBeNull();
     expect(validateActorShape([])).not.toBeNull();
   });

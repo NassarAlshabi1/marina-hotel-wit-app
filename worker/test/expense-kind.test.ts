@@ -2,7 +2,7 @@ import { env } from 'cloudflare:test';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Database } from '../src/database';
 import { expenseKind, legacyExpenseKind } from '../src/expense-kind';
-import { adminAuthHeader, pushOp, pushOperations, resetDb } from './helpers';
+import { adminAuthHeader, pushOp, pushOperations, resetDb, uniqueUuid } from './helpers';
 
 // Parity unification: ports branch3 worker/test/expense-kind.test.ts.
 // B2 already creates `salary_withdrawals.expense_uuid` in 0011
@@ -47,6 +47,33 @@ describe('expense_kind stable wire contract (B2 parity port)', () => {
     expect(body.results[0].status).toBe('validation_error');
     expect(await env.DB.prepare('SELECT * FROM expenses').all()).toMatchObject({ results: [] });
     expect(() => expenseKind(42, {})).toThrow('Invalid expense_kind');
+  });
+  it('stores an expense without a description; type and date stay required', async () => {
+    // الوصف ملاحظة اختيارية في عقد التطبيق (مصروف رواتب بلا ملاحظة)،
+    // والنوع والتاريخ هما هويته — تشريط الوصف كان يدفن المصروف دائماً.
+    const base = {
+      expense_type: 'سحب راتب', amount: 6000, description: '',
+      date: '2027-01-01', hotel_day_key: '2027-01-01', expense_kind: 'salary_withdrawal',
+    };
+    const storedUuid = uniqueUuid('exp');
+    const ok = await pushOperations(await adminAuthHeader(), [
+      pushOp('expenses', 'create', { ...base, local_uuid: storedUuid }),
+    ]);
+    const okBody = (await ok.json()) as { results: { success: boolean }[] };
+    expect(okBody.results[0].success).toBe(true);
+    expect(
+      await env.DB.prepare('SELECT description FROM expenses WHERE local_uuid = ?')
+        .bind(storedUuid).first()
+    ).toEqual({ description: '' });
+
+    for (const field of ['expense_type', 'date']) {
+      const res = await pushOperations(await adminAuthHeader(), [
+        pushOp('expenses', 'create', { ...base, local_uuid: uniqueUuid('exp'), [field]: ' ' }),
+      ]);
+      const body = await res.json() as { results: { status: string; error: string }[] };
+      expect(body.results[0].status).toBe('validation_error');
+      expect(body.results[0].error).toContain(`expenses.${field}`);
+    }
   });
   it('translates legacy clear_employee_link=1 into employee_link_cleared=1 + null employee_uuid', async () => {
     const db = new Database(env.DB);
