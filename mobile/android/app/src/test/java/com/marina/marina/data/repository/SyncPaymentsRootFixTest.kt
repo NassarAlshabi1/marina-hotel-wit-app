@@ -193,7 +193,7 @@ class SyncPaymentsRootFixTest {
         assertFalse(
             IdGen.ownsDeterministicRow(
                 rowBookingLocalId = a, rowBookingUuidCache = null,
-                bookingLocalId = b, bookingUuid = ""
+                bookingLocalId = b, bookingLocalUuid = ""
             )
         )
         val rowsA = db.bookingNightsDao().getByBooking(a)
@@ -388,7 +388,7 @@ class SyncPaymentsRootFixTest {
                 bookingLocalId = bookingId, guestName = "ضيف",
                 checkinDate = "2026-09-01", checkoutDate = "2026-09-02",
                 dateRecorded = "2026-09-02", debtReason = "دين يدوي",
-                totalAmount = 5_000.0, remainingAmount = 5_000.0,
+                totalAmount = 5_000.0, paidAmount = 0.0, remainingAmount = 5_000.0,
                 paymentDate = "2026-09-02", localUuid = ""
             )
         )
