@@ -62,6 +62,7 @@ jobs:
           MARINA_KEY_ALIAS: ${{ secrets.MARINA_KEY_ALIAS }}
           MARINA_KEY_PASSWORD: ${{ secrets.MARINA_KEY_PASSWORD }}
           MARINA_KEYSTORE_SHA256: ${{ secrets.MARINA_KEYSTORE_SHA256 }}
+        working-directory: .
         run: ./.github/scripts/android-restore-signing-key.sh
       - name: Build diagnostic APK (not a release benchmark)
         working-directory: mobile/android
