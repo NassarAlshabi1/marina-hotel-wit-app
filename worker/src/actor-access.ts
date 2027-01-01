@@ -730,9 +730,8 @@ function gateAllowed(account: ActorAccount, gate: ActorGate): boolean {
   const has = (key: string): boolean => account.permissions.includes(key);
   switch (gate) {
     case 'payments.discount':
-      // مدير التسوية (admin/'all'/manager بلا مفتاح) أو المفتاح
-      // الصريح فقط — المشرف لا يرث الخصم كما Android.
-      return isSettlementManager(account) || has('payments.discount');
+      // سياسة المالك: فقط المدير الكامل من بإمكانه إنشاء أو تعديل التخفيض أو الزيادة.
+      return isSettlementManager(account);
     case 'payments.discount.retroactive':
       // الرجعي للمدير الكامل وحده ولو ملك مفتاح الخصم.
       return isSettlementManager(account);
