@@ -176,11 +176,27 @@ class BookingsRepositoryImpl @Inject constructor(
             // انتقال لمكتمل/ملغي بلا ختم من أي مستدعٍ يُختم عند
             // حد المستودع أيضاً لا في فرع تعديل الشاشة وحده؛
             // إعادة تفعيل ملغي بختم قائم تبقيه علامة فجوة كما هو.
-            val stampedPrepared = BookingCreationStamp.stampTransition(
+            val stampedTransition = BookingCreationStamp.stampTransition(
                 existingStatus = existing?.status,
                 booking = prepared.copy(localUuid = bookingUuid),
                 nowMillis = System.currentTimeMillis()
             )
+            // خروج أول من حالة نشطة: ختم خروج جديد مع بقاء الحالة
+            // نشطة شكلٌ غير قانوني (نشط + ختم ماضٍ يعني إعادة تفعيل
+            // ملغي بفجوة معلّقة) — يُطبَّع إلى «مكتمل» قبل الكتابة
+            // كمسار checkout القائم (مكتمل + خروج فعلي). إعادة تفعيل
+            // الملغي لا تُمس: ختمها قائم أصلاً وحالتها السابقة ملغية
+            // لا نشطة، والإلغاء الجديد حالته ملغية لا نشطة.
+            val isFirstExitFromActive = existing != null &&
+                existing.actualCheckout.isNullOrBlank() &&
+                !stampedTransition.actualCheckout.isNullOrBlank() &&
+                StatusUtils.isBookingActive(existing.status) &&
+                StatusUtils.isBookingActive(stampedTransition.status)
+            val stampedPrepared = if (isFirstExitFromActive) {
+                stampedTransition.copy(status = "مكتمل")
+            } else {
+                stampedTransition
+            }
             // الكتابة على الكيان القائم: vectorClock وختم التجميد
             // المالي وstayDurationIso لا يحملها المجال فلا تُصفَّر.
             bookingsDao.update(
@@ -294,17 +310,29 @@ class BookingsRepositoryImpl @Inject constructor(
         db.withTransaction {
             val entity = bookingsDao.getById(id) ?: return@withTransaction
             val uuid = entity.localUuid.ifBlank { UUID.randomUUID().toString() }
-            bookingsDao.checkout(id, status, actualCheckout, updatedAt = now, lastModified = now)
+            // خروج أول من نشط بحالة نشطة واردة يُطبَّع «مكتمل» كما
+            // في update أعلاه — لا شكل نشط + ختم يخرج من المستودع.
+            val effectiveStatus = if (
+                entity.actualCheckout.isNullOrBlank() &&
+                !actualCheckout.isNullOrBlank() &&
+                StatusUtils.isBookingActive(entity.status) &&
+                StatusUtils.isBookingActive(status)
+            ) {
+                "مكتمل"
+            } else {
+                status
+            }
+            bookingsDao.checkout(id, effectiveStatus, actualCheckout, updatedAt = now, lastModified = now)
             if (uuid != entity.localUuid) {
                 bookingsDao.update(
                     entity.copy(
-                        localUuid = uuid, status = status, actualCheckout = actualCheckout,
+                        localUuid = uuid, status = effectiveStatus, actualCheckout = actualCheckout,
                         updatedAt = now, lastModified = now
                     )
                 )
             }
             val checkedOut = entity.toDomain().copy(
-                localUuid = uuid, status = status,
+                localUuid = uuid, status = effectiveStatus,
                 actualCheckout = actualCheckout, updatedAt = now
             )
             outboxRepository.enqueueObject("bookings", "update", uuid, stripComputed(checkedOut), baseObject = entity)

@@ -297,15 +297,24 @@ class RestoreFixService @Inject constructor(
             arrayOf(bookingId, bookingUuid, bookingUuid)
         ).use { c ->
             while (c.moveToNext()) {
+                val night = BookingNight(
+                    nightlyRate = c.getDouble(0),
+                    baseRate = c.getDouble(1),
+                    adjustment = c.getDouble(2),
+                    finalRate = c.getDouble(3)
+                )
+                val rate = BookingFinancials.effectiveNightRate(night)
+                // سقف 100× الأساس المخزن في مجموع الاستعادة كما
+                // في الحساب الكنوني، لا النهائي الخام وحده.
                 rates.add(
-                    BookingFinancials.effectiveNightRate(
-                        BookingNight(
-                            nightlyRate = c.getDouble(0),
-                            baseRate = c.getDouble(1),
-                            adjustment = c.getDouble(2),
-                            finalRate = c.getDouble(3)
+                    if (rate > 0) {
+                        minOf(
+                            rate,
+                            BookingFinancials.storedBaseRate(night) * 100.0
                         )
-                    )
+                    } else {
+                        rate
+                    }
                 )
             }
         }

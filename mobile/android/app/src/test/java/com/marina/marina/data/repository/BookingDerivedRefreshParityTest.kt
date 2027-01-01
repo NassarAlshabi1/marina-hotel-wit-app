@@ -185,10 +185,12 @@ class BookingDerivedRefreshParityTest {
         // إقامة منتهية في الماضي بشكل حتمي (actual_checkout قبل اليوم): بذور
         // قديمة بلا actual_checkout صارت مع دوران التاريخ إقامة نشطة تتوسع
         // بالصيغة إلى اليوم فأفقدت الاختبار مسار دفتر الليالي المجمد.
+        // الحالة «مكتمل» شكل مغادرة قانوني؛ «محجوزة» + ختم ماضٍ شكل
+        // إعادة تفعيل ملغي بفجوة معلّقة لا مغادرة.
         return db.bookingsDao().insert(BookingEntity(
             roomNumber = "DR-1", guestName = "ضيف المشتقات", guestPhone = "700",
             guestNationality = "يمني", checkinDate = dayBeforeYesterdayIso(),
-            actualCheckout = "${yesterdayIso()}T23:00:00", status = "محجوزة",
+            actualCheckout = "${yesterdayIso()}T23:00:00", status = "مكتمل",
             expectedNights = 1, localUuid = bookingUuid
         ))
     }
@@ -282,7 +284,7 @@ class BookingDerivedRefreshParityTest {
         assertFalse(after.isFullyPaid)
     }
 
-    // ─── 3) كل سحب يعيد بناء كاش النشطين ولو كان الكيان المسحوب غير مؤثر ───
+    // ─── 3) كل سحب يعيد بناء كاش المجمّدين ولو كان الكيان المسحوب غير مؤثر ───
 
     @Test
     fun unrelatedPulledEntityStillRefreshesDerivedTotals() = runBlocking {
@@ -300,7 +302,7 @@ class BookingDerivedRefreshParityTest {
         assertEquals(0.0, before.totalDueCached, 0.001)
         assertEquals(1, pullOnce(prefs, apiReturning(listOf(roomRow))))
 
-        // السلوك الجديد: كاش كل النشطين/المجمّدين يُعاد بناؤه محلياً
+        // السلوك الجديد: كاش المجمّدين (بذرة مغادرة مكتملة) يُعاد بناؤه محلياً
         // بعد كل سحب — سحب غرفة غير مرتبطة لا يترك إجماليات صفرية
         // قديمة. المستحق بسعر غرفة الحجز نفسه (DR-1 = 100) لا
         // الغرفة المسحوبة (999)، وبلا outbox لليالٍ مشتقة.
@@ -313,14 +315,14 @@ class BookingDerivedRefreshParityTest {
         assertEquals(0, db.outboxDao().pendingCount().first())
     }
 
-    // ─── 4) الخدمة نفسها: النطاق (النشط فقط) وحارس إعادة الدخول ───
+    // ─── 4) الخدمة نفسها: نطاق المجمّدين المغادرين وحارس إعادة الدخول ───
 
     @Test
-    fun refreshAllActiveBookingsTouchesOnlyActiveRows() = runBlocking {
-        val activeId = seedRoomAndBooking("derived-active")
+    fun refreshAllActiveBookingsRebuildsDepartedFrozenRowsAndSkipsDeleted() = runBlocking {
+        val departedId = seedRoomAndBooking("derived-departed")
         val checkedOutId = db.bookingsDao().insert(BookingEntity(
             roomNumber = "DR-1", guestName = "مغادر", guestPhone = "701", guestNationality = "يمني",
-            checkinDate = todayIso(), status = "محجوزة", actualCheckout = todayIso(),
+            checkinDate = todayIso(), status = "مكتمل", actualCheckout = todayIso(),
             localUuid = "derived-checked-out"
         ))
         val deletedId = db.bookingsDao().insert(BookingEntity(
@@ -334,17 +336,17 @@ class BookingDerivedRefreshParityTest {
         db.bookingsDao().updateFinancialCache(deletedId, 9, 43.0, 43.0, 43.0, true)
         db.bookingsDao().softDelete(deletedId, deletedAt = 5L, updatedAt = 5L, lastModified = 5L)
         db.paymentsDao().insert(PaymentEntity(
-            bookingLocalId = activeId, amount = 40.0, paymentDate = todayIso(),
+            bookingLocalId = departedId, amount = 40.0, paymentDate = todayIso(),
             paymentMethod = "نقدي", revenueType = "room", localUuid = "pay-derived-local"
         ))
 
         val refreshed = derivedRefresh().refreshAllActiveBookings()
-        // النشط + الحجز المكتمل المجمّد (actualCheckout + بلا ليالٍ) كلاهما يُعاد بناؤه.
+        // المغادران المكتملان المجمّدان (actualCheckout + بلا ليالٍ) كلاهما يُعاد بناؤه.
         assertEquals(2, refreshed)
-        val active = db.bookingsDao().getById(activeId)!!
-        assertEquals(40.0, active.totalPaidCached, 0.001)
-        assertTrue(active.calculatedNights >= 1)
-        assertEquals(active.calculatedNights * 100.0, active.totalDueCached, 0.001)
+        val departed = db.bookingsDao().getById(departedId)!!
+        assertEquals(40.0, departed.totalPaidCached, 0.001)
+        assertTrue(departed.calculatedNights >= 1)
+        assertEquals(departed.calculatedNights * 100.0, departed.totalDueCached, 0.001)
 
         val checkedOut = db.bookingsDao().getById(checkedOutId)!!
         assertEquals(42.0, checkedOut.totalDueCached, 0.001)

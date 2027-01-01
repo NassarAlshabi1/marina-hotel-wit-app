@@ -254,7 +254,7 @@ class EnhancedBookingCalculationServiceTest {
     @Test
     fun nightlyPriceIsCappedAtOneHundredTimesBaseRate() = runBlocking {
         seedRoom(100.0)
-        val bookingId = seedBooking(actualCheckout = "2026-01-01T14:00:59")
+        val bookingId = seedBooking(actualCheckout = "2026-01-02T14:00:59")
         db.bookingPriceAdjustmentsDao().insert(
             BookingPriceAdjustmentEntity(
                 bookingLocalUuid = "calc-b1", bookingUuid = "calc-b1", amount = 50_000.0,
@@ -265,6 +265,7 @@ class EnhancedBookingCalculationServiceTest {
         )
         val result = service.calculateForBooking(db.bookingsDao().getById(bookingId)!!.toDomain())
         assertEquals(10_000.0, result.breakdown.single().finalRate, 0.001)
+        assertEquals(10_000.0, result.financialSummary.totalDue, 0.001)
     }
 
     @Test

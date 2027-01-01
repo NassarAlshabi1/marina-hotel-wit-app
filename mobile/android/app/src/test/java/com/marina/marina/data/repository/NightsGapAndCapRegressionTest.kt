@@ -214,7 +214,7 @@ class NightsGapAndCapRegressionTest {
         assertEquals(4, summary.actualNights)
 
         // تقارير جماعية معاد حسابها.
-        val reported = enhanced.withRecomputedBalances(listOf(booking)).single()
+        val reported = enhanced.withRecomputedBalances(listOf(booking), jan6).single()
         assertEquals(400.0, reported.totalDueCached, 0.0)
         assertEquals(4, reported.totalNightsCached)
 
@@ -437,10 +437,10 @@ class NightsGapAndCapRegressionTest {
         assertEquals("remote", mapped.syncOrigin)
         assertEquals("device-a", mapped.deviceId)
 
-        // وتحديث المستودع نفسه لا يصفّرها.
+        // وتحديث المستودع نفسه لا يصفّرها: حُفظت 3 وتقدمت درجة التعديل.
         bookings.update(bookings.getById(completedId)!!.copy(guestName = "أحدث"))
         val after = db.bookingsDao().getById(completedId)!!
-        assertEquals("{\"device-a\":3}", after.vectorClock)
+        assertEquals("{\"device-a\":4}", after.vectorClock)
         assertEquals(123_456L, after.financialFrozenAt)
         assertEquals("hash-1", after.financialHash)
         assertNotNull(after.stayDurationIso)

@@ -332,10 +332,16 @@ class PaymentsRepositoryImpl @Inject constructor(
      * يُعاد بناء التوزيع FIFO من الدفعات الفعّالة وحدها (الملغاة/
      * المحذوفة/المعلقة مستبعدة، عدا الدفعة الهدف نفسها) بترتيب
      * الإدراج: المرتبطة تستهلك سعة دينها، وغير المرتبطة توزَّع
-     * على ديون متبقي الحجز الأقدم فالأقدم. دين 10,000 أُلغيت
+     * على ديون متبقي الحجز الأقدم فالأقدم. سعة كل دين هي مدفوعه
+     * الحالي ([Debt.paidAmount] بريالات كاملة لا يقل عن صفر) لا
+     * إجماليه: دينان 10,000+10,000 سدّدتهما دفعتان غير مرتبطتين
+     * بالترتيب، إلغاء الأولى يفتح الأول (مدفوعه صفر) وإلغاء
+     * الثانية بعدها يجب أن يعكس من الثاني وحده — بسعة الإجمالي
+     * كانت إعادة البناء تنسب الثانية للأول المفتوح فيُحصر العكس
+     * بمدفوعه الصفري ويبقى الثاني مسدداً خطأً. ودين 10,000 أُلغيت
      * دفعته ثم سُدّد بثانية وأُلغيت الثانية يُعاد فتحه كاملاً،
-     * وسدادان 6,000+6,000 على 10,000 إلغاء الثاني يعكس 4,000
-     * المطبقة فقط فيبقى المتبقي 4,000 لا 6,000.
+     * وسدادان 6,000+6,000 على 10,000 (مدفوعه 10,000) إلغاء
+     * الثاني يعكس 4,000 المطبقة فقط فيبقى المتبقي 4,000 لا 6,000.
      */
     private suspend fun reverseDebtAllocation(
         payment: com.marina.marina.data.local.entity.PaymentEntity,
@@ -361,7 +367,7 @@ class PaymentsRepositoryImpl @Inject constructor(
         }
         if (debts.isEmpty()) return
         val capacity = debts.associate {
-            it.id to wholeRiyals(it.totalAmount).coerceAtLeast(0.0)
+            it.id to wholeRiyals(it.paidAmount).coerceAtLeast(0.0)
         }.toMutableMap()
         val targetShares = mutableMapOf<Long, Double>()
         val rows = when {

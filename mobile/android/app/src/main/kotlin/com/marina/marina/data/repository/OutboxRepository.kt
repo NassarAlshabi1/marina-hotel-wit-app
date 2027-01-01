@@ -484,12 +484,23 @@ class OutboxRepository @Inject constructor(
         // محلية متتالية قبل الدفع تحمل القاعدة نفسها +1 فيضعف كشف
         // التزامن وحسم تعادل last_modified. فشل الحفظ لا يمنع الإدراج:
         // الحمولة تحمل الساعة المرفوعة على أي حال.
+        // قاعدة الـbump: merge(ساعة الحمولة، ساعة الصف المخزنة) ثم
+        // +1 — الحمولة وحدها قد تكون أقدم من الصف (نموذج مجال بلا
+        // ساعة) فترجع الساعة للوراء وتُصفّر تاريخاً محفوظاً.
         val deviceId = preferences.getDeviceId().orEmpty()
         var bumpedClock: String? = null
         if (deviceId.isNotBlank() && localUuid.isNotBlank()) {
             val rawClock = (wirePayload["vector_clock"] as? String)
                 ?: (wirePayload["vectorClock"] as? String)
-            bumpedClock = com.marina.marina.data.sync.VectorClock.bump(rawClock, deviceId)
+            val storedClock = runCatchingCancellable {
+                syncIngestorRegistry.storedVectorClock(canonicalEntity, localUuid)
+            }.onFailure {
+                Log.w("OutboxRepository", "تعذر قراءة vectorClock المخزنة لـ$canonicalEntity/$localUuid", it)
+            }.getOrNull()
+            bumpedClock = com.marina.marina.data.sync.VectorClock.bump(
+                com.marina.marina.data.sync.VectorClock.merge(rawClock, storedClock),
+                deviceId
+            )
             wirePayload["vector_clock"] = bumpedClock
             wirePayload.remove("vectorClock")
         }

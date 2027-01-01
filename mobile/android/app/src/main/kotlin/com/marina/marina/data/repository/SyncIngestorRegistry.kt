@@ -1999,6 +1999,32 @@ class SyncIngestorRegistry @Inject constructor(
     }
 
     /**
+     * ساعة المتجه المخزنة في صف الكيان المحلي نفسه — قرين
+     * [persistVectorClock] قراءةً بنفس النمط (جدول من قائمة
+     * [localTableName] البيضاء، مطابقة بالـlocal_uuid حصراً).
+     * قاعدة bump عند الـenqueue تدمجها مع ساعة الحمولة فلا ترجع
+     * الساعة للوراء حين تحمل الحمولة نسخة أقدم من الصف (نموذج
+     * مجال بلا ساعة أصلاً). @return null = كيان غير معروف/صف
+     * غير مُدرج بعد/ساعة فارغة.
+     */
+    fun storedVectorClock(entity: String, localUuid: String): String? {
+        val table = localTableName(
+            com.marina.marina.data.sync.SyncWireFields.canonicalEntity(entity)
+        ) ?: return null
+        if (localUuid.isBlank()) return null
+        return db.openHelper.readableDatabase.query(
+            "SELECT vector_clock FROM $table WHERE local_uuid = ?",
+            arrayOf<Any?>(localUuid)
+        ).use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) {
+                cursor.getString(0)?.takeIf { it.isNotBlank() }
+            } else {
+                null
+            }
+        }
+    }
+
+    /**
      * ✅ (فجوة #19) حفظ bump الـvectorClock في الكيان المحلي عند
      * الـenqueue — كان يُبنى عند الدفع فقط ولا يُحفظ، فتعديلات محلية
      * متتالية قبل الدفع تحمل القاعدة نفسها +1 فيضعف كشف التزامن

@@ -814,9 +814,24 @@ object DatabaseModule {
         }
     }
 
+    /** اسم فهرس Room الافتراضي لفريد `bookings.local_uuid`. */
+    const val BOOKINGS_LOCAL_UUID_INDEX = "index_bookings_local_uuid"
+
     /**
-     * يستبدل فهرس الليالي غير الجزئي الذي ينشئه Room من `@Index`
-     * (لا دعم WHERE في Room 2.6.1) بالجزئي المطابق لـD1/MIGRATION_81_82.
+     * فريد جزئي على هوية الحجز: الصفوف الإرثية بـ`local_uuid = ''`
+     * خارج القيد (أكثر من صف فارغ مسموح) والهوية الحقيقية فريدة.
+     * بلا دوال في WHERE كفهرس الليالي (قيد SQLite الجزئي).
+     */
+    private const val CREATE_BOOKINGS_LOCAL_UUID_PARTIAL_INDEX =
+        "CREATE UNIQUE INDEX IF NOT EXISTS $BOOKINGS_LOCAL_UUID_INDEX " +
+            "ON bookings(local_uuid) WHERE local_uuid <> ''"
+
+    /**
+     * يستبدل الفهارس غير الجزئية التي ينشئها Room من `@Index`
+     * (لا دعم WHERE في Room 2.6.1) بجزئية: فهرس الليالي المطابق
+     * لـD1/MIGRATION_81_82، وفهرس `index_bookings_local_uuid`
+     * بفريد جزئي `WHERE local_uuid <> ''` — بلا رفع نسخة قاعدة
+     * ولا تغيير schema JSON (الاسم/unique/العمود كما يتوقعها Room).
      *
      *  • تثبيت جديد: onCreate بعد إنشاء الجداول — الجدول فارغ فالاستبدال
      *    آمن، وبدونه يكون القيد أشد من الإنتاج المرحَّل (قبر+حي أو
@@ -833,15 +848,29 @@ object DatabaseModule {
      * الـcallback حتى لا تختلف دلالة القيد بين المسارات.
      */
     val BOOKING_NIGHT_PARTIAL_INDEX_CALLBACK = object : RoomDatabase.Callback() {
-        override fun onCreate(db: SupportSQLiteDatabase) = ensurePartialIndex(db)
+        override fun onCreate(db: SupportSQLiteDatabase) = ensurePartialIndexes(db)
 
-        override fun onOpen(db: SupportSQLiteDatabase) = ensurePartialIndex(db)
+        override fun onOpen(db: SupportSQLiteDatabase) = ensurePartialIndexes(db)
 
-        private fun ensurePartialIndex(db: SupportSQLiteDatabase) {
+        private fun ensurePartialIndexes(db: SupportSQLiteDatabase) {
+            ensurePartialIndex(
+                db, BOOKING_NIGHT_UNIQUE_INDEX, CREATE_BOOKING_NIGHT_PARTIAL_INDEX
+            )
+            ensurePartialIndex(
+                db, BOOKINGS_LOCAL_UUID_INDEX,
+                CREATE_BOOKINGS_LOCAL_UUID_PARTIAL_INDEX
+            )
+        }
+
+        private fun ensurePartialIndex(
+            db: SupportSQLiteDatabase,
+            indexName: String,
+            createSql: String
+        ) {
             var existingSql: String? = null
             db.query(
                 "SELECT sql FROM sqlite_master WHERE type = 'index' AND name = ?",
-                arrayOf<Any>(BOOKING_NIGHT_UNIQUE_INDEX)
+                arrayOf<Any>(indexName)
             ).use { c -> if (c.moveToFirst() && !c.isNull(0)) existingSql = c.getString(0) }
             // الجزئي الصحيح يُترك؛ غير الجزئي أو صيغة TRIM القديمة
             // (مرفوضة من SQLite أصلاً فلا توجد في قاعدة سليمة، احتياطاً)
@@ -850,8 +879,8 @@ object DatabaseModule {
             if (sql != null && sql.contains("WHERE", ignoreCase = true) &&
                 !sql.contains("TRIM(", ignoreCase = true)
             ) return
-            db.execSQL("DROP INDEX IF EXISTS $BOOKING_NIGHT_UNIQUE_INDEX")
-            db.execSQL(CREATE_BOOKING_NIGHT_PARTIAL_INDEX)
+            db.execSQL("DROP INDEX IF EXISTS $indexName")
+            db.execSQL(createSql)
         }
     }
 

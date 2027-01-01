@@ -345,7 +345,11 @@ class BookingDerivedRefreshService @Inject constructor(
             isFrozenCompletedStay(inputBooking, moment)
         }
         // فجوة إلغاء: قبور موسومة قائمة + فجوة معلّقة من ختم إلغاء
-        // أُبقي عند إعادة تفعيل ملغي (نشط بختم ماضٍ). المعلّقة
+        // أُبقي عند إعادة تفعيل ملغي (نشط بختم ماضٍ). لا تحويل عند
+        // forceRebuild: الخروج الأول (وإعادة تسعير الغرفة) يجبرانه
+        // والحالة قد تبقى نشطة لحظياً، فتصنيف ختم الخروج فجوةَ إلغاء
+        // كان يدفن أياماً حية ويمسح الختم؛ الفجوة الحقيقية تُحوَّل
+        // في أول تجديد عادي تالٍ. المعلّقة
         // تُحوَّل هنا داخل معاملة الحفظ/السحب نفسها: أيام ما بعد
         // يوم الختم حتى ما قبل اليوم الفندقي الجاري قبور موسومة
         // تسافر في outbox بسماح صريح، والختم يُمسح ويسافر مسحه،
@@ -366,7 +370,8 @@ class BookingDerivedRefreshService @Inject constructor(
         var booking = inputBooking
         val pendingStampMillis = HotelTimeEngine
             .parseDate(inputBooking.actualCheckout)
-        if (!frozen && StatusUtils.isBookingActive(inputBooking.status) &&
+        if (!forceRebuild && !frozen &&
+            StatusUtils.isBookingActive(inputBooking.status) &&
             pendingStampMillis != null && pendingStampMillis <= moment
         ) {
             val stampDay = LocalDate.parse(

@@ -27,12 +27,15 @@ interface DebtsDao {
     @Query("SELECT * FROM debts WHERE booking_local_id = :bookingId AND deleted_at IS NULL ORDER BY date_recorded DESC")
     fun getByBooking(bookingId: Long): Flow<List<DebtEntity>>
 
-    /** اتحاد الربطين (booking_local_id | booking_uuid_cache) — دين مسحوب بـUUID فقط لا يختفي. */
+    /** اتحاد الربطين (booking_local_id | booking_uuid_cache) — دين مسحوب بـUUID فقط لا يختفي.
+     *  ترتيب FIFO حاسم (created_at ثم id): توزيع السداد وعكسه والمصالحة
+     *  (الأقدم أولاً/الأحدث أخيراً) يعتمدون عليه، وdate_recorded وحده
+     *  بلا حسم عند تساوي اليوم. */
     @Query(
         "SELECT * FROM debts WHERE deleted_at IS NULL AND " +
             "(booking_local_id = :bookingId OR " +
             "(:bookingUuid IS NOT NULL AND :bookingUuid <> '' AND booking_uuid_cache = :bookingUuid)) " +
-            "ORDER BY date_recorded ASC"
+            "ORDER BY created_at ASC, id ASC"
     )
     suspend fun getByBookingOrUuidOnce(bookingId: Long, bookingUuid: String?): List<DebtEntity>
 

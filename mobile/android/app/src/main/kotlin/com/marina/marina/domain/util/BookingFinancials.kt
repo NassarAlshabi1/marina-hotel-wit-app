@@ -143,6 +143,40 @@ object BookingFinancials {
         if (count <= 0) 0.0 else wholeMoney(wholeMoney(total) / count)
 
     /**
+     * سقف صافي الليلة الموجب عند 100× أساسها في كل مجموع، لا في
+     * `finalRate` المعروض وحده: زيادة مسحوبة ضخمة لا تتضخم بها
+     * المستحقات. الصافي السالب يبقى كاملاً فيقاصّ ليالٍ أخرى
+     * ويظهر فائضه، فلا يُقصّ خصم تجاوز الأساس صامتاً.
+     */
+    private fun cappedNightNet(baseRate: Double, net: Double): Double {
+        val wholeNet = wholeMoney(net)
+        return if (wholeNet > 0) {
+            minOf(
+                wholeNet,
+                wholeMoney(baseRate).coerceAtLeast(0.0) * 100.0
+            )
+        } else {
+            wholeNet
+        }
+    }
+
+    /** تعديل موجب مقصوص عند 99× الأساس (الصافي ≤100×)؛ السالب كامل. */
+    private fun cappedNightAdjustment(
+        baseRate: Double,
+        adjustment: Double
+    ): Double {
+        val wholeAdjustment = wholeMoney(adjustment)
+        return if (wholeAdjustment > 0) {
+            minOf(
+                wholeAdjustment,
+                wholeMoney(baseRate).coerceAtLeast(0.0) * 99.0
+            )
+        } else {
+            wholeAdjustment
+        }
+    }
+
+    /**
      * توزيع مبلغ كلي على حصص صحيحة مجموعها المبلغ نفسه تماماً
      * (أكبر باقٍ أولاً): توزيع 10000 على 3 ← 3334/3333/3333،
      * وتوزيع صافي 20000 بعد خصم كلي على 3 ليالٍ متساوية ←
@@ -314,7 +348,12 @@ object BookingFinancials {
         val effectiveNightlyRate: Double
         if (completedRebuild != null) {
             signedNightTotal = wholeMoney(
-                completedRebuild.sumOf { it.baseRate + it.adjustmentAmount }
+                completedRebuild.sumOf {
+                    cappedNightNet(
+                        it.baseRate,
+                        it.baseRate + it.adjustmentAmount
+                    )
+                }
             )
             nightTotal = signedNightTotal.coerceAtLeast(0.0)
             effectiveNightlyRate = if (completedRebuild.isNotEmpty()) {
@@ -339,8 +378,11 @@ object BookingFinancials {
                     ) discount else 0.0
                     // صافي سالب يقاصّ ليالٍ أخرى؛ الفائض النهائي
                     // يظهر excessDiscountAmount لا يُقصّ صامتاً.
-                    base + scheduledAdjustmentForDay(adjustments, day) -
-                        legacyShare
+                    cappedNightNet(
+                        base,
+                        base + scheduledAdjustmentForDay(adjustments, day) -
+                            legacyShare
+                    )
                 }
             } else {
                 nights.sumOf { night ->
@@ -352,7 +394,7 @@ object BookingFinancials {
                     if (adjustment < 0 && base > 0 && base + adjustment < 0) {
                         base + adjustment
                     } else {
-                        rate
+                        cappedNightNet(storedBaseRate(night), rate)
                     }
                 }
             }
@@ -382,9 +424,12 @@ object BookingFinancials {
                     val legacyShare = if (discount > 0 && discountType != "total" &&
                         perNightDiscountAppliesOn(booking, day)
                     ) discount else 0.0
-                    roomRateWhole +
-                        scheduledAdjustmentForDay(adjustments, day) -
-                        legacyShare
+                    cappedNightNet(
+                        roomRateWhole,
+                        roomRateWhole +
+                            scheduledAdjustmentForDay(adjustments, day) -
+                            legacyShare
+                    )
                 }
             )
             nightTotal = signedNightTotal.coerceAtLeast(0.0)
@@ -447,10 +492,11 @@ object BookingFinancials {
             // العدّادات من التعديلات السارية نفسها (دفتراً كان أو
             // احتياطياً): خصم الليلة الفعلي لا يتجاوز أساسها وزيادتها.
             val horizon = maxOf(nightsCount, actualNights)
+            val sortedLedger = nights.sortedBy { it.sequence }
             for (index in 0 until horizon) {
                 val day = hotelDayForNightIndex(
                     booking,
-                    if (useLedger) nights.sortedBy { it.sequence } else emptyList(),
+                    if (useLedger) sortedLedger else emptyList(),
                     index, excludedHotelDays
                 )
                 val share = scheduledAdjustmentForDay(adjustments, day)
@@ -459,7 +505,23 @@ object BookingFinancials {
                 ) discount else 0.0
                 if (share > 0) {
                     surchargeNights++
-                    totalSurcharge += share
+                    // الزيادة المعروضة هي المطبقة فعلاً بعد سقف
+                    // صافي الليلة 100× أساسها، لا النصيب الخام.
+                    val baseForNight = when {
+                        completedRebuild != null &&
+                            index < completedRebuild.size ->
+                            completedRebuild[index].baseRate
+                        useLedger && index < sortedLedger.size ->
+                            storedBaseRate(sortedLedger[index])
+                        else -> roomRateWhole
+                    }
+                    val cappedNet = cappedNightNet(
+                        baseForNight,
+                        baseForNight + share - legacyShare
+                    )
+                    totalSurcharge += (
+                        cappedNet - baseForNight + legacyShare
+                        ).coerceIn(0.0, share)
                 }
                 val discountShare = legacyShare + if (share < 0) -share else 0.0
                 if (discountShare > 0) {
@@ -486,7 +548,9 @@ object BookingFinancials {
             )
             totalSurcharge = wholeMoney(
                 completedRebuild.filter { it.adjustmentAmount > 0 }
-                    .sumOf { it.adjustmentAmount }
+                    .sumOf {
+                        cappedNightAdjustment(it.baseRate, it.adjustmentAmount)
+                    }
             )
         } else if (useLedger) {
             discountedNights = nights.count { wholeMoney(it.adjustment) < 0 }
@@ -499,7 +563,11 @@ object BookingFinancials {
             )
             totalSurcharge = wholeMoney(
                 nights.filter { wholeMoney(it.adjustment) > 0 }
-                    .sumOf { wholeMoney(it.adjustment) }
+                    .sumOf {
+                        cappedNightAdjustment(
+                            storedBaseRate(it), wholeMoney(it.adjustment)
+                        )
+                    }
             )
             // Legacy-data guard (Dart l.370-386): ignore stale ledger discounts
             // when the booking itself carries no discount and the rates look
@@ -705,10 +773,18 @@ object BookingFinancials {
      */
     fun effectiveNightRate(night: BookingNight): Double {
         val finalRate = wholeMoney(night.finalRate)
-        return when {
+        val rawRate = when {
             finalRate > 0 -> finalRate
             isGenuineZeroRate(night) -> 0.0
             else -> wholeMoney(night.nightlyRate)
+        }
+        // سقف 100× الأساس الصريح جذرياً: نهائي مسحوب ضخم لا يدخل
+        // أي مجموع (دفتر/تسوية/استعادة) فوقه ولو بقي مخزناً كما هو.
+        val base = wholeMoney(night.baseRate)
+        return if (rawRate > 0 && base > 0) {
+            minOf(rawRate, base * 100.0)
+        } else {
+            rawRate
         }
     }
 
@@ -855,7 +931,11 @@ object BookingFinancials {
      * - أيام فجوة إلغاء مستبعدة من النطاق ولو داخل حدّيه.
      *
      * `null` حين لا ينطبق المحرك: ليست مكتملة، أو بلا دفتر مخزن،
-     * أو وصول غير قابل للتحليل — فيبقى مسار المستدعي القائم.
+     * أو وصول غير قابل للتحليل، أو دفتر بلا ليلة حية صالحة (كل
+     * قبور، أو متسخ التسلسل كـ1,3 بلا فجوة إلغاء) — فلا يُسعَّر
+     * صفراً ولا بسعر دفتر متسخ، ويبقى مسار المستدعي القائم.
+     * دفتر فجوة 1,2,3,6 بقبور cancelled-gap صالح، ودفتر 1..5
+     * أطول من النطاق صالح ويُقصّ بحدّيه كما هو معلن أعلاه.
      * دفتر بلا مفاتيح أيام أصلاً يُرسم بتسلسله من يوم الوصول
      * (لا دليل على مواضعه الأصلية فيستحيل قصّ ما قبل وصول جديد).
      */
@@ -870,6 +950,12 @@ object BookingFinancials {
             ?: return null
         val excludedHotelDays = nights.cancelledGapDays()
         val liveNights = nights.billableNights()
+        // لا ليلة حية صالحة ← لا إعادة بناء: كل قبور أو دفتر متسخ
+        // (1,3) يُرفض بدل تسعير صفر/متسخ. validLedger يقبل فجوة
+        // الإلغاء 1,2,3,6 والدفتر الأطول من النطاق 1..5.
+        if (liveNights.isEmpty() || validLedger(nights).isEmpty()) {
+            return null
+        }
         val countResult = HotelTimeEngine.nightCount(
             checkinMillis, completedStayEndMillis(booking, nowMillis)
         )
@@ -880,7 +966,9 @@ object BookingFinancials {
                 .sortedWith(compareBy({ parseHotelDayKey(it.hotelDayKey) }, { it.sequence }))
                 .map { night ->
                     val base = storedBaseRate(night)
-                    val adjustment = derivedStoredAdjustment(night, base)
+                    val adjustment = cappedNightAdjustment(
+                        base, derivedStoredAdjustment(night, base)
+                    )
                     CompletedNight(
                         hotelDayKey = com.marina.marina.domain.model
                             .normalizedHotelDayKey(night.hotelDayKey),
@@ -928,7 +1016,7 @@ object BookingFinancials {
             val legacyShare = if (discount > 0 && booking.discountType != "total" &&
                 perNightDiscountAppliesOn(booking, day)
             ) discount else 0.0
-            val adjustment = when {
+            val rawAdjustment = when {
                 adjustments.isNotEmpty() ->
                     scheduledAdjustmentForDay(adjustments, day) - legacyShare
                 stored != null -> derivedStoredAdjustment(stored, base)
@@ -936,6 +1024,9 @@ object BookingFinancials {
                 source != null -> derivedStoredAdjustment(source, base)
                 else -> 0.0
             }
+            // التعديل نفسه مقصوص موجباً عند 99× الأساس فلا يتضخم
+            // مجموع base+adjustment فوق سقف النهائي 100×.
+            val adjustment = cappedNightAdjustment(base, rawAdjustment)
             CompletedNight(
                 hotelDayKey = day.toString(),
                 baseRate = wholeMoney(base),
@@ -998,8 +1089,10 @@ object BookingFinancials {
             val legacyShare = if (discount > 0 && booking.discountType != "total" &&
                 perNightDiscountAppliesOn(booking, targetDay)
             ) discount else 0.0
-            return wholeMoney(
-                base + scheduledAdjustmentForDay(adjustments, targetDay) - legacyShare
+            return cappedNightNet(
+                base,
+                base + scheduledAdjustmentForDay(adjustments, targetDay) -
+                    legacyShare
             ).coerceAtLeast(0.0)
         }
         var rate = base + impliedAdjustment
@@ -1016,7 +1109,7 @@ object BookingFinancials {
                 rate -= discount
             }
         }
-        return wholeMoney(rate).coerceAtLeast(0.0)
+        return cappedNightNet(base, rate).coerceAtLeast(0.0)
     }
 
     /**
@@ -1050,12 +1143,16 @@ object BookingFinancials {
             val legacyShare = if (discount > 0 && booking.discountType != "total" &&
                 perNightDiscountAppliesOn(booking, day)
             ) discount else 0.0
-            wholeMoney(
+            cappedNightNet(
+                storedBaseRate(night),
                 storedBaseRate(night) +
                     scheduledAdjustmentForDay(adjustments, day) - legacyShare
             ).coerceAtLeast(0.0)
         } else if (index < ledger.size) {
-            effectiveNightRate(ledger[index])
+            cappedNightNet(
+                storedBaseRate(ledger[index]),
+                effectiveNightRate(ledger[index])
+            )
         } else {
             futureNightlyRate(
                 booking, roomRate, nights, index, adjustments, nowMillis
@@ -1316,7 +1413,9 @@ object BookingFinancials {
             // فليلة مقصوصة لا تستهلك مدفوعاً ومضافة بسعرها الأصلي.
             completedRebuild != null ->
                 completedRebuild.map { it.finalRate }
-            ledger.isNotEmpty() -> ledger.map { effectiveNightRate(it) }
+            ledger.isNotEmpty() -> ledger.map {
+                cappedNightNet(storedBaseRate(it), effectiveNightRate(it))
+            }
             else -> emptyList()
         }
         // ليالٍ صفرية مستقبلية (خصم 100% مستمر) تُعدّ حتى أفق معروف
@@ -1493,7 +1592,9 @@ object BookingFinancials {
         if (count <= 0) return 0.0
         val live = nights.billableNights()
         val rates = if (summary.nightsAreClean && live.isNotEmpty()) {
-            live.map { effectiveNightRate(it) } +
+            live.map {
+                cappedNightNet(storedBaseRate(it), effectiveNightRate(it))
+            } +
                 List((count - live.size).coerceAtLeast(0)) { summary.futureNightlyRate }
         } else {
             List(count) { summary.effectiveNightlyRate }

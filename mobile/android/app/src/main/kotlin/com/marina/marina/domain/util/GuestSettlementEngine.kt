@@ -513,7 +513,18 @@ object GuestSettlementEngine {
             ) {
                 discount += legacy.amount
             }
-            Row(night, surcharge, discount, night.baseRate + surcharge - discount)
+            // صافي موجب مقصوص عند 100× الأساس في مجموع التسوية
+            // نفسه؛ السالب كامل فيقاصّ ويظهر فائضه.
+            val rawNet = night.baseRate + surcharge - discount
+            val net = if (rawNet > 0) {
+                minOf(
+                    rawNet,
+                    night.baseRate.coerceIn(0L, Long.MAX_VALUE / 100L) * 100L
+                )
+            } else {
+                rawNet
+            }
+            Row(night, surcharge, discount, net)
         }
         val violations = rows
             .filter { it.night.baseRate > 0 && it.net < 1 }
@@ -602,6 +613,15 @@ object GuestSettlementEngine {
                     (legacy.startDay == null || !day.isBefore(legacy.startDay))
                 ) {
                     rate -= legacy.amount
+                }
+                // تغطية الليلة القادمة بسعرها المقصوص نفسه 100×.
+                if (rate > 0) {
+                    rate = minOf(
+                        rate,
+                        futureBaseRate.coerceIn(
+                            0L, Long.MAX_VALUE / 100L
+                        ) * 100L
+                    )
                 }
                 if (rate < 1) {
                     // ليلة قادمة صفرية/سالبة: التغطية بلا حدّ منتهٍ

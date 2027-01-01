@@ -166,10 +166,10 @@ class EnhancedBookingCalculationService @Inject constructor(
      * [calculateForBooking] حجزاً حجزاً (اختبار تكافؤ).
      */
     suspend fun withRecomputedBalances(
-        bookings: List<Booking>
+        bookings: List<Booking>,
+        nowMillis: Long = HotelTimeEngine.calculationMoment()
     ): List<Booking> {
         if (bookings.isEmpty()) return bookings
-        val nowMillis = HotelTimeEngine.calculationMoment()
         val result = ArrayList<Booking>(bookings.size)
         for (chunk in bookings.chunked(REPORT_BATCH_SIZE)) {
             val preloadedByBooking = runCatching {
@@ -321,6 +321,9 @@ class EnhancedBookingCalculationService @Inject constructor(
         // تقصير/تمديد/تقديم وصول لا يُسعَّر بسعر الغرفة الحالي ولا
         // يبقي ليالٍ خارج النطاق، والمستحق هنا يساوي BookingFinancials
         // حرفياً. مجال معكوس/مستقبلي يعيد قائمة فارغة صريحة.
+        // دفتر مكتملة مرفوض بوصول قابل للتحليل: توليف المقاطع
+        // بسعر الغرفة وحده، بلا أساسات دفتر متسخ/قبور.
+        var rejectedCompletedLedger = false
         if (stored.isNotEmpty() &&
             BookingFinancials.isCompletedStay(booking, nowMillis)
         ) {
@@ -330,14 +333,21 @@ class EnhancedBookingCalculationService @Inject constructor(
                 ?.let { return result(it.second) }
             // وصول غير قابل للتحليل وحده يسقط للدفتر المجمّد كما كان:
             // لا نطاق يُبنى عليه، وليالٍ بعد يوم الخروج لا تدخل،
-            // وقبور الفجوة لا تدخل أبداً.
-            val checkoutDay = HotelTimeEngine.hotelDayKey(effectiveCheckout)
-            val frozen = liveStored.filter {
-                CurrencyFormatter.normalizeDigits(it.hotelDayKey) <= checkoutDay
+            // وقبور الفجوة لا تدخل أبداً. وصول قابل للتحليل مع دفتر
+            // مرفوض (كل قبور/متسخ) لا يُسعَّر من المجمّد المتسخ ولا
+            // صفراً: يتابع توليف المقاطع أدناه بسعر الغرفة.
+            if (HotelTimeEngine.parseDate(booking.checkinDate) == null) {
+                val checkoutDay =
+                    HotelTimeEngine.hotelDayKey(effectiveCheckout)
+                val frozen = liveStored.filter {
+                    CurrencyFormatter.normalizeDigits(it.hotelDayKey) <=
+                        checkoutDay
+                }
+                return result(
+                    (frozen.ifEmpty { liveStored }).map { it.toBreakdown() }
+                )
             }
-            return result(
-                (frozen.ifEmpty { liveStored }).map { it.toBreakdown() }
-            )
+            rejectedCompletedLedger = true
         }
         // فوق سقف الليالي: تجميد معلن على الدفتر الحي المخزن —
         // إقامة 2026-01-01 عند 2027-01-02 تبقي 366×100=36,600،
@@ -411,14 +421,17 @@ class EnhancedBookingCalculationService @Inject constructor(
                 )
             // كل المبالغ ريالات صحيحة بلا كسور (قرار المالك): الأساس
             // والتعديل والنهائي تُقتطع قبل أي جمع أو تخزين.
-            val adjustmentAmount = wholeRiyals(rawAdjustment)
-            val storedBase = if (key < currentHotelDay) {
+            val rawAdjustmentWhole = wholeRiyals(rawAdjustment)
+            val storedBase = if (!rejectedCompletedLedger &&
+                key < currentHotelDay
+            ) {
                 storedLiveByDay[key]?.let { wholeRiyals(storedBaseRate(it)) }
                     ?.takeIf { it > 0 }
             } else {
                 null
             }
             val baseRate = storedBase ?: if (
+                !rejectedCompletedLedger &&
                 pendingPriceChange != null && key < pendingPriceChange.first
             ) {
                 pendingPriceChange.second
@@ -429,8 +442,12 @@ class EnhancedBookingCalculationService @Inject constructor(
             // كحقيقة: baseKnown=false حتى ترفض التسوية إعادة تسعيرها
             // أو تعلّمها في المعاينة.
             val baseKnown = storedBase != null || key >= currentHotelDay
-            // النهائي المعروض/المخزن لا سالب، لكن التعديل يبقى كاملاً
-            // فلا يضيع فائض خصم قائم بقصّ adjustment عند -base.
+            // التعديل الموجب نفسه مقصوص عند 99× الأساس فلا يتضخم
+            // مجموع الملخص فوق سقف النهائي 100×؛ السالب كامل.
+            val adjustmentAmount =
+                cappedAdjustmentAmount(baseRate, rawAdjustmentWhole)
+            // النهائي المعروض/المخزن لا سالب، والتعديل السالب يبقى
+            // كاملاً فلا يضيع فائض خصم قائم بقصّه عند -base.
             val finalRate = wholeRiyals(
                 (baseRate + adjustmentAmount).coerceIn(0.0, baseRate * 100.0)
             )
@@ -489,10 +506,19 @@ class EnhancedBookingCalculationService @Inject constructor(
         payments: List<Payment>
     ): FinancialSummary {
         val subtotal = wholeRiyals(breakdown.sumOf { wholeRiyals(it.baseRate) })
-        var totalAdjustments = wholeRiyals(breakdown.sumOf { wholeRiyals(it.adjustmentAmount) })
-        // صافي موقّع: فائض خصم ليلة يقاصّ ليالٍ أخرى ولا يُقصّ
-        // بجمع النهائيات المقصوصة عند صفر وحدها.
-        val signedDue = wholeRiyals(subtotal + totalAdjustments)
+        // صافي موقّع مقصوص موجباً عند 100× أساس كل ليلة في المجموع
+        // نفسه لا النهائي وحده، وفائض خصم ليلة يقاصّ ليالٍ أخرى
+        // ولا يُقصّ بجمع النهائيات المقصوصة عند صفر وحدها.
+        val signedDue = wholeRiyals(
+            breakdown.sumOf {
+                cappedNightNet(
+                    it.baseRate,
+                    wholeRiyals(it.baseRate) +
+                        wholeRiyals(it.adjustmentAmount)
+                )
+            }
+        )
+        var totalAdjustments = wholeRiyals(signedDue - subtotal)
         var totalDue = signedDue.coerceAtLeast(0.0)
         val totalDiscount =
             if (booking.discount > 0 && booking.discountType == "total") {
@@ -1007,7 +1033,13 @@ class EnhancedBookingCalculationService @Inject constructor(
             )
             return@inTransaction true
         }
-        // وصول غير قابل للتحليل: المسار المجمّد القديم بلا نطاق.
+        // وصول قابل للتحليل ودفتر مرفوض (كل قبور/متسخ) أو ليست
+        // مكتملة: لا إعادة بناء من المجمّد المتسخ — false صريحة
+        // فيتولى المستدعي توليف المقاطع/مساره القائم.
+        if (HotelTimeEngine.parseDate(booking.checkinDate) != null) {
+            return@inTransaction false
+        }
+        // وصول غير قابل للتحليل وحده: المسار المجمّد القديم بلا نطاق.
         val checkoutDayKey = HotelTimeEngine.computeHotelDayKey(booking.actualCheckout)
         val clipped = if (!checkoutDayKey.isNullOrBlank()) {
             stored.filter { it.hotelDayKey <= checkoutDayKey }
@@ -1043,9 +1075,11 @@ class EnhancedBookingCalculationService @Inject constructor(
             val final = wholeRiyals(
                 (historicalBase + rawAdjustment).coerceIn(0.0, historicalBase * 100.0)
             )
-            // التعديل كاملاً ولو تجاوز الأساس: فائضه محفوظ مرئي في
-            // الملخص، والنهائي وحده مقصوص عند صفر للعرض/التخزين.
-            val adjustment = rawAdjustment
+            // التعديل السالب كاملاً ولو تجاوز الأساس: فائضه محفوظ
+            // مرئي في الملخص. الموجب مقصوص عند 99× الأساس فلا
+            // يتضخم المجموع فوق سقف النهائي 100×.
+            val adjustment =
+                cappedAdjustmentAmount(historicalBase, rawAdjustment)
             // بلا مصدر حالي: JSON وهوية التعديل المخزّنة هما بيانات تاريخية
             // مسحوبة — لا تُمحى لأن سجل المصدر لم يصل بعد (نظير
             // `Value.absent` في Dart).
@@ -1426,6 +1460,35 @@ class EnhancedBookingCalculationService @Inject constructor(
     /** ريال صحيح بلا كسور: NaN/∞ صفر، والاقتطاع نحو الصفر كـDart. */
     private fun wholeRiyals(value: Double): Double =
         if (value.isFinite()) CurrencyFormatter.truncate(value) else 0.0
+
+    /** تعديل موجب مقصوص عند 99× الأساس (الصافي ≤100×)؛ السالب كامل. */
+    private fun cappedAdjustmentAmount(
+        baseRate: Double,
+        adjustment: Double
+    ): Double {
+        val wholeAdjustment = wholeRiyals(adjustment)
+        return if (wholeAdjustment > 0) {
+            minOf(
+                wholeAdjustment,
+                wholeRiyals(baseRate).coerceAtLeast(0.0) * 99.0
+            )
+        } else {
+            wholeAdjustment
+        }
+    }
+
+    /** صافي ليلة موجب مقصوص عند 100× الأساس في المجموع؛ السالب كامل. */
+    private fun cappedNightNet(baseRate: Double, net: Double): Double {
+        val wholeNet = wholeRiyals(net)
+        return if (wholeNet > 0) {
+            minOf(
+                wholeNet,
+                wholeRiyals(baseRate).coerceAtLeast(0.0) * 100.0
+            )
+        } else {
+            wholeNet
+        }
+    }
 
     private data class NightSegment(val key: String, val start: Long, val end: Long)
 
