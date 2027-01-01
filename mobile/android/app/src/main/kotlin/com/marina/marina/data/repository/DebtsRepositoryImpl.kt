@@ -6,7 +6,7 @@ import com.marina.marina.data.local.dao.DebtsDao
 import com.marina.marina.data.mapper.toDomain
 import com.marina.marina.data.mapper.toEntity
 import com.marina.marina.domain.model.Debt
-import com.marina.marina.domain.model.isAutoRemainingDebt
+import com.marina.marina.domain.model.isBookingRemainingDebt
 import com.marina.marina.domain.repository.DebtFromRemainingResult
 import com.marina.marina.domain.repository.DebtsRepository
 import com.marina.marina.domain.util.HotelTimeEngine
@@ -58,7 +58,7 @@ class DebtsRepositoryImpl @Inject constructor(
             val covered = debtsDao
                 .getByBookingOrUuidOnce(template.bookingLocalId ?: 0L, bookingUuid)
                 .map { it.toDomain() }
-                .filter { it.isAutoRemainingDebt && !it.isSettled && it.remainingAmount > 0 }
+                .filter { it.isBookingRemainingDebt && !it.isSettled && it.remainingAmount > 0 }
                 .sumOf { it.remainingAmount }
             val delta = bookingRemaining - covered
             if (delta <= 0) {
@@ -107,6 +107,33 @@ class DebtsRepositoryImpl @Inject constructor(
                 check(existing.deletedAt == null) { "الدين محذوف سابقاً بهذه الهوية؛ لا يمكن إعادة إنشائه" }
                 return existing.id
             }
+            // عقد منع التكرار في المستودع لا الشاشة: دين يدوي من
+            // حجز لا يتجاوز مع القائم المفتوح متبقي الحجز الطازج.
+            if (prepared.debtReason.startsWith(
+                    com.marina.marina.domain.model
+                        .MANUAL_BOOKING_DEBT_REASON_PREFIX
+                ) && prepared.bookingLocalId != null
+            ) {
+                val booking = db.bookingsDao()
+                    .getById(prepared.bookingLocalId)
+                if (booking != null) {
+                    val covered = debtsDao.getByBookingOrUuidOnce(
+                        prepared.bookingLocalId,
+                        prepared.bookingUuidCache
+                    ).map { it.toDomain() }
+                        .filter {
+                            it.isBookingRemainingDebt && !it.isSettled &&
+                                it.remainingAmount > 0
+                        }.sumOf { it.remainingAmount }
+                    require(
+                        covered + prepared.remainingAmount <=
+                            booking.remainingBalanceCached + 0.5
+                    ) {
+                        "دين متبقي الحجز القائم يغطي المتبقي؛ " +
+                            "لا دين مكرر فوقه"
+                    }
+                }
+            }
             val id = debtsDao.insert(prepared.toEntity().copy(lastModified = now, lastModifiedEpoch = now))
             outboxRepository.enqueueObject("debts", "insert", prepared.localUuid, prepared)
             id
@@ -117,7 +144,14 @@ class DebtsRepositoryImpl @Inject constructor(
         db.withTransaction {
             val now = SyncEpochs.nowSeconds()
             val existing = debtsDao.getById(debt.id)
+            // دين مسدد لا يُفتح بتحديث عام؛ فتحه عكس صريح لدفعة
+            // سداد وحده (reverseFromDebt) مع بقاء سجل دفعاته.
+            check(
+                existing == null || existing.isSettled != 1 ||
+                    debt.isSettled
+            ) { "الدين مسدد — لا يُفتح إلا بعكس دفعة سداد صريح" }
             val localUuid = debt.localUuid.ifBlank { existing?.localUuid.orEmpty() }
+                .ifBlank { UUID.randomUUID().toString() }
             // @Update يكتب الصف كاملاً — أعمدة UUID التي يحملها الصف الموجود (من
             // السحابة أو كتابة سابقة) يجب أن تُعاد إلى الصف الجديد وإلا محاها التعديل.
             val resolvedBookingUuid = debt.bookingLocalId
@@ -168,11 +202,25 @@ class DebtsRepositoryImpl @Inject constructor(
             val entity = debtsDao.getById(id) ?: return@withTransaction
             val today = HotelTimeEngine.currentHotelDayKey()
             val now = SyncEpochs.nowSeconds()
+            val settledUuid = entity.localUuid.ifBlank {
+                UUID.randomUUID().toString()
+            }
             debtsDao.updateSettlement(
                 id, paidAmount = paidAmount, remainingAmount = 0.0, isSettled = 1,
                 paymentDate = today, updatedAt = now, lastModified = now
             )
+            if (settledUuid != entity.localUuid) {
+                debtsDao.update(
+                    entity.copy(
+                        localUuid = settledUuid, paidAmount = paidAmount,
+                        remainingAmount = 0.0, isSettled = 1,
+                        paymentDate = today, updatedAt = now,
+                        lastModified = now
+                    )
+                )
+            }
             val settled = entity.toDomain().copy(
+                localUuid = settledUuid,
                 paidAmount = paidAmount,
                 remainingAmount = 0.0,
                 isSettled = true,
@@ -206,5 +254,118 @@ class DebtsRepositoryImpl @Inject constructor(
             )
             outboxRepository.enqueueObject("debts", "delete", uuid, deleted)
         }
+    }
+}
+
+/**
+ * مصالحة دين متبقي الحجز مع المتبقي الطازج داخل معاملة المستدعي
+ * (تعديل سعر/مغادرة/رد): دين 40,000 ثم تخفيض 15,000 يصير 25,000
+ * بتقليص إجماليه ومتبقيه معاً وبقاء مدفوعه وسجل دفعاته كما هو.
+ * دين مسدد لا يُفتح هنا أبداً — فتحه عكس صريح وحده
+ * (إلغاء دفعة)؛ عجز بلا دين غير مسدد يُعاد للمستدعي ليقرر
+ * إنشاء دين فرق جديد بدل إحياء المسدد.
+ */
+internal object DebtReconciliation {
+
+    /** @return عجز متبقٍّ لا يغطيه دين غير مسدد (0 عند التغطية). */
+    suspend fun reconcileBookingRemaining(
+        db: AppDatabase,
+        outboxRepository: OutboxRepository,
+        bookingId: Long,
+        bookingUuid: String?,
+        bookingRemaining: Double
+    ): Double {
+        val target = com.marina.marina.domain.util.CurrencyFormatter
+            .truncate(bookingRemaining).coerceAtLeast(0.0)
+        val entities = db.debtsDao()
+            .getByBookingOrUuidOnce(bookingId, bookingUuid?.ifBlank { null })
+        val open = entities.filter { entity ->
+            val debt = entity.toDomain()
+            debt.isBookingRemainingDebt && !debt.isSettled &&
+                debt.remainingAmount > 0
+        }
+        if (open.isEmpty()) return target
+        val covered = open.sumOf {
+            com.marina.marina.domain.util.CurrencyFormatter
+                .truncate(it.remainingAmount)
+        }
+        val now = SyncEpochs.nowSeconds()
+        if (covered > target) {
+            var excess = covered - target
+            // التقليص من الأحدث: الأقدم يبقى كما سُدّد جزئياً.
+            for (entity in open.asReversed()) {
+                if (excess <= 0) break
+                val debt = entity.toDomain()
+                val remaining = com.marina.marina.domain.util
+                    .CurrencyFormatter.truncate(debt.remainingAmount)
+                val cut = minOf(excess, remaining)
+                if (cut <= 0) continue
+                val newRemaining = remaining - cut
+                val newTotal = (
+                    com.marina.marina.domain.util.CurrencyFormatter
+                        .truncate(debt.totalAmount) - cut
+                    ).coerceAtLeast(
+                        com.marina.marina.domain.util.CurrencyFormatter
+                            .truncate(debt.paidAmount)
+                    )
+                writeDebt(
+                    db, outboxRepository, entity,
+                    totalAmount = newTotal,
+                    paidAmount = com.marina.marina.domain.util
+                        .CurrencyFormatter.truncate(debt.paidAmount),
+                    remainingAmount = newRemaining,
+                    isSettled = newRemaining <= 0,
+                    now = now
+                )
+                excess -= cut
+            }
+            return 0.0
+        }
+        if (covered < target) {
+            val deficit = target - covered
+            val entity = open.last()
+            val debt = entity.toDomain()
+            writeDebt(
+                db, outboxRepository, entity,
+                totalAmount = com.marina.marina.domain.util
+                    .CurrencyFormatter.truncate(debt.totalAmount) + deficit,
+                paidAmount = com.marina.marina.domain.util
+                    .CurrencyFormatter.truncate(debt.paidAmount),
+                remainingAmount = com.marina.marina.domain.util
+                    .CurrencyFormatter.truncate(debt.remainingAmount) + deficit,
+                isSettled = false,
+                now = now
+            )
+            return 0.0
+        }
+        return 0.0
+    }
+
+    private suspend fun writeDebt(
+        db: AppDatabase,
+        outboxRepository: OutboxRepository,
+        entity: com.marina.marina.data.local.entity.DebtEntity,
+        totalAmount: Double,
+        paidAmount: Double,
+        remainingAmount: Double,
+        isSettled: Boolean,
+        now: Long
+    ) {
+        val uuid = entity.localUuid.ifBlank { UUID.randomUUID().toString() }
+        val updated = entity.copy(
+            localUuid = uuid,
+            totalAmount = totalAmount,
+            paidAmount = paidAmount,
+            remainingAmount = remainingAmount,
+            isSettled = if (isSettled) 1 else 0,
+            updatedAt = now,
+            lastModified = now,
+            lastModifiedEpoch = now,
+            version = entity.version + 1
+        )
+        db.debtsDao().update(updated)
+        outboxRepository.enqueueObject(
+            "debts", "update", uuid, updated.toDomain(), baseObject = entity
+        )
     }
 }

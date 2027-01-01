@@ -177,9 +177,10 @@ internal fun debtsSafeIsoToDateString(value: String?): String {
     // الاحتياطي عند غياب التاريخ هو اليوم الفندقي الحالي لا التقويمي.
     val today = HotelTimeEngine.currentHotelDayKey()
     if (value.isNullOrEmpty()) return today
+    val english = CurrencyFormatter.forceEnglishDigits(value)
     return try {
-        if (value.length >= 10 && value.contains('-')) value.take(10)
-        else HotelTimeEngine.formatIso(HotelTimeEngine.parseDate(value) ?: System.currentTimeMillis()).take(10)
+        if (english.length >= 10 && english.contains('-')) english.take(10)
+        else HotelTimeEngine.formatIso(HotelTimeEngine.parseDate(english) ?: System.currentTimeMillis()).take(10)
     } catch (e: Exception) {
         Log.w("DebtsList", "تعذر تحويل تاريخ دين؛ يُستخدم تاريخ اليوم", e)
         today
@@ -221,7 +222,9 @@ fun DebtsListScreen(
     var deleteConfirmDebt by remember { mutableStateOf<Debt?>(null) }
 
     // حقل البحث المحلي مع مُهجّئ 300ms (Dart Timer _debounceTimer).
-    var searchText by remember { mutableStateOf(state.searchQuery) }
+    var searchText by remember {
+        mutableStateOf(CurrencyFormatter.forceEnglishDigits(state.searchQuery))
+    }
     LaunchedEffect(searchText) {
         delay(300)
         if (searchText != state.searchQuery) viewModel.setSearchQuery(searchText)
@@ -283,7 +286,7 @@ fun DebtsListScreen(
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             SearchAndFilters(
                 searchText = searchText,
-                onSearchText = { searchText = it },
+                onSearchText = { searchText = CurrencyFormatter.forceEnglishDigits(it) },
                 filterStatus = state.statusFilter,
                 onFilterStatus = viewModel::setStatusFilter
             )
@@ -1044,8 +1047,20 @@ private fun DebtFormDialog(
     }
     var guestName by remember { mutableStateOf(existing?.guestName ?: "") }
     var datesManual by remember { mutableStateOf(existing != null) }
-    var checkinDate by remember { mutableStateOf(debtsSafeIsoToDateString(existing?.checkinDate)) }
-    var checkoutDate by remember { mutableStateOf(debtsSafeIsoToDateString(existing?.checkoutDate)) }
+    var checkinDate by remember {
+        mutableStateOf(
+            CurrencyFormatter.forceEnglishDigits(
+                debtsSafeIsoToDateString(existing?.checkinDate)
+            )
+        )
+    }
+    var checkoutDate by remember {
+        mutableStateOf(
+            CurrencyFormatter.forceEnglishDigits(
+                debtsSafeIsoToDateString(existing?.checkoutDate)
+            )
+        )
+    }
     // افتراضيا دين جديد غير الملموسين يتبعان اليوم الجديد.
     androidx.compose.runtime.LaunchedEffect(currentHotelDayKey) {
         if (!datesManual) {
@@ -1263,10 +1278,12 @@ private fun DebtFormDialog(
                 onSave(
                     DebtForm(
                         guestName = name,
-                        checkinDate = checkinDate.trim().ifEmpty {
+                        checkinDate = CurrencyFormatter
+                            .forceEnglishDigits(checkinDate.trim()).ifEmpty {
                             currentHotelDayKey
                         },
-                        checkoutDate = checkoutDate.trim().ifEmpty {
+                        checkoutDate = CurrencyFormatter
+                            .forceEnglishDigits(checkoutDate.trim()).ifEmpty {
                             currentHotelDayKey
                         },
                         totalAmount = t,

@@ -382,9 +382,10 @@ object DatabaseModule {
      *    salary_withdrawals لها فهرسها أصلاً) + `custom_list_items`.
      *    قبل إنشاء الفهرس تُصلَح الصفوف القديمة بلا فقدان بيانات: الصف
      *    الأقدم (أصغر id) يحتفظ بالـUUID المشترك — هو الهوية التي يعرفها
-     *    الخادم — وكل مكرر لاحق أو فارغ يأخذ هوية إصلاح فريدة
-     *    `repair:<table>:<id>` فيُزامَن كصف جديد بدل أن يُبتلع صامتاً عند
-     *    الدفع (سلوك الخادم السابق مع التكرار). محتوى الصفوف لا يُمس.
+     *    الخادم — وكل مكرر لاحق أو فارغ يأخذ UUID عشوائياً جديداً
+     *    يُحفظ في الصف نفسه (لا `repair:<table>:<id>` حتمية جديدة)
+     *    فيُزامَن كصف جديد بدل أن يُبتلع صامتاً عند الدفع. محتوى
+     *    الصفوف لا يُمس.
      *  • رفقاء `*_uuid` الناقصة لروابط بند 14: expenses.cash_transaction_uuid،
      *    cash_transactions.reference_uuid/register_uuid/created_by_uuid،
      *    payments.received_by_user_uuid/cash_transaction_uuid،
@@ -415,11 +416,22 @@ object DatabaseModule {
                 "custom_list_items"
             )
             for (table in uniqueUuidTables) {
-                db.execSQL(
-                    "UPDATE $table SET local_uuid = 'repair:$table:' || id " +
-                        "WHERE TRIM(local_uuid) = '' " +
-                        "OR id NOT IN (SELECT MIN(id) FROM $table GROUP BY local_uuid)"
-                )
+                // UUID عشوائي لكل صف فارغ/مكرر يُكتب في الصف قبل
+                // الفهرس الفريد وقبل أي رفع — لا هوية repair حتمية.
+                val ids = mutableListOf<Long>()
+                db.query(
+                    "SELECT id FROM $table WHERE TRIM(local_uuid) = '' " +
+                        "OR id NOT IN (SELECT MIN(id) FROM $table " +
+                        "GROUP BY local_uuid)"
+                ).use { cursor ->
+                    while (cursor.moveToNext()) ids += cursor.getLong(0)
+                }
+                for (id in ids) {
+                    db.execSQL(
+                        "UPDATE $table SET local_uuid = ? WHERE id = ?",
+                        arrayOf<Any>(java.util.UUID.randomUUID().toString(), id)
+                    )
+                }
             }
 
             // ── 2) أعمدة رفقاء *_uuid الجديدة + فهارس الحل ──

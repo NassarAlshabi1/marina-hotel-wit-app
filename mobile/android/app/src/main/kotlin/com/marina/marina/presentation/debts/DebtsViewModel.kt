@@ -57,9 +57,29 @@ data class DebtsUiState(
     /** Dart debts_list l.270-313 — search + status filter + sorting, verbatim. */
     val filtered: List<Debt>
         get() {
-            val q = searchQuery.trim()
+            // البحث بأرقام إنجليزية دائماً: الاستعلام والحقل
+            // المخزن (هاتف/مبلغ/تاريخ/سبب بأرقام عربية إرثية)
+            // يُطبَّعان معاً فيطابق 40000 ديناً مخزناً ٤٠٠٠٠.
+            val q = CurrencyFormatter.forceEnglishDigits(searchQuery.trim())
+                .lowercase()
             val list = debts.filter { debt ->
-                val matchesSearch = q.isEmpty() || debt.guestName.lowercase().contains(q.lowercase())
+                val haystack = CurrencyFormatter.forceEnglishDigits(
+                    listOf(
+                        debt.guestName, debt.guestPhone.orEmpty(),
+                        debt.debtReason, debt.note.orEmpty(),
+                        debt.checkinDate, debt.checkoutDate,
+                        debt.dateRecorded, debt.paymentDate,
+                        CurrencyFormatter.formatAmount(debt.totalAmount),
+                        CurrencyFormatter.formatAmount(debt.paidAmount),
+                        CurrencyFormatter.formatAmount(debt.remainingAmount),
+                        CurrencyFormatter.truncate(debt.totalAmount)
+                            .toLong().toString(),
+                        CurrencyFormatter.truncate(debt.remainingAmount)
+                            .toLong().toString()
+                    ).joinToString(" ")
+                ).lowercase()
+                val matchesSearch = q.isEmpty() || haystack.contains(q) ||
+                    haystack.replace(",", "").contains(q.replace(",", ""))
                 val matchesFilter = when (statusFilter) {
                     "pending" -> !debt.isSettled && debt.remainingAmount > 0
                     "settled" -> debt.isSettled || debt.remainingAmount <= 0
@@ -145,7 +165,7 @@ class DebtsViewModel @Inject constructor(
     }
 
     fun setSearchQuery(query: String) {
-        _state.value = _state.value.copy(searchQuery = CurrencyFormatter.normalizeDigits(query))
+        _state.value = _state.value.copy(searchQuery = CurrencyFormatter.forceEnglishDigits(query))
     }
 
     fun setStatusFilter(filter: String) {

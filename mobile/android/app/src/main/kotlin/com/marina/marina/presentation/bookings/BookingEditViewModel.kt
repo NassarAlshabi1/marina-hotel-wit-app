@@ -110,6 +110,97 @@ data class BookingEditUiState(
     val events: UiEventQueue<BookingEditEvent> = UiEventQueue()
 )
 
+/**
+ * نتيجة انتقال حالة الحجز عند الحفظ من شاشة التعديل: قيمة
+ * `actual_checkout` النهائية، وعدد ليالٍ محسوب عند ختم جديد فقط
+ * (null = يبقى حساب النموذج العام).
+ */
+internal data class BookingStatusTransition(
+    val actualCheckout: String?,
+    val calculatedNightsOverride: Int? = null,
+    /** ختم مغادرة/إلغاء جديد في هذا الحفظ (لا ختم قائم أُبقي). */
+    val newlyStamped: Boolean = false
+)
+
+/**
+ * انتقالات حالة الحجز وختم `actual_checkout` — مصدر واحد قابل
+ * للاختبار، لأن الختم هو ما يجمّد الليالي ويمنع المغادرة الثانية:
+ *
+ *  • إلى «مكتمل» من غير مكتمل: ختم الآن إن لم يوجد ختم قائم؛
+ *    ختم قائم (إلغاء سابق مقفل) لا يُستبدل بلحظة التحويل وإلا
+ *    فُكّ قفل فترة الإلغاء وفُوترت.
+ *  • إلى «ملغي» من غير ملغي: ختم الآن بنفس القاعدة — الإلغاء
+ *    يختم ويقفل الليالي عند يومه (مسار التجميد في
+ *    BookingDerivedRefreshService)، فلا تنمو الليالي أثناء
+ *    الإلغاء مهما تأخرت إعادة الحساب أو السحب.
+ *  • إعادة تفعيل مكتمل (حالة نشطة بعد «مكتمل» أو ختم ماضٍ):
+ *    مسح صريح موثّق للختم. لا آلية تأكيد إعادة تفعيل في شاشة
+ *    التعديل الحالية (BookingEditScreen خارج نطاق هذا الإصلاح)،
+ *    فالمسح صريح هنا بقرار اختيار الحالة النشطة نفسه وحفظها،
+ *    ويسافر null صريحاً في تحديث الحجز (آلية explicitNullFields
+ *    في OutboxRepository) فتصل الأجهزة. بدونه بقي الحجز مجمّداً:
+ *    لا ليالٍ جديدة (AutoNight/DerivedRefresh يستبعدان ذا الختم)
+ *    ولا مغادرة ثانية (BookingFinanceOperations.checkout يرفض
+ *    ختماً قائماً). إقامة مكتملة أُعيد تفعيلها تُعامل إقامة
+ *    متصلة صُحّحت مغادرتها، فتتولد لياليها حتى اليوم.
+ *  • إعادة تفعيل ملغي: الختم يُبقى عمداً علامةَ فجوة معلّقة؛
+ *    BookingDerivedRefreshService داخل معاملة الحفظ نفسها
+ *    يحوّل أيام ما بعد الختم حتى ما قبل اليوم الفندقي الجاري
+ *    إلى قبور ليالٍ موسومة (cancelled-gap) ثم يمسح الختم، فلا
+ *    تُفوتر فترة الإلغاء وتتولد ليلة اليوم الجاري فصاعداً.
+ *    ملغي إرثي بلا ختم: لا فجوة معلومة فيُمسح الفراغ كما هو
+ *    (null) — فترة إلغائه غير قابلة للاستنتاج من الصف.
+ */
+internal object BookingStatusTransitions {
+
+    private val CANCELLED_STATUSES = setOf("ملغي", "ملغى", "cancelled", "canceled")
+
+    fun isCancelledStatus(status: String): Boolean =
+        status.trim().lowercase() in CANCELLED_STATUSES
+
+    fun resolve(
+        existingStatus: String,
+        existingActualCheckout: String?,
+        formStatus: String,
+        commitMoment: Long,
+        checkinMillis: Long?
+    ): BookingStatusTransition {
+        val existingStamp = existingActualCheckout?.takeIf { it.isNotBlank() }
+        val existingCompleted = StatusUtils.isBookingCompleted(existingStatus)
+        val existingCancelled = isCancelledStatus(existingStatus)
+        val formCompleted = StatusUtils.isBookingCompleted(formStatus)
+        val formCancelled = isCancelledStatus(formStatus)
+        val formActive = StatusUtils.isBookingActive(formStatus)
+
+        fun stampNow(): BookingStatusTransition = BookingStatusTransition(
+            actualCheckout = HotelTimeEngine.formatIso(commitMoment),
+            calculatedNightsOverride = HotelTimeEngine.nightsWithCutoff(
+                checkinMillis ?: commitMoment, commitMoment
+            ),
+            newlyStamped = true
+        )
+
+        return when {
+            // إكمال أو إلغاء جديد: ختم الآن، أو إبقاء ختم قائم مقفل.
+            (formCompleted && !existingCompleted) ||
+                (formCancelled && !existingCancelled) ->
+                if (existingStamp != null) {
+                    BookingStatusTransition(actualCheckout = existingStamp)
+                } else {
+                    stampNow()
+                }
+            // إعادة تفعيل ملغي: الختم علامة فجوة معلّقة تُحوَّل
+            // وتُمسح في BookingDerivedRefreshService (انظر أعلاه).
+            formActive && existingCancelled ->
+                BookingStatusTransition(actualCheckout = existingStamp)
+            // إعادة تفعيل مكتمل/مختوم: مسح صريح موثّق (انظر أعلاه).
+            formActive && (existingCompleted || existingStamp != null) ->
+                BookingStatusTransition(actualCheckout = null)
+            else -> BookingStatusTransition(actualCheckout = existingStamp)
+        }
+    }
+}
+
 @HiltViewModel
 class BookingEditViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
@@ -351,8 +442,9 @@ class BookingEditViewModel @Inject constructor(
                         liveUser?.canPerform("payments", "create") == true
                     ) { "سُحبت صلاحية تسجيل الدفعة المقدمة" }
                 }
-                if (existing != null && existing.status != "مكتمل" &&
-                    form.status == "مكتمل"
+                if (existing != null &&
+                    !StatusUtils.isBookingCompleted(existing.status) &&
+                    StatusUtils.isBookingCompleted(form.status)
                 ) {
                     check(liveUser?.canCheckoutBookings == true) {
                         "سُحبت صلاحية تسجيل المغادرة"
@@ -484,17 +576,28 @@ class BookingEditViewModel @Inject constructor(
                 } else {
                     newBookingId = existing.id
 
-                    // ✅ عند تغيير الحالة إلى «مكتمل» — تسجيل المغادرة الفعلية
-                    // تلقائياً وتحرير الغرفة (Dart l.739-767، نفس _completeCheckout).
-                    val wasNotCompleted = existing.status != "مكتمل"
-                    val isNowCompleted = form.status == "مكتمل"
-                    var actualCheckoutValue: String? = null
-                    var checkoutCalculatedNights: Int? = null
-                    if (isNowCompleted && wasNotCompleted) {
+                    // انتقال الحالة وختم actual_checkout من مصدر واحد
+                    // (BookingStatusTransitions): إكمال/إلغاء يختم ويقفل
+                    // الليالي، إعادة تفعيل مكتمل تمسح الختم صراحة فتتولد
+                    // ليالٍ جديدة وتصبح المغادرة الثانية ممكنة، وإعادة
+                    // تفعيل ملغي تُبقي الختم علامة فجوة تُحوَّل لقبور
+                    // موسومة في إعادة بناء المشتقات داخل الحفظ نفسه.
+                    val transition = BookingStatusTransitions.resolve(
+                        existingStatus = existing.status,
+                        existingActualCheckout = existing.actualCheckout,
+                        formStatus = form.status,
+                        commitMoment = commitMoment,
+                        checkinMillis = checkinMillis
+                    )
+                    if (transition.newlyStamped &&
+                        StatusUtils.isBookingCompleted(form.status)
+                    ) {
                         // قرار المالك: الرصيد الدائن يُرد نقداً عند المغادرة
                         // بتأكيد صريح بالمبلغ — لا إكمال صامت من التعديل
                         // يبتلع الرصيد. يُوجَّه لشاشة مدفوعات الحجز حيث
-                        // حوار المغادرة يعرض الرد ويسجله ذرياً.
+                        // حوار المغادرة يعرض الرد ويسجله ذرياً. ختم قائم
+                        // (ملغي مقفل → مكتمل) ليس مغادرة جديدة فلا توجيه
+                        // لشاشة ترفض الختم القائم أصلاً.
                         val estimatedCredit = -(existing.remainingBalanceCached -
                             (advancePayment?.amount ?: 0.0))
                         if (estimatedCredit > 0) {
@@ -507,11 +610,6 @@ class BookingEditViewModel @Inject constructor(
                             _state.value = _state.value.copy(isSaving = false)
                             return@launch
                         }
-                        val now = commitMoment
-                        actualCheckoutValue = HotelTimeEngine.formatIso(now)
-                        checkoutCalculatedNights = HotelTimeEngine.nightsWithCutoff(
-                            checkinMillis ?: now, now
-                        )
                     }
 
                     // تغيير رقم الغرفة نقلٌ بالمقاطع: الماضي بسعر غرفته
@@ -533,11 +631,15 @@ class BookingEditViewModel @Inject constructor(
                             guestAddress = form.guestAddress.trim().ifEmpty { null },
                             checkinDate = checkin,
                             checkoutDate = checkout,
-                            actualCheckout = actualCheckoutValue ?: existing.actualCheckout,
+                            // قيمة الانتقال نهائية شاملة المسح الصريح
+                            // null عند إعادة تفعيل مكتمل — لا `?:` يعيد
+                            // الختم القديم فيجمّد الحجز من جديد.
+                            actualCheckout = transition.actualCheckout,
                             status = form.status,
                             notes = notes,
                             expectedNights = expectedNights,
-                            calculatedNights = checkoutCalculatedNights ?: calculatedNights
+                            calculatedNights = transition.calculatedNightsOverride
+                                ?: calculatedNights
                         )
                     )
                 }

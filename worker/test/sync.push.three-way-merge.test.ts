@@ -523,6 +523,7 @@ describe('__upload_booking_totals wire flag on a night', () => {
   it('create and merge-update carrying the flag report no dropped_fields and no conflict', async () => {
     const auth = await adminAuthHeader();
     const bookingUuid = uniqueUuid('booking');
+    await createBooking(auth, { local_uuid: bookingUuid });
     const night: Record<string, unknown> = {
       local_uuid: uniqueUuid('night'),
       booking_local_id: 1,

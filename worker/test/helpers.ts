@@ -89,9 +89,14 @@ export async function adminAuthHeader(): Promise<string> {
 // ─── Payload builders ────────────────────────────────────────
 
 let uuidCounter = 0;
-export function uniqueUuid(prefix = 'uuid'): string {
+/**
+ * هوية UUID قانونية (v4 الشكل) — حدود sync ترفض الآن أي local_uuid
+ * غير UUID (بند 9)، فالمساعد يولّد صيغة شرعية حتمية بدل بادئة نصية.
+ * البادئة للتوثيق عند موقع الاستدعاء فقط ولا تدخل الهوية.
+ */
+export function uniqueUuid(_prefix = 'uuid'): string {
   uuidCounter += 1;
-  return `${prefix}-00000000-0000-0000-0000-${String(uuidCounter).padStart(12, '0')}`;
+  return `00000000-0000-4000-8000-${String(uuidCounter).padStart(12, '0')}`;
 }
 
 /** Minimal valid rooms create payload (whole Drift row, snake_case). */
@@ -100,7 +105,7 @@ export function roomPayload(overrides: Record<string, unknown> = {}): Record<str
     local_uuid: uniqueUuid('room'),
     room_number: `R${Math.floor(Math.random() * 100000)}`,
     type: 'double',
-    price: 100.5,
+    price: 10000,
     status: 'available',
     cleaning_status: 'clean',
     requires_maintenance: 0,
@@ -139,7 +144,7 @@ export function pushOp(
 export function paymentPayload(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     local_uuid: uniqueUuid('pay'),
-    amount: 150.75,
+    amount: 15000,
     payment_date: '2026-09-24',
     payment_method: 'cash',
     revenue_type: 'room',
@@ -165,7 +170,7 @@ export function cashTransactionPayload(
     local_uuid: uniqueUuid('cash'),
     register_id: null,
     transaction_type: 'in',
-    amount: 150.75,
+    amount: 15000,
     reference_type: 'payment',
     reference_id: null,
     description: 'payment cash-in',

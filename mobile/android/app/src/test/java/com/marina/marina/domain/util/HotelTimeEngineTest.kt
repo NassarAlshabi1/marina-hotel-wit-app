@@ -276,6 +276,156 @@ class HotelTimeEngineTest {
         assertNull(HotelTimeEngine.resolveWithdrawalHotelDayKey(null, 0L))
     }
 
+    // -------------------------------------------------------------------------
+    // حدود الليالي: مستقبلي/معكوس/سقف/كبيسة/مفتوحة
+    // -------------------------------------------------------------------------
+
+    @Test
+    fun `checkout boundary seconds decide the extra night`() {
+        val checkin = millis(2026, 9, 1, 14, 1, 0)
+        // 14:00:59 نهاية اليوم الفندقي: ليلة واحدة.
+        assertEquals(1, HotelTimeEngine.nightsWithCutoff(
+            checkin, millis(2026, 9, 2, 14, 0, 59)))
+        // 14:01:00 بداية يوم جديد: ليلتان. 14:02 كذلك.
+        assertEquals(2, HotelTimeEngine.nightsWithCutoff(
+            checkin, millis(2026, 9, 2, 14, 1, 0)))
+        assertEquals(2, HotelTimeEngine.nightsWithCutoff(
+            checkin, millis(2026, 9, 2, 14, 2, 0)))
+        assertEquals("2026-09-02",
+            HotelTimeEngine.hotelDayKey(millis(2026, 9, 2, 14, 2, 0)))
+    }
+
+    @Test
+    fun `arrival day itself is one night once arrived`() {
+        // وصول بعد الحد وخروج مساء اليوم نفسه: ليلة يوم الوصول.
+        assertEquals(1, HotelTimeEngine.nightsWithCutoff(
+            millis(2026, 9, 1, 15, 0, 0), millis(2026, 9, 1, 20, 0, 0)))
+        // وصول صباحي قبل الحد ينتمي لليوم الفندقي السابق: ليلة واحدة
+        // إن خرج قبل حد اليوم نفسه.
+        assertEquals(1, HotelTimeEngine.nightsWithCutoff(
+            millis(2026, 9, 1, 10, 0, 0), millis(2026, 9, 1, 12, 0, 0)))
+        // النهاية عند لحظة الوصول نفسها وصولٌ تمّ: ليلة.
+        val arrival = millis(2026, 9, 1, 14, 1, 0)
+        assertEquals(1, HotelTimeEngine.nightsWithCutoff(arrival, arrival))
+    }
+
+    @Test
+    fun `future arrival has no entitlement until it arrives`() {
+        val now = millis(2026, 9, 5, 15, 0, 0)
+        // الآن قبل الوصول: لا ليلة، مفتوحة كانت أم بخروج مخطط لاحق
+        // محسوباً إلى الآن.
+        assertEquals(0, HotelTimeEngine.nightsWithCutoff(
+            millis(2026, 9, 6, 14, 1, 0), now))
+        assertEquals(0, HotelTimeEngine.calculateDays(
+            millis(2026, 9, 10, 15, 0, 0), now))
+        // مفتوحة بلا خروج: وصول بعد يوم من الآن الحقيقي صفر أيضاً.
+        assertEquals(0, HotelTimeEngine.nightsWithCutoff(
+            System.currentTimeMillis() + 86_400_000L))
+        assertEquals(0.0, HotelTimeEngine.calculateTotalAmount(
+            10_000.0, millis(2026, 9, 6, 14, 1, 0), now), 0.0)
+    }
+
+    @Test
+    fun `reversed range is explicit zero not a minimum night`() {
+        assertEquals(0, HotelTimeEngine.nightsWithCutoff(
+            millis(2026, 9, 2, 15, 0, 0), millis(2026, 9, 1, 10, 0, 0)))
+        // خروج قبل دخول صباحي ولو بعد بداية يومه الفندقي: صفر.
+        assertEquals(0, HotelTimeEngine.nightsWithCutoff(
+            millis(2026, 9, 2, 1, 0, 0), millis(2026, 9, 1, 20, 0, 0)))
+    }
+
+    @Test
+    fun `open ended stay accrues to now`() {
+        // بلا خروج: الليالي حتى الآن. وصول قبل يومين فندقيين من
+        // بداية اليوم الجاري + ساعة = 3 ليالٍ (يوم الوصول والجاري
+        // وما بينهما) ما لم يعبر التشغيل حد 14:01 في أثنائه.
+        val dayStart = HotelTimeEngine.hotelDayStart(
+            System.currentTimeMillis())
+        val checkin = dayStart - 2 * 86_400_000L + 3_600_000L
+        val nights = HotelTimeEngine.nightsWithCutoff(checkin)
+        if (HotelTimeEngine.hotelDayStart(
+                System.currentTimeMillis()) == dayStart) {
+            assertEquals(3, nights)
+        }
+        // خصم مفتوح النهاية (بلا تاريخ بداية) على كل ليالي النطاق.
+        assertEquals(3, HotelTimeEngine.countNightsWithDiscount(
+            millis(2026, 9, 1, 14, 1, 0), millis(2026, 9, 4, 14, 0, 59),
+            null))
+        // بداية خصم بتاريخ بلا وقت: يومها الفندقي نفسه (14:01).
+        assertEquals(1, HotelTimeEngine.countNightsWithDiscount(
+            millis(2026, 9, 1, 14, 1, 0), millis(2026, 9, 4, 14, 0, 59),
+            "2026-09-03"))
+    }
+
+    @Test
+    fun `leap day 2028 counts as a real hotel day`() {
+        val checkin = millis(2028, 2, 28, 14, 1, 0)
+        assertEquals(1, HotelTimeEngine.nightsWithCutoff(
+            checkin, millis(2028, 2, 29, 14, 0, 59)))
+        assertEquals(2, HotelTimeEngine.nightsWithCutoff(
+            checkin, millis(2028, 2, 29, 14, 1, 0)))
+        assertEquals(2, HotelTimeEngine.nightsWithCutoff(
+            checkin, millis(2028, 3, 1, 14, 0, 59)))
+        assertEquals("2028-02-29",
+            HotelTimeEngine.computeHotelDayKey("2028-02-29"))
+        // 29 فبراير في سنة غير كبيسة تاريخ فاسد يُرفض.
+        assertNull(HotelTimeEngine.parseDate("2026-02-29"))
+        assertNull(HotelTimeEngine.computeHotelDayKey("2026-02-29"))
+    }
+
+    @Test
+    fun `night cap rejects year typo instead of billing centuries`() {
+        // وصول بسنة 1027 بدل 2027: صفر صريح لا مئات آلاف الليالي،
+        // ولا قصّ صامت عند السقف يبدو مستحقاً.
+        assertEquals(0, HotelTimeEngine.nightsWithCutoff(
+            millis(1027, 1, 1, 14, 1, 0), millis(2026, 1, 1, 14, 1, 0)))
+        // السقف نفسه مسموح: 366 ليلة، و367 مرفوضة.
+        val checkin = millis(2028, 1, 1, 14, 1, 0)
+        assertEquals(HotelTimeEngine.MAX_NIGHTS,
+            HotelTimeEngine.nightsWithCutoff(
+                checkin, checkin + 365L * 86_400_000L))
+        assertEquals(0, HotelTimeEngine.nightsWithCutoff(
+            checkin, checkin + 366L * 86_400_000L))
+    }
+
+    @Test
+    fun `date without time has one semantics everywhere`() {
+        val pinned = HotelTimeEngine.atHotelTime(2026, 5, 19, 14, 1)
+        assertEquals(pinned, HotelTimeEngine.parseDate("2026-05-19"))
+        assertEquals(pinned, HotelTimeEngine.parseHotelDateTime("2026-05-19"))
+        assertEquals(pinned, HotelTimeEngine.parseDate("19/05/2026"))
+        // يومه الفندقي نفسه من كل طريق، لا السابق بمنتصف الليل.
+        assertEquals("2026-05-19",
+            HotelTimeEngine.hotelDayKey(HotelTimeEngine.parseDate("2026-05-19")!!))
+        assertEquals("2026-05-19",
+            HotelTimeEngine.computeHotelDayKey("2026-05-19"))
+    }
+
+    @Test
+    fun `arabic digits are normalized in parsing`() {
+        assertEquals(
+            HotelTimeEngine.parseDate("2026-09-18 20:15"),
+            HotelTimeEngine.parseDate("٢٠٢٦-٠٩-١٨ ٢٠:١٥"))
+        assertEquals(
+            HotelTimeEngine.parseDate("2026-05-19"),
+            HotelTimeEngine.parseHotelDateTime("۲۰۲۶-۰۵-۱۹"))
+        assertEquals("2026-05-19",
+            HotelTimeEngine.computeHotelDayKey("٢٠٢٦-٠٥-١٩"))
+        assertEquals("2026-05-19",
+            HotelTimeEngine.resolvePaymentHotelDayKey("٢٠٢٦-٠٥-١٩", null))
+    }
+
+    @Test
+    fun `corrupt time is rejected never read as midnight`() {
+        assertNull(HotelTimeEngine.parseDate("2026-09-18 25:00"))
+        assertNull(HotelTimeEngine.parseDate("2026-09-18T25:00:00"))
+        assertNull(HotelTimeEngine.parseHotelDateTime("2026-09-18 25:00"))
+        assertNull(HotelTimeEngine.parseDate("٢٠٢٦-٠٩-١٨ ٢٥:٠٠"))
+        // ذيل فاسد بعد وقت صالح يُرفض أيضاً (استهلاك كامل).
+        assertNull(HotelTimeEngine.parseDate("2026-09-18 20:15junk"))
+        assertNull(HotelTimeEngine.parseDate("2026-13-01 10:00"))
+    }
+
     @Test
     fun `hotel hour follows Asia Aden not device zone for late windows`() {
         // نوافذ التأخر 22:00/23:00 بساعة الفندق: جهاز بمنطقة أخرى

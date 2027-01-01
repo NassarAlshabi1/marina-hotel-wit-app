@@ -80,6 +80,9 @@ class GuestInfosRepositoryImpl @Inject constructor(
             val current = dao.getById(id) ?: return@databaseTransaction
             val now = SyncEpochs.nowSeconds()
             val deleted = current.copy(
+                localUuid = current.localUuid.ifBlank {
+                    java.util.UUID.randomUUID().toString()
+                },
                 deletedAt = now,
                 updatedAt = now,
                 lastModified = now,

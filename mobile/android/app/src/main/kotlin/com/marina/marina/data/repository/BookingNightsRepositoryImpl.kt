@@ -36,7 +36,9 @@ class BookingNightsRepositoryImpl @Inject constructor(
         // اتحاد الربطين: UUID الحجز يُحل من صف الحجز نفسه فتصل الليالي
         // المسحوبة بـUUID فقط لكل قارئ (دفع/مغادرة/تفاوض) لا الرقمية فقط.
         val bookingUuid = bookingsDao.getById(bookingId)?.localUuid?.ifBlank { null }
-        return nightsDao.getByBookingOrUuid(bookingId, bookingUuid).map { it.toDomain() }
+        return nightsDao.getAllByBookingOrUuidIncludingDeleted(bookingId, bookingUuid)
+            .map { it.toDomain() }
+            .filter { it.isBillable || it.isCancelledGap }
     }
 
     /**
@@ -49,6 +51,9 @@ class BookingNightsRepositoryImpl @Inject constructor(
         val dayKeys = normalizedNights.map { it.hotelDayKey }
         require(dayKeys.all { it.isNotEmpty() }) { "كل ليلة تحتاج مفتاح يوم فندقي صالحاً" }
         require(dayKeys.size == dayKeys.toSet().size) { "يوجد أكثر من سجل لليلة الحجز نفسها" }
+        require(normalizedNights.none { it.isCancelledGap }) {
+            "يوم فجوة إلغاء مستبعد لا يُستبدل بليلة مفوترة"
+        }
 
         db.withTransaction {
             val booking = bookingsDao.getById(bookingId)
@@ -97,19 +102,31 @@ class BookingNightsRepositoryImpl @Inject constructor(
                 // الإدراج بفهرس local_uuid الفريد.
                 val candidateUuid = night.localUuid.takeIf { it.isNotBlank() }
                     ?: IdGen.bookingNightUuid(bookingUuid, night.hotelDayKey)
+                val candidateRow = nightsDao.getByLocalUuid(candidateUuid)
+                val ownedCandidateRow = candidateRow?.takeIf { row ->
+                    IdGen.ownsDeterministicRow(
+                        row.bookingLocalId, row.bookingUuidCache, bookingId, bookingUuid
+                    )
+                }
                 val existing = currentByDay[night.hotelDayKey]?.singleOrNull()
                     ?: nightsDao.getByBookingUuidDay(bookingUuid, night.hotelDayKey)
                     ?: nightsDao.getByNaturalKey(bookingId, night.hotelDayKey)
-                    ?: nightsDao.getByLocalUuid(candidateUuid)
+                    ?: ownedCandidateRow
                 check(existing?.deletedAt == null) {
                     "الليلة ${night.hotelDayKey} محذوفة سابقاً ولا يمكن إحياؤها ضمن سياسة حذف المزامنة الحالية"
                 }
 
                 // معرّف حتمي v5 (نظير `IdGen.bookingNightUuid` في Dart) —
                 // الجهازان يولّدان نفس `localUuid` لنفس الليلة فلا تكرار.
-                val stableLocalUuid = existing?.localUuid
+                // هوية مرشحة يملكها حجز آخر لا تُتبنى ولا يُصطدم بها.
+                val stableLocalUuid = existing?.localUuid?.takeIf { it.isNotBlank() }
                     ?: night.localUuid.takeIf { it.isNotBlank() }
-                    ?: IdGen.bookingNightUuid(bookingUuid, night.hotelDayKey)
+                        ?.takeIf { candidateRow == null || ownedCandidateRow != null }
+                    ?: if (candidateRow != null && ownedCandidateRow == null) {
+                        java.util.UUID.randomUUID().toString()
+                    } else {
+                        IdGen.bookingNightUuid(bookingUuid, night.hotelDayKey)
+                    }
                 val prepared = night.copy(
                     id = existing?.id ?: 0L,
                     bookingLocalId = bookingId,

@@ -12,10 +12,9 @@
 //  قواعد الأرقام (مطابقة لعقود التطبيق القائمة):
 //  - اليوم الفندقي: hotel_day_key إن وُجد، وإلا يُشتق من وقت
 //    القيد بحدّ 14:01 Asia/Aden (resolvePaymentHotelDayKey).
-//  - الدفعة المحسوبة: حية، غير مبطلة، غير معلّقة
-//    (is_voided=0 وis_pending_balance=0 — كما في إعادة حساب
-//    كاش الحجوزات في database.ts)؛ المبطل/المعلّق يُعرض تنبيهاً
-//    ولا يدخل الإيراد.
+//  - الدفعة المحسوبة: مسند counted-payment.ts الموحّد المطابق
+//    Android (أي علامة إبطال، معلّقة، رد مغادرة لحجز نشط تُستبعد)؛
+//    المبطل/المعلّق يُعرض تنبيهاً ولا يدخل الإيراد.
 //  - الرواتب النقدية: سحب راتب + سلفة فقط؛ الخصومات وأقساط
 //    السلف غير نقدية فتُستبعد من المصروف النقدي والصافي وتُعرض
 //    منفصلة للشفافية (تصنيف expense-kind.ts، مع fallback
@@ -24,6 +23,8 @@
 //    الكاش عن الدفعات المحسوبة — يُصرَّح بذلك في النص).
 //  - ريالات كاملة (ROUND لكل قيد) وأرقام إنجليزية فقط.
 // ═══════════════════════════════════════════════════════════════
+
+import { countedPaymentExpr, voidMarkedExpr } from './counted-payment';
 
 // حالات ثنائية اللغة كما في ai.ts — الإنتاج يحمل الصيغ العربية،
 // وكل فلتر حالة يجب أن يقبل اللغتين وإلا طابق صفر صفوف بصمت.
@@ -58,23 +59,43 @@ export function hotelDayKeyAden(nowMs: number): string {
 }
 
 /**
- * مفتاح اليوم الفندقي لقيد مالي: الصريح إن وُجد وإلا يُشتق من
- * وقت القيد بحدّ 14:01 (نفس resolvePaymentHotelDayKey في
- * العميل): قيد بلا مفتاح الساعة 01:00 ينتمي لليوم السابق لا
- * لتاريخه التقويمي. التاريخ وحده بلا وقت = يومه كما هو،
- * والنصوص ذات إزاحة منطقة (Z/±hh:mm) لا تُزاح هنا لأن وقتها
- * ليس جدارياً محلياً — يبقى تاريخها المكتوب.
+ * مفتاح اليوم الفندقي لقيد مالي: الصريح الصالح إن وُجد وإلا
+ * يُشتق من وقت القيد بحدّ 14:01 Asia/Aden (نفس
+ * resolvePaymentHotelDayKey في العميل): قيد بلا مفتاح الساعة
+ * 01:00 ينتمي لليوم السابق لا لتاريخه التقويمي. التاريخ وحده
+ * بلا وقت = يومه كما هو. النص بلا إزاحة جداري عدن، وذو
+ * Z/±hh:mm (أو ±hhmm/±hh) لحظة تُحوَّل لعدن (UTC+3) قبل
+ * الحدّ: 2026-05-19T10:00:00Z هي 13:00 عدن فيومها الفندقي
+ * 18 مايو. الساعة أحادية الرقم (9:00) تُطبَّع 09:00 فلا
+ * تنحرف بمقارنة نصية. التاريخ/الوقت المستحيل (2100-02-29)
+ * يعيد NULL فلا يطابق أي مدى ولا يُدوَّر ليوم مختلق.
+ * التعبير مضغوط عمداً: يُكرَّر داخل استعلامات D1 ذات حدّ
+ * طول الجملة، وdatetime() في SQLite يرفض الأوقات والإزاحات
+ * المستحيلة ويحوّل الإزاحة إلى UTC فنضيف 3 ساعات لعدن.
  */
 export function hotelDayExpr(keyCol: string, dateCol: string): string {
-  return `COALESCE(NULLIF(TRIM(${keyCol}), ''), CASE
-    WHEN length(${dateCol}) >= 16
-      AND substr(${dateCol}, 11, 1) IN (' ', 'T')
-      AND substr(${dateCol}, 12, 5) < '14:01'
-      AND instr(${dateCol}, 'Z') = 0
-      AND instr(substr(${dateCol}, 11), '+') = 0
-      AND instr(substr(${dateCol}, 11), '-') = 0
-    THEN date(substr(${dateCol}, 1, 10), '-1 day')
-    ELSE substr(${dateCol}, 1, 10) END)`;
+  const k = `TRIM(${keyCol})`;
+  const d = `TRIM(${dateCol})`;
+  const pattern = `'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'`;
+  // تطبيع: ساعة أحادية، أو إزاحة ±hh / ±hhmm إلى ±hh:mm.
+  const norm = `(CASE
+    WHEN substr(${d},13,1) = ':' THEN substr(${d},1,11) || '0' || substr(${d},12)
+    WHEN substr(${d},-3,1) IN ('+','-') THEN ${d} || ':00'
+    WHEN substr(${d},-5,1) IN ('+','-')
+      THEN substr(${d},1,length(${d})-2) || ':' || substr(${d},-2)
+    ELSE ${d} END)`;
+  const hasZone = `(substr(${d},-1) IN ('Z','z')
+    OR substr(${d},-6,1) IN ('+','-')
+    OR substr(${d},-5,1) IN ('+','-')
+    OR substr(${d},-3,1) IN ('+','-'))`;
+  // وقت عدن الجداري، واليوم الفندقي تاريخه بعد طرح حدّ 14:01.
+  const aden = `datetime(${norm}, CASE WHEN ${hasZone} THEN '+3 hours' ELSE '+0 seconds' END)`;
+  return `(CASE
+    WHEN ${k} GLOB ${pattern} AND date(${k}) = ${k} THEN ${k}
+    WHEN substr(${d},1,10) NOT GLOB ${pattern}
+      OR date(substr(${d},1,10)) IS NOT substr(${d},1,10) THEN NULL
+    WHEN length(${d}) = 10 THEN substr(${d},1,10)
+    ELSE date(${aden},'-14 hours','-1 minute') END)`;
 }
 
 /** expense_kind المحسوم: الصريح، وإلا تصنيف legacy (expense-kind.ts). */
@@ -177,15 +198,15 @@ export async function buildDailyReport(
 
   const paymentsRow = await db.prepare(
     `SELECT
-       COALESCE(SUM(CASE WHEN COALESCE(is_voided, 0) = 0 AND COALESCE(is_pending_balance, 0) = 0
+       COALESCE(SUM(CASE WHEN ${countedPaymentExpr('payments')}
          THEN ROUND(amount) ELSE 0 END), 0) AS revenue,
-       COALESCE(SUM(CASE WHEN COALESCE(is_voided, 0) = 0 AND COALESCE(is_pending_balance, 0) = 0
+       COALESCE(SUM(CASE WHEN ${countedPaymentExpr('payments')}
          THEN 1 ELSE 0 END), 0) AS revenue_count,
-       COALESCE(SUM(CASE WHEN COALESCE(is_voided, 0) <> 0 THEN ROUND(amount) ELSE 0 END), 0) AS voided_amount,
-       COALESCE(SUM(CASE WHEN COALESCE(is_voided, 0) <> 0 THEN 1 ELSE 0 END), 0) AS voided_count,
-       COALESCE(SUM(CASE WHEN COALESCE(is_voided, 0) = 0 AND COALESCE(is_pending_balance, 0) <> 0
+       COALESCE(SUM(CASE WHEN ${voidMarkedExpr('payments')} THEN ROUND(amount) ELSE 0 END), 0) AS voided_amount,
+       COALESCE(SUM(CASE WHEN ${voidMarkedExpr('payments')} THEN 1 ELSE 0 END), 0) AS voided_count,
+       COALESCE(SUM(CASE WHEN NOT ${voidMarkedExpr('payments')} AND COALESCE(is_pending_balance, 0) <> 0
          THEN ROUND(amount) ELSE 0 END), 0) AS pending_amount,
-       COALESCE(SUM(CASE WHEN COALESCE(is_voided, 0) = 0 AND COALESCE(is_pending_balance, 0) <> 0
+       COALESCE(SUM(CASE WHEN NOT ${voidMarkedExpr('payments')} AND COALESCE(is_pending_balance, 0) <> 0
          THEN 1 ELSE 0 END), 0) AS pending_count
      FROM payments
      WHERE deleted_at IS NULL AND ${hotelDayExpr('hotel_day_key', 'payment_date')} BETWEEN ?1 AND ?2`,

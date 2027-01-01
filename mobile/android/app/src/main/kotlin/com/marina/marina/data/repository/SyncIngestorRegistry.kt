@@ -1183,7 +1183,11 @@ class SyncIngestorRegistry @Inject constructor(
                     localVersion = existing.version,
                     remoteVersion = (mapped["version"] as? Number)?.toInt(),
                     remoteVectorClock = asString(mapped["vector_clock"]),
-                    remoteServerId = (mapped["server_id"] as? Number)?.toInt()
+                    remoteServerId = (mapped["server_id"] as? Number)?.toInt(),
+                    // origin القبر الوارد نفسه لا المدموج فوق القائم:
+                    // قبر cancelled-gap على صف حي قائم يجب أن يوسمه
+                    // وإلا أُحيي يوم الفجوة وفُوتر على هذا الجهاز.
+                    remoteOrigin = asString(record["origin"])
                 )
                 return ApplyOutcome.Applied(
                     affected,
@@ -1704,6 +1708,7 @@ class SyncIngestorRegistry @Inject constructor(
                             remoteVersion = remote.version,
                             remoteVectorClock = remote.vectorClock,
                             remoteServerId = remote.serverId,
+                            remoteOrigin = asString(record["origin"]),
                             // Some legacy tombstone payloads omit updated_at;
                             // the deletion timestamp is still authoritative.
                             updatedAt = maxOf(remote.updatedAt, remoteDeletedAtStamp)
@@ -2108,7 +2113,8 @@ class SyncIngestorRegistry @Inject constructor(
         localVersion: Int = 0,
         remoteVersion: Int? = null,
         remoteVectorClock: String? = null,
-        remoteServerId: Int? = null
+        remoteServerId: Int? = null,
+        remoteOrigin: String? = null
     ) {
         val table = localTableName(entity)
             ?: throw IllegalArgumentException("No local table for tombstoned entity: $entity")
@@ -2121,6 +2127,12 @@ class SyncIngestorRegistry @Inject constructor(
         }
         remoteVectorClock?.let { sets += "vector_clock = ?"; args += it }
         remoteServerId?.let { sets += "server_id = ?"; args += it }
+        // origin من القبر الوارد: cancelled-gap على صف قائم حي
+        // يوسمه فيستبعده عقد الحساب؛ إغفاله كان يُبقي origin
+        // المحلي فيُحيا يوم الفجوة عند إعادة البناء ويُفوتر.
+        remoteOrigin?.takeIf { it.isNotBlank() }?.let {
+            sets += "origin = ?"; args += it
+        }
         args += localId
         db.openHelper.writableDatabase.execSQL(
             "UPDATE $table SET ${sets.joinToString(", ")} WHERE id = ?",

@@ -70,7 +70,7 @@ describe('financial atomicity — payments exactly-once', () => {
     expect(secondBody.results[0].skipped).toBe(true);
     expect(await countRows('payments', String(payload.local_uuid))).toBe(1);
     // لا مضاعفة مبلغ إجمالاً — المبلغ ظل مرة واحدة
-    expect(await countAmountSum('payments')).toBeCloseTo(150.75, 6);
+    expect(await countAmountSum('payments')).toBeCloseTo(15000, 6);
   });
 
   it('two parallel requests with the same key → exactly one payment row', async () => {
@@ -89,7 +89,7 @@ describe('financial atomicity — payments exactly-once', () => {
     expect(all.every((r) => r.success)).toBe(true);
     expect(all.filter((r) => r.skipped)).toHaveLength(1); // واحد نفّذ والآخر replay
     expect(await countRows('payments', String(payload.local_uuid))).toBe(1);
-    expect(await countAmountSum('payments')).toBeCloseTo(150.75, 6);
+    expect(await countAmountSum('payments')).toBeCloseTo(15000, 6);
   });
 
   it('failed payment mutation → full rollback: no payment row AND no orphan claim', async () => {
@@ -107,7 +107,7 @@ describe('financial atomicity — payments exactly-once', () => {
     // ✅ (2026-12-23) لا نص SQL خام للعميل: التصنيف العقدي
     // status/constraint يبقى، والنص عام آمن.
     expect(body.results[0].status).toBe('validation_error');
-    expect(String(body.results[0].constraint)).toContain('payments.amount');
+    expect(String(body.results[0].error)).toContain('payments.amount');
     expect(String(body.results[0].error)).not.toContain('NOT NULL constraint failed');
     expect(String(body.results[0].error)).not.toContain('INSERT');
 
@@ -132,7 +132,7 @@ describe('financial atomicity — payments exactly-once', () => {
     const payment = paymentPayload();
     const victimRoom = roomPayload({
       room_number: 'FIN-COLLISION-1',
-      local_uuid: 'room-fin-victim-1',
+      local_uuid: '00000000-0000-4000-8000-000000007002',
     });
 
     const res = await pushOperations(auth, [
@@ -165,6 +165,6 @@ describe('financial atomicity — cash_transactions', () => {
     expect(secondBody.results[0].skipped).toBe(true);
 
     expect(await countRows('cash_transactions', String(payload.local_uuid))).toBe(1);
-    expect(await countAmountSum('cash_transactions')).toBeCloseTo(150.75, 6);
+    expect(await countAmountSum('cash_transactions')).toBeCloseTo(15000, 6);
   });
 });

@@ -246,14 +246,14 @@ fun EmployeesListScreen(
                     OutlinedTextField(
                         value = date,
                         onValueChange = {
-                            date = CurrencyFormatter.normalizeDigits(it)
+                            date = CurrencyFormatter.normalizeDateInput(it)
                             dateManual = true
                             dateError = null
                         },
                         label = { Text("تاريخ الإنهاء (yyyy-MM-dd)") },
                         isError = dateError != null,
                         supportingText = dateError?.let { { Text(it) } },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                         singleLine = true
                     )
                     OutlinedTextField(

@@ -10,7 +10,7 @@ import com.marina.marina.domain.model.Debt
 import com.marina.marina.domain.model.Payment
 import com.marina.marina.domain.model.PaymentUserHotelDaySummary
 import com.marina.marina.domain.model.PaymentVoid
-import com.marina.marina.domain.model.isAutoRemainingDebt
+import com.marina.marina.domain.model.isBookingRemainingDebt
 import com.marina.marina.domain.model.isVoidedOrMarked
 import com.marina.marina.domain.model.paymentUserHotelDaySummaries
 import com.marina.marina.domain.repository.PaymentsRepository
@@ -226,6 +226,21 @@ class PaymentsRepositoryImpl @Inject constructor(
         }
         // تحديث كاش الحجز بعد الإدراج والتوزيع داخل المعاملة نفسها.
         booking?.let { bookingsRepository.refreshFinancialCache(it.id) }
+        // رد نقدي (دفعة سالبة) يعيد متبقياً: مصالحة الدين داخل
+        // المعاملة نفسها بالمتبقي الطازج من الكاش المعاد حسابه،
+        // بلا فتح دين مسدد (العكس الصريح وحده يفتحه).
+        if (prepared.amount < 0 && booking != null) {
+            val freshBooking = db.bookingsDao().getById(booking.id)
+            if (freshBooking != null) {
+                DebtReconciliation.reconcileBookingRemaining(
+                    db = db,
+                    outboxRepository = outboxRepository,
+                    bookingId = booking.id,
+                    bookingUuid = booking.localUuid.ifBlank { null },
+                    bookingRemaining = freshBooking.remainingBalanceCached
+                )
+            }
+        }
         return id
     }
 
@@ -284,7 +299,7 @@ class PaymentsRepositoryImpl @Inject constructor(
         for (entity in debts) {
             if (left <= 0) break
             val debt = entity.toDomain()
-            if (!debt.isAutoRemainingDebt || debt.isSettled || debt.remainingAmount <= 0) continue
+            if (!debt.isBookingRemainingDebt || debt.isSettled || debt.remainingAmount <= 0) continue
             val applied = wholeRiyals(minOf(left, debt.remainingAmount))
             if (applied <= 0) continue
             val newRemaining = wholeRiyals(debt.remainingAmount - applied)
@@ -313,65 +328,85 @@ class PaymentsRepositoryImpl @Inject constructor(
     }
 
     /**
-     * عكس سداد دفعة عند إلغائها، مقيّداً بما سددته فعلاً:
-     *  - مرتبطة بدين: يُعاد فتح دينها وحده بمقدار مبلغها (بسقف مدفوعه).
-     *  - غير مرتبطة: يُعاد بناء التوزيع التلقائي FIFO من سجل الدفعات
-     *    الفعّالة (غير الملغاة/المعلقة، المرتبطة تُطبَّق على دينها)
-     *    بترتيب الإدراج، فيُعكَس نصيب هذه الدفعة من كل دين فقط — لا
-     *    دينٌ سدّدته دفعة أخرى لاحقة (كان العكس بترتيب عكسي يصيبه).
-     * حدّ معروف: سداد يدوي قديم بلا دفعة مرتبطة (قبل هذا الإصلاح) لا
-     * يظهر في السجل، فإعادة البناء قد تنسب توزيعاً له؛ هذا أفضل سجل
-     * متاح بلا جدول توزيع.
+     * عكس سداد دفعة عند إلغائها — الجزء المطبق منها فقط:
+     * يُعاد بناء التوزيع FIFO من الدفعات الفعّالة وحدها (الملغاة/
+     * المحذوفة/المعلقة مستبعدة، عدا الدفعة الهدف نفسها) بترتيب
+     * الإدراج: المرتبطة تستهلك سعة دينها، وغير المرتبطة توزَّع
+     * على ديون متبقي الحجز الأقدم فالأقدم. دين 10,000 أُلغيت
+     * دفعته ثم سُدّد بثانية وأُلغيت الثانية يُعاد فتحه كاملاً،
+     * وسدادان 6,000+6,000 على 10,000 إلغاء الثاني يعكس 4,000
+     * المطبقة فقط فيبقى المتبقي 4,000 لا 6,000.
      */
     private suspend fun reverseDebtAllocation(
         payment: com.marina.marina.data.local.entity.PaymentEntity,
         now: Long
     ) {
         val linkedUuid = payment.linkedDebtUuid?.takeIf { it.isNotBlank() }
-        if (linkedUuid != null) {
-            val entity = findDebtEntity(0L, linkedUuid) ?: return
-            reverseFromDebt(entity, payment.amount, now)
-            return
-        }
+        val linkedEntity = linkedUuid?.let { findDebtEntity(0L, it) }
         val booking = payment.bookingLocalId?.let { db.bookingsDao().getById(it) }
             ?: payment.bookingUuidCache?.takeIf { it.isNotBlank() }
                 ?.let { db.bookingsDao().getByLocalUuid(it) }
-            ?: return
-        val debtEntities = db.debtsDao()
-            .getByBookingOrUuidOnce(booking.id, booking.localUuid.ifBlank { null })
-        val autoDebts = debtEntities.map { it.toDomain() }
-            .filter { it.isAutoRemainingDebt }
-        if (autoDebts.isEmpty()) return
-        // سعة كل دين التلقائي في إعادة البناء: إجماليه؛ الدفعات المرتبطة
-        // تستهلك من دينها، وغير المرتبطة توزَّع FIFO على الأقدم.
-        val capacity = autoDebts.associate { it.id to wholeRiyals(it.totalAmount) }.toMutableMap()
+            ?: linkedEntity?.bookingLocalId?.let { db.bookingsDao().getById(it) }
+            ?: linkedEntity?.bookingUuidCache?.takeIf { it.isNotBlank() }
+                ?.let { db.bookingsDao().getByLocalUuid(it) }
+        val debtEntities = when {
+            booking != null -> db.debtsDao().getByBookingOrUuidOnce(
+                booking.id, booking.localUuid.ifBlank { null }
+            )
+            linkedEntity != null -> listOf(linkedEntity)
+            else -> return
+        }
+        val debts = debtEntities.map { it.toDomain() }.filter { debt ->
+            debt.isBookingRemainingDebt || debt.id == linkedEntity?.id
+        }
+        if (debts.isEmpty()) return
+        val capacity = debts.associate {
+            it.id to wholeRiyals(it.totalAmount).coerceAtLeast(0.0)
+        }.toMutableMap()
         val targetShares = mutableMapOf<Long, Double>()
-        // السجل التاريخي كاملاً بما فيه الملغاة سابقاً: استبعادها يُزيح
-        // حصص FIFO فتُنسب دفعة لاحقة لدين سدّدته دفعة ملغاة قبلها.
-        val payments = paymentsDao
-            .getByBookingOrUuidOnce(booking.id, booking.localUuid.ifBlank { null })
-            .filter { it.amount > 0 && !it.isPendingBalance }
+        val rows = when {
+            booking != null -> paymentsDao.getByBookingOrUuidOnce(
+                booking.id, booking.localUuid.ifBlank { null }
+            )
+            else -> paymentsDao.getAllIncludingVoided()
+                .filter { it.linkedDebtUuid == linkedUuid }
+        }
+        val payments = rows
+            .filter { row ->
+                row.amount > 0 && !row.isPendingBalance &&
+                    (row.id == payment.id ||
+                        (!row.toDomain().isVoidedOrMarked &&
+                            row.deletedAt == null))
+            }
             .sortedWith(compareBy({ it.createdAt }, { it.id }))
         for (row in payments) {
             var left = wholeRiyals(row.amount)
             val rowLinked = row.linkedDebtUuid?.takeIf { it.isNotBlank() }
             if (rowLinked != null) {
-                val target = autoDebts.firstOrNull {
+                val target = debts.firstOrNull {
                     it.localUuid == rowLinked || it.debtUuid == rowLinked
                 } ?: continue
                 val applied = minOf(left, capacity[target.id] ?: 0.0)
                 capacity[target.id] = (capacity[target.id] ?: 0.0) - applied
+                if (row.id == payment.id && applied > 0) {
+                    targetShares[target.id] =
+                        (targetShares[target.id] ?: 0.0) + applied
+                }
                 continue
             }
-            for (debt in autoDebts) {
+            for (debt in debts) {
                 if (left <= 0) break
+                if (!debt.isBookingRemainingDebt) continue
                 // دين أُنشئ بعد إدراج الدفعة لم يكن موجوداً عند توزيعها.
-                if (debt.createdAt > 0 && row.createdAt > 0 && debt.createdAt > row.createdAt) continue
+                if (debt.createdAt > 0 && row.createdAt > 0 &&
+                    debt.createdAt > row.createdAt
+                ) continue
                 val applied = minOf(left, capacity[debt.id] ?: 0.0)
                 if (applied <= 0) continue
                 capacity[debt.id] = (capacity[debt.id] ?: 0.0) - applied
                 if (row.id == payment.id) {
-                    targetShares[debt.id] = (targetShares[debt.id] ?: 0.0) + applied
+                    targetShares[debt.id] =
+                        (targetShares[debt.id] ?: 0.0) + applied
                 }
                 left -= applied
             }
@@ -382,7 +417,7 @@ class PaymentsRepositoryImpl @Inject constructor(
         }
     }
 
-    /** إعادة فتح دين بمقدار [amount] بسقف ما دُفع منه فعلاً. */
+    /** إعادة فتح دين صراحة بعكس دفعة، بسقف مدفوعه وإجماليه. */
     private suspend fun reverseFromDebt(
         entity: com.marina.marina.data.local.entity.DebtEntity,
         amount: Double,
@@ -392,8 +427,12 @@ class PaymentsRepositoryImpl @Inject constructor(
         val reversed = wholeRiyals(minOf(amount, debt.paidAmount))
         if (reversed <= 0) return
         val newPaid = wholeRiyals(debt.paidAmount) - reversed
-        val newRemaining = wholeRiyals(debt.remainingAmount) + reversed
+        val total = wholeRiyals(debt.totalAmount)
+        val newRemaining = (wholeRiyals(debt.remainingAmount) + reversed)
+            .let { if (total > 0) minOf(it, total - newPaid) else it }
+            .coerceAtLeast(0.0)
         val today = HotelTimeEngine.currentHotelDayKey()
+        val uuid = entity.localUuid.ifBlank { UUID.randomUUID().toString() }
         db.debtsDao().updateSettlement(
             id = debt.id,
             paidAmount = newPaid,
@@ -403,14 +442,25 @@ class PaymentsRepositoryImpl @Inject constructor(
             updatedAt = now,
             lastModified = now
         )
+        if (uuid != entity.localUuid) {
+            db.debtsDao().update(
+                entity.copy(
+                    localUuid = uuid, paidAmount = newPaid,
+                    remainingAmount = newRemaining, isSettled = 0,
+                    paymentDate = today, updatedAt = now,
+                    lastModified = now
+                )
+            )
+        }
         val updated = debt.copy(
+            localUuid = uuid,
             paidAmount = newPaid,
             remainingAmount = newRemaining,
             isSettled = false,
             paymentDate = today,
             updatedAt = now
         )
-        outboxRepository.enqueueObject("debts", "update", updated.localUuid, updated, baseObject = entity)
+        outboxRepository.enqueueObject("debts", "update", uuid, updated, baseObject = entity)
     }
 
     override suspend fun update(payment: Payment) {

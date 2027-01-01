@@ -141,6 +141,63 @@ fun Booking.toEntity(): BookingEntity = BookingEntity(
     version = version
 )
 
+/**
+ * تحديث حجز على كيانه القائم: نموذج المجال لا يحمل حقول المزامنة/
+ * التجميد (`vector_clock` و`financial_frozen_at/hash` و
+ * `stay_duration_iso` ورفاقها)، فبناء كيان جديد منه عند كل تحديث
+ * كان يصفّرها صامتاً — ساعة متجه تُمحى فينكسر حسم التعارض، وختم
+ * تجميد مالي يضيع، ومدة إقامة محسوبة تُمسح. هنا تُكتب حقول
+ * المجال فوق الصف القائم وحده، وكل ما لا يحمله المجال يبقى كما
+ * هو مخزّناً. بلا كيان قائم (إنشاء) يُبنى جديداً بالافتراضيات.
+ */
+fun Booking.toEntity(existing: BookingEntity?): BookingEntity {
+    val mapped = toEntity()
+    if (existing == null) return mapped
+    return existing.copy(
+        serverBookingId = mapped.serverBookingId,
+        roomNumber = mapped.roomNumber,
+        guestName = mapped.guestName,
+        guestPhone = mapped.guestPhone,
+        guestIdType = mapped.guestIdType,
+        guestIdNumber = mapped.guestIdNumber,
+        guestIdIssueDate = mapped.guestIdIssueDate,
+        guestIdIssuePlace = mapped.guestIdIssuePlace,
+        guestNationality = mapped.guestNationality,
+        guestEmail = mapped.guestEmail,
+        guestAddress = mapped.guestAddress,
+        checkinDate = mapped.checkinDate,
+        checkoutDate = mapped.checkoutDate,
+        actualCheckout = mapped.actualCheckout,
+        status = mapped.status,
+        notes = mapped.notes,
+        discount = mapped.discount,
+        discountType = mapped.discountType,
+        discountStartDate = mapped.discountStartDate,
+        expectedNights = mapped.expectedNights,
+        calculatedNights = mapped.calculatedNights,
+        totalNightsCached = mapped.totalNightsCached,
+        isOverdue = mapped.isOverdue,
+        needsCheckoutReview = mapped.needsCheckoutReview,
+        totalDueCached = mapped.totalDueCached,
+        totalPaidCached = mapped.totalPaidCached,
+        remainingBalanceCached = mapped.remainingBalanceCached,
+        isFullyPaid = mapped.isFullyPaid,
+        hotelDayCheckin = mapped.hotelDayCheckin,
+        hotelDayCheckout = mapped.hotelDayCheckout,
+        localUuid = mapped.localUuid.ifBlank { existing.localUuid },
+        serverId = mapped.serverId ?: existing.serverId,
+        createdAt = if (mapped.createdAt == 0L) existing.createdAt else mapped.createdAt,
+        updatedAt = mapped.updatedAt,
+        // deletedAt يحمله المجال فهو الحاكم (إحياء صريح يمسحه).
+        deletedAt = mapped.deletedAt,
+        version = mapped.version
+        // الباقي من القائم حرفياً: stayDurationIso وlastNightEpoch و
+        // financialFrozenAt/Hash وlastModified وطوابع ISO/epoch و
+        // origin وvectorClock وdeviceId وsyncTimestamp وsyncOrigin و
+        // idempotencyKey — لا يحملها المجال فلا يملك تصفيرها.
+    )
+}
+
 fun PaymentEntity.toDomain(): Payment = Payment(
     id = id,
     bookingLocalId = bookingLocalId,

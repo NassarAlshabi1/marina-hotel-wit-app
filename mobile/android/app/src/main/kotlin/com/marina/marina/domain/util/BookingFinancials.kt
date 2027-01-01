@@ -2,6 +2,8 @@ package com.marina.marina.domain.util
 
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
+import com.marina.marina.domain.model.billableNights
+import com.marina.marina.domain.model.cancelledGapDays
 import com.marina.marina.domain.model.BookingPriceAdjustment
 import com.marina.marina.domain.model.CountedPaymentPredicate
 import com.marina.marina.domain.model.Payment
@@ -101,7 +103,16 @@ object BookingFinancials {
          */
         val grossAmountBeforeAdjustments: Double = 0.0,
         val appliedDiscountAmount: Double = 0.0,
-        val appliedSurchargeAmount: Double = 0.0
+        val appliedSurchargeAmount: Double = 0.0,
+        /**
+         * تصنيف عدّ الليالي الخام: فوق السقف تجميد معلن على
+         * الدفتر المخزن لا مستحق صفر، والمستقبلي/المعكوس صفر
+         * صريح — الشاشة تعلن السبب بدل رقم مضلل.
+         */
+        val nightCountResult: HotelTimeEngine.NightCountResult =
+            HotelTimeEngine.NightCountResult.Valid(actualNights),
+        /** أيام فجوة إلغاء مستبعدة من هذا الحساب (مفاتيح إنجليزية). */
+        val excludedHotelDays: Set<String> = emptySet()
     ) {
         val isFullyPaid: Boolean get() = remainingAmount <= 0
         /** Positive when the guest overpaid (credit in the guest's favour). */
@@ -194,6 +205,27 @@ object BookingFinancials {
         return total.toDouble()
     }
 
+    /**
+     * عدد الليالي المفوترة بين لحظتين بعد استبعاد أيام فجوة
+     * الإلغاء من دفتر [nights] — شاشات الدفع/المغادرة تعدّ بهذا
+     * لا بعدّاد تقويمي خام يعيد فوترة الفجوة في العرض والكاش.
+     * فوق السقف يعيد عدد الدفتر الحي (تجميد) لا صفراً.
+     */
+    fun billableNightCount(
+        checkinMillis: Long,
+        endMillis: Long,
+        nights: List<BookingNight> = emptyList()
+    ): Int = when (
+        val result = HotelTimeEngine.nightCountExcluding(
+            checkinMillis, endMillis, nights.cancelledGapDays()
+        )
+    ) {
+        is HotelTimeEngine.NightCountResult.Valid -> result.nights
+        is HotelTimeEngine.NightCountResult.OverCap ->
+            nights.billableNights().size
+        else -> 0
+    }
+
     fun calculate(
         booking: Booking,
         roomRate: Double,
@@ -204,24 +236,53 @@ object BookingFinancials {
         adjustments: List<BookingPriceAdjustment> = emptyList()
     ): Summary {
         val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate)
-        val actualCheckoutMillis = HotelTimeEngine.parseDate(booking.actualCheckout)
+        // عقد أيام فجوة الإلغاء من الدفتر نفسه: قبور cancelled-gap
+        // أيام مستبعدة، والحية المفوترة وحدها تدخل كل ما يلي.
+        // دخول Jan1 سعر 100 إلغاء Jan3 إعادة تفعيل Jan6 ← 400 لا 600.
+        val excludedHotelDays = nights.cancelledGapDays()
+        val allNights = nights
+        @Suppress("NAME_SHADOWING")
+        val nights = allNights.billableNights()
 
         // Dart `_calculateStay` (l.287-298): the planned checkout never stops
-        // accrual — effective checkout is the actual checkout only once it
-        // has passed, otherwise now. Live, never the cached calculatedNights.
+        // accrual for a live stay — effective checkout is the actual
+        // checkout only once it has passed, otherwise now. A completed
+        // stay ends at its completed bound instead (planned checkout
+        // when explicitly completed without an actual one), the same
+        // bound the rebuilt ledger and EBCS use. Live, never the
+        // cached calculatedNights. وصول مستقبلي: النهاية الآن قبل
+        // الوصول فيعطي العدّاد صفراً — لا استحقاق حتى يصل.
+        val completedRebuild = rebuildCompletedNights(
+            booking, allNights, nowMillis, adjustments
+        )
         val effectiveCheckoutMillis =
-            if (actualCheckoutMillis != null && actualCheckoutMillis <= nowMillis) {
-                actualCheckoutMillis
+            if (isCompletedStay(booking, nowMillis)) {
+                completedStayEndMillis(booking, nowMillis)
             } else {
                 nowMillis
             }
-        val actualNights = if (checkinMillis != null) {
-            HotelTimeEngine.nightsWithCutoff(checkinMillis, effectiveCheckoutMillis)
-        } else if (booking.calculatedNights > 0) {
-            booking.calculatedNights
+        val nightCountResult = if (checkinMillis != null) {
+            HotelTimeEngine.nightCountExcluding(
+                checkinMillis, effectiveCheckoutMillis, excludedHotelDays
+            )
         } else {
-            booking.expectedNights
+            HotelTimeEngine.NightCountResult.Valid(
+                if (booking.calculatedNights > 0) {
+                    booking.calculatedNights
+                } else {
+                    booking.expectedNights
+                }
+            )
         }
+        val actualNights = completedRebuild?.size
+            ?: when (nightCountResult) {
+                is HotelTimeEngine.NightCountResult.Valid ->
+                    nightCountResult.nights
+                // فوق السقف: تجميد على الدفتر الحي المخزن وحده —
+                // 366 ليلة × 100 تبقى 36,600 لا صفراً.
+                is HotelTimeEngine.NightCountResult.OverCap -> nights.size
+                else -> 0
+            }
 
         // كل المدخلات المالية تُقتطع لريال صحيح قبل أي حساب: سعر غرفة
         // أو خصم مخزّن بكسور (بيانات قديمة/مسحوبة) لا يسرّب كسراً.
@@ -233,16 +294,35 @@ object BookingFinancials {
         // Dart integrity guard: a dirty ledger (duplicate/gapped sequence,
         // future extras, invalid rates) is ignored wholesale. A genuine
         // zero night (100% discount) is valid — see effectiveNightRate.
-        val nightsAreClean = validateNightsIntegrity(nights, actualNights)
-        val useLedger = nightsAreClean && nights.isNotEmpty()
-        val nightsCount = if (useLedger) nights.size else actualNights
+        // دفتر مكتملة أطول/أقصر من نطاقها المعدّل ليس قذراً: محرك
+        // إعادة البناء يقصّه/يمدّده بسعر كل ليلة الأصلي، فلا يسقط
+        // لصيغة سعر الغرفة الحالي (تقصير 5×8000 لثلاث ← 24000).
+        val nightsAreClean = completedRebuild?.isNotEmpty()
+            ?: validateNightsIntegrity(nights, actualNights)
+        val useLedger = completedRebuild != null ||
+            (nightsAreClean && nights.isNotEmpty())
+        val nightsCount = completedRebuild?.size
+            ?: if (useLedger) nights.size else actualNights
 
         // ------------------------------------------------------------------
         // nightTotal — clean per-night ledger preferred, fallback otherwise.
         // ------------------------------------------------------------------
         val nightTotal: Double
+        // الصافي الموقّع قبل قصّ الصفر: فائض خصم يقاصّ ويظهر في
+        // excessDiscountAmount كما في ملخص EBCS، لا يضيع بالقصّ.
+        val signedNightTotal: Double
         val effectiveNightlyRate: Double
-        if (useLedger) {
+        if (completedRebuild != null) {
+            signedNightTotal = wholeMoney(
+                completedRebuild.sumOf { it.baseRate + it.adjustmentAmount }
+            )
+            nightTotal = signedNightTotal.coerceAtLeast(0.0)
+            effectiveNightlyRate = if (completedRebuild.isNotEmpty()) {
+                wholeAverage(nightTotal, completedRebuild.size)
+            } else {
+                roomRateWhole
+            }
+        } else if (useLedger) {
             // الصفر الحقيقي يُجمع صفراً لا nightlyRate. دفتر متأخر عن
             // الليالي الحية لا يمحو الليالي الناقصة: تُسعَّر بالسعر
             // الحدي (مع تعديل مجدول يسري عليها) لا بصفر.
@@ -278,12 +358,13 @@ object BookingFinancials {
             }
             val missingTotal = if (actualNights > nights.size) {
                 (nights.size until actualNights).sumOf { index ->
-                    futureNightlyRate(booking, roomRateWhole, nights, index, adjustments)
+                    futureNightlyRate(booking, roomRateWhole, allNights, index, adjustments)
                 }
             } else {
                 0.0
             }
-            nightTotal = wholeMoney(storedTotal + missingTotal).coerceAtLeast(0.0)
+            signedNightTotal = wholeMoney(storedTotal + missingTotal)
+            nightTotal = signedNightTotal.coerceAtLeast(0.0)
             effectiveNightlyRate = if (maxOf(nightsCount, actualNights) > 0) {
                 wholeAverage(nightTotal, maxOf(nightsCount, actualNights))
             } else {
@@ -295,9 +376,9 @@ object BookingFinancials {
             // يومها الفندقي − الخصم الإرثي الليلي الساري، بريال
             // صحيح ولا صافي سالب. بلا تعديلات وبلا خصم = الصيغة
             // القديمة نفسها.
-            nightTotal = wholeMoney(
+            signedNightTotal = wholeMoney(
                 (0 until actualNights.coerceAtLeast(0)).sumOf { index ->
-                    val day = hotelDayForNightIndex(booking, emptyList(), index)
+                    val day = hotelDayForNightIndex(booking, emptyList(), index, excludedHotelDays)
                     val legacyShare = if (discount > 0 && discountType != "total" &&
                         perNightDiscountAppliesOn(booking, day)
                     ) discount else 0.0
@@ -305,7 +386,8 @@ object BookingFinancials {
                         scheduledAdjustmentForDay(adjustments, day) -
                         legacyShare
                 }
-            ).coerceAtLeast(0.0)
+            )
+            nightTotal = signedNightTotal.coerceAtLeast(0.0)
             effectiveNightlyRate = if (actualNights > 0) {
                 wholeAverage(nightTotal, actualNights)
             } else {
@@ -319,9 +401,12 @@ object BookingFinancials {
         val legacyTotalDiscount =
             if (discount > 0 && discountType == "total") discount else 0.0
         val totalAmount = if (legacyTotalDiscount > 0) {
-            val rates = (0 until maxOf(actualNights, nightsCount)).map { index ->
-                nightRateAtIndex(booking, roomRateWhole, nights, index, adjustments)
-            }
+            val rates = completedRebuild?.map { it.finalRate }
+                ?: (0 until maxOf(actualNights, nightsCount)).map { index ->
+                    nightRateAtIndex(
+                        booking, roomRateWhole, allNights, index, adjustments
+                    )
+                }
             val positiveDue = nightTotal.coerceAtLeast(0.0)
             val floor = minNetTotal(rates).coerceAtMost(positiveDue)
             wholeMoney(
@@ -333,15 +418,19 @@ object BookingFinancials {
         // فائض لا يقاصّ مستحقاً قائماً: الفرق بين الصافي الخام
         // والمستحق بعد حدّ ريال/ليلة، مرئي محفوظ لا نقدي بلا مدفوع.
         val excessDiscountAmount = wholeMoney(
-            (totalAmount - (nightTotal - legacyTotalDiscount))
+            (totalAmount - (signedNightTotal - legacyTotalDiscount))
                 .coerceAtLeast(0.0)
         )
         // السعر الحدي لليلة القادمة بعد الليالي المستحقة حالياً — أساس
-        // التمديد والليالي المدفوعة مستقبلاً، لا المتوسط.
-        val futureRate = futureNightlyRate(
+        // التمديد والليالي المدفوعة مستقبلاً، لا المتوسط. لمكتملة
+        // معاد بناؤها هو سعر آخر ليلة أصلية، قاعدة التمديد نفسها،
+        // لا سعر الغرفة الحالي.
+        val futureRate = completedRebuild?.let { rebuild ->
+            rebuild.lastOrNull()?.finalRate ?: 0.0
+        } ?: futureNightlyRate(
             booking = booking,
             roomRate = roomRateWhole,
-            nights = if (useLedger) nights else emptyList(),
+            nights = if (useLedger || excludedHotelDays.isNotEmpty()) allNights else emptyList(),
             nightIndex = actualNights.coerceAtLeast(0),
             adjustments = adjustments
         )
@@ -360,7 +449,9 @@ object BookingFinancials {
             val horizon = maxOf(nightsCount, actualNights)
             for (index in 0 until horizon) {
                 val day = hotelDayForNightIndex(
-                    booking, if (useLedger) nights.sortedBy { it.sequence } else emptyList(), index
+                    booking,
+                    if (useLedger) nights.sortedBy { it.sequence } else emptyList(),
+                    index, excludedHotelDays
                 )
                 val share = scheduledAdjustmentForDay(adjustments, day)
                 val legacyShare = if (discount > 0 && discountType != "total" &&
@@ -380,6 +471,23 @@ object BookingFinancials {
             }
             totalDiscount = wholeMoney(totalDiscount)
             totalSurcharge = wholeMoney(totalSurcharge)
+        } else if (completedRebuild != null) {
+            // عدّادات الدفتر المعاد بناؤه وحده: ليالٍ مقصوصة خارج
+            // النطاق لا تُعدّ، ومضافة بالتمديد تُعدّ بتعديلها الأصلي.
+            discountedNights = completedRebuild.count {
+                it.adjustmentAmount < 0
+            }
+            surchargeNights = completedRebuild.count {
+                it.adjustmentAmount > 0
+            }
+            totalDiscount = wholeMoney(
+                completedRebuild.filter { it.adjustmentAmount < 0 }
+                    .sumOf { -it.adjustmentAmount }
+            )
+            totalSurcharge = wholeMoney(
+                completedRebuild.filter { it.adjustmentAmount > 0 }
+                    .sumOf { it.adjustmentAmount }
+            )
         } else if (useLedger) {
             discountedNights = nights.count { wholeMoney(it.adjustment) < 0 }
             surchargeNights = nights.count { wholeMoney(it.adjustment) > 0 }
@@ -412,7 +520,8 @@ object BookingFinancials {
             }
         } else if (discount > 0 && discountType == "per_night" && checkinMillis != null) {
             discountedNights = HotelTimeEngine.countNightsWithDiscount(
-                checkinMillis, effectiveCheckoutMillis, booking.discountStartDate
+                checkinMillis, effectiveCheckoutMillis, booking.discountStartDate,
+                excludedHotelDays
             )
             // الخصم الفعلي لليلة مقيّد بسعرها: خصم 7000 على غرفة 5000
             // خصمه 5000/ليلة لا 7000.
@@ -479,7 +588,9 @@ object BookingFinancials {
         // (فائض الخصم وحدّ ريال/ليلة خارج المعادلة). بلا دليل
         // تخفيض مؤرخ/إرثي لا يُسمّى فرق سعر يدوي تخفيضاً.
         val grossAmount = wholeMoney(
-            if (useLedger) {
+            if (completedRebuild != null) {
+                completedRebuild.sumOf { it.baseRate }
+            } else if (useLedger) {
                 nights.sumOf { storedBaseRate(it) } +
                     (actualNights - nights.size).coerceAtLeast(0) *
                     roomRateWhole
@@ -529,7 +640,9 @@ object BookingFinancials {
             appliedDiscountAmount =
                 if (showBreakdown) appliedDiscount else 0.0,
             appliedSurchargeAmount =
-                if (showBreakdown) appliedSurcharge else 0.0
+                if (showBreakdown) appliedSurcharge else 0.0,
+            nightCountResult = nightCountResult,
+            excludedHotelDays = excludedHotelDays
         )
     }
 
@@ -608,15 +721,23 @@ object BookingFinancials {
     }
 
     /** دفتر صالح التسلسل والأسعار (بلا قيد عدد مقابل الليالي الحية). */
-    private fun validLedger(nights: List<BookingNight>): List<BookingNight> =
-        if (nights.isNotEmpty() && validateNightsIntegrity(nights, nights.size)) {
-            nights.sortedBy { it.sequence }
+    private fun validLedger(nights: List<BookingNight>): List<BookingNight> {
+        val live = nights.billableNights()
+        return if (live.isNotEmpty() &&
+            validateNightsIntegrity(nights, live.size)
+        ) {
+            live.sortedBy { it.sequence }
         } else {
             emptyList()
         }
+    }
 
     private fun parseHotelDayKey(raw: String?): LocalDate? = try {
-        raw?.trim()?.take(10)?.takeIf { it.length == 10 }?.let { LocalDate.parse(it) }
+        // أرقام عربية في مفتاح مخزن/تاريخ خصم تُطبَّع كما في
+        // HotelTimeEngine، فلا تسقط الليلة من دفترها بصمت.
+        raw?.let { CurrencyFormatter.normalizeDigits(it) }
+            ?.trim()?.take(10)?.takeIf { it.length == 10 }
+            ?.let { LocalDate.parse(it) }
     } catch (_: Exception) {
         null
     }
@@ -625,14 +746,24 @@ object BookingFinancials {
     private fun hotelDayForNightIndex(
         booking: Booking,
         ledger: List<BookingNight>,
-        nightIndex: Int
+        nightIndex: Int,
+        excludedHotelDays: Set<String> = emptySet()
     ): LocalDate? {
         val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate)
         if (checkinMillis != null) {
             // دخول صباحي قبل 14:01 ينتمي لليوم الفندقي السابق:
             // hotelDayKey يطبّق الحدّ، فليلة الدخول هي ذلك اليوم.
-            return LocalDate.parse(HotelTimeEngine.hotelDayKey(checkinMillis))
-                .plusDays(nightIndex.toLong())
+            // فهرس الليلة مفوتر: أيام فجوة الإلغاء تُتخطى فالليلة
+            // رقم 3 بعد فجوة Jan4..Jan5 هي Jan6 لا Jan4.
+            var day = LocalDate.parse(HotelTimeEngine.hotelDayKey(checkinMillis))
+            var remaining = nightIndex
+            while (true) {
+                if (day.toString() !in excludedHotelDays) {
+                    if (remaining == 0) return day
+                    remaining--
+                }
+                day = day.plusDays(1)
+            }
         }
         val latest = ledger.lastOrNull() ?: return null
         val latestDay = parseHotelDayKey(latest.hotelDayKey) ?: return null
@@ -644,6 +775,177 @@ object BookingFinancials {
         if (startRaw.isNullOrBlank()) return true
         val startDay = parseHotelDayKey(startRaw) ?: return true
         return day == null || !day.isBefore(startDay)
+    }
+
+    // ------------------------------------------------------------------
+    // محرك تسعير الإقامة المكتملة الواحد — يستخدمه هذا الملف و
+    // EnhancedBookingCalculationService معاً فلا يختلف مستحق مكتملة
+    // بين شاشة الدفع والتفكيك الليلي/إعادة البناء بعد السحب.
+    // ------------------------------------------------------------------
+
+    /** ليلة مكتملة معاد بناؤها بسعرها الأصلي، وصفّها المخزن إن وُجد. */
+    data class CompletedNight(
+        val hotelDayKey: String,
+        val baseRate: Double,
+        val adjustmentAmount: Double,
+        val finalRate: Double,
+        /** الصف المخزن لهذا اليوم بعينه، أو `null` لليلة مولّدة بالتمديد. */
+        val storedNight: BookingNight?
+    )
+
+    /** مكتملة: حالة صريحة، أو خروج فعلي مضى ولو بقيت الحالة نشطة. */
+    fun isCompletedStay(booking: Booking, nowMillis: Long): Boolean {
+        if (StatusUtils.isBookingCompleted(booking.status)) return true
+        val actual = HotelTimeEngine.parseDate(booking.actualCheckout)
+        return actual != null && actual <= nowMillis
+    }
+
+    /**
+     * نهاية إقامة مكتملة بلا استحقاق مستقبلي: الخروج الفعلي إن مضى،
+     * والآن إن كان الفعلي مستقبلياً، وبغياب الفعلي الخروج المخطط إن
+     * مضى لحالة مكتملة صريحة وإلا الآن. نفس حدّ
+     * `EnhancedBookingCalculationService.resolveDateRange` للمكتملة.
+     */
+    fun completedStayEndMillis(booking: Booking, nowMillis: Long): Long {
+        val actual = HotelTimeEngine.parseDate(booking.actualCheckout)
+        if (actual != null) return minOf(actual, nowMillis)
+        val planned = HotelTimeEngine.parseDate(booking.checkoutDate)
+        if (StatusUtils.isBookingCompleted(booking.status) &&
+            planned != null && planned <= nowMillis
+        ) {
+            return planned
+        }
+        return nowMillis
+    }
+
+    /**
+     * تعديل ليلة مخزنة كما يدلّ عليه سعرها النهائي الأصلي
+     * (نهائي − أساس)، مع حفظ فائض خصم تجاوز الأساس كاملاً
+     * (أساس 8000 وتعديل −10000 ونهائي صفر ← −10000 لا −8000،
+     * فيقاصّ الفائض ليالٍ أخرى ويظهر في فائض الخصم).
+     */
+    private fun derivedStoredAdjustment(night: BookingNight, base: Double): Double {
+        val storedAdjustment = wholeMoney(night.adjustment)
+        if (storedAdjustment < 0 && base + storedAdjustment < 0) {
+            return storedAdjustment
+        }
+        return wholeMoney(effectiveNightRate(night) - base)
+    }
+
+    /**
+     * إعادة بناء دفتر إقامة مكتملة عند تعديل تواريخها، بحدّين
+     * صريحين وسعر كل ليلة الأصلي — القاعدة المعلنة الواحدة:
+     *
+     * - النطاق [يوم الوصول الفندقي .. آخر ليلة قبل الخروج] بعدد
+     *   [HotelTimeEngine.nightsWithCutoff]: تقصير 5×8000 لثلاث
+     *   وسعر الغرفة الحالي 10000 ← 24000 لا 30000 بسعر اليوم،
+     *   وتقديم الوصول (تأخيره فعلياً) لا يحتفظ بليالٍ قبل الوصول
+     *   الجديد، وليالٍ بعد الخروج الجديد تُقصّ.
+     * - تمديد 3×8000 لخمس ← الليالي المضافة بسعر الليلة الأصلية
+     *   الأقرب (آخر مخزنة قبلها، أو أول مخزنة لتمديد من الأمام)
+     *   أساساً وتعديلاً ضمنياً، لا بسعر الغرفة الحالي: 40000.
+     * - تعديلات مجدولة نشطة تُعاد على الأساس الأصلي ليوم كل ليلة
+     *   مع الخصم الإرثي الليلي، كما في مسار الدفتر القائم؛ وبلا
+     *   تعديلات مجدولة يبقى نهائي الليلة المخزنة كما هو (الخصم
+     *   الإرثي منعكس فيه أصلاً فلا يزدوج)، والمضافة تأخذ خصمها
+     *   الإرثي إن سرى على يومها.
+     * - مجال معكوس/وصول مستقبلي ← قائمة فارغة صريحة (مستحق
+     *   صفر). أطول من سقف الليالي ← تجميد على الدفتر الحي
+     *   المخزن كما هو (366×100 تبقى 36,600) لا دفن وتصفير.
+     * - أيام فجوة إلغاء مستبعدة من النطاق ولو داخل حدّيه.
+     *
+     * `null` حين لا ينطبق المحرك: ليست مكتملة، أو بلا دفتر مخزن،
+     * أو وصول غير قابل للتحليل — فيبقى مسار المستدعي القائم.
+     * دفتر بلا مفاتيح أيام أصلاً يُرسم بتسلسله من يوم الوصول
+     * (لا دليل على مواضعه الأصلية فيستحيل قصّ ما قبل وصول جديد).
+     */
+    fun rebuildCompletedNights(
+        booking: Booking,
+        nights: List<BookingNight>,
+        nowMillis: Long,
+        adjustments: List<BookingPriceAdjustment> = emptyList()
+    ): List<CompletedNight>? {
+        if (nights.isEmpty() || !isCompletedStay(booking, nowMillis)) return null
+        val checkinMillis = HotelTimeEngine.parseDate(booking.checkinDate)
+            ?: return null
+        val excludedHotelDays = nights.cancelledGapDays()
+        val liveNights = nights.billableNights()
+        val countResult = HotelTimeEngine.nightCount(
+            checkinMillis, completedStayEndMillis(booking, nowMillis)
+        )
+        if (countResult is HotelTimeEngine.NightCountResult.OverCap) {
+            // تجميد معلن: الدفتر الحي المخزن بسعره الأصلي كما هو،
+            // بلا توليد فوق السقف وبلا قصّ/دفن يصفّر المستحق.
+            return liveNights
+                .sortedWith(compareBy({ parseHotelDayKey(it.hotelDayKey) }, { it.sequence }))
+                .map { night ->
+                    val base = storedBaseRate(night)
+                    val adjustment = derivedStoredAdjustment(night, base)
+                    CompletedNight(
+                        hotelDayKey = com.marina.marina.domain.model
+                            .normalizedHotelDayKey(night.hotelDayKey),
+                        baseRate = wholeMoney(base),
+                        adjustmentAmount = wholeMoney(adjustment),
+                        finalRate = wholeMoney(
+                            (base + adjustment).coerceIn(0.0, base * 100.0)
+                        ),
+                        storedNight = night
+                    )
+                }
+        }
+        val count = (countResult as? HotelTimeEngine.NightCountResult.Valid)
+            ?.nights ?: return emptyList()
+        if (count <= 0) return emptyList()
+        val firstDay = LocalDate.parse(HotelTimeEngine.hotelDayKey(checkinMillis))
+        val days = (0 until count)
+            .map { firstDay.plusDays(it.toLong()) }
+            .filter { it.toString() !in excludedHotelDays }
+
+        val keyed = liveNights.mapNotNull { night ->
+            parseHotelDayKey(night.hotelDayKey)?.let { it to night }
+        }
+        val storedByDay: Map<LocalDate, BookingNight> = if (keyed.isEmpty()) {
+            liveNights.sortedBy { it.sequence }
+                .mapIndexed { index, night ->
+                    firstDay.plusDays(index.toLong()) to night
+                }
+                .toMap()
+        } else {
+            keyed.groupBy({ it.first }, { it.second })
+                .mapValues { (_, rows) -> rows.maxByOrNull { it.sequence }!! }
+        }
+        val storedDays = storedByDay.keys.sorted()
+        fun sourceFor(day: LocalDate): BookingNight? =
+            storedDays.lastOrNull { !it.isAfter(day) }
+                ?.let { storedByDay[it] }
+                ?: storedDays.firstOrNull()?.let { storedByDay[it] }
+
+        val discount = wholeMoney(booking.discount).coerceAtLeast(0.0)
+        return days.map { day ->
+            val stored = storedByDay[day]
+            val source = stored ?: sourceFor(day)
+            val base = source?.let { storedBaseRate(it) } ?: 0.0
+            val legacyShare = if (discount > 0 && booking.discountType != "total" &&
+                perNightDiscountAppliesOn(booking, day)
+            ) discount else 0.0
+            val adjustment = when {
+                adjustments.isNotEmpty() ->
+                    scheduledAdjustmentForDay(adjustments, day) - legacyShare
+                stored != null -> derivedStoredAdjustment(stored, base)
+                legacyShare > 0 -> -legacyShare
+                source != null -> derivedStoredAdjustment(source, base)
+                else -> 0.0
+            }
+            CompletedNight(
+                hotelDayKey = day.toString(),
+                baseRate = wholeMoney(base),
+                adjustmentAmount = wholeMoney(adjustment),
+                finalRate = wholeMoney(
+                    (base + adjustment).coerceIn(0.0, base * 100.0)
+                ),
+                storedNight = stored
+            )
+        }
     }
 
     /**
@@ -660,9 +962,17 @@ object BookingFinancials {
         roomRate: Double,
         nights: List<BookingNight> = emptyList(),
         nightIndex: Int? = null,
-        adjustments: List<BookingPriceAdjustment> = emptyList()
+        adjustments: List<BookingPriceAdjustment> = emptyList(),
+        nowMillis: Long = System.currentTimeMillis()
     ): Double {
+        // مكتملة بدفتر: الليلة التالية بسعر آخر ليلة أصلية (قاعدة
+        // تمديد المكتملة المعلنة)، لا بسعر الغرفة الحالي.
+        if (nights.isNotEmpty() && adjustments.isEmpty()) {
+            rebuildCompletedNights(booking, nights, nowMillis)
+                ?.let { return it.lastOrNull()?.finalRate ?: 0.0 }
+        }
         val roomWhole = wholeMoney(roomRate).coerceAtLeast(0.0)
+        val excludedHotelDays = nights.cancelledGapDays()
         val ledger = validLedger(nights)
         val latest = ledger.lastOrNull()
         val targetIndex = (nightIndex ?: maxOf(ledger.size, booking.calculatedNights, 0))
@@ -684,7 +994,7 @@ object BookingFinancials {
             // مصدر واحد: أساس الغرفة الحالية + التعديلات السارية في
             // يوم الليلة المستهدفة − الخصم الإرثي الليلي الساري فيه.
             // لا تعديل ضمني من آخر ليلة دفترية قد يسبق إلغاء/إيقافاً.
-            val targetDay = hotelDayForNightIndex(booking, ledger, targetIndex)
+            val targetDay = hotelDayForNightIndex(booking, ledger, targetIndex, excludedHotelDays)
             val legacyShare = if (discount > 0 && booking.discountType != "total" &&
                 perNightDiscountAppliesOn(booking, targetDay)
             ) discount else 0.0
@@ -694,11 +1004,11 @@ object BookingFinancials {
         }
         var rate = base + impliedAdjustment
         if (discount > 0 && booking.discountType == "per_night") {
-            val targetDay = hotelDayForNightIndex(booking, ledger, targetIndex)
+            val targetDay = hotelDayForNightIndex(booking, ledger, targetIndex, excludedHotelDays)
             val latestDay = if (latest == null) {
                 null
             } else {
-                hotelDayForNightIndex(booking, ledger, ledger.lastIndex)
+                hotelDayForNightIndex(booking, ledger, ledger.lastIndex, excludedHotelDays)
             }
             val alreadyInLedger = latest != null &&
                 perNightDiscountAppliesOn(booking, latestDay)
@@ -709,20 +1019,33 @@ object BookingFinancials {
         return wholeMoney(rate).coerceAtLeast(0.0)
     }
 
-    /** تكلفة ليلة بعينها: من الدفتر إن وُجدت فيه، وإلا بالسعر الحدي. */
+    /**
+     * تكلفة ليلة بعينها: لمكتملة بدفتر من دفترها المعاد بناؤه
+     * بحدّيه (مقصوصة خارجه لا تُسعَّر، ومضافة بسعرها الأصلي)،
+     * وإلا من الدفتر إن وُجدت فيه ثم بالسعر الحدي.
+     */
     fun nightRateAtIndex(
         booking: Booking,
         roomRate: Double,
         nights: List<BookingNight>,
         nightIndex: Int,
-        adjustments: List<BookingPriceAdjustment> = emptyList()
+        adjustments: List<BookingPriceAdjustment> = emptyList(),
+        nowMillis: Long = System.currentTimeMillis()
     ): Double {
         val index = nightIndex.coerceAtLeast(0)
+        if (nights.isNotEmpty()) {
+            rebuildCompletedNights(booking, nights, nowMillis, adjustments)
+                ?.let { rebuild ->
+                    if (rebuild.isEmpty()) return 0.0
+                    return rebuild.getOrNull(index)?.finalRate
+                        ?: rebuild.last().finalRate
+                }
+        }
         val ledger = validLedger(nights)
         return if (index < ledger.size && adjustments.isNotEmpty()) {
             val night = ledger[index]
             val day = parseHotelDayKey(night.hotelDayKey)
-                ?: hotelDayForNightIndex(booking, ledger, index)
+                ?: hotelDayForNightIndex(booking, ledger, index, nights.cancelledGapDays())
             val discount = wholeMoney(booking.discount).coerceAtLeast(0.0)
             val legacyShare = if (discount > 0 && booking.discountType != "total" &&
                 perNightDiscountAppliesOn(booking, day)
@@ -734,7 +1057,9 @@ object BookingFinancials {
         } else if (index < ledger.size) {
             effectiveNightRate(ledger[index])
         } else {
-            futureNightlyRate(booking, roomRate, nights, index, adjustments)
+            futureNightlyRate(
+                booking, roomRate, nights, index, adjustments, nowMillis
+            )
         }
     }
 
@@ -897,14 +1222,27 @@ object BookingFinancials {
      * the adjustment-blind fallback (30000 لا 50000).
      */
     fun validateNightsIntegrity(nights: List<BookingNight>, expectedNights: Int): Boolean {
-        if (nights.isEmpty()) return false
-        val sequences = nights.map { it.sequence }.sorted()
+        val live = nights.billableNights()
+        if (live.isEmpty()) return false
+        if (live.size > expectedNights) return false
+        val sequences = live.map { it.sequence }.sorted()
         if (sequences.size != sequences.toSet().size) return false
-        for (index in sequences.indices) {
-            if (sequences[index] != index + 1) return false
+        if (nights.cancelledGapDays().isEmpty()) {
+            for (index in sequences.indices) {
+                if (sequences[index] != index + 1) return false
+            }
+        } else {
+            // بفجوة إلغاء التسلسل التاريخي يقفز فوق أيامها
+            // (Jan1..Jan3 ثم Jan6 بتسلسل 6): القفزة مشروعة ما دام
+            // اليوم فريداً والتسلسل متزايداً — لا دفتر قذراً يُرمى
+            // كله فيُفوتر بسعر الغرفة الحالي.
+            val days = live.map {
+                com.marina.marina.domain.model.normalizedHotelDayKey(it.hotelDayKey)
+            }
+            if (days.size != days.toSet().size) return false
+            if (sequences.any { it <= 0 }) return false
         }
-        if (nights.size > expectedNights) return false
-        return nights.all { night ->
+        return live.all { night ->
             isGenuineZeroRate(night) || effectiveNightRate(night) > 0
         }
     }
@@ -948,11 +1286,16 @@ object BookingFinancials {
             } else {
                 nowMillis
             }
-        val actualNights = HotelTimeEngine.nightsWithCutoff(
-            checkinMillis, effectiveCheckoutMillis
-        )
+        val excludedHotelDays = nights.cancelledGapDays()
+        val actualNights = (HotelTimeEngine.nightCountExcluding(
+            checkinMillis, effectiveCheckoutMillis, excludedHotelDays
+        ) as? HotelTimeEngine.NightCountResult.Valid)?.nights
+            ?: nights.billableNights().size
 
         val discount = wholeMoney(booking.discount).coerceAtLeast(0.0)
+        val completedRebuild = rebuildCompletedNights(
+            booking, nights, nowMillis, adjustments
+        )
         val costs: List<Double> = when {
             discount > 0 && booking.discountType == "total" -> {
                 // الخصم الكلي المجمد يوزَّع على كامل أفق الإقامة
@@ -960,12 +1303,19 @@ object BookingFinancials {
                 // وبحدّ ريال لكل ليلة موجبة فلا ليلة صفرية مصطنعة.
                 val horizon = maxOf(booking.expectedNights, actualNights, ledger.size, 1)
                 val baseCosts = (0 until horizon).map { index ->
-                    nightRateAtIndex(booking, roomWhole, nights, index, adjustments)
+                    nightRateAtIndex(
+                        booking, roomWhole, nights, index, adjustments,
+                        nowMillis
+                    )
                 }
                 val netTotal = (baseCosts.sum() - discount)
                     .coerceIn(minNetTotal(baseCosts), baseCosts.sum())
                 distributeWholeAmount(netTotal, baseCosts)
             }
+            // مكتملة معدّلة التواريخ: تكاليف الدفتر المعاد بحدّيه،
+            // فليلة مقصوصة لا تستهلك مدفوعاً ومضافة بسعرها الأصلي.
+            completedRebuild != null ->
+                completedRebuild.map { it.finalRate }
             ledger.isNotEmpty() -> ledger.map { effectiveNightRate(it) }
             else -> emptyList()
         }
@@ -980,7 +1330,9 @@ object BookingFinancials {
             val cost = if (index < costs.size) {
                 costs[index]
             } else {
-                futureNightlyRate(booking, roomWhole, nights, index, adjustments)
+                futureNightlyRate(
+                    booking, roomWhole, nights, index, adjustments, nowMillis
+                )
             }
             if (cost <= 0) {
                 if (index >= freeLimit) break
@@ -994,7 +1346,11 @@ object BookingFinancials {
             index++
         }
 
-        val autoCheckoutDay = LocalDate.parse(HotelTimeEngine.hotelDayKey(checkinMillis))
+        // يوم المغادرة التلقائية هو يوم الليلة المفوترة التالية
+        // لآخر مدفوعة: فجوة إلغاء بينهما تُتخطى لا تُستهلك مدفوعاً.
+        val autoCheckoutDay = hotelDayForNightIndex(
+            booking, ledger, paidNights, excludedHotelDays
+        ) ?: LocalDate.parse(HotelTimeEngine.hotelDayKey(checkinMillis))
             .plusDays(paidNights.toLong())
         val autoCheckoutMillis = HotelTimeEngine.atHotelTime(
             autoCheckoutDay.year, autoCheckoutDay.monthValue, autoCheckoutDay.dayOfMonth,
@@ -1043,8 +1399,13 @@ object BookingFinancials {
         val plannedCheckout = HotelTimeEngine.parseDate(booking.checkoutDate) ?: return null
         if (nowMillis >= plannedCheckout) return null
 
-        val actualNights = HotelTimeEngine.nightsWithCutoff(checkinMillis, nowMillis)
-        val plannedNights = HotelTimeEngine.nightsWithCutoff(checkinMillis, plannedCheckout)
+        val excludedHotelDays = nights.cancelledGapDays()
+        fun billable(end: Long): Int =
+            (HotelTimeEngine.nightCountExcluding(
+                checkinMillis, end, excludedHotelDays
+            ) as? HotelTimeEngine.NightCountResult.Valid)?.nights ?: 0
+        val actualNights = billable(nowMillis)
+        val plannedNights = billable(plannedCheckout)
         val unusedNights = plannedNights - actualNights
 
         val paidWhole = wholeMoney(paidAmount).coerceAtLeast(0.0)
@@ -1054,7 +1415,9 @@ object BookingFinancials {
         // يسري الخصم الليلي وتاريخ بدايته والتعديل المجدول، والليلة
         // الصفرية الحقيقية صفر كما في كل المسارات.
         val actualRates = (0 until actualNights.coerceAtLeast(0)).map { index ->
-            nightRateAtIndex(booking, roomWhole, nights, index, adjustments)
+            nightRateAtIndex(
+                booking, roomWhole, nights, index, adjustments, nowMillis
+            )
         }
         val grossActualCost = wholeMoney(actualRates.sum())
         // الخصم الكلي يتجمد كما هو عند المغادرة المبكرة (قرار المالك
@@ -1124,13 +1487,14 @@ object BookingFinancials {
      */
     fun maxAdditionalAdminDiscount(
         summary: Summary,
-        nights: List<BookingNight> = emptyList()
+        nights: List<BookingNight>
     ): Double {
         val count = maxOf(summary.nightsCount, summary.actualNights)
         if (count <= 0) return 0.0
-        val rates = if (summary.nightsAreClean && nights.isNotEmpty()) {
-            nights.map { effectiveNightRate(it) } +
-                List((count - nights.size).coerceAtLeast(0)) { summary.futureNightlyRate }
+        val live = nights.billableNights()
+        val rates = if (summary.nightsAreClean && live.isNotEmpty()) {
+            live.map { effectiveNightRate(it) } +
+                List((count - live.size).coerceAtLeast(0)) { summary.futureNightlyRate }
         } else {
             List(count) { summary.effectiveNightlyRate }
         }
@@ -1141,7 +1505,8 @@ object BookingFinancials {
     fun adminDiscountTotal(
         booking: Booking,
         additionalAmount: Double,
-        nowMillis: Long = System.currentTimeMillis()
+        nowMillis: Long = System.currentTimeMillis(),
+        nights: List<BookingNight> = emptyList()
     ): Double {
         // المخزّن بريال صحيح دائماً: خصم قائم كسري يُقتطع قبل التحويل،
         // والإضافي الكسري يرفضه المستدعي قبل الوصول هنا.
@@ -1163,24 +1528,26 @@ object BookingFinancials {
                     } else {
                         nowMillis
                     }
+                val excludedHotelDays = nights.cancelledGapDays()
+                fun billable(end: Long): Int =
+                    (checkinMillis?.let {
+                        HotelTimeEngine.nightCountExcluding(
+                            it, end, excludedHotelDays
+                        )
+                    } as? HotelTimeEngine.NightCountResult.Valid)
+                        ?.nights ?: 0
                 val horizon = maxOf(
                     booking.expectedNights,
-                    if (checkinMillis != null) {
-                        HotelTimeEngine.nightsWithCutoff(checkinMillis, effectiveNow)
-                    } else {
-                        0
-                    },
-                    if (checkinMillis != null && plannedMillis != null) {
-                        HotelTimeEngine.nightsWithCutoff(checkinMillis, plannedMillis)
-                    } else {
-                        0
-                    },
+                    billable(effectiveNow),
+                    plannedMillis?.let { billable(it) } ?: 0,
                     0
                 )
                 val discountedNights = (0 until horizon).count { index ->
                     perNightDiscountAppliesOn(
                         booking,
-                        hotelDayForNightIndex(booking, emptyList(), index)
+                        hotelDayForNightIndex(
+                            booking, emptyList(), index, excludedHotelDays
+                        )
                     )
                 }
                 discountedNights * existingDiscount

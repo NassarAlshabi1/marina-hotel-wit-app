@@ -6,6 +6,11 @@ import com.marina.marina.domain.model.HotelDayLedger
 import kotlinx.coroutines.flow.Flow
 
 interface BookingNightsRepository {
+    /**
+     * دفتر حساب الحجز: ليالٍ حية مفوترة + قبور أيام فجوة إلغاء
+     * موسومة (origin=cancelled-gap) تحمل عقد الاستبعاد لكل محرك
+     * وشاشة دفع. قبور الحذف العادي لا تصل.
+     */
     suspend fun getByBooking(bookingId: Long): List<BookingNight>
     suspend fun replaceNights(bookingId: Long, nights: List<BookingNight>)
     suspend fun getActiveAdjustments(bookingUuid: String): List<BookingPriceAdjustment>

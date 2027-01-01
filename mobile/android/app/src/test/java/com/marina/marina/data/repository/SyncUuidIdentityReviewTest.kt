@@ -158,11 +158,16 @@ class SyncUuidIdentityReviewTest {
 
     @Test
     fun blankLocalUuidIsRefusedBeforeEnteringTheQueue() = runBlocking {
-        val queued = outbox.enqueueObject(
-            "employees", "update", "  ",
-            payloadObject = Employee(id = 7, name = "بدون هوية")
-        )
-        assertEquals(-1L, queued)
+        // فشل مرئي لا -1 صامت يتجاهله مستدعٍ فيعلن نجاحاً وهمياً.
+        try {
+            outbox.enqueueObject(
+                "employees", "update", "  ",
+                payloadObject = Employee(id = 7, name = "بدون هوية")
+            )
+            org.junit.Assert.fail("كان يجب رمي فشل هوية فارغة مرئي")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message.orEmpty().isNotBlank())
+        }
         assertTrue(db.outboxDao().getPendingPrimary().first().isEmpty())
         val conflicts = db.syncConflictsDao().getAll().first()
             .filter { it.resolution == "blank_local_uuid" }

@@ -10,6 +10,22 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { env, SELF } from 'cloudflare:test';
 import { adminAuthHeader, resetDb, uniqueUuid } from './helpers';
 import { loadFinanceInput } from '../src/finance-data';
+import {
+  analyzePaymentProfile,
+  buildForecast,
+  computeKpi,
+  computeVariance,
+  defaultForecastStart,
+  hotelDayKeyOf,
+  isCancelled,
+  occupiesOnDay,
+  parseDate,
+  SCENARIOS,
+  toDayKey,
+  type BookingRow,
+  type FinanceInput,
+  type ForecastResult,
+} from '../src/finance';
 
 let admin = '';
 
@@ -47,14 +63,17 @@ async function seedBooking(o: {
   status?: string;
   due?: number;
   paid?: number;
+  hotelDayCheckin?: string | null;
+  hotelDayCheckout?: string | null;
 }): Promise<string> {
   const bookingUuid = nextUuid('bk');
   await env.DB.prepare(
     `INSERT INTO bookings (local_uuid, room_number, guest_name, guest_phone,
         guest_nationality, checkin_date, checkout_date, status,
+        hotel_day_checkin, hotel_day_checkout,
         calculated_nights, total_due_cached, total_paid_cached, created_at, updated_at)
      VALUES (?1, 'R100', 'ضيف اختبار', '777000000', 'يمني',
-        ?2, ?3, ?4, 3, ?5, ?6, 1, 1)`
+        ?2, ?3, ?4, ?7, ?8, 3, ?5, ?6, 1, 1)`
   )
     .bind(
       bookingUuid,
@@ -62,7 +81,9 @@ async function seedBooking(o: {
       o.checkout,
       o.status ?? 'مقيم',
       o.due ?? 120000,
-      o.paid ?? 0
+      o.paid ?? 0,
+      o.hotelDayCheckin ?? null,
+      o.hotelDayCheckout ?? null
     )
     .run();
   return bookingUuid; // 0019: UUID link only, never numeric id
@@ -74,11 +95,12 @@ async function seedPayment(o: {
   date: string;
   method?: string;
   revenueType?: string;
+  hotelDayKey?: string | null;
 }): Promise<void> {
   await env.DB.prepare(
     `INSERT INTO payments (local_uuid, booking_uuid_cache, amount, payment_date,
-        payment_method, revenue_type, created_at, updated_at)
-     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, 1)`
+        hotel_day_key, payment_method, revenue_type, created_at, updated_at)
+     VALUES (?1, ?2, ?3, ?4, ?7, ?5, ?6, 1, 1)`
   )
     .bind(
       nextUuid('pay'),
@@ -86,7 +108,8 @@ async function seedPayment(o: {
       o.amount,
       o.date,
       o.method ?? 'نقدي',
-      o.revenueType ?? 'room'
+      o.revenueType ?? 'room',
+      o.hotelDayKey ?? null
     )
     .run();
 }
@@ -95,12 +118,13 @@ async function seedExpense(o: {
   type: string;
   amount: number;
   date: string;
+  hotelDayKey?: string | null;
 }): Promise<void> {
   await env.DB.prepare(
-    `INSERT INTO expenses (local_uuid, expense_type, description, amount, date, created_at, updated_at)
-     VALUES (?1, ?2, 'اختبار', ?3, ?4, 1, 1)`
+    `INSERT INTO expenses (local_uuid, expense_type, description, amount, date, hotel_day_key, created_at, updated_at)
+     VALUES (?1, ?2, 'اختبار', ?3, ?4, ?5, 1, 1)`
   )
-    .bind(nextUuid('exp'), o.type, o.amount, o.date)
+    .bind(nextUuid('exp'), o.type, o.amount, o.date, o.hotelDayKey ?? null)
     .run();
 }
 
@@ -153,10 +177,7 @@ describe('GET /api/finance/forecast', () => {
     await seedExpense({ type: 'كهرباء', amount: 50000, date: '2026-07-02' });
 
     // نزيل حالي: دخل قبل بداية النموذج وبقية مستحقة
-    const today = new Date();
-    const forecastStart = new Date(
-      Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1)
-    );
+    const forecastStart = defaultForecastStart(new Date());
     const inPast = new Date(forecastStart.getTime() - 5 * 86_400_000);
     const after = new Date(forecastStart.getTime() + 5 * 86_400_000);
     const bk = await seedBooking({
@@ -186,10 +207,7 @@ describe('GET /api/finance/forecast', () => {
 
   it('honors custom scenario factors without lowering confirmed tier', async () => {
     await seedRoom(2);
-    const today = new Date();
-    const forecastStart = new Date(
-      Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 1)
-    );
+    const forecastStart = defaultForecastStart(new Date());
     const inPast = new Date(forecastStart.getTime() - 2 * 86_400_000);
     // المغادرة داخل الأسبوع الأول/الثاني من النموذج (لا على حدّه)
     const after = new Date(forecastStart.getTime() + 9 * 86_400_000);
@@ -377,7 +395,7 @@ describe('finance windowed load (pre-window aggregates)', () => {
       paid: 60000,
     });
     await seedPayment({ amount: 300000, date: dayOffset(-800) });
-    await seedPayment({ amount: 7000, date: 'not-a-date' });
+    await seedPayment({ amount: 7000, date: `${dayOffset(-800)}T25:00:00` });
     await seedPayment({ bookingUuid: latePaid, amount: 60000, date: dayOffset(-5) });
     await seedExpense({ type: 'كهرباء', amount: 50000, date: dayOffset(-799) });
     await seedExpense({ type: 'ديزل', amount: 20000, date: dayOffset(-1) });
@@ -401,7 +419,7 @@ describe('finance windowed load (pre-window aggregates)', () => {
   it('forecast opening and KPI cash balance keep full-history totals', async () => {
     await seedRoom(2);
     await seedPayment({ amount: 300000, date: dayOffset(-800) });
-    await seedPayment({ amount: 7000, date: 'not-a-date' });
+    await seedPayment({ amount: 7000, date: `${dayOffset(-800)}T25:00:00` });
     await seedExpense({ type: 'كهرباء', amount: 50000, date: dayOffset(-799) });
 
     const forecastRes = await SELF.fetch(
@@ -423,5 +441,237 @@ describe('finance windowed load (pre-window aggregates)', () => {
     const balance = kpi.rows.find((r) => r.label === 'الرصيد آخر الأسبوع');
     // رصيد الصندوق الكلي: 300000 + 7000 - 50000
     expect(balance?.currentText).toBe('257,000');
+  });
+});
+
+// ─── اليوم الفندقي 14:01 Asia/Aden (انحدار) ─────────────────────
+//
+// الإشغال والمال بمفاتيح فندقية لا تقويمية: كل يوم فندقي لمسه
+// النزيل ليلة مباعة، ودفعة 01:00 بمفتاح سابق تبقى في فترته،
+// و«الآن» يوم فندقي في عدن لا يوم UTC.
+
+function hotelBooking(o: Partial<BookingRow>): BookingRow {
+  return {
+    booking_uuid: 'bk-hotel',
+    checkin_date: '2026-01-01T14:01:00',
+    checkout_date: '2026-01-03T14:01:00',
+    actual_checkout: null,
+    status: 'مقيم',
+    calculated_nights: 3,
+    total_due_cached: 300,
+    total_paid_cached: 0,
+    ...o,
+  };
+}
+
+function hotelInput(o: Partial<FinanceInput>): FinanceInput {
+  return {
+    bookings: [],
+    payments: [],
+    expenses: [],
+    employees: [],
+    cashTransactions: [],
+    totalRooms: 1,
+    ...o,
+  };
+}
+
+describe('hotel-day finance (14:01 Asia/Aden)', () => {
+  it('counts 3 nights for 14:01 checkin to 14:01 checkout two days later (ADR)', () => {
+    const b = hotelBooking({});
+    const nights = [1, 2, 3, 4].filter((d) =>
+      occupiesOnDay(b, new Date(Date.UTC(2026, 0, d)))
+    ).length;
+    expect(nights).toBe(3);
+
+    // ADR: إيراد 300 على 3 ليالٍ مباعة = 100 (لا 150 على ليلتين).
+    const profile = analyzePaymentProfile(
+      hotelInput({
+        bookings: [b],
+        payments: [{
+          booking_uuid_cache: 'bk-hotel', amount: 300,
+          payment_date: '2026-01-02T15:00:00',
+          payment_method: 'نقدي', revenue_type: 'room',
+        }],
+      }),
+      new Date('2026-01-03T12:00:00Z'), // 15:00 عدن — اليوم الفندقي 3 يناير
+      90,
+      3
+    );
+    expect(profile.historicalOccupancy).toBe(1);
+    expect(profile.historicalAdr).toBe(100);
+  });
+
+  it('counts one night for same-day 15:00 to 20:00, not zero', () => {
+    const b = hotelBooking({
+      checkin_date: '2026-01-01T15:00:00',
+      checkout_date: '2026-01-01T20:00:00',
+      calculated_nights: 1,
+    });
+    expect(occupiesOnDay(b, new Date(Date.UTC(2026, 0, 1)))).toBe(true);
+    expect(occupiesOnDay(b, new Date(Date.UTC(2026, 0, 2)))).toBe(false);
+  });
+
+  it('keeps a 01:00 payment/expense/cash entry in its previous hotel day (KPI)', () => {
+    // الآن: 15:00 عدن 7 يناير — الفترة الحالية تنتهي باليوم
+    // الفندقي 7 يناير، وقيود 01:00 من 8 يناير بمفتاح 7 يناير
+    // داخلها لا مستبعدة ولا منقولة لليوم التقويمي 8.
+    const kpi = computeKpi(
+      hotelInput({
+        payments: [{
+          booking_uuid_cache: null, amount: 50000,
+          payment_date: '2026-01-08T01:00:00', hotel_day_key: '2026-01-07',
+          payment_method: 'نقدي', revenue_type: 'room',
+        }],
+        expenses: [{
+          expense_type: 'ديزل', amount: 10000,
+          date: '2026-01-08T01:00:00', hotel_day_key: '2026-01-07',
+        }],
+        cashTransactions: [{
+          transaction_type: 'income', amount: 50000,
+          transaction_time: '2026-01-08T01:00:00', // بلا مفتاح: اشتقاق 14:01
+        }],
+      }),
+      new Date('2026-01-07T12:00:00Z'),
+      null
+    );
+    const row = (label: string) => kpi.rows.find((r) => r.label === label);
+    expect(row('النقد المحصل')?.currentText).toBe('50,000');
+    expect(row('إجمالي المصروفات')?.currentText).toBe('10,000');
+    expect(row('فرق الصندوق')?.currentText).toBe('0');
+  });
+
+  it('treats 01:00 money with a previous hotel key as opening balance', () => {
+    const forecast = buildForecast(
+      hotelInput({
+        payments: [{
+          booking_uuid_cache: null, amount: 1000,
+          payment_date: '2026-01-08T01:00:00', hotel_day_key: '2026-01-07',
+          payment_method: 'نقدي', revenue_type: 'room',
+        }],
+        expenses: [{
+          expense_type: 'ديزل', amount: 400,
+          date: '2026-01-08T01:00:00', hotel_day_key: '2026-01-07',
+        }],
+      }),
+      SCENARIOS.base,
+      { methods: [{ method: 'نقدي', share: 1, lagDays: 0, sampleCount: 0 }],
+        historicalOccupancy: 0, historicalAdr: 0, sampleDays: 30 },
+      new Date('2026-01-07T12:00:00Z'),
+      { forecastStart: new Date(Date.UTC(2026, 0, 8)), weeksCount: 1 }
+    );
+    expect(forecast.openingBalance).toBe(600);
+  });
+
+  it('buckets variance actuals by hotel day, not calendar day', () => {
+    const snapshot = {
+      weeks: [{
+        index: 1, start: '2026-01-01', end: '2026-01-07',
+        inflow: { confirmed: 0, probable: 0, estimated: 0 },
+        outflow: { salaries: 0, diesel: 0, utilities: 0, maintenance: 0, other: 0 },
+      }],
+    } as unknown as ForecastResult;
+    const variance = computeVariance(
+      1, 'اختبار', '2026-01-01T00:00:00Z', snapshot,
+      hotelInput({
+        payments: [{
+          booking_uuid_cache: null, amount: 7000,
+          payment_date: '2026-01-08T01:00:00', hotel_day_key: '2026-01-07',
+          payment_method: 'نقدي', revenue_type: 'room',
+        }],
+        expenses: [{
+          expense_type: 'ديزل', amount: 2000,
+          date: '2026-01-08T01:00:00', hotel_day_key: '2026-01-07',
+        }],
+      }),
+      new Date('2026-01-09T12:00:00Z')
+    );
+    expect(variance.weeks).toHaveLength(1);
+    expect(variance.weeks[0].actual).toEqual({ inflow: 7000, outflow: 2000, netFlow: 5000 });
+  });
+
+  it('derives hotel keys across Z/offsets and single-digit hours', () => {
+    // 10:00Z = 13:00 عدن قبل 14:01 — اليوم الفندقي السابق.
+    expect(hotelDayKeyOf('2026-05-19T10:00:00Z')).toBe('2026-05-18');
+    expect(hotelDayKeyOf('2026-05-19T11:01:00Z')).toBe('2026-05-19');
+    expect(hotelDayKeyOf('2026-05-19T16:01:00+05:00')).toBe('2026-05-19');
+    expect(hotelDayKeyOf('2026-05-19T08:00:00-03:00')).toBe('2026-05-18');
+    // ساعة أحادية: 9:00 جدارية عدن قبل الحدّ — لا انحراف نصي.
+    expect(hotelDayKeyOf('2026-05-19 9:00')).toBe('2026-05-18');
+    // المفتاح الصريح الصالح يحسم، والفاسد يُتجاهل للاشتقاق.
+    expect(hotelDayKeyOf('2026-05-19T20:00:00', '2026-05-17')).toBe('2026-05-17');
+    expect(hotelDayKeyOf('2026-05-19T20:00:00', '2100-02-29')).toBe('2026-05-19');
+  });
+
+  it('rejects impossible dates in parseDate instead of rolling over', () => {
+    expect(parseDate('2100-02-29')).toBeNull(); // 2100 ليست كبيسة
+    expect(parseDate('2026-02-30')).toBeNull();
+    expect(parseDate('2026-13-01')).toBeNull();
+    expect(parseDate('2026-01-01T25:00:00')).toBeNull();
+    expect(toDayKey(parseDate('2000-02-29')!)).toBe('2000-02-29');
+  });
+
+  it('recognizes both Arabic cancelled spellings', () => {
+    expect(isCancelled('ملغى')).toBe(true);
+    expect(isCancelled('ملغي')).toBe(true);
+    expect(isCancelled('مقيم')).toBe(false);
+    // وملغى مستبعد من الإشغال فعلاً لا من الدالة فقط.
+    const profile = analyzePaymentProfile(
+      hotelInput({ bookings: [hotelBooking({ status: 'ملغى' })] }),
+      new Date('2026-01-03T12:00:00Z'),
+      90,
+      3
+    );
+    expect(profile.historicalOccupancy).toBe(0);
+  });
+
+  it('uses the Aden hotel day for "now", not the UTC date', () => {
+    // 00:30Z أول فبراير = 03:30 عدن — اليوم الفندقي ما يزال
+    // 31 يناير، فبداية النموذج 1 فبراير لا 1 مارس (حساب UTC).
+    expect(toDayKey(defaultForecastStart(new Date('2026-02-01T00:30:00Z'))))
+      .toBe('2026-02-01');
+    // فترة KPI تنتهي باليوم الفندقي 7 يناير رغم أن عدن 8 يناير
+    // 01:30 (22:30Z من 7 يناير).
+    const kpi = computeKpi(
+      hotelInput({
+        payments: [{
+          booking_uuid_cache: null, amount: 9000,
+          payment_date: '2026-01-07T15:00:00',
+          payment_method: 'نقدي', revenue_type: 'room',
+        }],
+      }),
+      new Date('2026-01-07T22:30:00Z'),
+      null
+    );
+    expect(kpi.currentPeriodText).toContain('7/1');
+    expect(kpi.rows.find((r) => r.label === 'النقد المحصل')?.currentText).toBe('9,000');
+  });
+
+  it('loader passes hotel_day_* through and windows by hotel key', async () => {
+    const bk = await seedBooking({
+      checkin: '2026-01-08T01:00:00', checkout: '2026-01-10T12:00:00',
+      hotelDayCheckin: '2026-01-07', hotelDayCheckout: '2026-01-09',
+    });
+    // دفعة 01:00 بمفتاح فندقي سابق: نافذة تبدأ بمفتاحها تُحمّلها.
+    await seedPayment({
+      bookingUuid: bk, amount: 50000, date: '2026-01-08T01:00:00',
+      hotelDayKey: '2026-01-07',
+    });
+    await seedExpense({
+      type: 'ديزل', amount: 10000, date: '2026-01-08T01:00:00',
+      hotelDayKey: '2026-01-07',
+    });
+
+    const input = await loadFinanceInput(env.DB, '2026-01-07');
+    expect(input.payments).toHaveLength(1);
+    expect(input.payments[0].hotel_day_key).toBe('2026-01-07');
+    expect(input.expenses).toHaveLength(1);
+    expect(input.expenses[0].hotel_day_key).toBe('2026-01-07');
+    const loaded = input.bookings.find((b) => b.booking_uuid === bk);
+    expect(loaded?.hotel_day_checkin).toBe('2026-01-07');
+    expect(loaded?.hotel_day_checkout).toBe('2026-01-09');
+    // ولا تُحسب ما قبل النافذة في المجاميع.
+    expect(input.preWindowPaymentsTotal).toBe(0);
+    expect(input.preWindowExpensesTotal).toBe(0);
   });
 });

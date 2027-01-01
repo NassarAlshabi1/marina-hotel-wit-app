@@ -137,7 +137,8 @@ class AutoNightProcessingServiceTest {
     }
 
     private suspend fun seedNight(
-        bookingId: Long, uuid: String, dayKey: String, deletedAt: Long? = null
+        bookingId: Long, uuid: String, dayKey: String, deletedAt: Long? = null,
+        origin: String = "local"
     ) {
         db.bookingNightsDao().insert(
             BookingNightEntity(
@@ -146,7 +147,8 @@ class AutoNightProcessingServiceTest {
                 nightlyRate = 100.0, baseRate = 100.0, finalRate = 100.0,
                 bookingUuidCache = uuid,
                 localUuid = IdGen.bookingNightUuid(uuid, dayKey),
-                deletedAt = deletedAt
+                deletedAt = deletedAt,
+                origin = origin
             )
         )
     }
@@ -273,6 +275,79 @@ class AutoNightProcessingServiceTest {
         // الحجز السليم عولج رغم فشل الآخر، والفاشل بلا ليالٍ (ذرّية).
         assertEquals(3, db.bookingNightsDao().getByBooking(goodId).size)
         assertTrue(db.bookingNightsDao().getByBooking(badId).isEmpty())
+    }
+
+    @Test
+    fun checkoutAfterCandidateReadIsNotRevivedOver() = runBlocking {
+        val bookingId = seedActiveBooking()
+        seedNight(bookingId, "auto-b1", "2026-01-01")
+        seedNight(bookingId, "auto-b1", "2026-01-02")
+        // ليلة اليوم مدفونة: إحياؤها فوق مكتمل هو العيب.
+        seedNight(bookingId, "auto-b1", todayKey, deletedAt = 123L)
+        // مغادرة تقع بعد قراءة المرشّحين وقبل معاملة الحجز:
+        // DAO مفوِّض يقلب الصف مكتملاً مختوماً ثم يعيد اللقطة النشطة.
+        val realDao = db.bookingsDao()
+        val racingDao = object :
+            com.marina.marina.data.local.dao.BookingsDao by realDao {
+            override suspend fun listDerivedRefreshCandidates():
+                List<BookingEntity> {
+                val candidates = realDao.listDerivedRefreshCandidates()
+                val stored = realDao.getById(bookingId)!!
+                realDao.update(
+                    stored.copy(
+                        status = "مكتمل",
+                        actualCheckout = "2026-01-03T15:00:00"
+                    )
+                )
+                return candidates
+            }
+        }
+        val outbox = outboxRepository()
+        val enhanced = EnhancedBookingCalculationService(
+            db.bookingsDao(), db.bookingNightsDao(), db.roomsDao(),
+            db.paymentsDao(), db.bookingPriceAdjustmentsDao(), outbox, db
+        )
+        val racingService = AutoNightProcessingService(
+            db, racingDao, db.bookingNightsDao(), db.paymentsDao(),
+            db.debtsDao(), enhanced, FakeMarker(null)
+        ) { now }
+        assertEquals(AutoNightResult.COMPLETED, racingService.processIfNeeded())
+        val all = db.bookingNightsDao().getAllByBookingIncludingDeleted(bookingId)
+        assertEquals(3, all.size)
+        assertEquals(
+            123L,
+            all.single { it.hotelDayKey == todayKey }.deletedAt
+        )
+        assertEquals(2, all.count { it.deletedAt == null })
+        val booking = db.bookingsDao().getById(bookingId)!!
+        assertEquals("مكتمل", booking.status)
+        assertEquals("2026-01-03T15:00:00", booking.actualCheckout)
+    }
+
+    @Test
+    fun cancelledGapTombstoneIsNotRevivedOrBilled() = runBlocking {
+        val bookingId = seedActiveBooking()
+        seedNight(bookingId, "auto-b1", "2026-01-01")
+        // Jan2 فترة إلغاء موسومة، وJan3 ليلة جارية ناقصة.
+        seedNight(
+            bookingId, "auto-b1", "2026-01-02", deletedAt = 456L,
+            origin = BookingDerivedRefreshService.CANCELLED_GAP_ORIGIN
+        )
+        val marker = FakeMarker(null)
+        assertEquals(AutoNightResult.COMPLETED, service(marker, now).processIfNeeded())
+        val all = db.bookingNightsDao().getAllByBookingIncludingDeleted(bookingId)
+        assertEquals(
+            listOf("2026-01-01", todayKey),
+            all.filter { it.deletedAt == null }.map { it.hotelDayKey }.sorted()
+        )
+        assertEquals(
+            456L,
+            all.single { it.hotelDayKey == "2026-01-02" }.deletedAt
+        )
+        assertEquals(
+            200.0,
+            db.bookingsDao().getById(bookingId)!!.totalDueCached, 0.001
+        )
     }
 
     @Test

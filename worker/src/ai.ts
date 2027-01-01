@@ -3,6 +3,7 @@
 
 import { Database } from './database';
 import { buildDailyReport, dailyReportRow, formatDailyReportText, hotelDayExpr, hotelDayKeyAden } from './daily-report';
+import { countedPaymentExpr } from './counted-payment';
 
 export interface AiBinding {
   run(model: string, input: unknown): Promise<unknown>;
@@ -94,6 +95,9 @@ export const AI_REST_ENDPOINT_BUILDER: (
 // D1 currently holds the Arabic forms ('شاغرة'/'محجوزة'). Every SQL status
 // filter must accept both languages or it silently matches zero rows.
 const ACTIVE_BOOKING_STATUSES = ['محجوزة', 'محجوز', 'نشط', 'active', 'confirmed', 'قيد الحجز', 'in_progress', 'مؤقت', 'provisional'];
+// صيغتا الإلغاء العربية موجودتان معاً في البيانات («ملغى» و«ملغي») —
+// نفس قائمة daily-report.ts؛ إسقاط إحداهما يحسب ملغاةً في التحليل.
+const CANCELLED_BOOKING_STATUSES = ['ملغي', 'ملغى', 'cancelled', 'canceled'];
 const AVAILABLE_ROOM_STATUSES = ['شاغرة', 'شاغره', 'متاحة', 'متاح', 'available', 'vacant', 'empty'];
 const OCCUPIED_ROOM_STATUSES = ['محجوزة', 'محجوز', 'مشغولة', 'occupied', 'محجوز temporarily', 'نشط', 'active', 'مؤقت', 'provisional'];
 const ACTIVE_EMPLOYEE_STATUSES = ['نشط', 'active'];
@@ -141,12 +145,6 @@ const EMPLOYEE_SALARY_EXPENSE_JOIN = `LEFT JOIN expenses x ON x.deleted_at IS NU
   AND TRIM(x.expense_type) IN ${sqlList(SALARY_EXPENSE_TYPES_ALL)}
   AND x.employee_uuid IS NOT NULL
   AND REPLACE(x.employee_uuid,'-','') = REPLACE(e.local_uuid,'-','')`;
-
-function utcDate(offsetDays = 0): string {
-  const d = new Date();
-  d.setUTCDate(d.getUTCDate() + offsetDays);
-  return d.toISOString().slice(0, 10);
-}
 
 function jsonResponse(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
@@ -218,7 +216,8 @@ function extractJson(raw: unknown): AiPlan {
 function validDate(value: unknown): value is string {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = Date.parse(`${value}T00:00:00Z`);
-  // Date.parse يُدوّر 2026-02-31 إلى مارس بصمت — الرحلة العكسية ترفضه.
+  // Date.parse يُدوّر 2026-02-31 و2100-02-29 (2100 ليست كبيسة) إلى
+  // مارس بصمت — الرحلة العكسية ترفضهما ولا تقبل إلا يوماً حقيقياً.
   return !Number.isNaN(parsed) && new Date(parsed).toISOString().slice(0, 10) === value;
 }
 
@@ -1026,9 +1025,14 @@ async function runQuery(
 ): Promise<{ rows: unknown[]; answer?: string }> {
   switch (plan.queryType) {
     case 'expenses_total': {
+      // اليوم الفندقي (hotel_day_key صريحاً، وإلا اشتقاق 14:01 عدن من
+      // وقت القيد) لا مقارنة date الخام: مصروف «2026-12-25 15:00» أكبر
+      // نصياً من حدّ «2026-12-25» فكان يُسقط من مدى ينتهي ذلك اليوم،
+      // وقيد صباح اليوم التالي قبل 14:01 ينتمي لليوم الفندقي السابق.
+      const expDayExpr = hotelDayExpr('hotel_day_key', 'date');
       const result = await env.DB.prepare(
         `SELECT expense_type, COUNT(*) AS entries, COALESCE(SUM(amount),0) AS total
-         FROM expenses WHERE deleted_at IS NULL AND date >= ? AND date <= ? GROUP BY expense_type ORDER BY total DESC LIMIT 100`,
+         FROM expenses WHERE deleted_at IS NULL AND ${expDayExpr} BETWEEN ? AND ? GROUP BY expense_type ORDER BY total DESC LIMIT 100`,
       ).bind(plan.dateFrom ?? '0000-01-01', plan.dateTo ?? '9999-12-31').all();
       return { rows: result.results };
     }
@@ -1050,7 +1054,7 @@ async function runQuery(
            THEN x.amount END),0),0) AS total_deductions,
            COUNT(x.id) AS entries
          FROM employees e
-         ${EMPLOYEE_SALARY_EXPENSE_JOIN} AND x.date >= ? AND x.date <= ?
+         ${EMPLOYEE_SALARY_EXPENSE_JOIN} AND ${hotelDayExpr('x.hotel_day_key', 'x.date')} BETWEEN ? AND ?
          WHERE e.deleted_at IS NULL AND e.status IN ${sqlList(ACTIVE_EMPLOYEE_STATUSES)} AND e.name LIKE ? ESCAPE '\\'
          GROUP BY e.id, e.name LIMIT 20`,
       ).bind(dateFrom, dateTo, likeContains(plan.employeeName ?? '')).all();
@@ -1071,7 +1075,9 @@ async function runQuery(
       ).bind(likeContains(plan.employeeName ?? ''))
         .all<{ name: string; basic_salary: number; hire_date: string; total_withdrawn: number; total_advances: number; total_deductions: number }>();
       const rows = result.results.map((r) => {
-        const months = calendarMonthsBetween(r.hire_date, utcDate(0));
+        // «الآن» باليوم الفندقي عدن (14:01) لا بالتاريخ التقويمي UTC:
+        // فجر أول الشهر بتوقيت UTC ما يزال اليوم الفندقي السابق في عدن.
+        const months = calendarMonthsBetween(r.hire_date, hotelDayKeyAden(Date.now()));
         const totalEntitlement = months * r.basic_salary;
         const net = totalEntitlement - r.total_withdrawn - r.total_advances - r.total_deductions;
         return {
@@ -1253,9 +1259,7 @@ async function queryOccupancyTrend(
   const revenue = await env.DB.prepare(
     `SELECT ${payDayExpr} AS date, ROUND(COALESCE(SUM(amount),0),0) AS revenue
      FROM payments
-     WHERE deleted_at IS NULL
-       AND COALESCE(is_voided, 0) = 0
-       AND COALESCE(is_pending_balance, 0) = 0
+     WHERE ${countedPaymentExpr('payments')}
        AND ${payDayExpr} >= ? AND ${payDayExpr} <= ?
      GROUP BY 1`,
   ).bind(from, to).all<{ date: string; revenue: number }>();
@@ -1296,18 +1300,24 @@ async function queryBookingAnalysis(
   from: string,
   to: string,
 ): Promise<{ rows: unknown[]; answer: string }> {
+  // تجميع باليوم الفندقي للوصول/المغادرة (مفتاح صريح أو اشتقاق
+  // 14:01 عدن) لا بتاريخ الوصول التقويمي، والملغي بصيغتيه خارج
+  // العدد والإيراد المتوقع والمغادرات معاً — كان يُحسب كحجز قائم.
+  const checkinDayExpr = hotelDayExpr('hotel_day_checkin', 'checkin_date');
+  const checkoutDayExpr = hotelDayExpr('hotel_day_checkout', 'checkout_date');
+  const notCancelled = `LOWER(TRIM(status)) NOT IN ${sqlList(CANCELLED_BOOKING_STATUSES)}`;
   const perDay = await env.DB.prepare(
-    `SELECT substr(checkin_date,1,10) AS date, COUNT(*) AS bookings, COUNT(DISTINCT room_number) AS rooms_booked
-     FROM bookings WHERE deleted_at IS NULL AND substr(checkin_date,1,10) BETWEEN ? AND ? GROUP BY 1 ORDER BY 1 LIMIT 366`,
+    `SELECT ${checkinDayExpr} AS date, COUNT(*) AS bookings, COUNT(DISTINCT room_number) AS rooms_booked
+     FROM bookings WHERE deleted_at IS NULL AND ${notCancelled} AND ${checkinDayExpr} BETWEEN ? AND ? GROUP BY 1 ORDER BY 1 LIMIT 366`,
   ).bind(from, to).all<{ date: string; bookings: number; rooms_booked: number }>();
   const totals = await env.DB.prepare(
     `SELECT COUNT(*) AS bookings, COUNT(DISTINCT room_number) AS rooms_booked,
        ROUND(COALESCE(SUM(total_due_cached),0),0) AS expected_revenue
-     FROM bookings WHERE deleted_at IS NULL AND substr(checkin_date,1,10) BETWEEN ? AND ?`,
+     FROM bookings WHERE deleted_at IS NULL AND ${notCancelled} AND ${checkinDayExpr} BETWEEN ? AND ?`,
   ).bind(from, to).first<{ bookings: number; rooms_booked: number; expected_revenue: number }>();
   const departures = await env.DB.prepare(
     `SELECT COUNT(*) AS departures FROM bookings
-     WHERE deleted_at IS NULL AND checkout_date IS NOT NULL AND substr(checkout_date,1,10) BETWEEN ? AND ?`,
+     WHERE deleted_at IS NULL AND ${notCancelled} AND checkout_date IS NOT NULL AND ${checkoutDayExpr} BETWEEN ? AND ?`,
   ).bind(from, to).first<{ departures: number }>();
   const bookings = totals?.bookings ?? 0;
   const rooms = totals?.rooms_booked ?? 0;
@@ -1321,13 +1331,20 @@ async function queryBookingAnalysis(
 
 async function queryOverdueBookings(env: { DB: D1Database }): Promise<{ rows: unknown[]; answer: string }> {
   const today = hotelDayKeyAden(Date.now());
+  // متأخر = نشط، لم يغادر فعلياً (actual_checkout فارغ — من غادر
+  // وبقيت حالته نشطة كان يظهر متأخراً)، ويوم مغادرته الفندقي قبل
+  // اليوم الفندقي الحالي: مغادرة 10:00 صباحاً يومها الفندقي أمس
+  // فهي متأخرة وإن ساوى تاريخها التقويمي اليوم الحالي.
+  const checkinDayExpr = hotelDayExpr('hotel_day_checkin', 'checkin_date');
+  const checkoutDayExpr = hotelDayExpr('hotel_day_checkout', 'checkout_date');
   const result = await env.DB.prepare(
-    `SELECT room_number, guest_name, substr(checkin_date,1,10) AS checkin_date,
-       substr(checkout_date,1,10) AS checkout_date, ROUND(COALESCE(remaining_balance_cached,0),0) AS remaining_balance, status
+    `SELECT room_number, guest_name, ${checkinDayExpr} AS checkin_date,
+       ${checkoutDayExpr} AS checkout_date, ROUND(COALESCE(remaining_balance_cached,0),0) AS remaining_balance, status
      FROM bookings
      WHERE deleted_at IS NULL AND status IN ${inList(ACTIVE_BOOKING_STATUSES)}
-       AND checkout_date IS NOT NULL AND substr(checkout_date,1,10) < ?
-     ORDER BY substr(checkout_date,1,10) ASC LIMIT 100`,
+       AND (actual_checkout IS NULL OR TRIM(actual_checkout) = '')
+       AND checkout_date IS NOT NULL AND ${checkoutDayExpr} < ?
+     ORDER BY ${checkoutDayExpr} ASC LIMIT 100`,
   ).bind(...ACTIVE_BOOKING_STATUSES, today)
     .all<{ room_number: string; guest_name: string; checkin_date: string; checkout_date: string; remaining_balance: number; status: string }>();
   const rows = result.results.map((r) => {

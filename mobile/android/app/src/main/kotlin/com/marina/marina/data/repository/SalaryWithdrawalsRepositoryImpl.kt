@@ -73,8 +73,21 @@ class SalaryWithdrawalsRepositoryImpl @Inject constructor(
       db.withTransaction {
         val now = SyncEpochs.nowSeconds()
         val entity = salaryWithdrawalsDao.getById(id) ?: return@withTransaction
+        val uuid = entity.localUuid.ifBlank {
+            java.util.UUID.randomUUID().toString()
+        }
         salaryWithdrawalsDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
-        val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
+        if (uuid != entity.localUuid) {
+            salaryWithdrawalsDao.update(
+                entity.copy(
+                    localUuid = uuid, deletedAt = now,
+                    updatedAt = now, lastModified = now
+                )
+            )
+        }
+        val deleted = entity.toDomain().copy(
+            localUuid = uuid, deletedAt = now, updatedAt = now
+        )
         outboxRepository.enqueueObject("salary_withdrawals", "delete", deleted.localUuid, deleted)
       }
     }
@@ -112,10 +125,19 @@ class SalaryWithdrawalsRepositoryImpl @Inject constructor(
             }
             val nowMillis = System.currentTimeMillis()
             val now = SyncEpochs.nowSeconds()
+            // هوية واحدة محلولة قبل أي كتابة: الصف والحمولة
+            // ومفتاح enqueue والرابط العكسي كلها بها — لا UUID
+            // عشوائي في الصف وفارغ في الحمولة.
+            val mirrorUuid = matched?.localUuid?.takeIf { it.isNotBlank() }
+                ?: UUID.nameUUIDFromBytes(
+                    ("salary-expense:" + expense.localUuid)
+                        .toByteArray(Charsets.UTF_8)
+                ).toString()
             val prepared = (matched?.toDomain() ?: SalaryWithdrawal(
                 // Identical source UUID => identical mirror identity on every device/retry.
                 localUuid = UUID.nameUUIDFromBytes(("salary-expense:" + expense.localUuid).toByteArray(Charsets.UTF_8)).toString()
             )).copy(
+                localUuid = mirrorUuid,
                 expenseUuid = expense.localUuid,
                 employeeId = employee.id,
                 employeeUuid = employee.localUuid,
@@ -137,7 +159,7 @@ class SalaryWithdrawalsRepositoryImpl @Inject constructor(
                 val existing = matched
                 salaryWithdrawalsDao.update(
                     prepared.toEntity().copy(
-                        localUuid = prepared.localUuid.ifBlank { existing.localUuid },
+                        localUuid = mirrorUuid,
                         createdAt = if (prepared.createdAt == 0L) existing.createdAt else prepared.createdAt,
                         lastModified = now,
                         lastModifiedEpoch = now

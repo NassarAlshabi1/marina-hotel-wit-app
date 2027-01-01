@@ -42,12 +42,17 @@ class ConflictResolutionRepository @Inject constructor(
         stamped["updated_at"] = nowSec
         val version = (stamped["version"] as? Number)?.toLong() ?: 0L
         stamped["version"] = version + 1
-        outboxRepository.enqueue(
+        // قيمة enqueue جزء من العقد: -1 رفض بوابة/هوية فارغة،
+        // وحذف التعارض بعده نجاح كاذب يضيّع اللقطة المحلية.
+        val queuedId = outboxRepository.enqueue(
             entity = entry.targetTable,
             op = "update",
             localUuid = entry.uuid,
             payload = stamped
         )
+        check(queuedId > 0L) {
+            "رفضت بوابة الرفع اعتماد النسخة المحلية — بقي التعارض للمراجعة"
+        }
         syncConflictsDao.delete(entry.id)
     }
 

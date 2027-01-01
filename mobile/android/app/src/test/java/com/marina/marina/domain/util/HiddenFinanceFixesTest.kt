@@ -52,7 +52,7 @@ class HiddenFinanceFixesTest {
         assertEquals(
             10_500.0,
             BookingFinancials.adminDiscountTotal(
-                stay, 500.0, nowMillis = millis(2026, 9, 3, 14, 0)
+                stay, 500.0, nowMillis = millis(2026, 9, 3, 14, 0), nights = emptyList()
             ),
             0.0
         )

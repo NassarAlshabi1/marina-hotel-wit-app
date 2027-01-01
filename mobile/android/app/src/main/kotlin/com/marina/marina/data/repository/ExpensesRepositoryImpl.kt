@@ -85,13 +85,16 @@ class ExpensesRepositoryImpl @Inject constructor(
             }
             val prepared = (if (isLinked) linkedExpense else linkedExpense.copy(relatedId = null, employeeUuid = ""))
                 .copy(
+                    localUuid = linkedExpense.localUuid.ifBlank {
+                        old.localUuid.ifBlank { java.util.UUID.randomUUID().toString() }
+                    },
                     hotelDayKey = resolvedHotelDayKey,
                     updatedAt = nowSeconds,
                     version = old.version.coerceIn(0, 999_999) + 1
                 )
             expensesDao.update(
                 prepared.toEntity().copy(
-                    localUuid = prepared.localUuid.ifBlank { old.localUuid },
+                    localUuid = prepared.localUuid,
                     createdAt = if (prepared.createdAt == 0L) old.createdAt else prepared.createdAt,
                     lastModified = nowSeconds,
                     lastModifiedEpoch = nowSeconds
@@ -107,8 +110,21 @@ class ExpensesRepositoryImpl @Inject constructor(
             val entity = expensesDao.getById(id) ?: return@withTransaction
             withdrawals.deleteByExpenseId(id, entity.relatedId, entity.employeeUuid)
             val now = SyncEpochs.nowSeconds()
+            val uuid = entity.localUuid.ifBlank {
+                java.util.UUID.randomUUID().toString()
+            }
             expensesDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
-            val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
+            if (uuid != entity.localUuid) {
+                expensesDao.update(
+                    entity.copy(
+                        localUuid = uuid, deletedAt = now,
+                        updatedAt = now, lastModified = now
+                    )
+                )
+            }
+            val deleted = entity.toDomain().copy(
+                localUuid = uuid, deletedAt = now, updatedAt = now
+            )
             outboxRepository.enqueueObject("expenses", "delete", deleted.localUuid, deleted)
         }
     }

@@ -149,8 +149,10 @@ class AutoNightProcessingService internal constructor(
             val isNewToday = booking.localUuid.isBlank() ||
                 booking.localUuid !in alreadyProcessed
             try {
-                processBooking(booking, now, writeNights = !sameDay || isNewToday)
-                if (!sameDay || isNewToday) {
+                val processed = processBooking(
+                    booking, now, writeNights = !sameDay || isNewToday
+                )
+                if (processed && (!sameDay || isNewToday)) {
                     newlyProcessed++
                     if (booking.localUuid.isNotBlank()) {
                         markerStore.markBookingProcessed(
@@ -178,12 +180,38 @@ class AutoNightProcessingService internal constructor(
         AutoNightResult.COMPLETED
     }
 
-    /** حجز واحد ذرّياً: ④ breakdown ثم ⑤ الناقص ثم ⑥ الإجماليات والربط. */
-    private suspend fun processBooking(booking: Booking, now: Long, writeNights: Boolean = true) {
-        // ④ المحرك القائم وحده يحسب الليالي والأسعار والملخص.
-        val calculation = enhancedCalculation.calculateForBooking(booking, now)
+    /**
+     * حجز واحد ذرّياً: إعادة قراءة داخل المعاملة ثم ④ breakdown
+     * ثم ⑤ الناقص ثم ⑥ الإجماليات والربط.
+     *
+     * إعادة القراءة داخل المعاملة لا لقطة المرشّحين: مغادرة/إلغاء
+     * وقعا بعد قراءة المرشّحين وقبل هذه المعاملة كانا يُدهسان
+     * بليلة مولّدة/محياة فوق حجز مكتمل وإجماليات نشطة فوق ختمه.
+     * الآن الصف الطازج وحده يقرر: محذوف/غير نشط/مختوم
+     * actual_checkout ⇒ تخطٍّ بلا أي كتابة وبلا علامة معالجة
+     * (إعادة تفعيله لاحقاً في اليوم نفسه تعيد معالجته).
+     *
+     * @return true إن عولج فعلاً، false إن تُخطّي لزوال الأهلية.
+     */
+    private suspend fun processBooking(
+        candidate: Booking,
+        now: Long,
+        writeNights: Boolean = true
+    ): Boolean {
         val nowSeconds = now / 1000L
+        var processed = false
         db.withTransaction {
+            val fresh = bookingsDao.getById(candidate.id)?.toDomain()
+            if (fresh == null || fresh.deletedAt != null ||
+                !StatusUtils.isBookingActive(fresh.status) ||
+                !fresh.actualCheckout.isNullOrBlank()
+            ) {
+                return@withTransaction
+            }
+            val booking = fresh
+            // ④ المحرك القائم وحده يحسب الليالي والأسعار والملخص،
+            // من الصف الطازج داخل المعاملة لا من لقطة المرشّحين.
+            val calculation = enhancedCalculation.calculateForBooking(booking, now)
             // ⑤ الناقص = مفاتيح breakdown بلا ليلة حية بنفس اليوم.
             // البحث بالرقمي المحلي وبذاكرة UUID معاً: ليلة حية بنفس
             // (booking_uuid_cache, hotel_day_key) لكن برقمي محلي آخر
@@ -198,11 +226,49 @@ class AutoNightProcessingService internal constructor(
                         emptyList()
                     }
                 ).distinctBy { it.id }
-            val liveByDay = existing.filter { it.deletedAt == null }
+            // المحرك يستبعد أيام فجوة الإلغاء من عقده أصلاً:
+            // breakdown والملخص بلا فجوة، فلا تصفية ترقيعية هنا.
+            // الأيام المستبعدة تُقرأ من نتيجة المحرك لدفن أي قبر
+            // فجوة وصل حياً شاذاً في مكانه بوسمه.
+            val cancelledGapDays = calculation.excludedHotelDays
+            val breakdown = calculation.breakdown
+            // فوق سقف الليالي بلا دفتر حي: تجميد معلن — لا كتابة
+            // كاش صفري يدفن مستحقاً، ولا علامة معالجة فتُعاد
+            // المحاولة بعد تصحيح التاريخ/وصول الدفتر.
+            if (calculation.nightCountResult is
+                    HotelTimeEngine.NightCountResult.OverCap &&
+                breakdown.isEmpty()
+            ) {
+                Log.w(
+                    TAG,
+                    "حجز ${booking.localUuid} فوق سقف الليالي بلا دفتر: " +
+                        "تجميد معلن، الكاش محفوظ"
+                )
+                return@withTransaction
+            }
+            // قبر فجوة حيّ شاذاً (وصل حياً بمزامنة): يُدفن في مكانه
+            // بوسمه فلا يبقى مفوتراً في دفتر الليالي.
+            for (row in existing) {
+                if (row.deletedAt == null &&
+                    row.hotelDayKey in cancelledGapDays
+                ) {
+                    nightsDao.update(
+                        row.copy(
+                            deletedAt = nowSeconds,
+                            updatedAt = nowSeconds,
+                            lastModified = nowSeconds,
+                            version = row.version + 1
+                        )
+                    )
+                }
+            }
+            val liveByDay = existing.filter {
+                it.deletedAt == null && it.hotelDayKey !in cancelledGapDays
+            }
                 .groupBy { it.hotelDayKey }
                 .mapValues { (_, rows) -> rows.toMutableList() }
                 .toMutableMap()
-            if (writeNights) calculation.breakdown.forEachIndexed { index, night ->
+            if (writeNights) breakdown.forEachIndexed { index, night ->
                 val live = liveByDay[night.hotelDayKey]?.firstOrNull()
                 if (live != null) {
                     if (live.bookingLocalId != booking.id) {
@@ -215,9 +281,16 @@ class AutoNightProcessingService internal constructor(
                 // إدراج يصطدم بفهرس local_uuid الفريد.
                 val buried = existing.firstOrNull {
                     it.hotelDayKey == night.hotelDayKey && it.deletedAt != null
-                } ?: nightsDao.getByLocalUuid(
-                    IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey)
-                )
+                } ?: booking.localUuid.takeIf { it.isNotBlank() }?.let { uuid ->
+                    nightsDao.getByLocalUuid(
+                        IdGen.bookingNightUuid(uuid, night.hotelDayKey)
+                    )?.takeIf { row ->
+                        IdGen.ownsDeterministicRow(
+                            row.bookingLocalId, row.bookingUuidCache,
+                            booking.id, booking.localUuid
+                        )
+                    }
+                }
                 val appliedJson = night.appliedAdjustments
                     .takeIf { it.isNotEmpty() }?.let { gson.toJson(it) }
                 val appliedUuid = night.appliedAdjustments.singleOrNull()?.uuid
@@ -245,7 +318,7 @@ class AutoNightProcessingService internal constructor(
                         lastModified = nowSeconds,
                         version = buried.version + 1,
                         localUuid = buried.localUuid.ifBlank {
-                            IdGen.bookingNightUuid(booking.localUuid, night.hotelDayKey)
+                            IdGen.bookingNightUuidOrRandom(booking.localUuid, night.hotelDayKey)
                         }
                     )
                     nightsDao.update(revived)
@@ -265,7 +338,7 @@ class AutoNightProcessingService internal constructor(
                         appliedAdjustmentUuid = appliedUuid,
                         appliedAdjustmentsJson = appliedJson,
                         bookingUuidCache = booking.localUuid,
-                        localUuid = IdGen.bookingNightUuid(
+                        localUuid = IdGen.bookingNightUuidOrRandom(
                             booking.localUuid, night.hotelDayKey
                         ),
                         createdAt = nowSeconds,
@@ -281,7 +354,8 @@ class AutoNightProcessingService internal constructor(
             }
             // ⑥ الإجماليات والأرصدة في bookings — محسوبة محلياً،
             // بلا outbox (كانت تُرفع مجرّدة من المحسوب فلا تحمل
-            // أي تغيير جوهري، مجرد ضجيج رفع عند كل فتح).
+            // أي تغيير جوهري، مجرد ضجيج رفع عند كل فتح). ملخص
+            // المحرك نفسه مستبعِد للفجوة أصلاً.
             val summary = calculation.financialSummary
             bookingsDao.updateFinancialCache(
                 id = booking.id,
@@ -301,7 +375,9 @@ class AutoNightProcessingService internal constructor(
                 paymentsDao.relinkBookingLocalId(booking.localUuid, booking.id)
                 debtsDao.relinkBookingLocalId(booking.localUuid, booking.id)
             }
+            processed = true
         }
+        return processed
     }
 
     private class SharedPreferencesMarkerStore(context: Context) : AutoNightMarkerStore {

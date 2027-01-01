@@ -710,9 +710,9 @@ private fun InformationEditorDialog(
                 )
                 OutlinedTextField(
                     value = idNumber,
-                    onValueChange = { idNumber = CurrencyFormatter.normalizeAmountInput(it); idNumberError = false },
+                    onValueChange = { idNumber = CurrencyFormatter.normalizeIdInput(it); idNumberError = false },
                     label = { Text("رقم الهوية") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     isError = idNumberError && idNumber.trim().isEmpty(),
                     supportingText = {
                         if (idNumberError && idNumber.trim().isEmpty()) Text("هذا الحقل مطلوب")

@@ -432,7 +432,7 @@ fun BookingEditScreen(
                         )
                         OutlinedTextField(
                             value = guestPhone,
-                            onValueChange = { guestPhone = CurrencyFormatter.normalizeAmountInput(it) },
+                            onValueChange = { guestPhone = CurrencyFormatter.normalizePhoneInput(it) },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("رقم الهاتف") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
@@ -462,10 +462,10 @@ fun BookingEditScreen(
                         )
                         OutlinedTextField(
                             value = idNumber,
-                            onValueChange = { idNumber = CurrencyFormatter.normalizeAmountInput(it) },
+                            onValueChange = { idNumber = CurrencyFormatter.normalizeIdInput(it) },
                             modifier = Modifier.fillMaxWidth(),
                             label = { Text("رقم الهوية *") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                             isError = saveAttempted && idNumber.trim().isEmpty(),
                             supportingText = {
                                 if (saveAttempted && idNumber.trim().isEmpty()) Text("مطلوب")

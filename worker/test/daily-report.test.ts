@@ -230,3 +230,42 @@ describe('hotel day boundary 14:01 Asia/Aden', () => {
     expect(nextReport.finance.revenue).toBe(33000);
   });
 });
+
+describe('hotelDayExpr offsets and single-digit hour (regression)', () => {
+  it('converts Z/+/- offsets to Aden before the 14:01 boundary', async () => {
+    // 10:00Z = 13:00 عدن قبل الحدّ — اليوم الفندقي 18 مايو.
+    await seedPayment({ amount: 1000, date: '2026-05-19T10:00:00Z' });
+    // 11:01Z = 14:01 عدن — بداية اليوم الفندقي 19 مايو.
+    await seedPayment({ amount: 2000, date: '2026-05-19T11:01:00Z' });
+    // 16:01+05:00 = 11:01Z = 14:01 عدن — 19 مايو.
+    await seedPayment({ amount: 4000, date: '2026-05-19T16:01:00+05:00' });
+    // 08:00-03:00 = 11:00Z = 14:00 عدن قبل الحدّ بدقيقة — 18 مايو.
+    await seedPayment({ amount: 8000, date: '2026-05-19T08:00:00-03:00' });
+
+    const may18 = await buildDailyReport(env.DB, '2026-05-18', '2026-05-18');
+    expect(may18.finance.revenue).toBe(9000);
+    const may19 = await buildDailyReport(env.DB, '2026-05-19', '2026-05-19');
+    expect(may19.finance.revenue).toBe(6000);
+  });
+
+  it('reads a single-digit hour as 09:00 without drifting', async () => {
+    // 9:00 جدارية عدن قبل 14:01 — اليوم الفندقي السابق، لا
+    // انحراف مقارنة نصية ('9:00' > '14:01' حرفياً).
+    await seedPayment({ amount: 1100, date: '2026-05-19 9:00' });
+    await seedExpense({ type: 'ديزل', amount: 2200, date: '2026-05-19T9:05:00' });
+
+    const may18 = await buildDailyReport(env.DB, '2026-05-18', '2026-05-18');
+    expect(may18.finance.revenue).toBe(1100);
+    expect(may18.finance.operatingExpenses).toBe(2200);
+    const may19 = await buildDailyReport(env.DB, '2026-05-19', '2026-05-19');
+    expect(may19.finance.revenue).toBe(0);
+    expect(may19.finance.operatingExpenses).toBe(0);
+  });
+
+  it('excludes both Arabic cancelled spellings from arrivals', async () => {
+    await seedBooking({ room: '201', status: 'ملغى', checkin: DAY, checkout: NEXT });
+    await seedBooking({ room: '202', status: 'ملغي', checkin: DAY, checkout: NEXT });
+    const report = await buildDailyReport(env.DB, DAY, DAY);
+    expect(report.movement.arrivals).toBe(0);
+  });
+});

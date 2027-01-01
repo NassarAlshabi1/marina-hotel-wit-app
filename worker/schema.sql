@@ -358,7 +358,50 @@ CREATE TABLE IF NOT EXISTS bookings (
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
   sync_timestamp INTEGER,
-  sync_origin TEXT
+  sync_origin TEXT,
+  -- ✅ 0022: ليالٍ/تواريخ/مفاتيح يوم فندقي صالحة الصيغة (ASCII
+  -- yyyy-MM-dd حقيقي؛ الليالي 0..366 = سنة كبيسة). القيم بأرقام
+  -- عربية أو الفاسدة كانت تختفي من التقارير النصية بصمت.
+  -- تحقق التطبيق (validatePushNightsAndDates) هو الأساس برسالة
+  -- صريحة، وهذه القيود طبقة D1 الثانية للتثبيت الجديد؛ القاعدة
+  -- القائمة تحصل على مشغّلات مكافئة في migration 0022 لأن
+  -- SQLite لا يدعم ADD CHECK.
+  CONSTRAINT chk_bookings_checkin_date CHECK (
+    substr(checkin_date, 1, 10) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    AND date(substr(checkin_date, 1, 10)) = substr(checkin_date, 1, 10)
+    AND (length(checkin_date) = 10 OR substr(checkin_date, 11, 1) IN ('T', ' '))
+  ),
+  CONSTRAINT chk_bookings_checkout_date CHECK (
+    checkout_date IS NULL OR TRIM(checkout_date) = ''
+    OR (substr(checkout_date, 1, 10) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      AND date(substr(checkout_date, 1, 10)) = substr(checkout_date, 1, 10)
+      AND (length(checkout_date) = 10 OR substr(checkout_date, 11, 1) IN ('T', ' ')))
+  ),
+  CONSTRAINT chk_bookings_actual_checkout CHECK (
+    actual_checkout IS NULL OR TRIM(actual_checkout) = ''
+    OR (substr(actual_checkout, 1, 10) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      AND date(substr(actual_checkout, 1, 10)) = substr(actual_checkout, 1, 10)
+      AND (length(actual_checkout) = 10 OR substr(actual_checkout, 11, 1) IN ('T', ' ')))
+  ),
+  CONSTRAINT chk_bookings_expected_nights CHECK (
+    typeof(expected_nights) = 'integer' AND expected_nights BETWEEN 0 AND 366
+  ),
+  CONSTRAINT chk_bookings_calculated_nights CHECK (
+    typeof(calculated_nights) = 'integer' AND calculated_nights BETWEEN 0 AND 366
+  ),
+  CONSTRAINT chk_bookings_total_nights_cached CHECK (
+    typeof(total_nights_cached) = 'integer' AND total_nights_cached BETWEEN 0 AND 366
+  ),
+  CONSTRAINT chk_bookings_hotel_day_checkin CHECK (
+    hotel_day_checkin IS NULL OR TRIM(hotel_day_checkin) = ''
+    OR (hotel_day_checkin GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      AND date(hotel_day_checkin) = hotel_day_checkin)
+  ),
+  CONSTRAINT chk_bookings_hotel_day_checkout CHECK (
+    hotel_day_checkout IS NULL OR TRIM(hotel_day_checkout) = ''
+    OR (hotel_day_checkout GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      AND date(hotel_day_checkout) = hotel_day_checkout)
+  )
 );
 CREATE INDEX IF NOT EXISTS idx_bookings_updated ON bookings(updated_at);
 CREATE INDEX IF NOT EXISTS idx_bookings_status_day ON bookings(status, hotel_day_checkin);
@@ -471,7 +514,35 @@ CREATE TABLE IF NOT EXISTS booking_nights (
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
   sync_timestamp INTEGER,
-  sync_origin TEXT
+  sync_origin TEXT,
+  -- ✅ 0022: مفتاح اليوم وتواريخ الليلة ASCII yyyy-MM-dd،
+  -- والأسعار غير سالبة (adjustment وحده قد يسلب: خصم).
+  CONSTRAINT chk_booking_nights_hotel_day_key CHECK (
+    hotel_day_key GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    AND date(hotel_day_key) = hotel_day_key
+  ),
+  CONSTRAINT chk_booking_nights_night_start CHECK (
+    substr(night_start, 1, 10) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    AND date(substr(night_start, 1, 10)) = substr(night_start, 1, 10)
+    AND (length(night_start) = 10 OR substr(night_start, 11, 1) IN ('T', ' '))
+  ),
+  CONSTRAINT chk_booking_nights_night_end CHECK (
+    substr(night_end, 1, 10) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    AND date(substr(night_end, 1, 10)) = substr(night_end, 1, 10)
+    AND (length(night_end) = 10 OR substr(night_end, 11, 1) IN ('T', ' '))
+  ),
+  CONSTRAINT chk_booking_nights_sequence CHECK (
+    typeof(sequence) = 'integer' AND sequence BETWEEN 0 AND 366
+  ),
+  CONSTRAINT chk_booking_nights_nightly_rate CHECK (
+    typeof(nightly_rate) IN ('integer', 'real') AND nightly_rate >= 0
+  ),
+  CONSTRAINT chk_booking_nights_base_rate CHECK (
+    typeof(base_rate) IN ('integer', 'real') AND base_rate >= 0
+  ),
+  CONSTRAINT chk_booking_nights_final_rate CHECK (
+    typeof(final_rate) IN ('integer', 'real') AND final_rate >= 0
+  )
 );
 CREATE INDEX IF NOT EXISTS idx_booking_nights_updated ON booking_nights(updated_at);
 CREATE INDEX IF NOT EXISTS idx_booking_nights_booking ON booking_nights(booking_local_id);
@@ -520,7 +591,23 @@ CREATE TABLE IF NOT EXISTS booking_price_adjustments (
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
   sync_timestamp INTEGER,
-  sync_origin TEXT
+  sync_origin TEXT,
+  -- ✅ 0022: أيام فندقية ASCII yyyy-MM-dd (الفارغ في الاختياري
+  -- = غير مضبوط؛ effective إلزامي الصيغة).
+  CONSTRAINT chk_bpa_effective_hotel_day CHECK (
+    effective_hotel_day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    AND date(effective_hotel_day) = effective_hotel_day
+  ),
+  CONSTRAINT chk_bpa_end_hotel_day CHECK (
+    end_hotel_day IS NULL OR TRIM(end_hotel_day) = ''
+    OR (end_hotel_day GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      AND date(end_hotel_day) = end_hotel_day)
+  ),
+  CONSTRAINT chk_bpa_hotel_day_key CHECK (
+    hotel_day_key IS NULL OR TRIM(hotel_day_key) = ''
+    OR (hotel_day_key GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      AND date(hotel_day_key) = hotel_day_key)
+  )
 );
 CREATE INDEX IF NOT EXISTS idx_bpa_updated ON booking_price_adjustments(updated_at);
 CREATE INDEX IF NOT EXISTS idx_bpa_booking ON booking_price_adjustments(booking_local_uuid, is_active);
@@ -583,7 +670,19 @@ CREATE TABLE IF NOT EXISTS payments (
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
   sync_timestamp INTEGER,
-  sync_origin TEXT
+  sync_origin TEXT,
+  -- ✅ 0022: تاريخ الدفعة ومفتاح يومها ASCII yyyy-MM-dd
+  -- (المفتاح الفارغ/null = يُشتق من التاريخ في التقارير).
+  CONSTRAINT chk_payments_payment_date CHECK (
+    substr(payment_date, 1, 10) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    AND date(substr(payment_date, 1, 10)) = substr(payment_date, 1, 10)
+    AND (length(payment_date) = 10 OR substr(payment_date, 11, 1) IN ('T', ' '))
+  ),
+  CONSTRAINT chk_payments_hotel_day_key CHECK (
+    hotel_day_key IS NULL OR TRIM(hotel_day_key) = ''
+    OR (hotel_day_key GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      AND date(hotel_day_key) = hotel_day_key)
+  )
 );
 CREATE INDEX IF NOT EXISTS idx_payments_updated ON payments(updated_at);
 CREATE INDEX IF NOT EXISTS idx_payments_booking ON payments(booking_local_id, hotel_day_key);
@@ -886,7 +985,12 @@ CREATE TABLE IF NOT EXISTS hotel_day_ledger (
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
   sync_timestamp INTEGER,
-  sync_origin TEXT
+  sync_origin TEXT,
+  -- ✅ 0022: مفتاح اليوم هو هوية الصف — ASCII yyyy-MM-dd حصراً.
+  CONSTRAINT chk_hotel_day_ledger_hotel_day_key CHECK (
+    hotel_day_key GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    AND date(hotel_day_key) = hotel_day_key
+  )
 );
 CREATE INDEX IF NOT EXISTS idx_hotel_day_ledger_updated ON hotel_day_ledger(updated_at);
 
@@ -929,7 +1033,19 @@ CREATE TABLE IF NOT EXISTS price_adjustments (
   device_id TEXT NOT NULL DEFAULT '',
   idempotency_key TEXT,
   sync_timestamp INTEGER,
-  sync_origin TEXT
+  sync_origin TEXT,
+  -- ✅ 0022: effective_date ASCII، ومفتاح اليوم إما فارغ
+  -- (يُشتق خادمياً — gap #23) أو ASCII yyyy-MM-dd.
+  CONSTRAINT chk_price_adjustments_effective_date CHECK (
+    substr(effective_date, 1, 10) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+    AND date(substr(effective_date, 1, 10)) = substr(effective_date, 1, 10)
+    AND (length(effective_date) = 10 OR substr(effective_date, 11, 1) IN ('T', ' '))
+  ),
+  CONSTRAINT chk_price_adjustments_hotel_day_key CHECK (
+    TRIM(hotel_day_key) = ''
+    OR (hotel_day_key GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
+      AND date(hotel_day_key) = hotel_day_key)
+  )
 );
 CREATE INDEX IF NOT EXISTS idx_price_adj_updated ON price_adjustments(updated_at);
 CREATE INDEX IF NOT EXISTS idx_price_adj_target ON price_adjustments(target_type, target_uuid);

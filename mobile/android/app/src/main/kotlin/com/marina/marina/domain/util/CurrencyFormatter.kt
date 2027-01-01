@@ -91,6 +91,34 @@ object CurrencyFormatter {
     }
 
     /**
+     * Owner rule (2027-01-01): English (ASCII) digits only, forced at
+     * input time in every numeric/date/time/phone/amount/ID field.
+     * Mechanism chosen: instant conversion inside the field itself —
+     * an Arabic/Persian digit typed or pasted becomes its English
+     * counterpart immediately, so no Arabic digit is ever displayed
+     * or stored and no input is lost (rejection would drop it).
+     * Free Arabic text is never passed through here and stays intact.
+     * This is the single central entry point; [normalizeDigits] and
+     * [normalizeAmountInput] are its amount/general forms.
+     */
+    fun forceEnglishDigits(raw: String): String = normalizeDigits(raw)
+
+    /** Phone field: English digits forced, international `+` kept. */
+    fun normalizePhoneInput(raw: String): String =
+        normalizeDigits(raw).filter { it in '0'..'9' || it == '+' || it == ' ' || it == '-' }
+
+    /**
+     * ID field: English digits forced, alphanumeric letters kept
+     * (passport `A١٢٣` -> `A123`, never stripped to `123`).
+     */
+    fun normalizeIdInput(raw: String): String =
+        normalizeDigits(raw).filter { it.isLetterOrDigit() || it == '-' || it == '/' }
+
+    /** Date/time field: English digits forced, separators kept. */
+    fun normalizeDateInput(raw: String): String =
+        normalizeDigits(raw).filter { it in '0'..'9' || it == '-' || it == '/' || it == ':' || it == ' ' || it == 'T' }
+
+    /**
      * Sanitizes a money/quantity field while typing: Arabic/Persian digits
      * become ASCII (٥٠٠٠ -> "5000", visible to the user) and anything that
      * is not a digit is dropped. A decimal point (`.` or `٫`) is never

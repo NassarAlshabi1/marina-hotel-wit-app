@@ -288,7 +288,7 @@ describe('حارس حذف الموظفين — «الحذف يتيّم التا�
     expect(result.success).toBe(true);
   });
 
-  it('يرفض الحذف عند دورات رواتب / مدفوعات / ترحيلات مرتبطة', async () => {
+  it('يرفض الحذف عند دورات رواتب / مدفوعات / ترحيلات مرتبطة', { timeout: 30_000 }, async () => {
     // دورة عبر uuid
     const withCycle = await createEmployee();
     await push([

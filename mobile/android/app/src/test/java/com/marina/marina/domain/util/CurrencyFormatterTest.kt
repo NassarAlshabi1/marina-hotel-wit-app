@@ -114,6 +114,22 @@ class CurrencyFormatterTest {
     }
 
     @Test
+    fun `english digits forced at input in every numeric field kind`() {
+        // Owner rule 2027-01-01: instant conversion, never displayed Arabic.
+        assertEquals("1234", CurrencyFormatter.forceEnglishDigits("١٢٣٤"))
+        assertEquals("1234", CurrencyFormatter.forceEnglishDigits("۱۲۳۴"))
+        assertEquals("50000", CurrencyFormatter.normalizeAmountInput("٥٠٬٠٠٠"))
+        assertEquals("+967734587456", CurrencyFormatter.normalizePhoneInput("+٩٦٧٧٣٤٥٨٧٤٥٦"))
+        assertEquals("2027-01-01", CurrencyFormatter.normalizeDateInput("٢٠٢٧-٠١-٠١"))
+        assertEquals("14:01", CurrencyFormatter.normalizeDateInput("١٤:٠١"))
+        // Alphanumeric ID keeps its letters, digits become English.
+        assertEquals("A1234567", CurrencyFormatter.normalizeIdInput("A١٢٣٤٥٦٧"))
+        // Free Arabic text is untouched by the central mechanism.
+        assertEquals("نزيل غرفة 101", CurrencyFormatter.forceEnglishDigits("نزيل غرفة ١٠١"))
+        assertEquals("ملاحظة بلا أرقام", CurrencyFormatter.forceEnglishDigits("ملاحظة بلا أرقام"))
+    }
+
+    @Test
     fun `whole int accepts arabic digits and rejects malformed`() {
         assertEquals(42, CurrencyFormatter.parseWholeInt("٤٢"))
         assertEquals(-3, CurrencyFormatter.parseWholeInt("-٣"))

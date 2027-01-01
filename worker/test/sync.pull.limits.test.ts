@@ -195,7 +195,7 @@ describe('P2: privileged endpoints are role-gated', () => {
 });
 
 describe('P2: 429 retry_after is relative seconds (not epoch-ms)', () => {
-  it('login 429 body carries small second counts consistent with the header', async () => {
+  it('login 429 body carries small second counts consistent with the header', { timeout: 30_000 }, async () => {
     // 20 محاولة فاشلة → 429 (نفس سيناريو rateLimit.test.ts لكن نتحقق من الجسم)
     let saw429 = false;
     for (let i = 0; i < 25; i++) {

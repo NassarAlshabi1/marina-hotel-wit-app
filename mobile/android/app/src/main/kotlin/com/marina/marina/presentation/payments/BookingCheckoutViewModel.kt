@@ -69,7 +69,11 @@ data class CheckoutUiState(
             if (b.expectedNights > 0) b.expectedNights else {
                 val checkin = HotelTimeEngine.parseDate(b.checkinDate)
                 val planned = HotelTimeEngine.parseDate(b.checkoutDate)
-                if (checkin != null) HotelTimeEngine.nightsWithCutoff(checkin, planned) else 1
+                if (checkin != null && planned != null) {
+                    BookingFinancials.billableNightCount(checkin, planned, nights)
+                } else {
+                    1
+                }
             }
         } ?: 1
 
@@ -78,7 +82,7 @@ data class CheckoutUiState(
             val checkin = HotelTimeEngine.parseDate(b.checkinDate) ?: return@let expectedNights
             val effective = HotelTimeEngine.parseDate(b.actualCheckout)
                 ?: System.currentTimeMillis()
-            HotelTimeEngine.nightsWithCutoff(checkin, effective)
+            BookingFinancials.billableNightCount(checkin, effective, nights)
         } ?: expectedNights
 
     /** ليالٍ ماضية بلا أساس مخزن — رسالة تشغيل لا تسعير صامت. */
@@ -115,7 +119,11 @@ data class CheckoutUiState(
 
     /** Dart `nightsCount` — stored count when clean, else live [actualNights]. */
     val nightsCount: Int
-        get() = if (nightsAreClean && nights.isNotEmpty()) nights.size else actualNights
+        get() = if (nightsAreClean && nights.isNotEmpty()) {
+            nights.count { it.isBillable }
+        } else {
+            actualNights
+        }
 
     /**
      * تسوية موحدة مع الدفع وإدارة الضيوف والتقارير: دفتر نظيف أو
@@ -371,7 +379,9 @@ class BookingCheckoutViewModel @Inject constructor(
                 _state.value = _state.value.copy(isProcessing = true)
                 val now = hotelDayClock.nowMillis()
                 val checkin = HotelTimeEngine.parseDate(booking.checkinDate) ?: now
-                val finalNights = HotelTimeEngine.nightsWithCutoff(checkin, now)
+                val finalNights = BookingFinancials.billableNightCount(
+                    checkin, now, _state.value.nights
+                )
                 // ذرياً: الإكمال + رد الرصيد الدائن نقداً (حركة سالبة
                 // مرتبطة بالحجز) + تحرير الغرفة، بمنع رد مزدوج داخل
                 // المعاملة وإعادة حساب الرصيد من الدفعات الطازجة.

@@ -34,7 +34,13 @@ object IdGen {
      */
     fun bookingNightUuid(bookingLocalUuid: String, hotelDayKey: String): String {
         val normalizedBookingUuid = normalizeUuid(bookingLocalUuid)
+        // UUID حجز فارغ يولّد هوية ليلة واحدة لكل الحجوزات الفارغة
+        // فيسرق الثاني ليلة الأول؛ الرفض صريح ولا بديل local-<id>.
+        require(normalizedBookingUuid.isNotEmpty()) {
+            "لا هوية ليلة حتمية بلا UUID حجز"
+        }
         val normalizedDayKey = hotelDayKey.trim()
+        require(normalizedDayKey.isNotEmpty()) { "مفتاح اليوم الفندقي فارغ" }
         return uuidV5(
             URL_NAMESPACE,
             "marina-hotel:booking-night:v1:$normalizedBookingUuid:$normalizedDayKey"
@@ -49,6 +55,9 @@ object IdGen {
      */
     fun checkoutRefundUuid(bookingLocalUuid: String, generation: Int = 0): String {
         require(generation >= 0) { "جيل رد المغادرة لا يكون سالباً" }
+        require(normalizeUuid(bookingLocalUuid).isNotEmpty()) {
+            "لا هوية رد مغادرة حتمية بلا UUID حجز"
+        }
         return uuidV5(
             URL_NAMESPACE,
             "marina:checkout_refund:${normalizeUuid(bookingLocalUuid)}:$generation"
@@ -63,8 +72,35 @@ object IdGen {
      * لكل يوم بدل تكرار صفوف بمعرّفات عشوائية متفرقة. (توجيه المالك
      * 2026-12-13: سجل اليوم الفندقي يدخل نطاق المزامنة — إلغاء خطة D8).
      */
-    fun hotelDayLedgerUuid(hotelDayKey: String): String =
-        uuidV5(URL_NAMESPACE, "marina:hotel_day_ledger:${hotelDayKey.trim()}")
+    fun hotelDayLedgerUuid(hotelDayKey: String): String {
+        require(hotelDayKey.isNotBlank()) { "مفتاح اليوم الفندقي فارغ" }
+        return uuidV5(URL_NAMESPACE, "marina:hotel_day_ledger:${hotelDayKey.trim()}")
+    }
+
+    /**
+     * ملكية صف حتمي قبل تبنيه: الرقمي المحلي مطابق، أو ذاكرة UUID
+     * مطابقة بعد التطبيع. صف حجز آخر بهوية حتمية مصادفة/إرثية لا
+     * يُتبنى ولا يُعاد ربطه ولا يُسعَّر بسعر هذا الحجز.
+     */
+    fun ownsDeterministicRow(
+        rowBookingLocalId: Long?,
+        rowBookingUuidCache: String?,
+        bookingLocalId: Long,
+        bookingLocalUuid: String
+    ): Boolean {
+        if (rowBookingLocalId != null && rowBookingLocalId == bookingLocalId) return true
+        val rowUuid = normalizeUuid(rowBookingUuidCache)
+        val bookingUuid = normalizeUuid(bookingLocalUuid)
+        return rowUuid.isNotEmpty() && bookingUuid.isNotEmpty() && rowUuid == bookingUuid
+    }
+
+    /**
+     * هوية ليلة جديدة: حتمية من UUID حجز مثبت، وإلا عشوائية فريدة
+     * لهذا الصف وحده — لا هوية مشتركة بين حجوزات فارغة الهوية.
+     */
+    fun bookingNightUuidOrRandom(bookingLocalUuid: String, hotelDayKey: String): String =
+        if (normalizeUuid(bookingLocalUuid).isEmpty()) UUID.randomUUID().toString()
+        else bookingNightUuid(bookingLocalUuid, hotelDayKey)
 
     /** UUID v5 (name-based, SHA-1) — RFC 4122 §4.3. */
     fun uuidV5(namespace: UUID, name: String): String {

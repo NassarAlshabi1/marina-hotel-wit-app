@@ -232,6 +232,25 @@ fun BookingPaymentScreen(
 
     LaunchedEffect(Unit) { viewModel.setAdmin(isAdmin) }
 
+    // الحوارات المالية تبقى حتى نتيجة الحفظ: عند انتقال
+    // isSaving من true إلى false تُغلق كلها وحوار الحفظ معاً —
+    // لا فخ حوار بلا زر بعد انتهاء العملية.
+    var wasSaving by remember { mutableStateOf(false) }
+    LaunchedEffect(state.isSaving) {
+        if (state.isSaving) {
+            wasSaving = true
+        } else if (wasSaving) {
+            wasSaving = false
+            showSavingBlock = false
+            payRequest = null
+            showCheckoutConfirm = false
+            showEarlyCheckout = false
+            showCancelToday = false
+            showCreateDebt = false
+            showDiscount = false
+        }
+    }
+
     // أحداث ما بعد الحفظ تسلسليًا وبالهوية: رسالة النتيجة، ثم واتساب،
     // ثم التنقل. الاستهلاك عند بدء كل حدث يمنع التكرار عند التدوير،
     // ولا يمسح حدثًا أحدث وصل أثناء عرض Snackbar.
@@ -550,7 +569,6 @@ fun BookingPaymentScreen(
                     previewHotelDayKey = previewDay,
                     crossingAcknowledged = crossingAck
                 )
-                payRequest = null
             }
         )
     }
@@ -643,9 +661,10 @@ fun BookingPaymentScreen(
                                 )
                         )
                     },
-                    enabled = !crossing.needsAcknowledgement(
-                        currentHotelDayKey
-                    ),
+                    enabled = !state.isSaving &&
+                        !crossing.needsAcknowledgement(
+                            currentHotelDayKey
+                        ),
                     colors = ButtonDefaults.buttonColors(containerColor = AppColors.PrimaryActionColor, contentColor = Color.White)
                 ) { Text("تأكيد التمديد والدفع", color = Color.White) }
             },
@@ -732,6 +751,7 @@ fun BookingPaymentScreen(
     state.negotiatedRatePrompt?.let { prompt ->
         NegotiatedRateDialog(
             prompt = prompt,
+            isSaving = state.isSaving,
             onDismiss = { viewModel.dismissNegotiatedRatePrompt() },
             onConfirm = { increase, day, reason, overlapAck, legacyAck,
                 previewDay, crossingAck ->
@@ -743,7 +763,7 @@ fun BookingPaymentScreen(
         )
     }
 
-    if (showSavingBlock) {
+    if (showSavingBlock && state.isSaving) {
         // Dart PopScope dialog: 'جاري الحفظ'.
         AlertDialog(
             onDismissRequest = {},
@@ -765,7 +785,6 @@ fun BookingPaymentScreen(
             onDismiss = { showCheckoutConfirm = false },
             onConfirm = { previewDay, crossingAck, checkoutAtMillis ->
                 viewModel.completeCheckout(previewDay, crossingAck, checkoutAtMillis)
-                showCheckoutConfirm = false
             }
         )
     }
@@ -779,11 +798,9 @@ fun BookingPaymentScreen(
                 viewModel.processEarlyCheckout(
                     refund, unused, actual, previewDay, crossingAck
                 )
-                showEarlyCheckout = false
             },
             onCheckoutOnly = { previewDay, crossingAck ->
                 viewModel.completeCheckout(previewDay, crossingAck)
-                showEarlyCheckout = false
             }
         )
     }
@@ -794,7 +811,6 @@ fun BookingPaymentScreen(
             onDismiss = { showCancelToday = false },
             onConfirm = { previewDay, crossingAck ->
                 viewModel.cancelTodayPayments(previewDay, crossingAck)
-                showCancelToday = false
             }
         )
     }
@@ -838,7 +854,6 @@ fun BookingPaymentScreen(
                                         currentHotelDayKey
                                     )
                             )
-                            showCreateDebt = false
                         },
                         enabled = !crossing.needsAcknowledgement(
                             currentHotelDayKey
@@ -868,7 +883,6 @@ fun BookingPaymentScreen(
                     amount, reason, overlapAck, legacyAck,
                     previewDay, crossingAck
                 )
-                showDiscount = false
             }
         )
     }
@@ -1045,6 +1059,20 @@ private fun PaymentSummaryCard(
                         TealPrimary
                     )
                 }
+            }
+
+            // فوق سقف الليالي: تجميد معلن على الدفتر المخزن —
+            // الرقم المعروض دفتري لا نمو جديد ولا صفر مضلل.
+            if (summary.nightCountResult is
+                    HotelTimeEngine.NightCountResult.OverCap
+            ) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "تجاوزت الإقامة سقف 366 ليلة — المستحق مجمّد على " +
+                        "دفتر الليالي المخزن، راجع تاريخ الدخول",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColors.WarningColor
+                )
             }
 
             if (state.unknownBaseDays.isNotEmpty()) {

@@ -10,6 +10,7 @@
 import { env } from 'cloudflare:test';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AI_ATTEMPT_TIMEOUT_MS, buildAiClassificationPrompt, handleAiRequest, MAX_AI_PROMPT_CHARS, normalizePlan, withAiTimeout, type AiBinding } from '../src/ai';
+import { hotelDayKeyAden } from '../src/daily-report';
 import { resetDb, uniqueUuid } from './helpers';
 
 beforeEach(async () => {
@@ -268,7 +269,7 @@ describe('ai: query flow (read-only)', () => {
   it('employee_salary computes entitlement with the app calendar-months formula', async () => {
     // Hire on the 1st of the month N months ago → months = full month slots
     const monthsAgo = 5;
-    const hire = new Date();
+    const hire = new Date(`${hotelDayKeyAden(Date.now())}T00:00:00Z`);
     hire.setUTCDate(1);
     hire.setUTCMonth(hire.getUTCMonth() - monthsAgo);
     const hireDate = hire.toISOString().slice(0, 10);
@@ -739,7 +740,7 @@ describe('ai: 2026 model upgrade contracts', () => {
   });
 
   it('epoch default dates (1970-01-01) on add_expense become today per design', async () => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = hotelDayKeyAden(Date.now());
     const res = await handleAiRequest(
       aiRequest({ prompt: 'اضف مصروف اشتراك انترنت 60000 شهرياً' }),
       {
@@ -765,7 +766,7 @@ describe('ai: 2026 model upgrade contracts', () => {
   });
 
   it('yearless user range (1970-MM-DD artifact) is coerced to the current year', async () => {
-    const year = new Date().toISOString().slice(0, 4);
+    const year = hotelDayKeyAden(Date.now()).slice(0, 4);
     const res = await handleAiRequest(
       aiRequest({ prompt: 'اضف مصروف صيانة مولد 40 ألف لكل يوم من 15 الى 18 سبتمبر' }),
       {
@@ -996,7 +997,7 @@ describe('ai: REST fallback (AI_TOKEN secret)', () => {
 //  every filter must accept both languages.
 // ═══════════════════════════════════════════════════════════════
 
-const today = new Date().toISOString().slice(0, 10);
+const today = hotelDayKeyAden(Date.now());
 const dayAt = (offset: number) => {
   const d = new Date(`${today}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + offset);
@@ -1759,5 +1760,163 @@ describe('ai: classification prompt contract', () => {
     expect(body.plan.amount).toBe(50000);
     expect(body.answer).toContain('50000');
     expect(body.answer).not.toContain('50000.75');
+  });
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  انحدار: الاستعلامات باليوم الفندقي 14:01 Asia/Aden لا بالتقويمي
+//  الخام — مصروف 15:00 داخل يومه، وقيد قبل 14:01 لليوم السابق،
+//  والمفتاح الصريح hotel_day_* يحسم عند وجوده.
+// ═══════════════════════════════════════════════════════════════
+
+describe('ai: hotel-day (14:01 Asia/Aden) query regression', () => {
+  const seedBookingHotel = (opts: {
+    room: string; guest: string; status: string; checkin: string;
+    checkout?: string | null; actualCheckout?: string | null;
+    hotelDayCheckin?: string | null; hotelDayCheckout?: string | null; due?: number;
+  }) =>
+    env.DB.prepare(
+      `INSERT INTO bookings (local_uuid, room_number, guest_name, guest_phone, guest_nationality,
+         checkin_date, checkout_date, actual_checkout, status, calculated_nights,
+         total_due_cached, total_paid_cached, remaining_balance_cached,
+         hotel_day_checkin, hotel_day_checkout, created_at, updated_at, last_modified)
+       VALUES (?,?,?,?,?,?,?,?,?,1,?,0,?,?,?,1700000000,1700000000,0)`,
+    ).bind(
+      uniqueUuid('hb'), opts.room, opts.guest, '777000', 'يمني',
+      opts.checkin, opts.checkout ?? null, opts.actualCheckout ?? null, opts.status,
+      opts.due ?? 0, opts.due ?? 0, opts.hotelDayCheckin ?? null, opts.hotelDayCheckout ?? null,
+    ).run();
+
+  it('expenses_total includes 15:00 and pre-cutoff next-morning entries in their hotel day, explicit key wins', async () => {
+    // 15:00 في 12-25: يومه الفندقي 12-25 (كان يُسقط لمقارنة date الخام بـ 12-25)
+    await seedExpense(uniqueUuid('e1'), 'وقود', 500, '2026-12-25 15:00:00');
+    // 10:00 في 12-26 قبل حدّ 14:01: ينتمي لليوم الفندقي 12-25
+    await seedExpense(uniqueUuid('e2'), 'وقود', 300, '2026-12-26 10:00:00');
+    // 10:00 في 12-25 قبل الحدّ: ينتمي لليوم الفندقي 12-24 — خارج المدى
+    await seedExpense(uniqueUuid('e3'), 'وقود', 999, '2026-12-25 10:00:00');
+    // مفتاح صريح يحسم رغم تاريخ خام أبكر
+    await env.DB.prepare(
+      `INSERT INTO expenses (expense_type, description, amount, date, hotel_day_key, local_uuid, created_at, updated_at, last_modified)
+       VALUES ('صيانة','بند',700,'2026-12-20 15:00:00','2026-12-25',?,1700000000,1700000000,0)`,
+    ).bind(uniqueUuid('e4')).run();
+
+    const res = await handleAiRequest(
+      aiRequest({ prompt: 'مصروفات 25 ديسمبر' }),
+      { DB: env.DB, AI: mockAi({ kind: 'query', queryType: 'expenses_total', dateFrom: '2026-12-25', dateTo: '2026-12-25', explanation: 'x' }) },
+      'employee',
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { rows: Array<{ expense_type: string; entries: number; total: number }> };
+    const byType = new Map(body.rows.map((r) => [r.expense_type, r]));
+    expect(byType.get('وقود')).toMatchObject({ entries: 2, total: 800 });
+    expect(byType.get('صيانة')).toMatchObject({ entries: 1, total: 700 });
+  });
+
+  it('employee_withdrawals applies the same hotel-day window inside the LEFT JOIN', async () => {
+    const employee = await seedEmployee('خالد فندقي', 100000);
+    await seedEmployeeExpense({ employeeUuid: employee.uuid, type: 'سحب راتب', amount: 20000, date: '2026-12-25 15:00:00' });
+    await seedEmployeeExpense({ employeeUuid: employee.uuid, type: 'سلفة', amount: 8000, date: '2026-12-26 10:00:00' });
+    // قبل حدّ 14:01 في 12-25 → اليوم الفندقي 12-24، خارج مدى 12-25
+    await seedEmployeeExpense({ employeeUuid: employee.uuid, type: 'سحب راتب', amount: 50000, date: '2026-12-25 10:00:00' });
+
+    const res = await handleAiRequest(
+      aiRequest({ prompt: 'كم سحب خالد في 25 ديسمبر؟' }),
+      { DB: env.DB, AI: mockAi({ kind: 'query', queryType: 'employee_withdrawals', employeeName: 'خالد فندقي', dateFrom: '2026-12-25', dateTo: '2026-12-25', explanation: 'x' }) },
+      'manager',
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { rows: Array<{ name: string; total_withdrawn: number; total_advances: number; entries: number }> };
+    expect(body.rows).toHaveLength(1);
+    expect(body.rows[0]).toMatchObject({ total_withdrawn: 20000, total_advances: 8000, entries: 2 });
+  });
+
+  it('booking_analysis groups by hotel check-in day and excludes cancelled (ملغى and ملغي)', async () => {
+    // وصول 10:00 في 12-26 → يوم فندقي 12-25؛ مغادرة 10:00 في 12-27 → 12-26
+    await seedBookingHotel({ room: '101', guest: 'صالح', status: 'محجوزة', checkin: '2026-12-26 10:00:00', checkout: '2026-12-27 10:00:00', due: 10000 });
+    await seedBookingHotel({ room: '102', guest: 'مكتمل', status: 'مكتمل', checkin: '2026-12-25 15:00:00', checkout: '2026-12-26 15:00:00', due: 20000 });
+    await seedBookingHotel({ room: '103', guest: 'ملغى أ', status: 'ملغى', checkin: '2026-12-25 15:00:00', checkout: '2026-12-26 15:00:00', due: 90000 });
+    await seedBookingHotel({ room: '104', guest: 'ملغي ب', status: 'ملغي', checkin: '2026-12-26 10:00:00', checkout: '2026-12-27 10:00:00', due: 80000 });
+    // مفاتيح صريحة تحسم رغم تواريخ خام أبكر
+    await seedBookingHotel({ room: '105', guest: 'مفتاح صريح', status: 'محجوزة', checkin: '2026-12-20 15:00:00', checkout: '2026-12-21 15:00:00', hotelDayCheckin: '2026-12-25', hotelDayCheckout: '2026-12-25', due: 5000 });
+
+    const res = await handleAiRequest(
+      aiRequest({ prompt: 'حلل حجوزات 25 ديسمبر' }),
+      { DB: env.DB, AI: mockAi({ kind: 'query', queryType: 'booking_analysis', dateFrom: '2026-12-25', dateTo: '2026-12-25', explanation: 'x' }) },
+      'manager',
+    );
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { rows: Array<{ date: string; bookings: number; rooms_booked: number }>; answer: string };
+    expect(body.rows).toEqual([{ date: '2026-12-25', bookings: 3, rooms_booked: 3 }]);
+    expect(body.answer).toContain('3 حجزاً');
+    expect(body.answer).toContain('إيراد متوقع 35000');
+    expect(body.answer).toContain('مغادرات 1');
+  });
+
+  it('overdue_bookings uses hotel checkout day and actual_checkout (departed excluded, pre-cutoff overdue included)', async () => {
+    // مغادرة مجدولة 10:00 في 12-25 → يومها الفندقي 12-24، ولم يغادر فعلياً
+    await seedBookingHotel({ room: '301', guest: 'متأخر فعلي', status: 'محجوزة', checkin: '2026-12-20 15:00:00', checkout: '2026-12-25 10:00:00', due: 70000 });
+    // غادر فعلياً رغم بقاء الحالة نشطة والمغادرة المجدولة ماضية
+    await seedBookingHotel({ room: '302', guest: 'غادر فعلاً', status: 'محجوزة', checkin: '2026-12-15 15:00:00', checkout: '2026-12-20 15:00:00', actualCheckout: '2026-12-20 12:00:00', due: 70000 });
+    // مغادرته في اليوم الفندقي الحالي نفسه — ليس متأخراً بعد
+    await seedBookingHotel({ room: '303', guest: 'يغادر اليوم', status: 'محجوزة', checkin: '2026-12-24 15:00:00', checkout: '2026-12-26 10:00:00', due: 30000 });
+
+    // 2026-12-26T00:30Z = 03:30 عدن في 12-26، قبل 14:01 → اليوم الفندقي 12-25
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-12-26T00:30:00Z'));
+    try {
+      const res = await handleAiRequest(
+        aiRequest({ prompt: 'الحجوزات المتأخرة؟' }),
+        { DB: env.DB, AI: mockAi({ kind: 'query', queryType: 'overdue_bookings', explanation: 'x' }) },
+        'employee',
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { rows: Array<{ guest_name: string; checkout_date: string; overdue_days: number }>; answer: string };
+      expect(body.rows).toHaveLength(1);
+      expect(body.rows[0]).toMatchObject({ guest_name: 'متأخر فعلي', checkout_date: '2026-12-24', overdue_days: 1 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects 2100-02-29 (century non-leap) while accepting a real leap day', async () => {
+    const bad = await handleAiRequest(
+      aiRequest({ prompt: 'أضف مصروفاً' }),
+      { DB: env.DB, AI: mockAi({ kind: 'add_expense', expenseType: 'وقود', description: 'مصروف', amountPerDay: 100, dateFrom: '2100-02-29', dateTo: '2100-02-29', explanation: 'x' }) },
+      'admin',
+    );
+    const badBody = (await bad.json()) as { requires_confirmation: boolean; answer: string };
+    expect(badBody.requires_confirmation).toBe(false);
+    expect(badBody.answer).toContain('التاريخ');
+    expect(await expenseCount()).toBe(0);
+
+    const good = await handleAiRequest(
+      aiRequest({ prompt: 'أضف مصروفاً' }),
+      { DB: env.DB, AI: mockAi({ kind: 'add_expense', expenseType: 'وقود', description: 'مصروف', amountPerDay: 100, dateFrom: '2028-02-29', dateTo: '2028-02-29', explanation: 'x' }) },
+      'admin',
+    );
+    const goodBody = (await good.json()) as { requires_confirmation: boolean };
+    expect(goodBody.requires_confirmation).toBe(true);
+    expect(await expenseCount()).toBe(0);
+  });
+
+  it('employee_salary "now" is the Aden hotel day, not the UTC calendar date', async () => {
+    await seedEmployee('موظف الحد', 100000, { hireDate: '2026-12-01' });
+    // 2027-01-01T00:30Z: تقويمياً UTC في يناير، لكن عدن 03:30 قبل 14:01
+    // → اليوم الفندقي 2026-12-31، فلا يكتمل شهر الاستحقاق الأول بعد.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2027-01-01T00:30:00Z'));
+    try {
+      const res = await handleAiRequest(
+        aiRequest({ prompt: 'كم استحقاق موظف الحد؟' }),
+        { DB: env.DB, AI: mockAi({ kind: 'query', queryType: 'employee_salary', employeeName: 'موظف الحد', explanation: 'x' }) },
+        'manager',
+      );
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { rows: Array<{ months_worked: number; total_entitlement: number }> };
+      expect(body.rows).toHaveLength(1);
+      expect(body.rows[0]).toMatchObject({ months_worked: 0, total_entitlement: 0 });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

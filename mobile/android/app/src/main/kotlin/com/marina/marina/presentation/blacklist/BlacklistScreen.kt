@@ -162,9 +162,9 @@ fun BlacklistScreen(
             ) {
                 OutlinedTextField(
                     value = checkId,
-                    onValueChange = { checkId = CurrencyFormatter.normalizeAmountInput(it) },
+                    onValueChange = { checkId = CurrencyFormatter.normalizeIdInput(it) },
                     label = { Text("الهوية (اختياري)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
@@ -304,7 +304,7 @@ private fun BlacklistEditorDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم *") })
-                OutlinedTextField(value = nationalId, onValueChange = { nationalId = CurrencyFormatter.normalizeAmountInput(it) }, label = { Text("رقم الهوية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), singleLine = true)
+                OutlinedTextField(value = nationalId, onValueChange = { nationalId = CurrencyFormatter.normalizeIdInput(it) }, label = { Text("رقم الهوية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), singleLine = true)
                 OutlinedTextField(value = phone, onValueChange = { phone = CurrencyFormatter.normalizeDigits(it) }, label = { Text("الهاتف") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
                 OutlinedTextField(value = nationality, onValueChange = { nationality = it }, label = { Text("الجنسية") }, singleLine = true)
                 OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("السبب") })

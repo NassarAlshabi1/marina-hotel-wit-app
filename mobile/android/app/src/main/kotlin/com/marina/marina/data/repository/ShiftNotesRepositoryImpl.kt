@@ -79,8 +79,23 @@ class ShiftNotesRepositoryImpl @Inject constructor(
         databaseTransaction {
             val now = SyncEpochs.nowSeconds()
             val entity = shiftNotesDao.getById(id) ?: return@databaseTransaction
+            val uuid = entity.localUuid.ifBlank {
+                java.util.UUID.randomUUID().toString()
+            }
             shiftNotesDao.markRead(id, updatedAt = now, lastModified = now)
-            val read = entity.toDomain().copy(isRead = true, version = entity.version + 1, updatedAt = now)
+            if (uuid != entity.localUuid) {
+                shiftNotesDao.update(
+                    entity.copy(
+                        localUuid = uuid, isRead = 1,
+                        version = entity.version + 1,
+                        updatedAt = now, lastModified = now
+                    )
+                )
+            }
+            val read = entity.toDomain().copy(
+                localUuid = uuid, isRead = true,
+                version = entity.version + 1, updatedAt = now
+            )
             outboxRepository.enqueueObject("shift_notes", "update", read.localUuid, read, baseObject = entity)
 
         }
@@ -94,8 +109,21 @@ class ShiftNotesRepositoryImpl @Inject constructor(
         databaseTransaction {
             val now = SyncEpochs.nowSeconds()
             val entity = shiftNotesDao.getById(id) ?: return@databaseTransaction
+            val uuid = entity.localUuid.ifBlank {
+                java.util.UUID.randomUUID().toString()
+            }
             shiftNotesDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
-            val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
+            if (uuid != entity.localUuid) {
+                shiftNotesDao.update(
+                    entity.copy(
+                        localUuid = uuid, deletedAt = now,
+                        updatedAt = now, lastModified = now
+                    )
+                )
+            }
+            val deleted = entity.toDomain().copy(
+                localUuid = uuid, deletedAt = now, updatedAt = now
+            )
             outboxRepository.enqueueObject("shift_notes", "delete", deleted.localUuid, deleted)
 
         }

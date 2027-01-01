@@ -50,6 +50,40 @@ const base = {
   device_id: 'device-A',
 };
 
+async function seedBooking(uuid: string): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO bookings (local_uuid, room_number, guest_name, guest_phone,
+       guest_nationality, checkin_date, checkout_date, status,
+       created_at, updated_at, last_modified, version, vector_clock, device_id)
+     VALUES (?, '101', 'نزيل', '777', 'يمني', '2026-12-13', '2026-12-15',
+       'محجوزة', 1700000000, 1700000000, 1700000000, 1, '{}', 'device-A')`
+  )
+    .bind(uuid)
+    .run();
+}
+
+async function seedEmployee(uuid: string): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO employees (local_uuid, name, basic_salary, status,
+       created_at, updated_at, last_modified, version, vector_clock, device_id)
+     VALUES (?, 'موظف', 50000, 'active',
+       1700000000, 1700000000, 1700000000, 1, '{}', 'device-A')`
+  )
+    .bind(uuid)
+    .run();
+}
+
+async function seedRoom(uuid: string, roomNumber = '101', price = 10000): Promise<void> {
+  await env.DB.prepare(
+    `INSERT INTO rooms (local_uuid, room_number, type, price, status,
+       created_at, updated_at, last_modified, version, vector_clock, device_id)
+     VALUES (?, ?, 'double', ?, 'available',
+       1700000000, 1700000000, 1700000000, 1, '{}', 'device-A')`
+  )
+    .bind(uuid, roomNumber, price)
+    .run();
+}
+
 describe('0019 #1 inventory mirrors', () => {
   it('current_quantity mirrors to quantity and back; transaction_type mirrors movement_type', async () => {
     const auth = await adminAuthHeader();
@@ -151,15 +185,23 @@ describe('0019 #8 UUID natural keys (no numeric-id constraints)', () => {
         hotel_day_key: '2026-12-13',
         night_start: '2026-12-13',
         night_end: '2026-12-14',
+        nightly_rate: 10000,
+        base_rate: 10000,
+        final_rate: 10000,
       });
     // Same device-local numeric id + day, different bookings: allowed now.
+    const bookingA = uniqueUuid('booking');
+    const bookingB = uniqueUuid('booking');
+    await seedBooking(bookingA);
+    await seedBooking(bookingB);
     const both = await push(auth, [
-      night(uniqueUuid('night'), 1, uniqueUuid('booking')),
-      night(uniqueUuid('night'), 1, uniqueUuid('booking')),
+      night(uniqueUuid('night'), 1, bookingA),
+      night(uniqueUuid('night'), 1, bookingB),
     ]);
     expect(both.summary.success).toBe(2);
 
     const bookingUuid = uniqueUuid('booking');
+    await seedBooking(bookingUuid);
     await push(auth, [night(uniqueUuid('night'), 7, bookingUuid)]);
     const dup = await push(auth, [night(uniqueUuid('night'), 9, bookingUuid)]);
     expect(dup.summary.failed).toBe(1);
@@ -177,13 +219,18 @@ describe('0019 #8 UUID natural keys (no numeric-id constraints)', () => {
         cycle_key: '2026-12',
         status: 'draft',
       });
+    const empA = uniqueUuid('emp');
+    const empB = uniqueUuid('emp');
+    await seedEmployee(empA);
+    await seedEmployee(empB);
     const both = await push(auth, [
-      cycle(uniqueUuid('cycle'), 1, uniqueUuid('emp')),
-      cycle(uniqueUuid('cycle'), 1, uniqueUuid('emp')),
+      cycle(uniqueUuid('cycle'), 1, empA),
+      cycle(uniqueUuid('cycle'), 1, empB),
     ]);
     expect(both.summary.success).toBe(2);
 
     const employeeUuid = uniqueUuid('emp');
+    await seedEmployee(employeeUuid);
     await push(auth, [cycle(uniqueUuid('cycle'), 3, employeeUuid)]);
     const dup = await push(auth, [cycle(uniqueUuid('cycle'), 4, employeeUuid)]);
     expect(dup.summary.failed).toBe(1);
@@ -379,6 +426,8 @@ describe('0019 #22 withdraw_date + applied_at wire contracts', () => {
   it('legacy epoch-ms withdraw_date stores as yyyy-MM-dd (Asia/Aden)', async () => {
     const auth = await adminAuthHeader();
     const uuid = uniqueUuid('wd');
+    const employeeUuid = uniqueUuid('emp');
+    await seedEmployee(employeeUuid);
     // 2026-12-13T22:30:00Z = 2026-12-14 01:30 in Aden
     const ms = Date.parse('2026-12-13T22:30:00.000Z');
     const created = await push(auth, [
@@ -386,7 +435,7 @@ describe('0019 #22 withdraw_date + applied_at wire contracts', () => {
         ...base,
         local_uuid: uuid,
         employee_id: 1,
-        employee_uuid: uniqueUuid('emp'),
+        employee_uuid: employeeUuid,
         employee_name: 'موظف تجريبي',
         amount: 5000,
         withdraw_date: ms,
@@ -408,21 +457,27 @@ describe('0019 #22 withdraw_date + applied_at wire contracts', () => {
     ]);
     expect(bad.summary.failed).toBe(1);
     expect(bad.results[0].status).toBe('validation_error');
-    expect(bad.results[0].constraint).toContain('withdraw_date');
+    expect(bad.results[0].error).toContain('withdraw_date');
   });
 
   it('applied_at milliseconds normalize to seconds; defaults fill (#23)', async () => {
     const auth = await adminAuthHeader();
     const uuid = uniqueUuid('bpa');
+    const bookingUuid = uniqueUuid('booking');
+    await seedBooking(bookingUuid);
+    await seedRoom(uniqueUuid('room'));
     const created = await push(auth, [
       pushOp('booking_price_adjustments', 'create', {
         ...base,
         local_uuid: uuid,
-        booking_local_uuid: uniqueUuid('booking'),
+        booking_local_uuid: bookingUuid,
+        booking_uuid: bookingUuid,
+        room_number: '101',
         adjustment_type: null,
         adjustment_mode: null,
         amount: 1000,
-        effective_hotel_day: '2026-12-13',
+        reason: 'خصم',
+        effective_hotel_day: '2027-06-01',
         applied_at: 1700000000000,
       }),
     ]);
@@ -469,16 +524,19 @@ describe('0019 #23/#24 employees defaults + employee_i_d mirror', () => {
   it('price_adjustments hotel_day_key null lands on empty default', async () => {
     const auth = await adminAuthHeader();
     const uuid = uniqueUuid('pa');
+    const roomUuid = uniqueUuid('room');
+    await seedRoom(roomUuid, '102', 40000);
     const created = await push(auth, [
       pushOp('price_adjustments', 'create', {
         ...base,
         local_uuid: uuid,
         target_type: 'room',
-        target_uuid: uniqueUuid('room'),
-        adjustment_type: 'discount',
-        previous_value: 100,
-        new_value: 90,
-        effective_date: '2026-12-13',
+        target_uuid: roomUuid,
+        adjustment_type: 'price_change',
+        previous_value: 40000,
+        new_value: 50000,
+        reason: 'تحديث سعر',
+        effective_date: '2027-06-01',
         applied_by: 'admin',
         hotel_day_key: null,
         adjustment_mode: null,
@@ -487,7 +545,7 @@ describe('0019 #23/#24 employees defaults + employee_i_d mirror', () => {
     ]);
     expect(created.summary.success).toBe(1);
     const row = await rowOf('price_adjustments', uuid);
-    expect(row?.hotel_day_key).toBe('2026-12-13');
+    expect(row?.hotel_day_key).toBe('2027-06-01');
     expect(row?.adjustment_mode).toBe('per_night');
     expect(row?.applied_at).toBe(1700000000);
   });
@@ -508,7 +566,7 @@ describe('0019 #10 insert explicit null fails atomically as validation_error', (
     ]);
     expect(created.summary.failed).toBe(1);
     expect(created.results[0].status).toBe('validation_error');
-    expect(created.results[0].constraint).toContain('amount');
+    expect(created.results[0].error).toContain('amount');
     expect(await rowOf('payments', uuid)).toBeNull();
   });
 });

@@ -92,7 +92,12 @@ class EmployeesRepositoryImpl @Inject constructor(
                 lastModified = now
             )
             val entity = employeesDao.getById(id) ?: return@databaseTransaction
+            val uuid = entity.localUuid.ifBlank { UUID.randomUUID().toString() }
+            if (uuid != entity.localUuid) {
+                employeesDao.update(entity.copy(localUuid = uuid))
+            }
             val terminated = entity.toDomain().copy(
+                localUuid = uuid,
                 status = canonical,
                 terminationDate = terminationDate,
                 terminationReason = reason,
@@ -109,7 +114,12 @@ class EmployeesRepositoryImpl @Inject constructor(
             val now = SyncEpochs.nowSeconds()
             employeesDao.reactivate(id, updatedAt = now, lastModified = now)
             val entity = employeesDao.getById(id) ?: return@databaseTransaction
+            val uuid = entity.localUuid.ifBlank { UUID.randomUUID().toString() }
+            if (uuid != entity.localUuid) {
+                employeesDao.update(entity.copy(localUuid = uuid))
+            }
             val reactivated = entity.toDomain().copy(
+                localUuid = uuid,
                 status = "active",
                 terminationDate = null,
                 terminationReason = null,
@@ -125,8 +135,19 @@ class EmployeesRepositoryImpl @Inject constructor(
         databaseTransaction {
             val now = SyncEpochs.nowSeconds()
             val entity = employeesDao.getById(id) ?: return@databaseTransaction
+            val uuid = entity.localUuid.ifBlank { UUID.randomUUID().toString() }
             employeesDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
-            val deleted = entity.toDomain().copy(deletedAt = now, updatedAt = now)
+            if (uuid != entity.localUuid) {
+                employeesDao.update(
+                    entity.copy(
+                        localUuid = uuid, deletedAt = now,
+                        updatedAt = now, lastModified = now
+                    )
+                )
+            }
+            val deleted = entity.toDomain().copy(
+                localUuid = uuid, deletedAt = now, updatedAt = now
+            )
             outboxRepository.enqueueObject("employees", "delete", deleted.localUuid, deleted)
 
         }

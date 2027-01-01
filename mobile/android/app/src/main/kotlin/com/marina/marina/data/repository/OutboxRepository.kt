@@ -324,6 +324,25 @@ class OutboxRepository @Inject constructor(
     fun deadLetterCount(): Flow<Int> = outboxDao.deadLetterCount()
     fun pullProtectionCount(): Flow<Int> = outboxDao.pullProtectionCount()
 
+    /**
+     * حمولة قبر: `deleted_at` مضبوط بقيمة موجبة (ثوانٍ/ميلي) أو
+     * `deleted_at_iso` غير فارغ، بأي من صيغتي الاسم. null الصريح
+     * (إحياء) وصفر/فراغ ليست قبراً فلا تنال سماح القبور.
+     */
+    private fun isTombstonePayload(payload: Map<String, Any>): Boolean {
+        fun positive(value: Any?): Boolean = when (value) {
+            is Number -> value.toLong() > 0L
+            is String -> value.trim().toLongOrNull()?.let { it > 0L } == true
+            else -> false
+        }
+        fun nonBlank(value: Any?): Boolean =
+            (value as? String)?.isNotBlank() == true
+        return positive(payload["deleted_at"]) ||
+            positive(payload["deletedAt"]) ||
+            nonBlank(payload["deleted_at_iso"]) ||
+            nonBlank(payload["deletedAtIso"])
+    }
+
     suspend fun enqueue(
         entity: String,
         op: String,
@@ -335,12 +354,23 @@ class OutboxRepository @Inject constructor(
         // تطبيع blacklist باتجاهين: اسم السلك القانوني في صف outbox نفسه
         // كي تطابق بوابات/تعارضات hasPendingLocalEdit الاسم المستوعب.
         val canonicalEntity = com.marina.marina.data.sync.SyncWireFields.canonicalEntity(entity)
+        // سماح صريح لقبور booking_nights وحدها: ليلة حية مشتقة
+        // محلياً على كل جهاز فلا تُرفع إلا بسماح تعديل سعر/تفاوض،
+        // أما قبرها (deleted_at مضبوط في الحمولة) فقرار حذف لا
+        // يستطيع جهاز آخر اشتقاقه — تقصير حجز نشط بليلة متزامنة
+        // كان يدفنها محلياً ويُرفض قبرها هنا فتبقى حية ومفوترة
+        // على بقية الأجهزة للأبد. القبر يسافر دائماً بهذا السماح
+        // الصريح، والحية تبقى محجوبة بلا allowBookingNights.
+        val isBookingNightTombstone = canonicalEntity == "booking_nights" &&
+            isTombstonePayload(payload)
         // بوابة الإدراج (تكافؤ Dart): devices لا تُرفع أبداً (تسجيل
         // REST وحده وقد تحمل fcm_token)، وليالي الحجز العادية مشتقة
         // محلياً على كل جهاز فلا تُرفع إلا بسماح صريح من مسار تعديل
-        // سعر/تفاوض/حذف حجز. الرفض قبل أي أثر جانبي (actor/ساعة).
+        // سعر/تفاوض/حذف حجز أو قبر صريح أعلاه. الرفض قبل أي أثر
+        // جانبي (actor/ساعة).
         if (canonicalEntity == "devices" ||
-            (canonicalEntity == "booking_nights" && !allowBookingNights)
+            (canonicalEntity == "booking_nights" && !allowBookingNights &&
+                !isBookingNightTombstone)
         ) {
             Log.d(
                 "OutboxRepository",
@@ -384,7 +414,9 @@ class OutboxRepository @Inject constructor(
                     )
                 }
             }.onFailure { Log.w("OutboxRepository", "تعذر تسجيل رفض localUuid الفارغ", it) }
-            return -1L
+            // فشل مرئي لا قيمة يتجاهلها المستدعي فيعلن نجاحاً كاذباً:
+            // الصف الإرثي يجب أن يُحفظ أولاً بـUUID عشوائي في مستودعه.
+            throw IllegalStateException(errorText)
         }
         // ✅ (2026-10-06) أسماء السلك: بعض الأعمدة الخادمية تختلف تسميتها عن
         // المحلية (مثال: `inventory_items.quantity` ↔ `current_quantity`)،
@@ -434,9 +466,13 @@ class OutboxRepository @Inject constructor(
             }
         }
         if (localUuid.isNotBlank()) wirePayload["local_uuid"] = localUuid
-        // ليلة مسموحة صراحة تحمل علامة تعديل السعر في حمولتها نفسها
-        // فلا يخفيها مسح الإرثي قبل الدفع ولا تُدمج بلا علامة.
-        if (canonicalEntity == "booking_nights" && allowBookingNights) {
+        // ليلة مسموحة صراحة (تعديل سعر أو قبر) تحمل علامة السماح
+        // في حمولتها نفسها فلا يخفيها مسح الإرثي قبل الدفع
+        // (hideLegacyDevicesAndNights) ولا تُدمج بلا علامة ولا
+        // تُحجب إعادة محاولتها اليدوية كمدفون إرثي.
+        if (canonicalEntity == "booking_nights" &&
+            (allowBookingNights || isBookingNightTombstone)
+        ) {
             wirePayload[PushWireContract.UPLOAD_BOOKING_TOTALS_KEY] = 1
         }
         // ✅ (فجوة #14) رفقاء UUID للروابط الرقمية تُملأ في الحمولة هنا —

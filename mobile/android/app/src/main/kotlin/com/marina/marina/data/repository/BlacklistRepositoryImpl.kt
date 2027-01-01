@@ -351,6 +351,9 @@ class BlacklistRepositoryImpl @Inject constructor(
             val current = dao.getById(id) ?: return@databaseTransaction
             val now = SyncEpochs.nowSeconds()
             val updated = current.copy(
+                localUuid = current.localUuid.ifBlank {
+                    java.util.UUID.randomUUID().toString()
+                },
                 active = active,
                 updatedAt = now,
                 lastModified = now,
@@ -368,6 +371,9 @@ class BlacklistRepositoryImpl @Inject constructor(
             val current = dao.getById(id) ?: return@databaseTransaction
             val now = SyncEpochs.nowSeconds()
             val deleted = current.copy(
+                localUuid = current.localUuid.ifBlank {
+                    java.util.UUID.randomUUID().toString()
+                },
                 deletedAt = now,
                 updatedAt = now,
                 lastModified = now,

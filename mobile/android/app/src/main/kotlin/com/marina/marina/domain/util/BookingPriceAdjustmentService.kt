@@ -5,6 +5,7 @@ import com.marina.marina.data.local.AppDatabase
 import com.marina.marina.data.repository.BookingDerivedRefreshService
 import com.marina.marina.domain.model.Booking
 import com.marina.marina.domain.model.BookingNight
+import com.marina.marina.domain.model.billableNights
 import com.marina.marina.domain.model.BookingPriceAdjustment
 import com.marina.marina.domain.repository.BookingNightsRepository
 import com.marina.marina.domain.repository.BookingsRepository
@@ -121,7 +122,8 @@ class BookingPriceAdjustmentService @Inject constructor(
         // البناء بسعر معروف.
         val refresh = derivedRefresh
         if (refresh != null) {
-            val hasNights = nightsRepository.getByBooking(booking.id).isNotEmpty()
+            val hasNights = nightsRepository.getByBooking(booking.id)
+                .billableNights().isNotEmpty()
             val roomRate = roomsRepository.getByNumber(booking.roomNumber)?.price ?: 0.0
             if (hasNights || roomRate > 0) {
                 refresh.refreshForBookingId(
@@ -142,7 +144,7 @@ class BookingPriceAdjustmentService @Inject constructor(
      * Dart (`previewAdjustment`، l.414-432) عند غياب سجلات الليالي.
      */
     private suspend fun applySurchargeToNights(booking: Booking, increase: Double) {
-        val existing = nightsRepository.getByBooking(booking.id)
+        val existing = nightsRepository.getByBooking(booking.id).billableNights()
         val updated: List<BookingNight> = if (existing.isNotEmpty()) {
             existing.map { night ->
                 night.copy(

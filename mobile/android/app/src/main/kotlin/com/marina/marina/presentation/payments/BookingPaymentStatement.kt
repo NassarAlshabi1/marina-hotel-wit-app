@@ -653,7 +653,7 @@ internal fun buildInvoiceFile(
         else -> plannedCheckout ?: checkin ?: now
     }
     val nights = if (checkin != null) {
-        HotelTimeEngine.nightsWithCutoff(checkin, checkout)
+        BookingFinancials.billableNightCount(checkin, checkout, state.nights)
     } else summary.nightsCount
     // تاريخ الإصدار بتوقيت الفندق Asia/Aden لا منطقة الجهاز.
     val generated = java.util.Calendar.getInstance(

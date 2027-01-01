@@ -14,7 +14,7 @@ beforeEach(async () => {
 
 
 describe('rate limiting: login brute-force bucket', () => {
-  it('returns 429 + Retry-After after 20 failed login attempts from one IP', async () => {
+  it('returns 429 + Retry-After after 20 failed login attempts from one IP', { timeout: 30_000 }, async () => {
     // ⚠️ جذر الـ flake (دليل CI 2026-09-24، run 35946682576/job 107466079331):
     // المحدد نافذة ثابتة 60s على ساعة الحائط (floor(now/60000)). 25 محاولة
     // متتالية تستغرق ~2.5s على runner بطيء؛ إذا استدارت الدقيقة داخل الحلقة

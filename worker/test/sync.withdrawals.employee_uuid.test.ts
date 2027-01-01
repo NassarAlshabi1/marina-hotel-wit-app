@@ -25,6 +25,13 @@ import {
 
 beforeEach(async () => {
   await resetDb();
+  // الأب موجود خادمياً (روابط معلقة مرفوضة عند حد sync)
+  await env.DB.prepare(
+    `INSERT INTO employees (local_uuid, name, basic_salary, status,
+       created_at, updated_at, last_modified, version, vector_clock, device_id)
+     VALUES ('218da267-a3b3-4c40-ab96-a25101a8f161', 'عمار الدبادي', 500,
+       'active', 1700000000, 1700000000, 1700000000, 1, '{}', 'device-A')`
+  ).run();
 });
 
 function employeePayload(overrides: Record<string, unknown> = {}) {

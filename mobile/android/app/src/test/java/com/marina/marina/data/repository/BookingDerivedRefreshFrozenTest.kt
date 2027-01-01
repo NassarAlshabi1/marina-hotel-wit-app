@@ -9,6 +9,8 @@ import com.marina.marina.data.local.entity.BookingNightEntity
 import com.marina.marina.data.local.entity.PaymentEntity
 import com.marina.marina.data.local.entity.RoomEntity
 import com.marina.marina.di.DatabaseModule
+import com.marina.marina.domain.util.HotelTimeEngine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -197,6 +199,181 @@ class BookingDerivedRefreshFrozenTest {
         assertTrue(BookingDerivedRefreshService.affectsDerived(setOf("payments")))
         assertTrue(BookingDerivedRefreshService.affectsDerived(setOf("rooms")))
         assertFalse(BookingDerivedRefreshService.affectsDerived(setOf("guest_infos")))
+    }
+
+    /** حجز بليالٍ مخزنة Jan1..Jan3 بسعر 100، لحالات الإلغاء/إعادة التفعيل. */
+    private suspend fun seedStay(
+        status: String,
+        actualCheckout: String?,
+        checkoutDate: String = "2026-01-10T14:01:00",
+        uuid: String = "stay-b1"
+    ): Long {
+        db.roomsDao().insert(
+            RoomEntity(
+                roomNumber = "101", type = "single", price = 100.0,
+                status = "محجوزة", localUuid = "stay-room-$uuid"
+            )
+        )
+        val bookingId = db.bookingsDao().insert(
+            BookingEntity(
+                roomNumber = "101", guestName = "ضيف", guestPhone = "",
+                guestNationality = "يمني",
+                checkinDate = "2026-01-01T14:01:00",
+                checkoutDate = checkoutDate,
+                actualCheckout = actualCheckout,
+                status = status, localUuid = uuid,
+                calculatedNights = 3, expectedNights = 9,
+                totalDueCached = 300.0
+            )
+        )
+        for (day in listOf("2026-01-01", "2026-01-02", "2026-01-03")) {
+            db.bookingNightsDao().insert(
+                BookingNightEntity(
+                    bookingLocalId = bookingId, hotelDayKey = day,
+                    nightStart = "${day}T14:01:00", nightEnd = "${day}T23:59:00",
+                    nightlyRate = 100.0, baseRate = 100.0, finalRate = 100.0,
+                    sequence = day.takeLast(2).toInt(),
+                    localUuid = "stay-night-$uuid-$day", bookingUuidCache = uuid
+                )
+            )
+        }
+        return bookingId
+    }
+
+    @Test
+    fun cancelledStayNightsStayLockedAfterDays() = runBlocking {
+        // إلغاء مختوم Jan3: إعادة حساب Jan6 لا تولّد Jan4..Jan6.
+        val bookingId = seedStay(
+            status = "ملغي", actualCheckout = "2026-01-03T15:00:00"
+        )
+        val moment = HotelTimeEngine.atHotelTime(2026, 1, 6, 15, 0, 0)
+        assertTrue(derived.refreshForBookingId(bookingId, nowMillis = moment))
+        val live = db.bookingNightsDao().getByBooking(bookingId)
+        assertEquals(
+            listOf("2026-01-01", "2026-01-02", "2026-01-03"),
+            live.map { it.hotelDayKey }.sorted()
+        )
+        assertEquals(300.0, db.bookingsDao().getById(bookingId)!!.totalDueCached, 0.001)
+    }
+
+    @Test
+    fun reactivatingCancelledDoesNotBillCancellationGap() = runBlocking {
+        // إعادة تفعيل ملغي: نشط بختم إلغاء Jan3 معلّق، والآن Jan6.
+        val bookingId = seedStay(
+            status = "محجوزة", actualCheckout = "2026-01-03T15:00:00"
+        )
+        val moment = HotelTimeEngine.atHotelTime(2026, 1, 6, 15, 0, 0)
+        assertTrue(derived.refreshForBookingId(bookingId, nowMillis = moment))
+        val booking = db.bookingsDao().getById(bookingId)!!
+        // الختم مُسح بعد تحويل فجوته فالمغادرة الثانية ممكنة.
+        org.junit.Assert.assertNull(booking.actualCheckout)
+        val all = db.bookingNightsDao().getAllByBookingIncludingDeleted(bookingId)
+        assertEquals(
+            listOf("2026-01-01", "2026-01-02", "2026-01-03", "2026-01-06"),
+            all.filter { it.deletedAt == null }.map { it.hotelDayKey }.sorted()
+        )
+        val gap = all.filter { it.hotelDayKey in setOf("2026-01-04", "2026-01-05") }
+        assertEquals(2, gap.size)
+        assertTrue(gap.all {
+            it.deletedAt != null &&
+                it.origin == BookingDerivedRefreshService.CANCELLED_GAP_ORIGIN
+        })
+        // Jan1..Jan3 + Jan6 فقط: فترة الإلغاء غير مفوترة.
+        assertEquals(400.0, booking.totalDueCached, 0.001)
+        assertEquals(4, booking.calculatedNights)
+        // قبور الفجوة ومسح الختم يسافران في outbox.
+        val pending = db.outboxDao().getPendingPrimary().first()
+        assertTrue(pending.any {
+            it.entity == "booking_nights" && it.op == "delete" &&
+                gap.any { row -> row.localUuid == it.localUuid }
+        })
+        assertTrue(pending.any {
+            it.entity == "bookings" && it.payload.contains("actual_checkout")
+        })
+        // إعادة حساب لاحقة Jan7: ليلة جديدة ولا إحياء للفجوة.
+        val next = HotelTimeEngine.atHotelTime(2026, 1, 7, 15, 0, 0)
+        assertTrue(derived.refreshForBookingId(bookingId, nowMillis = next))
+        val after = db.bookingNightsDao().getAllByBookingIncludingDeleted(bookingId)
+        assertEquals(
+            listOf(
+                "2026-01-01", "2026-01-02", "2026-01-03",
+                "2026-01-06", "2026-01-07"
+            ),
+            after.filter { it.deletedAt == null }.map { it.hotelDayKey }.sorted()
+        )
+        assertEquals(500.0, db.bookingsDao().getById(bookingId)!!.totalDueCached, 0.001)
+    }
+
+    @Test
+    fun reactivatingCompletedGeneratesNewNights() = runBlocking {
+        // مكتمل أُعيد تفعيله: الختم ممسوح والحالة نشطة، فتتولد
+        // ليالي Jan4..Jan6 عند إعادة الحساب.
+        val bookingId = seedStay(status = "محجوزة", actualCheckout = null)
+        val moment = HotelTimeEngine.atHotelTime(2026, 1, 6, 15, 0, 0)
+        assertTrue(derived.refreshForBookingId(bookingId, nowMillis = moment))
+        val live = db.bookingNightsDao().getByBooking(bookingId)
+        assertEquals(6, live.size)
+        assertEquals(600.0, db.bookingsDao().getById(bookingId)!!.totalDueCached, 0.001)
+    }
+
+    @Test
+    fun receiverDoesNotRestoreShortenedSyncedNight() = runBlocking {
+        // تقصير نشط وصل المستقبِل: مغادرة مختصرة Jan3 وليلة
+        // متزامنة Jan5 حية — إعادة بناء السحب تدفنها ولا تستعيدها.
+        val bookingId = seedStay(
+            status = "محجوزة", actualCheckout = null,
+            checkoutDate = "2026-01-03T14:01:00", uuid = "short-b1"
+        )
+        db.bookingNightsDao().insert(
+            BookingNightEntity(
+                bookingLocalId = bookingId, hotelDayKey = "2026-01-05",
+                nightStart = "2026-01-05T14:01:00",
+                nightEnd = "2026-01-05T23:59:00",
+                nightlyRate = 100.0, baseRate = 100.0, finalRate = 100.0,
+                sequence = 5, localUuid = "short-night-jan5",
+                bookingUuidCache = "short-b1", origin = "remote"
+            )
+        )
+        val moment = HotelTimeEngine.atHotelTime(2026, 1, 3, 15, 0, 0)
+        derived.refreshAffectedBookings(
+            setOf("short-b1"), enqueueOutbox = false, nowMillis = moment
+        )
+        val jan5 = db.bookingNightsDao().getByLocalUuid("short-night-jan5")!!
+        assertTrue(jan5.deletedAt != null)
+        assertEquals(300.0, db.bookingsDao().getById(bookingId)!!.totalDueCached, 0.001)
+    }
+
+    @Test
+    fun shorteningActiveEnqueuesSyncedNightTombstone() = runBlocking {
+        // مرسِل التقصير: تعديل محلي يدفن ليلة متزامنة Jan5 وقبرها
+        // يدخل outbox رغم غياب سماح تعديل السعر.
+        val bookingId = seedStay(
+            status = "محجوزة", actualCheckout = null,
+            checkoutDate = "2026-01-03T14:01:00", uuid = "short-b2"
+        )
+        db.bookingNightsDao().insert(
+            BookingNightEntity(
+                bookingLocalId = bookingId, hotelDayKey = "2026-01-05",
+                nightStart = "2026-01-05T14:01:00",
+                nightEnd = "2026-01-05T23:59:00",
+                nightlyRate = 100.0, baseRate = 100.0, finalRate = 100.0,
+                sequence = 5, localUuid = "short2-night-jan5",
+                bookingUuidCache = "short-b2", origin = "remote"
+            )
+        )
+        val moment = HotelTimeEngine.atHotelTime(2026, 1, 3, 15, 0, 0)
+        assertTrue(
+            derived.refreshForBookingId(
+                bookingId, enqueueOutbox = true, nowMillis = moment
+            )
+        )
+        val pending = db.outboxDao().getPendingPrimary().first()
+        val tombstone = pending.single {
+            it.entity == "booking_nights" &&
+                it.localUuid == "short2-night-jan5"
+        }
+        assertEquals("delete", tombstone.op)
+        assertTrue(tombstone.payload.contains("deleted_at"))
     }
 
     /** بناء OutboxRepository بلا شبكة — نفس نمط RepositoryEpochParityTest. */

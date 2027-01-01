@@ -52,7 +52,8 @@ class InventoryRepositoryImpl @Inject constructor(
             val existing = inventoryDao.getItemById(item.id)
             val prepared = item.copy(updatedAt = now)
             val saved = prepared.toEntity().copy(
-                localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
+                localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() }
+                    .ifBlank { java.util.UUID.randomUUID().toString() },
                 createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
                 lastModified = now,
                 lastModifiedEpoch = now,
@@ -70,9 +71,23 @@ class InventoryRepositoryImpl @Inject constructor(
         databaseTransaction {
             val now = SyncEpochs.nowSeconds()
             val entity = inventoryDao.getItemById(id) ?: return@databaseTransaction
+            val uuid = entity.localUuid.ifBlank {
+                java.util.UUID.randomUUID().toString()
+            }
             inventoryDao.softDeleteItem(id, deletedAt = now, updatedAt = now, lastModified = now)
+            if (uuid != entity.localUuid) {
+                inventoryDao.updateItem(
+                    entity.copy(
+                        localUuid = uuid, deletedAt = now,
+                        updatedAt = now, lastModified = now
+                    )
+                )
+            }
             // الكيان كما حُفظ بالضبط (getItemById يستبعد المحذوف فلا إعادة قراءة).
-            val saved = entity.copy(deletedAt = now, updatedAt = now, lastModified = now)
+            val saved = entity.copy(
+                localUuid = uuid, deletedAt = now,
+                updatedAt = now, lastModified = now
+            )
             outboxRepository.enqueueObject("inventory_items", "delete", saved.localUuid, saved)
 
         }

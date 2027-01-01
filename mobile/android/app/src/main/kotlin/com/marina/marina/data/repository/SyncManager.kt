@@ -550,8 +550,9 @@ class SyncManager @Inject constructor(
             return -1
         }
         // 1) إعادة ضبط مؤشر السحب — الجلب يبدأ من الصفر.
-        preferences.setFullReplayPending(true)
-        preferences.saveLastPullCursor(0L)
+        preferences.commitPullCheckpoint(
+            cursor = 0L, fullReplayPending = true
+        )
         val pulled = try {
             pullDelta(batchSize = CloudflareConfig.FULL_PULL_BATCH_SIZE, isFullPull = true)
         } catch (cancelled: CancellationException) {
@@ -672,7 +673,12 @@ class SyncManager @Inject constructor(
         // استعادة نسخة) لا يُلغى — العلم يعني «بدأناه ويجب إنهاؤه».
         val pendingReplay = preferences.isFullReplayPending()
         val fullReplay = isFullPull || pendingReplay || (!deltaOnly && cursor == 0L)
-        if (fullReplay) preferences.setFullReplayPending(true)
+        if (fullReplay) {
+            preferences.commitPullCheckpoint(
+                cursor = cursor, cursorUuid = cursorUuid,
+                fullReplayPending = true
+            )
+        }
         var reachedEnd = false
         var ingested = 0
         var pagesDone = 0
@@ -736,9 +742,11 @@ class SyncManager @Inject constructor(
                 pageBuiltFromZero = cursor == 0L && pagesDone == 0
             )
             if (epochDecision.restartFromZero) {
-                preferences.setFullReplayPending(true)
-                preferences.saveLastPullCursor(0L)
-                preferences.setFullSyncComplete(false)
+                preferences.commitPullCheckpoint(
+                    cursor = 0L,
+                    fullReplayPending = true,
+                    fullSyncComplete = false
+                )
                 ingestorRegistry.clearPendingLinksForEpochReset()
                 epochReset = true
                 publishState { it.copy(
@@ -850,6 +858,18 @@ class SyncManager @Inject constructor(
                 response.normalization.remaining == 0.0) {
                 preferences.setTimestampNormalizationDone(true)
             }
+            // مؤشر كل صفحة مطبقة يُحفظ ذرياً مع epoch وأعلام
+            // replay: فشل صفحة لاحقة أو موت العملية يستأنف من
+            // هنا لا من بداية الدورة. المؤجل/المعزول محفوظ
+            // بحمولته قبل هذا الحفظ فلا يتجاوزه المؤشر ضائعاً.
+            if (isPendingCursorSafeToInstall(nextCursor)) {
+                preferences.commitPullCheckpoint(
+                    cursor = nextCursor,
+                    cursorUuid = nextUuid,
+                    epoch = pendingEpochToPersist,
+                    fullReplayPending = if (fullReplay) true else null
+                )
+            }
             pagesDone++
 
             // تقدم حي — pulled تراكمي + remaining خادمي عند توفره.
@@ -942,15 +962,14 @@ class SyncManager @Inject constructor(
             refreshDerivedAfterCycle(affectedBookingUuids)
             return ingested
         }
-        // epoch والمؤشر يُثبَّتان معاً بعد نجاح الصفحات كلها.
-        pendingEpochToPersist?.let { epoch ->
-            preferences.saveSyncEpoch(epoch)
-        }
-        preferences.saveLastPullCursor(cursor, cursorUuid)
-        if (fullReplay && reachedEnd) {
-            preferences.setFullReplayPending(false)
-            preferences.setFullSyncComplete(true)
-        }
+        // epoch والمؤشر وأعلام replay تُثبَّت ذرياً في commit واحدة.
+        preferences.commitPullCheckpoint(
+            cursor = cursor,
+            cursorUuid = cursorUuid,
+            epoch = pendingEpochToPersist,
+            fullReplayPending = if (fullReplay && reachedEnd) false else null,
+            fullSyncComplete = if (fullReplay && reachedEnd) true else null
+        )
         refreshDerivedAfterCycle(affectedBookingUuids)
         return ingested
     }

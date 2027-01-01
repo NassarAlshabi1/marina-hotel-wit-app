@@ -43,5 +43,15 @@ data class BookingCalculationResult(
     /** نهاية الليلة الأخيرة epoch **بالثواني** — null عند غياب التفكيك. */
     val lastNightEpoch: Long? = null,
     val hotelDayCheckin: String = "",
-    val hotelDayCheckout: String = ""
+    val hotelDayCheckout: String = "",
+    /**
+     * تصنيف عدّ الليالي: فوق السقف تجميد معلن على الدفتر
+     * المخزن (breakdown منه) لا صفر، ومستقبلي/معكوس صفر صريح.
+     */
+    val nightCountResult:
+        com.marina.marina.domain.util.HotelTimeEngine.NightCountResult =
+        com.marina.marina.domain.util.HotelTimeEngine
+            .NightCountResult.Valid(financialSummary.totalNights),
+    /** أيام فجوة إلغاء مستبعدة من التفكيك والملخص معاً. */
+    val excludedHotelDays: Set<String> = emptySet()
 )

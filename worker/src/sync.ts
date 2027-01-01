@@ -5,7 +5,7 @@
 
 import { EXPENSE_KINDS } from './expense-kind';
 import type { Database, PushOperation, SyncRecord } from './database';
-import { classifyPushError, getTableName, isValidEntity, publicPushErrorMessage, SYNC_ENTITY_TABLES } from './database';
+import { classifyPushError, getTableName, isValidEntity, publicPushErrorMessage, SYNC_ENTITY_TABLES, validatePushNightsAndDates } from './database';
 import type { AuthContext } from './auth';
 import type { RealtimeMessage } from './sync-lock';
 import {
@@ -23,6 +23,7 @@ import {
   validateActorShape,
   type ActorAccountRow,
 } from './actor-access';
+import { validatePushSemantics } from './push-semantics';
 
 /**
  * Best-effort realtime change notifier (plan phase 3): after a successful
@@ -107,7 +108,7 @@ function validatePushOperation(op: PushOperation): string | null {
   if (!['create', 'update', 'delete'].includes(op.operation)) {
     return `Invalid operation: ${op.operation}`;
   }
-  if (!op.data || typeof op.data !== 'object') {
+  if (!op.data || typeof op.data !== 'object' || Array.isArray(op.data)) {
     return 'data must be an object';
   }
   const localUuid = op.data.local_uuid;
@@ -129,6 +130,13 @@ function validatePushOperation(op: PushOperation): string | null {
       (typeof op.data.expense_kind !== 'string' || !EXPENSE_KINDS.has(op.data.expense_kind))) {
     return 'Invalid expense_kind';
   }
+  // ✅ الليالي والتواريخ ومفاتيح اليوم الفندقي: قيمة بأرقام عربية
+  // أو صيغة فاسدة أو ليالٍ عبثية (999/"abc"/سالب) تُرفض هنا
+  // validation_error صريحاً قبل أي كتابة — قبولها كان يخزّنها ثم
+  // تختفي من التقارير النصية المقارنة بصمت. العقد والحدود
+  // (0..366 ليلة) موثقة عند validatePushNightsAndDates.
+  const nightsDatesError = validatePushNightsAndDates(op.entity, op.operation, op.data);
+  if (nightsDatesError) return nightsDatesError;
   if (!op.vectorClock || typeof op.vectorClock !== 'string') {
     return 'vectorClock is required';
   }
@@ -654,6 +662,19 @@ export async function handlePush(
       return jsonResponse({ error: `Max ${MAX_BATCH_SIZE} operations per batch` }, 400);
     }
 
+    // عملية null/غير كائن في الدفعة ترفض الطلب كله قبل أي التزام:
+    // معالجتها واحدة واحدة كانت تلتزم عمليات صالحة قبلها ثم تنهار
+    // عند قراءة idempotencyKey منها فيخرج 500 بعد كتابة جزئية.
+    for (let i = 0; i < body.operations.length; i++) {
+      const rawOp: unknown = body.operations[i];
+      if (!rawOp || typeof rawOp !== 'object' || Array.isArray(rawOp)) {
+        return jsonResponse(
+          { error: `operations[${i}] must be an object` },
+          400
+        );
+      }
+    }
+
     const results: Array<{
       idempotencyKey: string;
       success: boolean;
@@ -719,8 +740,198 @@ export async function handlePush(
     // تقليل الانجراف يبقى بإلغاء التخصيصات المهدرة (replay مبكر،
     // لا حرق في تسجيل الأجهزة) حتى قرار مؤشر مركّب (ts,uuid).
 
-    for (const op of body.operations) {
+    // ─── تحقق مسبق للدفعة كلها قبل أي التزام ──────────────────
+    // شكل/كيان/دور + دلالة (مال/روابط/اكتمال/هوية — push-
+    // semantics.ts) + بوابات actor، بنقطة ثابتة: عملية ترتبط
+    // بهوية عملية في الدفعة نفسها ستفشل تصبح معلّقة الرابط
+    // فتفشل بدورها، بدل أن تلتزم رابطاً يتيماً. إعادة تشغيل
+    // ملتزمة سابقاً تُستثنى من التحقق الجديد (نتيجتها المحفوظة
+    // تعود كما هي ولو تغيرت القواعد بعد التزامها). التنفيذ
+    // أدناه يعيد فحص الدلالة وactor على الحالة الطازجة لأن
+    // عمليات سابقة في الدفعة قد تغيّر الصفوف بين التحققين.
+    const batchTargets = new Map<string, number[]>();
+    const batchData: Array<Record<string, unknown> | null> =
+      body.operations.map((op) =>
+        op.data && typeof op.data === 'object' && !Array.isArray(op.data)
+          ? op.data
+          : null
+      );
+    body.operations.forEach((op, index) => {
+      const uuid = op.data?.local_uuid;
+      if (typeof op.entity === 'string' && typeof uuid === 'string') {
+        const key = `${op.entity}\u0000${uuid}`;
+        const list = batchTargets.get(key) ?? [];
+        list.push(index);
+        batchTargets.set(key, list);
+      }
+    });
+    const preFailed = new Map<
+      number,
+      {
+        status: 'validation_error' | 'permission_revoked';
+        error: string;
+        gates?: string[];
+      }
+    >();
+    const failedIndexes = new Set<number>();
+    const priorExists = new Set<number>();
+    const failPre = (
+      index: number,
+      status: 'validation_error' | 'permission_revoked',
+      error: string,
+      gates?: string[]
+    ): void => {
+      preFailed.set(index, { status, error, gates });
+      failedIndexes.add(index);
+    };
+    body.operations.forEach((op, index) => {
+      const validationError = validatePushOperation(op);
+      if (validationError) {
+        failPre(index, 'validation_error', validationError);
+        return;
+      }
+      if (!isValidEntity(op.entity)) {
+        failPre(index, 'validation_error', `Unknown entity: ${op.entity}`);
+        return;
+      }
+      if (!canPushEntity(ctx.role, op.entity)) {
+        failPre(
+          index,
+          'validation_error',
+          `Manager or admin role required to push ${op.entity}`
+        );
+        return;
+      }
+      if (
+        op.entity === 'devices' &&
+        isTestDeviceIdentity(
+          op.data.device_id as string | undefined,
+          op.data.device_name as string | undefined,
+          op.data.device_model as string | undefined,
+          op.data.platform as string | undefined
+        )
+      ) {
+        failPre(index, 'validation_error', 'Test/emulator devices cannot register');
+      }
+    });
+    for (let index = 0; index < body.operations.length; index++) {
+      if (failedIndexes.has(index)) continue;
+      const prior = await db.checkIdempotency(
+        body.operations[index]!.idempotencyKey
+      );
+      if (prior.exists) priorExists.add(index);
+    }
+    const actorPreChecked = new Set<number>();
+    for (let iteration = 0; iteration < 3; iteration++) {
+      let changed = false;
+      for (let index = 0; index < body.operations.length; index++) {
+        if (failedIndexes.has(index) || priorExists.has(index)) continue;
+        const op = body.operations[index]!;
+        const semanticError = await validatePushSemantics(op, {
+          db: db.raw,
+          batchTargets,
+          batchData,
+          failedIndexes,
+          hasActor: op.actor != null,
+        });
+        if (semanticError) {
+          failPre(index, 'validation_error', semanticError);
+          changed = true;
+          continue;
+        }
+        if (actorPreChecked.has(index)) continue;
+        actorPreChecked.add(index);
+        const existingRow = ACTOR_GATE_ENTITIES.has(op.entity)
+          ? await db.raw
+              .prepare(
+                `SELECT * FROM ${getTableName(op.entity)} WHERE local_uuid = ?`
+              )
+              .bind(op.data.local_uuid as string)
+              .first<Record<string, unknown>>()
+          : null;
+        const checkedOp = { ...op, existing: existingRow ?? null };
+        const gates = actorGatesForOperation(checkedOp);
+        let rejection: string | null = null;
+        if (op.actor != null) {
+          const accountRow = await db.raw
+            .prepare(
+              'SELECT user_type, permissions, active, deleted_at, ' +
+                'credentials_version FROM app_users WHERE local_uuid = ?'
+            )
+            .bind(op.actor.appUserUuid)
+            .first<ActorAccountRow>();
+          const verdict = evaluateActorAccess(
+            accountRow ?? null,
+            checkedOp,
+            op.actor
+          );
+          if (!verdict.ok) rejection = verdict.error;
+        } else if (gates.length > 0 && !isPrivilegedRole(ctx.role)) {
+          rejection =
+            'رُفضت العملية: عملية حساسة (' +
+            gates.join(', ') +
+            ') بلا هوية منشئها (actor) من حساب غير مميّز — ' +
+            'لا يمكن فحص صلاحية صاحبها؛ لم تُحفظ العملية';
+        }
+        if (rejection !== null) {
+          failPre(index, 'permission_revoked', rejection, gates);
+          changed = true;
+        }
+      }
+      if (!changed) break;
+    }
+
+    for (let opIndex = 0; opIndex < body.operations.length; opIndex++) {
+      const op = body.operations[opIndex]!;
       try {
+        // نتيجة التحقق المسبق للدفعة: رفض صريح بلا كتابة، وتدقيق
+        // permission_revoked كما في مسار التنفيذ.
+        const preFailure = preFailed.get(opIndex);
+        if (preFailure) {
+          if (preFailure.status === 'permission_revoked') {
+            try {
+              const nowSec = Math.floor(Date.now() / 1000);
+              await db.raw
+                .prepare(
+                  'INSERT INTO sync_conflicts (entity, entity_id, ' +
+                    'local_payload, remote_payload, local_vector_clock, ' +
+                    'remote_vector_clock, resolution, resolved_at, ' +
+                    'created_at, device_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+                )
+                .bind(
+                  op.entity,
+                  String(op.data?.local_uuid ?? ''),
+                  JSON.stringify({
+                    actor: op.actor ?? null,
+                    gates: preFailure.gates ?? [],
+                    jwt_role: ctx.role,
+                    idempotency_key: op.idempotencyKey,
+                  }),
+                  JSON.stringify(sanitizeAuditPayload(op.data ?? {})),
+                  '{}',
+                  op.vectorClock,
+                  'permission_revoked',
+                  nowSec,
+                  nowSec,
+                  opDeviceId(op, ctx)
+                )
+                .run();
+            } catch (auditErr) {
+              console.error(
+                `[SYNC/PUSH] permission_revoked audit failed (${op.idempotencyKey}):`,
+                auditErr
+              );
+            }
+          }
+          results.push({
+            idempotencyKey: op.idempotencyKey || 'unknown',
+            success: false,
+            status: preFailure.status,
+            error: preFailure.error,
+          });
+          continue;
+        }
+
         // ─── Validate ──────────────────────────────────────────
         const validationError = validatePushOperation(op);
         if (validationError) {
@@ -778,6 +989,29 @@ export async function handlePush(
             error: 'Test/emulator devices cannot register',
           });
           continue;
+        }
+
+        // إعادة فحص دلالي على الحالة الطازجة: عمليات سابقة في
+        // الدفعة قد غيّرت الصف/الهدف، ورابط لعملية فشلت أثناء
+        // التنفيذ يصبح معلّقاً الآن.
+        if (!priorExists.has(opIndex)) {
+          const semanticError = await validatePushSemantics(op, {
+            db: db.raw,
+            batchTargets,
+            batchData,
+            failedIndexes,
+            hasActor: op.actor != null,
+          });
+          if (semanticError) {
+            failedIndexes.add(opIndex);
+            results.push({
+              idempotencyKey: op.idempotencyKey,
+              success: false,
+              status: 'validation_error',
+              error: semanticError,
+            });
+            continue;
+          }
         }
 
         // ─── فحص actor: صلاحية منشئ العملية بحالته الحالية في D1 ──
@@ -894,6 +1128,34 @@ export async function handlePush(
           }
         }
 
+        // ختم applied_by/at من actor لا من ادعاء العميل: الاسم من
+        // صف app_users الحالي، والوقت من طابع العملية نفسه
+        // (حتمي فلا تنكسر بصمة idempotency عند إعادة الإرسال).
+        if (
+          op.actor != null &&
+          op.operation !== 'delete' &&
+          (op.entity === 'booking_price_adjustments' ||
+            op.entity === 'price_adjustments')
+        ) {
+          const account = await db.raw
+            .prepare(
+              'SELECT full_name, username FROM app_users WHERE local_uuid = ?'
+            )
+            .bind(op.actor.appUserUuid)
+            .first<{ full_name?: unknown; username?: unknown }>();
+          const appliedBy =
+            (typeof account?.full_name === 'string' &&
+              account.full_name.trim() !== '' &&
+              account.full_name) ||
+            (typeof account?.username === 'string' && account.username) ||
+            op.actor.appUserUuid;
+          const appliedAt =
+            op.updatedAt > 4102444800
+              ? Math.floor(op.updatedAt / 1000)
+              : Math.floor(op.updatedAt);
+          op.data = { ...op.data, applied_by: appliedBy, applied_at: appliedAt };
+        }
+
         // ─── حارس يتيم الموظفين (قراءة فقط — قبل الخطة الذرية) ──
         // ✅ (2026-09-21) «لفصل موظف استخدم «إنهاء الخدمة» من التطبيق».
         // رفض دائم (validation_error): العميل يضعه في dead-letter فوراً
@@ -934,6 +1196,7 @@ export async function handlePush(
         const atomic = await db.executeOperationAtomically(op, opDeviceId(op, ctx), ctx.role, { actorGuard });
 
         if (atomic.kind === 'failed') {
+          failedIndexes.add(opIndex);
           results.push({
             idempotencyKey: op.idempotencyKey,
             success: false,

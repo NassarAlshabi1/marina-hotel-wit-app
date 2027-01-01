@@ -45,3 +45,14 @@ const val AUTO_REMAINING_DEBT_REASON_PREFIX = "مبلغ متبقي من إقام
 /** دين أنشئ تلقائياً من متبقي حجز (قابل لمنع التكرار وربط السداد بالدفعات). */
 val Debt.isAutoRemainingDebt: Boolean
     get() = debtReason.startsWith(AUTO_REMAINING_DEBT_REASON_PREFIX)
+
+/** بادئة سبب الدين اليدوي المنشأ من متبقي حجز (شاشة إنشاء دين من حجز). */
+const val MANUAL_BOOKING_DEBT_REASON_PREFIX = "دين من حجز"
+
+/**
+ * دين متبقي حجز تلقائياً كان أو يدوياً من الحجز: دفعة الحجز
+ * تسدده FIFO، ووجوده يمنع إنشاء دين متبقٍّ مكرر فوقه.
+ */
+val Debt.isBookingRemainingDebt: Boolean
+    get() = isAutoRemainingDebt ||
+        debtReason.startsWith(MANUAL_BOOKING_DEBT_REASON_PREFIX)

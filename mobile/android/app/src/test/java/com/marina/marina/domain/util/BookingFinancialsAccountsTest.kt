@@ -304,7 +304,7 @@ class BookingFinancialsAccountsTest {
             5_500.0,
             BookingFinancials.adminDiscountTotal(
                 stay, additionalAmount = 500.0,
-                nowMillis = millis(2026, 9, 6, 14, 0)
+                nowMillis = millis(2026, 9, 6, 14, 0), nights = emptyList()
             ),
             0.0
         )
@@ -742,5 +742,188 @@ class BookingFinancialsAccountsTest {
                 CurrencyFormatter.formatAmount(it)
             }.last().second
         )
+    }
+
+    // ------------------------------------------------------------------
+    // محرك المكتملة الواحد: تقصير/تمديد/تقديم وصول بسعر كل ليلة الأصلي
+    // ------------------------------------------------------------------
+
+    private fun completedBooking(
+        checkin: String = "2026-09-01 14:01",
+        actualCheckout: String,
+        checkout: String? = actualCheckout
+    ) = booking(checkin = checkin, checkout = checkout).copy(
+        status = "مكتمل", actualCheckout = actualCheckout
+    )
+
+    private fun ledgerNight(
+        sequence: Int,
+        day: String,
+        rate: Double = 8_000.0
+    ) = BookingNight(
+        sequence = sequence, hotelDayKey = day,
+        nightlyRate = rate, baseRate = rate,
+        adjustment = 0.0, finalRate = rate
+    )
+
+    private fun ledger(days: List<String>, rate: Double = 8_000.0) =
+        days.mapIndexed { index, day -> ledgerNight(index + 1, day, rate) }
+
+    @Test
+    fun completedShortenedStayKeepsOriginalNightPrices() {
+        // دفتر 5×8000 قُصّت تواريخه لثلاث ليالٍ وسعر الغرفة الحالي
+        // 10000: المستحق 24000 بسعر الليالي الأصلي لا 30000 بسعر اليوم.
+        val stay = completedBooking(actualCheckout = "2026-09-04 14:00")
+        val nights = ledger(
+            listOf(
+                "2026-09-01", "2026-09-02", "2026-09-03",
+                "2026-09-04", "2026-09-05"
+            )
+        )
+        val summary = BookingFinancials.calculate(
+            stay, roomRate = 10_000.0, payments = emptyList(),
+            nights = nights, nowMillis = millis(2026, 9, 10, 15, 0)
+        )
+        assertEquals(3, summary.actualNights)
+        assertEquals(3, summary.nightsCount)
+        assertEquals(24_000.0, summary.nightTotal, 0.0)
+        assertEquals(24_000.0, summary.totalAmount, 0.0)
+        assertEquals(8_000.0, summary.futureNightlyRate, 0.0)
+        val rebuild = BookingFinancials.rebuildCompletedNights(
+            stay, nights, millis(2026, 9, 10, 15, 0)
+        )!!
+        assertEquals(
+            listOf("2026-09-01", "2026-09-02", "2026-09-03"),
+            rebuild.map { it.hotelDayKey }
+        )
+        assertTrue(rebuild.all { it.finalRate == 8_000.0 })
+    }
+
+    @Test
+    fun completedExtendedStayAddsNightsAtOriginalPrice() {
+        // دفتر 3×8000 مُدّدت تواريخه لخمس وسعر الغرفة الحالي 10000:
+        // المضافة بسعر الليلة الأصلية الأقرب: 40000 لا 44000.
+        val stay = completedBooking(actualCheckout = "2026-09-06 14:00")
+        val nights = ledger(
+            listOf("2026-09-01", "2026-09-02", "2026-09-03")
+        )
+        val summary = BookingFinancials.calculate(
+            stay, roomRate = 10_000.0, payments = emptyList(),
+            nights = nights, nowMillis = millis(2026, 9, 10, 15, 0)
+        )
+        assertEquals(5, summary.actualNights)
+        assertEquals(5, summary.nightsCount)
+        assertEquals(40_000.0, summary.totalAmount, 0.0)
+        assertEquals(8_000.0, summary.futureNightlyRate, 0.0)
+        val rebuild = BookingFinancials.rebuildCompletedNights(
+            stay, nights, millis(2026, 9, 10, 15, 0)
+        )!!
+        assertEquals(5, rebuild.size)
+        assertTrue(rebuild.drop(3).all {
+            it.storedNight == null && it.finalRate == 8_000.0
+        })
+        // أسعار أصلية متفاوتة: المضافة بسعر آخر ليلة أصلية قبلها.
+        val varied = listOf(
+            ledgerNight(1, "2026-09-01", 8_000.0),
+            ledgerNight(2, "2026-09-02", 9_000.0),
+            ledgerNight(3, "2026-09-03", 9_000.0)
+        )
+        val variedRebuild = BookingFinancials.rebuildCompletedNights(
+            stay, varied, millis(2026, 9, 10, 15, 0)
+        )!!
+        assertEquals(
+            listOf(8_000.0, 9_000.0, 9_000.0, 9_000.0, 9_000.0),
+            variedRebuild.map { it.finalRate }
+        )
+    }
+
+    @Test
+    fun completedArrivalMovedLaterDropsNightsBeforeNewArrival() {
+        // تقديم الوصول فعلياً (تأخيره) من 09-01 إلى 09-03: لا تُحتفظ
+        // بليالٍ قبل الوصول الجديد ولو بقيت في الدفتر المخزن.
+        val stay = completedBooking(
+            checkin = "2026-09-03 14:01",
+            actualCheckout = "2026-09-06 14:00"
+        )
+        val nights = ledger(
+            listOf(
+                "2026-09-01", "2026-09-02", "2026-09-03",
+                "2026-09-04", "2026-09-05"
+            )
+        )
+        val summary = BookingFinancials.calculate(
+            stay, roomRate = 10_000.0, payments = emptyList(),
+            nights = nights, nowMillis = millis(2026, 9, 10, 15, 0)
+        )
+        assertEquals(3, summary.actualNights)
+        assertEquals(24_000.0, summary.totalAmount, 0.0)
+        val rebuild = BookingFinancials.rebuildCompletedNights(
+            stay, nights, millis(2026, 9, 10, 15, 0)
+        )!!
+        assertEquals(
+            listOf("2026-09-03", "2026-09-04", "2026-09-05"),
+            rebuild.map { it.hotelDayKey }
+        )
+    }
+
+    @Test
+    fun futureArrivalAndReversedCompletedBillZero() {
+        // وصول مستقبلي نشط: لا ليلة مستحقة الآن، ودفعة مقدمة رصيد
+        // دائن كامل لا تُستهلك بليلة وهمية.
+        val future = booking(
+            checkin = "2026-09-10 14:01", checkout = "2026-09-12 14:00"
+        )
+        val futureSummary = BookingFinancials.calculate(
+            future, roomRate = 10_000.0,
+            payments = listOf(
+                Payment(amount = 5_000.0, paymentDate = "2026-09-05 15:00")
+            ),
+            nowMillis = millis(2026, 9, 5, 15, 0)
+        )
+        assertEquals(0, futureSummary.actualNights)
+        assertEquals(0.0, futureSummary.totalAmount, 0.0)
+        assertEquals(-5_000.0, futureSummary.remainingAmount, 0.0)
+        assertEquals(5_000.0, futureSummary.creditAmount, 0.0)
+
+        // مكتملة بمجال معكوس ودفتر قديم: صفر صريح لا إحياء للدفتر.
+        val reversed = completedBooking(
+            checkin = "2026-09-05 14:01",
+            actualCheckout = "2026-09-03 14:00"
+        )
+        val reversedSummary = BookingFinancials.calculate(
+            reversed, roomRate = 10_000.0, payments = emptyList(),
+            nights = ledger(listOf("2026-09-01", "2026-09-02")),
+            nowMillis = millis(2026, 9, 10, 15, 0)
+        )
+        assertEquals(0, reversedSummary.actualNights)
+        assertEquals(0, reversedSummary.nightsCount)
+        assertEquals(0.0, reversedSummary.totalAmount, 0.0)
+    }
+
+    @Test
+    fun openEndedActiveStayAccruesPastPlannedCheckout() {
+        // مفتوحة بلا خروج فعلي: الاستحقاق لليوم الجاري ولو مضى
+        // المخطط — 09-01 14:01 إلى 09-05 14:00 أربع ليالٍ.
+        val stay = booking(checkout = "2026-09-03 14:00")
+        val summary = BookingFinancials.calculate(
+            stay, roomRate = 10_000.0, payments = emptyList(),
+            nowMillis = millis(2026, 9, 5, 14, 0)
+        )
+        assertEquals(4, summary.actualNights)
+        assertEquals(40_000.0, summary.totalAmount, 0.0)
+        // عند 14:01:00 من اليوم التالي تبدأ ليلة خامسة، وعند
+        // 14:00:59 لا، و14:02 كالحد نفسه.
+        assertEquals(4, BookingFinancials.calculate(
+            stay, roomRate = 10_000.0, payments = emptyList(),
+            nowMillis = HotelTimeEngine.atHotelTime(2026, 9, 5, 14, 0, 59)
+        ).actualNights)
+        assertEquals(5, BookingFinancials.calculate(
+            stay, roomRate = 10_000.0, payments = emptyList(),
+            nowMillis = HotelTimeEngine.atHotelTime(2026, 9, 5, 14, 1, 0)
+        ).actualNights)
+        assertEquals(5, BookingFinancials.calculate(
+            stay, roomRate = 10_000.0, payments = emptyList(),
+            nowMillis = HotelTimeEngine.atHotelTime(2026, 9, 5, 14, 2, 0)
+        ).actualNights)
     }
 }

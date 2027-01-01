@@ -69,6 +69,14 @@ object StatusUtils {
     /** حالة مكتملة صريحة — تجميد التسوية ولو غاب `actual_checkout`. */
     fun isBookingCompleted(status: String): Boolean =
         normalize(status) in completedRoomStatuses
+
+    private val cancelledBookingStatuses = setOf(
+        "ملغي", "ملغى", "cancelled", "canceled"
+    ).map(::normalize).toSet()
+
+    /** حالة إلغاء بأي صيغها المخزنة (شاشة التعديل «ملغي» والسحب «ملغى»). */
+    fun isBookingCancelled(status: String): Boolean =
+        normalize(status) in cancelledBookingStatuses
     fun isEmployeeActive(status: String): Boolean = activeEmployeeStatuses.contains(normalize(status))
     fun isEmployeeTerminated(status: String): Boolean = terminatedEmployeeStatuses.contains(normalize(status))
 

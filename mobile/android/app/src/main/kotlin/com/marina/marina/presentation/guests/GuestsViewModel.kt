@@ -784,13 +784,19 @@ class GuestsViewModel @Inject constructor(
                         bookingsRepository.update(
                             current.copy(
                                 guestName = fields.name.trim(),
-                                guestPhone = fields.phone.trim(),
+                                guestPhone = com.marina.marina.domain.util
+                                    .CurrencyFormatter
+                                    .normalizePhoneInput(fields.phone.trim()),
                                 guestEmail = fields.email.trim().ifEmpty { null },
                                 guestNationality = fields.nationality.trim()
                                     .ifEmpty { current.guestNationality },
                                 guestIdType = fields.idType,
-                                guestIdNumber = fields.idNumber.trim(),
-                                guestIdIssueDate = fields.idIssueDate.trim()
+                                guestIdNumber = com.marina.marina.domain.util
+                                    .CurrencyFormatter
+                                    .normalizeIdInput(fields.idNumber.trim()),
+                                guestIdIssueDate = com.marina.marina.domain.util
+                                    .CurrencyFormatter
+                                    .forceEnglishDigits(fields.idIssueDate.trim())
                                     .ifEmpty { null },
                                 guestIdIssuePlace = fields.idIssuePlace.trim()
                                     .ifEmpty { null },

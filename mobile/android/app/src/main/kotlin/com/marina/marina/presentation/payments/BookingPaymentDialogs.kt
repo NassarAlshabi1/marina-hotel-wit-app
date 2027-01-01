@@ -48,6 +48,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.marina.marina.domain.model.Booking
+import com.marina.marina.domain.model.BookingNight
+import com.marina.marina.domain.model.BookingPriceAdjustment
 import com.marina.marina.domain.util.BookingFinancials
 import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.domain.util.HotelDayCommitGuard
@@ -208,6 +211,7 @@ private const val MAX_NEGOTIATED_PER_NIGHT_INCREASE = 5000
 @Composable
 internal fun NegotiatedRateDialog(
     prompt: NegotiatedRatePrompt,
+    isSaving: Boolean,
     onDismiss: () -> Unit,
     onConfirm: (
         increasePerNight: Int, effectiveHotelDay: String, reason: String,
@@ -311,7 +315,7 @@ internal fun NegotiatedRateDialog(
     val remainingAfter = preview.remainingAfter
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!isSaving) onDismiss() },
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.AttachMoney, null, tint = IndigoPrimary)
@@ -463,7 +467,7 @@ internal fun NegotiatedRateDialog(
                         !crossing.needsAcknowledgement(currentHotelDayKey)
                     )
                 },
-                enabled = valid,
+                enabled = valid && !isSaving,
                 colors = ButtonDefaults.buttonColors(containerColor = IndigoPrimary, contentColor = Color.White)
             ) {
                 Icon(Icons.Filled.CheckCircle, null)
@@ -472,7 +476,9 @@ internal fun NegotiatedRateDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إلغاء") }
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
+                Text("إلغاء")
+            }
         }
     )
     if (showDayPicker) {
@@ -532,6 +538,57 @@ internal fun ReceiptDialog(
 // حوار تأكيد المغادرة — Dart `_showCheckoutConfirmation` (l.1936-2039)
 // ---------------------------------------------------------------------------
 
+/** مغادرة فعلية لم تحدث بعد تُرفض — لا تُقصّ صامتاً إلى الآن. */
+internal fun isFutureCheckoutMillis(selectedMillis: Long, nowMillis: Long): Boolean =
+    selectedMillis > nowMillis
+
+/**
+ * مستحق حوار المغادرة عند اختيار مغادرة أبكر من الليالي المعروضة:
+ * جمع أسعار الليالي الباقية فعلاً ليلةً ليلة من الدفتر/التعديلات
+ * ([BookingFinancials.nightRateAtIndex]) لا نسبة تناسبية من الإجمالي
+ * — ليلتان 20,000 ثم 10,000 ومدفوع 25,000 ومغادرة بعد الأولى:
+ * المستحق 20,000 والرد 5,000، لا مستحق تناسبي 15,000 ورد 10,000.
+ * الخصم الكلي يتجمد كاملاً كما في المغادرة المبكرة
+ * ([BookingFinancials.earlyCheckout]) بحدّ ريال لكل ليلة موجبة.
+ * بلا تقصير لليالي يبقى مستحق الملخص نفسه حرفياً.
+ */
+internal fun checkoutDialogEffectiveDue(
+    booking: Booking?,
+    roomPrice: Double,
+    nights: List<BookingNight>,
+    adjustments: List<BookingPriceAdjustment>,
+    summaryTotalAmount: Double,
+    baseNights: Int,
+    selectedNights: Int?
+): Double {
+    val summaryWhole = BookingFinancials.wholeAmount(summaryTotalAmount)
+    if (booking == null || selectedNights == null ||
+        selectedNights >= baseNights
+    ) {
+        return summaryWhole
+    }
+    val rates = (0 until selectedNights.coerceAtLeast(0)).map { index ->
+        BookingFinancials.nightRateAtIndex(
+            booking, roomPrice, nights, index, adjustments
+        )
+    }
+    val gross = BookingFinancials.wholeAmount(rates.sum())
+    val frozenTotalDiscount =
+        if (booking.discount > 0 && booking.discountType == "total") {
+            BookingFinancials.wholeAmount(booking.discount)
+                .coerceAtLeast(0.0)
+        } else {
+            0.0
+        }
+    if (frozenTotalDiscount <= 0) return gross
+    return BookingFinancials.wholeAmount(
+        (gross - frozenTotalDiscount).coerceIn(
+            BookingFinancials.minNetTotal(rates).coerceAtMost(gross),
+            gross
+        )
+    )
+}
+
 @Composable
 internal fun CheckoutConfirmDialog(
     state: BookingPaymentUiState,
@@ -549,17 +606,28 @@ internal fun CheckoutConfirmDialog(
     val checkoutTimeDisplay = HotelTimeEngine.formatDisplay(selectedCheckoutMillis)
     val selectedHotelDayKey = HotelTimeEngine.hotelDayKey(selectedCheckoutMillis)
     val selectedNights = checkinMillis?.let {
-        HotelTimeEngine.nightsWithCutoff(it, maxOf(selectedCheckoutMillis, it + 60_000L))
+        BookingFinancials.billableNightCount(
+            it, maxOf(selectedCheckoutMillis, it + 60_000L), state.nights
+        )
     }
     val canCheckoutLive = rememberCurrentUser()
         ?.canCheckoutBookings == true
     val summary = state.summary ?: return
     val baseNights = summary.nightsCount.coerceAtLeast(1)
-    val effectiveDue = if (selectedNights != null && selectedNights < baseNights) {
-        BookingFinancials.wholeAmount(summary.totalAmount * (selectedNights.toDouble() / baseNights))
-    } else {
-        BookingFinancials.wholeAmount(summary.totalAmount)
-    }
+    // جمع أسعار الليالي الباقية فعلاً لا نسبة تناسبية من الإجمالي:
+    // أسعار الليالي متفاوتة، والتناسب يخترع رداً/متبقياً وهمياً.
+    val effectiveDue = checkoutDialogEffectiveDue(
+        booking = state.booking,
+        roomPrice = state.roomPrice,
+        nights = state.nights,
+        adjustments = state.adjustments,
+        summaryTotalAmount = summary.totalAmount,
+        baseNights = baseNights,
+        selectedNights = selectedNights
+    )
+    val isFutureCheckout = isFutureCheckoutMillis(
+        selectedCheckoutMillis, System.currentTimeMillis()
+    )
     val paidWhole = BookingFinancials.wholeAmount(summary.paidAmount)
     // متبقي الملخص نفسه: يشمل الخصم الكلي والليلي والزيادة والصفر
     // الحقيقي — لا مجموع دفتر خام يتجاهل الخصم الكلي فيحذّر خطأً.
@@ -753,6 +821,14 @@ internal fun CheckoutConfirmDialog(
                         fontWeight = FontWeight.Bold
                     )
                 }
+                if (isFutureCheckout) {
+                    Text(
+                        "لا يمكن تسجيل مغادرة بتاريخ مستقبلي — " +
+                            "اختر وقت المغادرة الفعلي",
+                        color = AppColors.DangerColor,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
         },
         confirmButton = {
@@ -764,7 +840,7 @@ internal fun CheckoutConfirmDialog(
                         selectedCheckoutMillis
                     )
                 },
-                enabled = canCheckoutLive &&
+                enabled = canCheckoutLive && !isFutureCheckout &&
                     !crossing.needsAcknowledgement(currentHotelDayKey),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = if (hasRemaining) AppColors.DangerActionColor else AppColors.SuccessActionColor,

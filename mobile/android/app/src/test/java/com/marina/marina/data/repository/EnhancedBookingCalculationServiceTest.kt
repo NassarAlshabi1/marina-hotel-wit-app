@@ -113,6 +113,7 @@ class EnhancedBookingCalculationServiceTest {
     private suspend fun seedBooking(
         localUuid: String = "calc-b1",
         checkin: String = "2026-01-01T14:01:00",
+        checkout: String = "2026-01-03T14:01:00",
         actualCheckout: String? = null,
         status: String = "نشط",
         discount: Double = 0.0,
@@ -121,7 +122,7 @@ class EnhancedBookingCalculationServiceTest {
     ): Long = db.bookingsDao().insert(
         BookingEntity(
             roomNumber = "101", guestName = "ضيف", guestPhone = "", guestNationality = "يمني",
-            checkinDate = checkin, checkoutDate = "2026-01-03T14:01:00",
+            checkinDate = checkin, checkoutDate = checkout,
             actualCheckout = actualCheckout, status = status, localUuid = localUuid,
             discount = discount, discountType = discountType,
             calculatedNights = calculatedNights, expectedNights = 2
@@ -675,5 +676,198 @@ class EnhancedBookingCalculationServiceTest {
         )
         assertEquals(57_500.0, second.financialSummary.totalDue, 0.001)
         assertEquals(37_500.0, second.financialSummary.remainingBalance, 0.001)
+    }
+
+    // ------------------------------------------------------------------
+    // محرك المكتملة الواحد: إعادة بناء دفتر عند تعديل التواريخ
+    // ------------------------------------------------------------------
+
+    private suspend fun seedLedger(
+        bookingId: Long,
+        days: List<String>,
+        rate: Double = 8_000.0,
+        uuidCache: String = "calc-b1"
+    ) {
+        days.forEachIndexed { index, day ->
+            db.bookingNightsDao().insert(
+                BookingNightEntity(
+                    bookingLocalId = bookingId, hotelDayKey = day,
+                    nightStart = "${day}T14:01:00",
+                    nightEnd = "${day}T23:59:59",
+                    nightlyRate = rate, baseRate = rate,
+                    adjustment = 0.0, finalRate = rate,
+                    sequence = index + 1,
+                    localUuid = "ledger-$uuidCache-$day",
+                    bookingUuidCache = uuidCache
+                )
+            )
+        }
+    }
+
+    @Test
+    fun completedShortenedStayRebuildsLedgerAtOriginalPrices() = runBlocking {
+        // دفتر 5×8000 قُصّ لثلاث وسعر الغرفة الحالي 10000:
+        // التفكيك والمستحق 24000 لا 30000، وإعادة البناء المادية
+        // تحذف الليالي خارج الحد ناعمياً وترقّم الباقي.
+        seedRoom(10_000.0)
+        val bookingId = seedBooking(
+            checkout = "2026-01-04T14:00:00",
+            actualCheckout = "2026-01-04T14:00:00",
+            status = "مكتمل", calculatedNights = 5
+        )
+        seedLedger(
+            bookingId,
+            listOf(
+                "2026-01-01", "2026-01-02", "2026-01-03",
+                "2026-01-04", "2026-01-05"
+            )
+        )
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        val now = HotelTimeEngine.parseDate("2026-01-10T15:00:00")!!
+        val result = service.calculateForBooking(booking, now)
+        assertEquals(
+            listOf("2026-01-01", "2026-01-02", "2026-01-03"),
+            result.breakdown.map { it.hotelDayKey }
+        )
+        assertTrue(result.breakdown.all { it.finalRate == 8_000.0 })
+        assertEquals(24_000.0, result.financialSummary.totalDue, 0.001)
+        assertEquals(3, result.financialSummary.totalNights)
+
+        assertTrue(service.refreshCompletedStay(booking))
+        val refreshed = db.bookingsDao().getById(bookingId)!!
+        assertEquals(3, refreshed.calculatedNights)
+        assertEquals(24_000.0, refreshed.totalDueCached, 0.001)
+        val live = db.bookingNightsDao().getByBookingOrUuid(bookingId, "calc-b1")
+        assertEquals(
+            listOf("2026-01-01", "2026-01-02", "2026-01-03"),
+            live.sortedBy { it.sequence }.map { it.hotelDayKey }
+        )
+        assertEquals(listOf(1, 2, 3), live.sortedBy { it.sequence }.map { it.sequence })
+        val all = db.bookingNightsDao()
+            .getAllByBookingIncludingDeleted(bookingId)
+        assertEquals(2, all.count { it.deletedAt != null })
+    }
+
+    @Test
+    fun completedExtendedStayInsertsNightsAtOriginalPrice() = runBlocking {
+        // دفتر 3×8000 مُدّد لخمس وسعر الغرفة الحالي 10000:
+        // المضافة بسعر الليلة الأصلية: 40000 لا 44000، وتُدرج
+        // مادياً بهوية حتمية عند إعادة البناء.
+        seedRoom(10_000.0)
+        val bookingId = seedBooking(
+            checkout = "2026-01-06T14:00:00",
+            actualCheckout = "2026-01-06T14:00:00",
+            status = "مكتمل", calculatedNights = 3
+        )
+        seedLedger(
+            bookingId,
+            listOf("2026-01-01", "2026-01-02", "2026-01-03")
+        )
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        val now = HotelTimeEngine.parseDate("2026-01-10T15:00:00")!!
+        val result = service.calculateForBooking(booking, now)
+        assertEquals(5, result.breakdown.size)
+        assertTrue(result.breakdown.all { it.finalRate == 8_000.0 })
+        assertEquals(40_000.0, result.financialSummary.totalDue, 0.001)
+
+        assertTrue(service.refreshCompletedStay(booking))
+        val refreshed = db.bookingsDao().getById(bookingId)!!
+        assertEquals(5, refreshed.calculatedNights)
+        assertEquals(40_000.0, refreshed.totalDueCached, 0.001)
+        val live = db.bookingNightsDao().getByBookingOrUuid(bookingId, "calc-b1")
+            .sortedBy { it.sequence }
+        assertEquals(5, live.size)
+        assertEquals(
+            listOf(
+                "2026-01-01", "2026-01-02", "2026-01-03",
+                "2026-01-04", "2026-01-05"
+            ),
+            live.map { it.hotelDayKey }
+        )
+        assertTrue(live.all { it.finalRate == 8_000.0 })
+        assertEquals(listOf(1, 2, 3, 4, 5), live.map { it.sequence })
+    }
+
+    @Test
+    fun completedArrivalMovedLaterDropsEarlierNights() = runBlocking {
+        // وصول قُدّم فعلياً من 01-01 إلى 01-03: لا ليالٍ قبل
+        // الوصول الجديد في التفكيك ولا في الدفتر بعد إعادة البناء.
+        seedRoom(10_000.0)
+        val bookingId = seedBooking(
+            checkin = "2026-01-03T14:01:00",
+            checkout = "2026-01-06T14:00:00",
+            actualCheckout = "2026-01-06T14:00:00",
+            status = "مكتمل", calculatedNights = 5
+        )
+        seedLedger(
+            bookingId,
+            listOf(
+                "2026-01-01", "2026-01-02", "2026-01-03",
+                "2026-01-04", "2026-01-05"
+            )
+        )
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        val now = HotelTimeEngine.parseDate("2026-01-10T15:00:00")!!
+        val result = service.calculateForBooking(booking, now)
+        assertEquals(
+            listOf("2026-01-03", "2026-01-04", "2026-01-05"),
+            result.breakdown.map { it.hotelDayKey }
+        )
+        assertEquals(24_000.0, result.financialSummary.totalDue, 0.001)
+        assertTrue(service.refreshCompletedStay(booking))
+        val live = db.bookingNightsDao().getByBookingOrUuid(bookingId, "calc-b1")
+        assertEquals(
+            listOf("2026-01-03", "2026-01-04", "2026-01-05"),
+            live.sortedBy { it.sequence }.map { it.hotelDayKey }
+        )
+    }
+
+    @Test
+    fun futureArrivalBillsNoNightUntilItArrives() = runBlocking {
+        seedRoom(10_000.0)
+        val bookingId = seedBooking(
+            checkin = "2026-01-10T14:01:00",
+            checkout = "2026-01-12T14:00:00",
+            status = "نشط", calculatedNights = 2
+        )
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        val beforeArrival =
+            HotelTimeEngine.parseDate("2026-01-05T15:00:00")!!
+        val result = service.calculateForBooking(booking, beforeArrival)
+        assertTrue(result.breakdown.isEmpty())
+        assertEquals(0, result.financialSummary.totalNights)
+        assertEquals(0.0, result.financialSummary.totalDue, 0.001)
+        // يوم الوصول نفسه بعد وصوله: ليلة واحدة مستحقة.
+        val arrivalEvening =
+            HotelTimeEngine.parseDate("2026-01-10T20:00:00")!!
+        val arrived = service.calculateForBooking(booking, arrivalEvening)
+        assertEquals(1, arrived.breakdown.size)
+        assertEquals(10_000.0, arrived.financialSummary.totalDue, 0.001)
+    }
+
+    @Test
+    fun openEndedActiveStayAccruesAndBoundarySecondsDecide() = runBlocking {
+        seedRoom(10_000.0)
+        val bookingId = seedBooking(
+            checkout = "2026-01-03T14:00:00",
+            status = "نشط", calculatedNights = 2
+        )
+        val booking = db.bookingsDao().getById(bookingId)!!.toDomain()
+        // مفتوحة بلا خروج فعلي عند 01-05 14:00:59: أربع ليالٍ،
+        // وعند 14:01:00 خمس، و14:02 خمس كذلك.
+        val before = service.calculateForBooking(
+            booking, HotelTimeEngine.parseDate("2026-01-05T14:00:59")!!
+        )
+        assertEquals(4, before.breakdown.size)
+        assertEquals(40_000.0, before.financialSummary.totalDue, 0.001)
+        val atBoundary = service.calculateForBooking(
+            booking, HotelTimeEngine.parseDate("2026-01-05T14:01:00")!!
+        )
+        assertEquals(5, atBoundary.breakdown.size)
+        val afterBoundary = service.calculateForBooking(
+            booking, HotelTimeEngine.parseDate("2026-01-05T14:02:00")!!
+        )
+        assertEquals(5, afterBoundary.breakdown.size)
+        assertEquals("2026-01-05", afterBoundary.breakdown.last().hotelDayKey)
     }
 }

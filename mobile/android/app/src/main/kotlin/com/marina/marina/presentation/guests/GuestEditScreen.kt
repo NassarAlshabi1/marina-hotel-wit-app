@@ -169,26 +169,41 @@ fun GuestEditScreen(
         }
 ) {
     var name by remember { mutableStateOf(guest.name) }
-    var phone by remember { mutableStateOf(guest.phone) }
+    var phone by remember {
+        mutableStateOf(CurrencyFormatter.normalizePhoneInput(guest.phone))
+    }
     var email by remember { mutableStateOf(guest.email) }
     var nationality by remember {
         mutableStateOf(guest.nationality.ifEmpty { "يمني" })
     }
     var idType by remember { mutableStateOf(guest.idType) }
-    var idNumber by remember { mutableStateOf(guest.idNumber) }
-    var idIssueDate by remember { mutableStateOf(guest.idIssueDate.orEmpty()) }
+    var idNumber by remember {
+        mutableStateOf(CurrencyFormatter.normalizeIdInput(guest.idNumber))
+    }
+    var idIssueDate by remember {
+        mutableStateOf(
+            CurrencyFormatter.forceEnglishDigits(guest.idIssueDate.orEmpty())
+        )
+    }
     var idIssuePlace by remember { mutableStateOf(guest.idIssuePlace.orEmpty()) }
     var address by remember { mutableStateOf(guest.address.orEmpty()) }
 
     val roomSelections = remember {
         mutableStateMapOf<Long, String>().apply {
-            guest.bookings.forEach { put(it.id, it.roomNumber) }
+            guest.bookings.forEach {
+                put(it.id, CurrencyFormatter.forceEnglishDigits(it.roomNumber))
+            }
         }
     }
     val checkinDates = remember {
         mutableStateMapOf<Long, String>().apply {
             guest.bookings.forEach {
-                put(it.id, it.checkinDate.substringBefore('T'))
+                put(
+                    it.id,
+                    CurrencyFormatter.forceEnglishDigits(
+                        it.checkinDate.substringBefore('T')
+                    )
+                )
             }
         }
     }
@@ -215,7 +230,12 @@ fun GuestEditScreen(
     }
     val discountStarts = remember {
         mutableStateMapOf<Long, String>().apply {
-            guest.bookings.forEach { put(it.id, it.discountStartDate.orEmpty()) }
+            guest.bookings.forEach { put(
+                    it.id,
+                    CurrencyFormatter.forceEnglishDigits(
+                        it.discountStartDate.orEmpty()
+                    )
+                ) }
         }
     }
 
@@ -239,9 +259,13 @@ fun GuestEditScreen(
             return "صيغة بريد غير صحيحة"
         }
         if (nationality.trim().isEmpty()) return "الجنسية مطلوبة"
-        val trimmedId = idNumber.trim()
-        if (trimmedId.isNotEmpty() && !Regex("^[0-9]+$").matches(trimmedId)) {
-            return "أرقام فقط"
+        // كما الحقل تماماً: جواز A1234567 أبجدي رقمي يقبل،
+        // وأرقام عربية مخزنة تُجبَر إنجليزية قبل التحقق.
+        val trimmedId = CurrencyFormatter.normalizeIdInput(idNumber.trim())
+        if (trimmedId.isNotEmpty() &&
+            !Regex("^[A-Za-z0-9][A-Za-z0-9/-]*$").matches(trimmedId)
+        ) {
+            return "رقم هوية غير صالح"
         }
         for (booking in guest.bookings) {
             if (roomSelections[booking.id].isNullOrBlank()) return "مطلوب"
@@ -263,7 +287,9 @@ fun GuestEditScreen(
             CurrencyFormatter.parseWholeAmount(amountText) ?: 0.0
         }
         val type = discountTypes[booking.id] ?: "per_night"
-        val startText = discountStarts[booking.id]?.trim().orEmpty()
+        val startText = CurrencyFormatter.forceEnglishDigits(
+            discountStarts[booking.id]?.trim().orEmpty()
+        )
         val originalAmount = CurrencyFormatter.truncate(booking.discount)
             .coerceAtLeast(0.0)
         val originalType =
@@ -271,10 +297,14 @@ fun GuestEditScreen(
         val originalStart = booking.discountStartDate.orEmpty()
         val legacyChanged = amount != originalAmount ||
             type != originalType || startText != originalStart
-        val checkinText = checkinDates[booking.id]?.trim().orEmpty()
+        val checkinText = CurrencyFormatter.forceEnglishDigits(
+            checkinDates[booking.id]?.trim().orEmpty()
+        )
         GuestBookingEdit(
             bookingId = booking.id,
-            roomNumber = roomSelections[booking.id] ?: booking.roomNumber,
+            roomNumber = CurrencyFormatter.forceEnglishDigits(
+                roomSelections[booking.id] ?: booking.roomNumber
+            ),
             checkinDateOnly = checkinText.takeIf {
                 it.isNotEmpty() && it != booking.checkinDate.substringBefore('T')
             },
@@ -303,12 +333,13 @@ fun GuestEditScreen(
         onSave(
             GuestEditFields(
                 name = name,
-                phone = phone,
+                phone = CurrencyFormatter.normalizePhoneInput(phone),
                 email = email,
                 nationality = nationality,
                 idType = idType,
-                idNumber = idNumber,
-                idIssueDate = idIssueDate,
+                idNumber = CurrencyFormatter.normalizeIdInput(idNumber),
+                idIssueDate = CurrencyFormatter
+                    .forceEnglishDigits(idIssueDate),
                 idIssuePlace = idIssuePlace,
                 address = address
             ),
@@ -436,7 +467,7 @@ fun GuestEditScreen(
                             keyboardType = KeyboardType.Phone,
                             enabled = fieldsEnabled,
                             onValueChange = {
-                                phone = CurrencyFormatter.normalizeDigits(it)
+                                phone = CurrencyFormatter.normalizePhoneInput(it)
                                 markUnsaved()
                             }
                         )
@@ -480,10 +511,10 @@ fun GuestEditScreen(
                             value = idNumber,
                             label = "رقم الهوية",
                             icon = Icons.Filled.Numbers,
-                            keyboardType = KeyboardType.Number,
+                            keyboardType = KeyboardType.Ascii,
                             enabled = fieldsEnabled,
                             onValueChange = {
-                                idNumber = CurrencyFormatter.normalizeDigits(it)
+                                idNumber = CurrencyFormatter.normalizeIdInput(it)
                                 markUnsaved()
                             }
                         )

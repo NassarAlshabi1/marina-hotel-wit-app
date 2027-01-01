@@ -132,20 +132,20 @@ class Migration80To81Test {
                 val db = room.openHelper.writableDatabase
                 assertEquals(85, db.version)
 
-                // لا فقد: 3 غرف، أول مكرر يحتفظ بهويته والباقي repair:* فريد.
+                // لا فقد: 3 غرف، أول مكرر يحتفظ بهويته والباقي UUID عشوائي فريد لا repair:.
                 val roomUuids = mutableListOf<String>()
                 db.query("SELECT local_uuid FROM rooms ORDER BY room_number").use {
                     while (it.moveToNext()) roomUuids += it.getString(0)
                 }
                 assertEquals(3, roomUuids.size)
                 assertEquals("room-dup", roomUuids[0])
-                assertTrue(roomUuids[1].startsWith("repair:rooms:"))
-                assertTrue(roomUuids[2].startsWith("repair:rooms:"))
+                assertTrue(roomUuids[1].isNotBlank() && !roomUuids[1].startsWith("repair:"))
+                assertTrue(roomUuids[2].isNotBlank() && !roomUuids[2].startsWith("repair:"))
                 assertEquals(3, roomUuids.toSet().size)
 
                 db.query("SELECT local_uuid FROM custom_list_items").use {
                     assertTrue(it.moveToFirst())
-                    assertTrue(it.getString(0).startsWith("repair:custom_list_items:"))
+                    assertTrue(it.getString(0).isNotBlank() && !it.getString(0).startsWith("repair:"))
                 }
 
                 // الفهرس الفريد موجود فعلاً ويمنع تكراراً جديداً.

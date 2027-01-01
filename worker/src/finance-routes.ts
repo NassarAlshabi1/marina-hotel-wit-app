@@ -23,6 +23,7 @@ import {
   buildForecast,
   computeKpi,
   computeVariance,
+  currentHotelDay,
   dayStart,
   defaultForecastStart,
   parseDate,
@@ -105,7 +106,8 @@ const DAY_MS = 86_400_000;
  * قديمة توسّع النافذة إلى ما قبلها بـ60 يوماً تلقائياً.
  */
 function financeWindowStart(now: Date, forecastStart: Date): string {
-  const profileStart = dayStart(now).getTime() - 90 * DAY_MS;
+  // مفاتيح فندقية: اليوم الحالي في عدن لا يوم UTC.
+  const profileStart = currentHotelDay(now).getTime() - 90 * DAY_MS;
   const outflowStart = dayStart(forecastStart).getTime() - 60 * DAY_MS;
   return toDayKey(new Date(Math.min(profileStart, outflowStart)));
 }
@@ -278,7 +280,7 @@ export async function handleFinanceRequest(
       // تبدأ من أول أسبوع فيها، لا من اليوم.
       const input = await loadFinanceInput(
         db,
-        forecast.weeks[0]?.start ?? toDayKey(dayStart(new Date()))
+        forecast.weeks[0]?.start ?? toDayKey(currentHotelDay(new Date()))
       );
       const result = computeVariance(
         snap.id,

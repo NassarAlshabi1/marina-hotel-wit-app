@@ -4,7 +4,8 @@
 //  يجمع «مدخل التمويل» (FinanceInput) من الجداول الحية بنفس فلترة
 //  النشطة التي تستخدمها شاشات التطبيق:
 //    bookings / expenses / employees / cash_transactions → deleted_at IS NULL
-//    payments → + is_voided = 0 (الدفعات الملغاة ليست نقداً محصلاً)
+//    payments → مسند الدفعة المحسوبة الموحّد (counted-payment.ts:
+//               أي علامة إبطال + معلّقة + رد مغادرة لحجز نشط تُستبعد)
 //    rooms → العدد الكلي = الغرف المتاحة
 //  ويدير جدول finance_snapshots لاعتماد نسخة أسبوعية مؤرّخة من النموذج
 //  (خطوات التحديث الأسبوعي §8) وتتبع «الفعلي مقابل المتوقع».
@@ -12,6 +13,7 @@
 
 import type { FinanceInput } from './finance';
 import { hotelDayExpr } from './daily-report';
+import { countedPaymentExpr } from './counted-payment';
 
 // ─── تحميل مدخل التمويل من D1 ───────────────────────────────────
 
@@ -28,19 +30,21 @@ function validDayKeySql(col: string): string {
   const m = `CAST(substr(${col},6,2) AS INTEGER)`;
   const d = `CAST(substr(${col},9,2) AS INTEGER)`;
   const leap = `(${y} % 4 = 0 AND (${y} % 100 <> 0 OR ${y} % 400 = 0))`;
-  return `(
+  return `COALESCE((
     substr(${col},1,10) GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'
     AND ${m} BETWEEN 1 AND 12
     AND ${d} BETWEEN 1 AND 31
     AND NOT (${m} = 2 AND ${d} >= 30)
     AND NOT (${m} = 2 AND ${d} = 29 AND NOT ${leap})
     AND NOT (${m} IN (4,6,9,11) AND ${d} = 31)
-  )`;
+  ), 0)`;
 }
 
 /**
  * ✅ (2026-12-23) نافذة تاريخية بدل قراءة الجداول كاملة: الصفوف
- * من sinceKey (yyyy-MM-dd) فصاعداً، وما قبلها مجاميع SQL فقط
+ * من sinceKey (مفتاح يوم فندقي yyyy-MM-dd) فصاعداً بيومها
+ * الفندقي لا التقويمي — دفعة 01:00 بمفتاح سابق تُحمَّل في
+ * نافذة مفتاحها — وما قبلها مجاميع SQL فقط
  * (انظر FinanceInput في finance.ts) فتبقى الإجماليات الكلية —
  * رصيد افتتاح النموذج ورصيد الصندوق التراكمي — مطابقة لقراءة
  * كل التاريخ، بينما ينكمش ما يعبر الشبكة/الذاكرة مع نمو البيانات.
@@ -67,8 +71,15 @@ export async function loadFinanceInput(
   }
   const payDay = hotelDayExpr('hotel_day_key', 'payment_date');
   const expDay = hotelDayExpr('hotel_day_key', 'date');
-  const payValid = validDayKeySql(payDay);
-  const expValid = validDayKeySql(expDay);
+  const checkinDay = hotelDayExpr('hotel_day_checkin', 'checkin_date');
+  const checkoutDay = hotelDayExpr('hotel_day_checkout', 'checkout_date');
+  const actualDay = hotelDayExpr("''", 'actual_checkout');
+  const cashDay = hotelDayExpr("''", 'transaction_time');
+  // hotelDayExpr يعيد NULL للفاسد، فالصلاحية IS NOT NULL وداخل
+  // النافذة مقارنة ملفوفة بـCOALESCE — لا لفّ التعبير كاملاً في
+  // validDayKeySql حتى لا تتجاوز الجملة حدّ طول D1.
+  const payInWindow = `COALESCE(${payDay} >= ?1, 0)`;
+  const expInWindow = `COALESCE(${expDay} >= ?1, 0)`;
   const [roomsRes, bookingsRes, paymentsRes, expensesRes, employeesRes, cashRes, payAggRes, expAggRes] =
     await db.batch<
       | { c: number }[]
@@ -85,49 +96,46 @@ export async function loadFinanceInput(
       db
         .prepare(
           `SELECT local_uuid AS booking_uuid, checkin_date, checkout_date,
-                  actual_checkout, status, calculated_nights,
+                  actual_checkout, hotel_day_checkin, hotel_day_checkout,
+                  status, calculated_nights,
                   total_due_cached, total_paid_cached
            FROM bookings
            WHERE deleted_at IS NULL AND (
-             (${validDayKeySql('checkin_date')} AND substr(checkin_date,1,10) >= ?1)
-             OR (${validDayKeySql('actual_checkout')} AND substr(actual_checkout,1,10) >= ?1)
-             OR (${validDayKeySql('checkout_date')} AND substr(checkout_date,1,10) >= ?1)
+             COALESCE(${checkinDay} >= ?1, 0)
+             OR COALESCE(${actualDay} >= ?1, 0)
+             OR COALESCE(${checkoutDay} >= ?1, 0)
              OR (
                COALESCE(TRIM(actual_checkout),'') = ''
                AND COALESCE(TRIM(checkout_date),'') = ''
-               AND ${validDayKeySql('checkin_date')}
-               AND date(substr(checkin_date,1,10),
-                        '+' || MAX(1, COALESCE(calculated_nights,1)) || ' days') >= ?1
+               AND ${checkinDay} IS NOT NULL
+               AND date(${checkinDay},
+                        '+' || (MAX(1, COALESCE(calculated_nights,1)) - 1) || ' days') >= ?1
              )
              OR NOT ${validDayKeySql('checkin_date')}
              OR (COALESCE(TRIM(actual_checkout),'') <> '' AND NOT ${validDayKeySql('actual_checkout')})
              OR (COALESCE(TRIM(checkout_date),'') <> '' AND NOT ${validDayKeySql('checkout_date')})
              OR local_uuid IN (
                SELECT booking_uuid_cache FROM payments
-               WHERE deleted_at IS NULL
-                 AND COALESCE(is_voided, 0) = 0
-                 AND COALESCE(is_pending_balance, 0) = 0
+               WHERE ${countedPaymentExpr('payments')}
                  AND booking_uuid_cache IS NOT NULL
-                 AND ${payValid} AND ${payDay} >= ?1
+                 AND ${payInWindow}
              )
            )`
         )
         .bind(sinceKey),
       db
         .prepare(
-          `SELECT booking_uuid_cache, amount, payment_date, payment_method, revenue_type
+          `SELECT booking_uuid_cache, amount, payment_date, hotel_day_key, payment_method, revenue_type
            FROM payments
-           WHERE deleted_at IS NULL
-             AND COALESCE(is_voided, 0) = 0
-             AND COALESCE(is_pending_balance, 0) = 0
-             AND ${payValid} AND ${payDay} >= ?1`
+           WHERE ${countedPaymentExpr('payments')}
+             AND ${payInWindow}`
         )
         .bind(sinceKey),
       db
         .prepare(
-          `SELECT expense_type, amount, date FROM expenses
+          `SELECT expense_type, amount, date, hotel_day_key FROM expenses
            WHERE deleted_at IS NULL
-             AND ${expValid} AND ${expDay} >= ?1`
+             AND ${expInWindow}`
         )
         .bind(sinceKey),
       db
@@ -140,8 +148,7 @@ export async function loadFinanceInput(
           `SELECT transaction_type, amount, transaction_time
            FROM cash_transactions
            WHERE deleted_at IS NULL
-             AND ${validDayKeySql('transaction_time')}
-             AND substr(transaction_time,1,10) >= ?1`
+             AND COALESCE(${cashDay} >= ?1, 0)`
         )
         .bind(sinceKey),
       // ما قبل النافذة (أو فاسد التاريخ): مجموعان — الكلي لرصيد
@@ -149,21 +156,19 @@ export async function loadFinanceInput(
       db
         .prepare(
           `SELECT COALESCE(SUM(amount),0) AS total,
-                  COALESCE(SUM(CASE WHEN ${payValid} THEN amount ELSE 0 END),0) AS dated_total
+                  COALESCE(SUM(CASE WHEN ${payDay} IS NOT NULL THEN amount ELSE 0 END),0) AS dated_total
            FROM payments
-           WHERE deleted_at IS NULL
-             AND COALESCE(is_voided, 0) = 0
-             AND COALESCE(is_pending_balance, 0) = 0
-             AND NOT (${payValid} AND ${payDay} >= ?1)`
+           WHERE ${countedPaymentExpr('payments')}
+             AND NOT ${payInWindow}`
         )
         .bind(sinceKey),
       db
         .prepare(
           `SELECT COALESCE(SUM(amount),0) AS total,
-                  COALESCE(SUM(CASE WHEN ${expValid} THEN amount ELSE 0 END),0) AS dated_total
+                  COALESCE(SUM(CASE WHEN ${expDay} IS NOT NULL THEN amount ELSE 0 END),0) AS dated_total
            FROM expenses
            WHERE deleted_at IS NULL
-             AND NOT (${expValid} AND ${expDay} >= ?1)`
+             AND NOT ${expInWindow}`
         )
         .bind(sinceKey),
     ]);
@@ -183,6 +188,8 @@ export async function loadFinanceInput(
       checkin_date: String(b.checkin_date ?? ''),
       checkout_date: b.checkout_date == null ? null : String(b.checkout_date),
       actual_checkout: b.actual_checkout == null ? null : String(b.actual_checkout),
+      hotel_day_checkin: b.hotel_day_checkin == null ? null : String(b.hotel_day_checkin),
+      hotel_day_checkout: b.hotel_day_checkout == null ? null : String(b.hotel_day_checkout),
       status: String(b.status ?? ''),
       calculated_nights: Number(b.calculated_nights ?? 1),
       total_due_cached: Number(b.total_due_cached ?? 0),
@@ -193,6 +200,7 @@ export async function loadFinanceInput(
         p.booking_uuid_cache == null ? null : String(p.booking_uuid_cache),
       amount: Number(p.amount ?? 0),
       payment_date: String(p.payment_date ?? ''),
+      hotel_day_key: p.hotel_day_key == null ? null : String(p.hotel_day_key),
       payment_method: String(p.payment_method ?? ''),
       revenue_type: String(p.revenue_type ?? ''),
     })),
@@ -200,6 +208,7 @@ export async function loadFinanceInput(
       expense_type: String(e.expense_type ?? ''),
       amount: Number(e.amount ?? 0),
       date: String(e.date ?? ''),
+      hotel_day_key: e.hotel_day_key == null ? null : String(e.hotel_day_key),
     })),
     employees: employees.map((e) => ({
       basic_salary: Number(e.basic_salary ?? 0),
@@ -225,6 +234,8 @@ interface FinanceBookingRow {
   checkin_date: string;
   checkout_date: string | null;
   actual_checkout: string | null;
+  hotel_day_checkin: string | null;
+  hotel_day_checkout: string | null;
   status: string;
   calculated_nights: number;
   total_due_cached: number;
@@ -234,6 +245,7 @@ interface FinancePaymentRow {
   booking_uuid_cache: string | null;
   amount: number;
   payment_date: string;
+  hotel_day_key: string | null;
   payment_method: string;
   revenue_type: string;
 }
@@ -241,6 +253,7 @@ interface FinanceExpenseRow {
   expense_type: string;
   amount: number;
   date: string;
+  hotel_day_key: string | null;
 }
 interface FinanceEmployeeRow {
   basic_salary: number;

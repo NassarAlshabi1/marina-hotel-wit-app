@@ -17,28 +17,145 @@
 //  - حركات الصندوق income|in كلاهما مقبول (بيانات PHP القديمة).
 // ═══════════════════════════════════════════════════════════════
 
-// ─── أدوات التاريخ (جدار زمني موحّد UTC) ────────────────────────
+// ─── أدوات التاريخ واليوم الفندقي (14:01 Asia/Aden) ─────────────
+//
+// كل حسابات هذا الملف على مفاتيح يوم فندقي yyyy-MM-dd لا على
+// التواريخ التقويمية: اليوم الفندقي D يبدأ 14:01 بتوقيت عدن
+// (UTC+3 ثابتاً) من D وينتهي قبل 14:01 من D+1، فقيود 01:00
+// تنتمي لليوم الفندقي السابق. المفتاح الصريح hotel_day_* إن
+// وُجد وصالح يحسم، وإلا يُشتق من وقت القيد: النص بلا إزاحة
+// جداري عدن، وذو Z/±hh:mm لحظة تُحوَّل لعدن أولاً. التاريخ
+// وحده بلا وقت يومه كما هو. مفاتيح الأيام تُمثَّل داخلياً
+// بمنتصف ليل UTC لتسهيل حساب الفروق فقط — لا علاقة له بتوقيت
+// القيد نفسه.
 
 const DAY_MS = 86_400_000;
+/** بداية اليوم الفندقي بالدقائق من منتصف ليل عدن: 14:01. */
+const HOTEL_DAY_START_MIN = 14 * 60 + 1;
+/** إزاحة عدن عن UTC بالدقائق (لا توقيت صيفي). */
+const ADEN_OFFSET_MIN = 3 * 60;
+
+interface ParsedTimestamp {
+  /** التاريخ المكتوب yyyy-MM-dd (قبل أي تحويل منطقة). */
+  dateKey: string;
+  hasTime: boolean;
+  /**
+   * دقائق وقت عدن الجداري نسبةً لمنتصف ليل التاريخ المكتوب؛
+   * قد تخرج عن [0,1440) عند إزاحة بعيدة عن عدن.
+   */
+  adenMinutes: number;
+}
+
+function isLeapYear(y: number): boolean {
+  return y % 4 === 0 && (y % 100 !== 0 || y % 400 === 0);
+}
+
+function isValidCalendarDate(y: number, mo: number, d: number): boolean {
+  if (mo < 1 || mo > 12 || d < 1) return false;
+  const daysInMonth = [31, isLeapYear(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return d <= daysInMonth[mo - 1];
+}
 
 /**
- * يحلّ أي صيغة تاريخ موجودة في D1 إلى منتصف ليل UTC:
- * '2026-09-27' / '2026-09-27 14:01:00' / '2026-09-27T14:01:00.000'.
- * يعيد null للقيم الفارغة أو الفاسدة (نفس عقد tryParseDate في Dart).
+ * يحلّل صيغ D1 بصرامة: '2026-09-27' / '2026-09-27 9:05' /
+ * '2026-09-27T14:01:00.000' / مع Z أو ±hh:mm أو ±hhmm أو ±hh.
+ * التواريخ المستحيلة (2100-02-29، 30 شباط، شهر 13) والأوقات
+ * المستحيلة تُرفض null بدل تدويرها بصمت ليوم آخر.
  */
-export function parseDate(raw: string | null | undefined): Date | null {
+function parseTimestamp(raw: string | null | undefined): ParsedTimestamp | null {
   if (raw == null) return null;
   const s = String(raw).trim();
-  if (s.length < 10) return null;
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}))?)?/.exec(s);
-  if (!m) {
-    // آخر محاولة: أول 10 أحرف
-    const fallback = /^(\d{4})-(\d{2})-(\d{2})/.exec(s.substring(0, 10));
-    if (!fallback) return null;
-    return new Date(Date.UTC(+fallback[1], +fallback[2] - 1, +fallback[3]));
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.\d+)?)?\s*(Z|z|[+-]\d{2}(?::?\d{2})?)?)?$/.exec(s);
+  if (!m) return null;
+  const y = +m[1], mo = +m[2], d = +m[3];
+  if (!isValidCalendarDate(y, mo, d)) return null;
+  const dateKey = `${m[1]}-${m[2]}-${m[3]}`;
+  if (m[4] == null) return { dateKey, hasTime: false, adenMinutes: 0 };
+  const hh = +m[4], mm = +m[5], ss = +(m[6] ?? 0);
+  if (hh > 23 || mm > 59 || ss > 59) return null;
+  // بلا إزاحة: جداري عدن. مع إزاحة: لحظة تُنقل لعدن (+3).
+  let offsetMin = ADEN_OFFSET_MIN;
+  const zone = m[7];
+  if (zone) {
+    if (zone === 'Z' || zone === 'z') {
+      offsetMin = 0;
+    } else {
+      const sign = zone[0] === '-' ? -1 : 1;
+      const digits = zone.slice(1).replace(':', '');
+      const oh = +digits.slice(0, 2);
+      const om = digits.length > 2 ? +digits.slice(2, 4) : 0;
+      if (oh > 14 || om > 59) return null;
+      offsetMin = sign * (oh * 60 + om);
+    }
   }
+  return {
+    dateKey,
+    hasTime: true,
+    adenMinutes: hh * 60 + mm - offsetMin + ADEN_OFFSET_MIN,
+  };
+}
+
+/** مفتاح يوم صالح صارماً (yyyy-MM-dd حقيقي) أو null. */
+function validDayKey(raw: string | null | undefined): string | null {
+  if (raw == null) return null;
+  const s = String(raw).trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m || !isValidCalendarDate(+m[1], +m[2], +m[3])) return null;
+  return s;
+}
+
+function shiftDayKey(key: string, days: number): string {
+  const d = new Date(Date.UTC(+key.slice(0, 4), +key.slice(5, 7) - 1, +key.slice(8, 10)));
+  return toDayKey(new Date(d.getTime() + days * DAY_MS));
+}
+
+/**
+ * مفتاح اليوم الفندقي لقيد: الصريح الصالح يحسم، وإلا يُشتق
+ * بحدّ 14:01 عدن (قبلها اليوم السابق، ومن 14:01 اليوم نفسه،
+ * مع عبور منتصف الليل عند إزاحات بعيدة). null لغير القابل
+ * للتحليل — لا يُنقل قيد فاسد ليوم مختلق.
+ */
+export function hotelDayKeyOf(
+  raw: string | null | undefined,
+  explicitKey?: string | null
+): string | null {
+  const explicit = validDayKey(explicitKey);
+  if (explicit) return explicit;
+  const p = parseTimestamp(raw);
+  if (!p) return null;
+  if (!p.hasTime) return p.dateKey;
+  // إزاحة قصوى قد تعبر منتصف ليل عدن وحدّ 14:01 معاً (±يومين).
+  const shift = Math.floor((p.adenMinutes - HOTEL_DAY_START_MIN) / 1440);
+  return shiftDayKey(p.dateKey, shift);
+}
+
+/** مفتاح اليوم الفندقي كـDate بمنتصف ليل UTC (تمثيل داخلي). */
+function hotelDayDate(
+  raw: string | null | undefined,
+  explicitKey?: string | null
+): Date | null {
+  const key = hotelDayKeyOf(raw, explicitKey);
+  return key ? parseDate(key) : null;
+}
+
+/** اليوم الفندقي الحالي في عدن للحظة حقيقية (لا يوم UTC). */
+export function currentHotelDay(now: Date): Date {
+  const aden = new Date(now.getTime() + ADEN_OFFSET_MIN * 60_000);
+  const key = toDayKey(aden);
+  const minutes = aden.getUTCHours() * 60 + aden.getUTCMinutes();
+  return parseDate(minutes >= HOTEL_DAY_START_MIN ? key : shiftDayKey(key, -1))!;
+}
+
+/**
+ * التاريخ المكتوب كمنتصف ليل UTC — لمفاتيح الأيام الفندقية
+ * وبدايات النماذج. يرفض المستحيل (2100-02-29) بدل تدويره.
+ * لانتماء قيد مؤقّت ليوم فندقي استخدم hotelDayKeyOf.
+ */
+export function parseDate(raw: string | null | undefined): Date | null {
+  const p = parseTimestamp(raw);
+  if (!p) return null;
   return new Date(
-    Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] ?? 0), +(m[5] ?? 0), +(m[6] ?? 0))
+    Date.UTC(+p.dateKey.slice(0, 4), +p.dateKey.slice(5, 7) - 1, +p.dateKey.slice(8, 10))
   );
 }
 
@@ -60,16 +177,22 @@ export function toDayKey(d: Date): string {
   return `${y}-${mo}-${da}`;
 }
 
-/** بداية النموذج الافتراضية: أول يوم في الشهر القادم (بتوقيت الفندق). */
+/**
+ * بداية النموذج الافتراضية: أول يوم فندقي في الشهر القادم
+ * نسبةً لليوم الفندقي الحالي في عدن — لا لتاريخ UTC، ففجر
+ * أول الشهر بعدن ما يزال اليوم الفندقي آخر الشهر السابق.
+ */
 export function defaultForecastStart(now: Date): Date {
-  const y = now.getUTCFullYear();
-  const m = now.getUTCMonth();
+  const hotelToday = currentHotelDay(now);
+  const y = hotelToday.getUTCFullYear();
+  const m = hotelToday.getUTCMonth();
   return m === 11 ? new Date(Date.UTC(y + 1, 0, 1)) : new Date(Date.UTC(y, m + 1, 1));
 }
 
-function isCancelled(status: string): boolean {
+export function isCancelled(status: string): boolean {
   const s = status.trim().toLowerCase();
-  return s === 'ملغي' || s === 'cancelled' || s === 'canceled';
+  // الصيغتان العربيتان في الإنتاج: «ملغي» و«ملغى».
+  return s === 'ملغي' || s === 'ملغى' || s === 'cancelled' || s === 'canceled';
 }
 
 /** أنواع مصروفات الرواتب — تُستبعد من الخارج لتفادي الاحتساب المزدوج. */
@@ -88,6 +211,9 @@ export interface BookingRow {
   checkin_date: string;
   checkout_date: string | null;
   actual_checkout: string | null;
+  /** مفاتيح اليوم الفندقي الصريحة من D1 إن وُجدت (تحسم الاشتقاق) */
+  hotel_day_checkin?: string | null;
+  hotel_day_checkout?: string | null;
   status: string;
   calculated_nights: number;
   total_due_cached: number;
@@ -98,6 +224,8 @@ export interface PaymentRow {
   booking_uuid_cache: string | null;
   amount: number;
   payment_date: string;
+  /** مفتاح اليوم الفندقي الصريح من D1 إن وُجد (يحسم الاشتقاق) */
+  hotel_day_key?: string | null;
   payment_method: string;
   revenue_type: string;
 }
@@ -106,6 +234,8 @@ export interface ExpenseRow {
   expense_type: string;
   amount: number;
   date: string;
+  /** مفتاح اليوم الفندقي الصريح من D1 إن وُجد (يحسم الاشتقاق) */
+  hotel_day_key?: string | null;
 }
 
 export interface EmployeeRow {
@@ -161,32 +291,58 @@ export interface PaymentProfile {
   sampleDays: number;
 }
 
-/** هل يشغل هذا الحجز ليلة اليوم؟ (دخول ≤ اليوم والمغادرة بعده) */
-export function occupiesOnDay(b: BookingRow, day: Date): boolean {
-  const checkin = parseDate(b.checkin_date);
-  if (!checkin) return false;
-  if (day.getTime() < dayStart(checkin).getTime()) return false;
-  let out: Date | null = null;
-  const actual = b.actual_checkout?.trim();
-  if (actual) out = parseDate(actual);
-  if (!out && b.checkout_date?.trim()) out = parseDate(b.checkout_date);
-  if (!out) out = new Date(dayStart(checkin).getTime() + Math.max(1, b.calculated_nights) * DAY_MS);
-  return dayStart(out).getTime() > day.getTime();
+/** أول يوم فندقي مشغول: مفتاح الدخول الصريح وإلا اشتقاق 14:01. */
+function checkinHotelDay(b: BookingRow): Date | null {
+  return hotelDayDate(b.checkin_date, b.hotel_day_checkin);
 }
 
-/** المغادرة الفعلية المتوقعة مع البدائل المنطقية. */
-function effectiveCheckout(b: BookingRow, checkin: Date): Date {
+/**
+ * آخر يوم فندقي مشغول (شاملاً): كل يوم فندقي لمسه النزيل ليلة
+ * مباعة — دخول 14:01 يوم 1 ومغادرة 14:01 يوم 3 = 3 ليالٍ
+ * (الأيام 1 و2 و3)، ودخول ومغادرة اليوم نفسه 15:00←20:00 =
+ * ليلة لا صفر. المغادرة المؤقّتة تنتمي ليومها الفندقي المشتق
+ * (12:00 يوم 3 تنتمي لليوم الفندقي 2 فالإقامة ليلتان)،
+ * والمغادرة بتاريخ وحده تعني صباح ذلك التاريخ أي آخر ليلة
+ * قبله — بحد أدنى ليلة الدخول. المفتاح الصريح
+ * hotel_day_checkout يحسم يوم المغادرة الفندقي عند غياب
+ * مغادرة فعلية، وبلا مغادرة: الدخول + الليالي المحسوبة − 1.
+ */
+function lastOccupiedHotelDay(b: BookingRow, checkinDay: Date): Date {
+  const fromDeparture = (
+    raw: string | null | undefined,
+    explicitKey?: string | null
+  ): Date | null => {
+    const explicit = validDayKey(explicitKey);
+    if (explicit) return parseDate(explicit);
+    const p = parseTimestamp(raw);
+    if (!p) return null;
+    if (!p.hasTime) {
+      // تاريخ وحده: صباح المغادرة — آخر ليلة اليوم السابق.
+      const prev = new Date(parseDate(p.dateKey)!.getTime() - DAY_MS);
+      return prev.getTime() < checkinDay.getTime() ? checkinDay : prev;
+    }
+    const day = hotelDayDate(raw);
+    if (!day) return null;
+    return day.getTime() < checkinDay.getTime() ? checkinDay : day;
+  };
   const actual = b.actual_checkout?.trim();
   if (actual) {
-    const d = parseDate(actual);
+    const d = fromDeparture(actual);
     if (d) return d;
   }
-  const planned = b.checkout_date?.trim();
-  if (planned) {
-    const d = parseDate(planned);
-    if (d) return d;
-  }
-  return new Date(dayStart(checkin).getTime() + Math.max(1, b.calculated_nights) * DAY_MS);
+  const planned = fromDeparture(b.checkout_date, b.hotel_day_checkout);
+  if (planned) return planned;
+  return new Date(
+    checkinDay.getTime() + (Math.max(1, b.calculated_nights) - 1) * DAY_MS
+  );
+}
+
+/** هل يشغل هذا الحجز ليلة اليوم الفندقي؟ (بين أول وآخر يوم شاملاً) */
+export function occupiesOnDay(b: BookingRow, day: Date): boolean {
+  const checkinDay = checkinHotelDay(b);
+  if (!checkinDay) return false;
+  const d = dayStart(day).getTime();
+  return d >= checkinDay.getTime() && d <= lastOccupiedHotelDay(b, checkinDay).getTime();
 }
 
 /**
@@ -199,14 +355,15 @@ export function analyzePaymentProfile(
   lookbackDays = 90,
   occupancyDays = 30
 ): PaymentProfile {
-  const today = dayStart(now);
+  // فواصل فندقية تنتهي باليوم الفندقي الحالي في عدن.
+  const today = currentHotelDay(now);
   const lookbackStart = new Date(today.getTime() - lookbackDays * DAY_MS);
-  const occStart = new Date(today.getTime() - occupancyDays * DAY_MS);
+  const occStart = new Date(today.getTime() - (occupancyDays - 1) * DAY_MS);
 
-  // فهرس الدخول لكل حجز (لتقدير أيام التأخر)
+  // فهرس يوم الدخول الفندقي لكل حجز (لتقدير أيام التأخر)
   const checkinByBookingUuid = new Map<string, Date>();
   for (const b of input.bookings) {
-    const ci = parseDate(b.checkin_date);
+    const ci = checkinHotelDay(b);
     if (ci && b.booking_uuid) checkinByBookingUuid.set(b.booking_uuid, ci);
   }
 
@@ -216,8 +373,8 @@ export function analyzePaymentProfile(
   const lagCountByMethod = new Map<string, number>();
 
   for (const p of input.payments) {
-    const pd = parseDate(p.payment_date);
-    if (!pd || pd.getTime() < lookbackStart.getTime()) continue;
+    const pd = hotelDayDate(p.payment_date, p.hotel_day_key);
+    if (!pd || pd.getTime() < lookbackStart.getTime() || pd.getTime() > today.getTime()) continue;
     const method = p.payment_method?.trim() ? p.payment_method.trim() : 'غير محدد';
     amountByMethod.set(method, (amountByMethod.get(method) ?? 0) + p.amount);
     countByMethod.set(method, (countByMethod.get(method) ?? 0) + 1);
@@ -266,10 +423,11 @@ export function analyzePaymentProfile(
   const availableNights = Math.max(1, input.totalRooms) * occupancyDays;
   const occupancy = Math.min(1, Math.max(0, soldNights / availableNights));
 
+  // إيراد ADR على نفس فاصل الليالي المباعة بالضبط [occStart, اليوم].
   let roomRevenue = 0;
   for (const p of input.payments) {
-    const pd = parseDate(p.payment_date);
-    if (!pd || pd.getTime() < occStart.getTime()) continue;
+    const pd = hotelDayDate(p.payment_date, p.hotel_day_key);
+    if (!pd || pd.getTime() < occStart.getTime() || pd.getTime() > today.getTime()) continue;
     if (p.revenue_type === 'room') roomRevenue += p.amount;
   }
   const adr = soldNights > 0 ? roomRevenue / soldNights : 0;
@@ -364,11 +522,12 @@ function weeklyOutflow(
   }
   const salariesWeekly = monthlySalaries / 4.33;
 
+  // فاصل فندقي [البداية − lookback، البداية − 1].
   const historyStart = new Date(dayStart(forecastStart).getTime() - lookbackDays * DAY_MS);
   let diesel = 0, utilities = 0, maintenance = 0, other = 0;
   for (const e of expenses) {
     if (isSalaryExpenseType(e.expense_type)) continue;
-    const d = parseDate(e.date);
+    const d = hotelDayDate(e.date, e.hotel_day_key);
     if (!d || d.getTime() < historyStart.getTime() || d.getTime() >= dayStart(forecastStart).getTime()) continue;
     const t = e.expense_type.trim();
     if (t.includes('ديزل')) diesel += e.amount;
@@ -419,12 +578,14 @@ export function buildForecast(
       ? (input.preWindowPaymentsDatedTotal ?? 0) -
         (input.preWindowExpensesDatedTotal ?? 0)
       : 0;
+  // الانتماء باليوم الفندقي: دفعة 01:00 بمفتاح سابق لبداية
+  // النموذج نقدٌ افتتاحي لا داخل أسبوعها التقويمي.
   for (const p of input.payments) {
-    const d = parseDate(p.payment_date);
+    const d = hotelDayDate(p.payment_date, p.hotel_day_key);
     if (d && d.getTime() < startMs) openingBalance += p.amount;
   }
   for (const e of input.expenses) {
-    const d = parseDate(e.date);
+    const d = hotelDayDate(e.date, e.hotel_day_key);
     if (d && d.getTime() < startMs) openingBalance -= e.amount;
   }
 
@@ -441,29 +602,26 @@ export function buildForecast(
   const activeBookings = input.bookings.filter((b) => !isCancelled(b.status));
 
   for (const b of activeBookings) {
-    const checkin = parseDate(b.checkin_date);
-    if (!checkin) continue;
-    const checkout = effectiveCheckout(b, checkin);
+    const checkinDay = checkinHotelDay(b);
+    if (!checkinDay) continue;
+    const lastDay = lastOccupiedHotelDay(b, checkinDay);
     const rawRemaining = (b.total_due_cached ?? 0) - (b.total_paid_cached ?? 0);
     const remaining = rawRemaining > 0 ? rawRemaining : 0;
 
-    // ليالي الإشغال داخل نافذة النموذج
+    // ليالي الإشغال داخل نافذة النموذج (أيام فندقية شاملة الطرفين)
     for (let d = 0; d < 7 * weeksCount; d++) {
-      const day = new Date(startMs + d * DAY_MS);
-      if (
-        day.getTime() >= dayStart(checkin).getTime() &&
-        dayStart(checkout).getTime() > day.getTime()
-      ) {
+      const dayMs = startMs + d * DAY_MS;
+      if (dayMs >= checkinDay.getTime() && dayMs <= lastDay.getTime()) {
         bookedNightsByDay[d]++;
       }
     }
 
     if (remaining <= 0) continue;
-    if (dayStart(checkout).getTime() <= startMs) continue; // انتهى قبل النموذج
+    if (lastDay.getTime() < startMs) continue; // انتهى قبل النموذج
 
-    // توقيت التحصيل: نزيل حالي → أسبوع المغادرة؛ حجز قادم → أسبوع الدخول
-    const isCurrentGuest = dayStart(checkin).getTime() < startMs;
-    const anchor = isCurrentGuest ? checkout : checkin;
+    // توقيت التحصيل: نزيل حالي → أسبوع آخر ليلة؛ قادم → أسبوع الدخول
+    const isCurrentGuest = checkinDay.getTime() < startMs;
+    const anchor = isCurrentGuest ? lastDay : checkinDay;
     const weekIdx = weekIndexOf(anchor, start, weeksCount);
     if (weekIdx < 0) continue;
 
@@ -620,31 +778,32 @@ function periodStats(
     }
   }
 
+  // المال بفواصل فندقية: دفعة 01:00 بمفتاح سابق تبقى في فترته.
   let collected = 0, roomRevenue = 0, cashIncome = 0;
   const fromMs = dayStart(from).getTime();
   const toMs = dayStart(to).getTime();
   for (const p of input.payments) {
-    const d = parseDate(p.payment_date);
+    const d = hotelDayDate(p.payment_date, p.hotel_day_key);
     if (!d) continue;
-    const ds = dayStart(d).getTime();
+    const ds = d.getTime();
     if (ds < fromMs || ds > toMs) continue;
     collected += p.amount;
     if (p.revenue_type === 'room') roomRevenue += p.amount;
   }
   for (const t of input.cashTransactions) {
     if (t.transaction_type !== 'income' && t.transaction_type !== 'in') continue;
-    const d = parseDate(t.transaction_time);
+    const d = hotelDayDate(t.transaction_time);
     if (!d) continue;
-    const ds = dayStart(d).getTime();
+    const ds = d.getTime();
     if (ds < fromMs || ds > toMs) continue;
     cashIncome += t.amount;
   }
 
   let expensesTotal = 0, salaries = 0, diesel = 0, other = 0;
   for (const e of input.expenses) {
-    const d = parseDate(e.date);
+    const d = hotelDayDate(e.date, e.hotel_day_key);
     if (!d) continue;
-    const ds = dayStart(d).getTime();
+    const ds = d.getTime();
     if (ds < fromMs || ds > toMs) continue;
     expensesTotal += e.amount;
     const t = e.expense_type.trim();
@@ -655,13 +814,12 @@ function periodStats(
     } else other += e.amount;
   }
 
-  // المستحق: حجوزات انتهت إقامتها داخل الفترة
+  // المستحق: حجوزات آخر ليلة فندقية لها داخل الفترة
   let dueMatured = 0;
   for (const b of activeBookings) {
-    const ci = parseDate(b.checkin_date);
+    const ci = checkinHotelDay(b);
     if (!ci) continue;
-    const out = effectiveCheckout(b, ci);
-    const outs = dayStart(out).getTime();
+    const outs = lastOccupiedHotelDay(b, ci).getTime();
     if (outs >= fromMs && outs <= toMs) dueMatured += b.total_due_cached ?? 0;
   }
 
@@ -759,8 +917,9 @@ function zeroTolerance(diff: number, base: number, tol: number): AlertLevel {
 }
 
 /**
- * يحسب لوحة المؤشرات: آخر 7 أيام مقابل السابقة، مع الرصيد التراكمي
- * ومتوسط الخارج (28 يوماً) وحد السيولة.
+ * يحسب لوحة المؤشرات: آخر 7 أيام فندقية (تنتهي باليوم الفندقي
+ * الحالي في عدن لا بيوم UTC) مقابل السابقة، مع الرصيد التراكمي
+ * ومتوسط الخارج (28 يوماً فندقياً) وحد السيولة.
  */
 export function computeKpi(
   input: FinanceInput,
@@ -768,7 +927,7 @@ export function computeKpi(
   forecastWeek1ConfirmedRatio: number | null,
   coverageTargetWeeks = 4
 ): KpiSnapshotResult {
-  const today = dayStart(now);
+  const today = currentHotelDay(now);
   const curStart = new Date(today.getTime() - 6 * DAY_MS);
   const prevStart = new Date(today.getTime() - 13 * DAY_MS);
   const prevEnd = new Date(curStart.getTime() - 1 * DAY_MS);
@@ -791,9 +950,9 @@ export function computeKpi(
   const start28 = new Date(today.getTime() - 27 * DAY_MS);
   let out28 = 0;
   for (const e of input.expenses) {
-    const d = parseDate(e.date);
+    const d = hotelDayDate(e.date, e.hotel_day_key);
     if (d) {
-      const ds = dayStart(d).getTime();
+      const ds = d.getTime();
       if (ds >= start28.getTime() && ds <= today.getTime()) out28 += e.amount;
     }
   }
@@ -974,8 +1133,9 @@ function varianceLevel(forecast: number, actual: number): { pct: number | null; 
 }
 
 /**
- * يقارن أسبوع النسخة المعتمدة المنتهية فعلياً (نهايته قبل اليوم) مع
- * الحركات الحقيقية في D1 — نفس أسبوع النموذج بالضبط.
+ * يقارن أسبوع النسخة المعتمدة المنتهية فعلياً (آخر يوم فندقي فيه
+ * قبل اليوم الفندقي الحالي في عدن) مع الحركات الحقيقية في D1
+ * بفواصلها الفندقية — نفس أسبوع النموذج بالضبط.
  */
 export function computeVariance(
   snapshotId: number,
@@ -985,7 +1145,7 @@ export function computeVariance(
   input: FinanceInput,
   now: Date
 ): VarianceResult {
-  const todayMs = dayStart(now).getTime();
+  const todayMs = currentHotelDay(now).getTime();
   const weeks: VarianceWeek[] = [];
 
   for (const w of snapshotForecast.weeks) {
@@ -998,17 +1158,17 @@ export function computeVariance(
     const wStartMs = dayStart(ws).getTime();
     let actualIn = 0;
     for (const p of input.payments) {
-      const d = parseDate(p.payment_date);
+      const d = hotelDayDate(p.payment_date, p.hotel_day_key);
       if (d) {
-        const ds = dayStart(d).getTime();
+        const ds = d.getTime();
         if (ds >= wStartMs && ds <= wEndMs) actualIn += p.amount;
       }
     }
     let actualOut = 0;
     for (const e of input.expenses) {
-      const d = parseDate(e.date);
+      const d = hotelDayDate(e.date, e.hotel_day_key);
       if (d) {
-        const ds = dayStart(d).getTime();
+        const ds = d.getTime();
         if (ds >= wStartMs && ds <= wEndMs) actualOut += e.amount;
       }
     }

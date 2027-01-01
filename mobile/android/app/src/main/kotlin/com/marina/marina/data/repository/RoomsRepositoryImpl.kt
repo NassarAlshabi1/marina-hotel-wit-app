@@ -62,7 +62,8 @@ class RoomsRepositoryImpl @Inject constructor(
             val prepared = room.copy(updatedAt = now)
             val saved = prepared.toEntity().copy(
                 // الهوية تبقى ثابتة حتى لو جاء النموذج بلا uuid (نفس عقد Dart).
-                localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() },
+                localUuid = prepared.localUuid.ifBlank { existing?.localUuid.orEmpty() }
+                    .ifBlank { java.util.UUID.randomUUID().toString() },
                 createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
                 lastModified = now,
                 lastModifiedEpoch = now,
@@ -90,9 +91,23 @@ class RoomsRepositoryImpl @Inject constructor(
             // — قبل الإصلاح لم يكن الحذف يُرفع إطلاقاً فيبقى الصف حياً على D1
             // وعلى بقية الأجهزة (وهو من «الحذف لا ينتشر» في المزامنة).
             val now = SyncEpochs.nowSeconds()
+            val uuid = room.localUuid.ifBlank {
+                java.util.UUID.randomUUID().toString()
+            }
             roomsDao.softDelete(id, deletedAt = now, updatedAt = now, lastModified = now)
+            if (uuid != room.localUuid) {
+                roomsDao.update(
+                    room.copy(
+                        localUuid = uuid, deletedAt = now,
+                        updatedAt = now, lastModified = now
+                    )
+                )
+            }
             // الكيان كما حُفظ بالضبط (أعمدة SQL الثلاثة فوق الصف المقروء).
-            val saved = room.copy(deletedAt = now, updatedAt = now, lastModified = now)
+            val saved = room.copy(
+                localUuid = uuid, deletedAt = now,
+                updatedAt = now, lastModified = now
+            )
             // فجوة #28: الحذف يُرسل op="delete" لا "update" (كان يعمل فقط لأن
             // الحمولة تحمل deleted_at — اختلاف عقدي هش).
             outboxRepository.enqueueObject("rooms", "delete", saved.localUuid, saved)

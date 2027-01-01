@@ -181,10 +181,11 @@ class ExpensesReportViewModel @Inject constructor(
     }
 
     fun setSearchQuery(query: String) {
+        val normalized = CurrencyFormatter.forceEnglishDigits(query)
         synchronized(searchLock) {
-            val result = searchExpensesReport(unfilteredGroups, query)
+            val result = searchExpensesReport(unfilteredGroups, normalized)
             _state.value = _state.value.copy(
-                searchQuery = query,
+                searchQuery = normalized,
                 groups = result.groups,
                 totalAmount = result.totalAmount,
                 salaryTotal = result.salaryTotal,

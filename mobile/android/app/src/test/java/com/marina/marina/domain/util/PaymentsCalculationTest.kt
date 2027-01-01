@@ -64,8 +64,10 @@ class PaymentsCalculationTest {
     }
 
     @Test
-    fun `minimum one night when checkout before checkin`() {
-        assertEquals(1, HotelTimeEngine.nightsWithCutoff(
+    fun `reversed range is explicit zero not a minimum night`() {
+        // عقد جديد: خروج قبل دخول مجال معكوس مرفوض بصفر صريح،
+        // لا ليلة دنيا وهمية تخفي خطأ التواريخ.
+        assertEquals(0, HotelTimeEngine.nightsWithCutoff(
             millis(2026, 9, 2, 15, 0), millis(2026, 9, 1, 10, 0)
         ))
     }

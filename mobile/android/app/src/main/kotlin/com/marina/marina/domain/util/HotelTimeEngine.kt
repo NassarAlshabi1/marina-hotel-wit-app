@@ -1,12 +1,11 @@
 package com.marina.marina.domain.util
 
-import java.text.ParseException
+import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -36,6 +35,15 @@ object HotelTimeEngine {
 
     /** The minute at which the hotel day boundary occurs (01). The hotel day starts at 14:01, not 14:00. */
     const val BOUNDARY_MINUTE = 1
+
+    /**
+     * سقف الليالي المعقول لإقامة واحدة (سنة كبيسة كاملة). مجال أطول
+     * منه خطأ بيانات (مثال وصول بسنة 1027 بدل 2027 فينتج مئات آلاف
+     * الليالي) فيُرفض بصفر صريح من [nightsWithCutoff] بدل فاتورة
+     * وهمية أو قائمة مقاطع تنفجر بها الذاكرة — تصحيح التاريخ يعيد
+     * الحساب، ولا يُقصّ العدد صامتاً عند السقف فيبدو مستحقاً حقيقياً.
+     */
+    const val MAX_NIGHTS = 366
 
     /**
      * Hotel business timezone, independent of the device's configured zone.
@@ -204,9 +212,47 @@ object HotelTimeEngine {
      * - A check-in **before 14:01** belongs to the *previous* hotel day.
      * - A same-day stay with both check-in and check-out after 14:01 counts
      *   as **1** night. [calculateDays] delegates here, as in Dart.
+     *
+     * حدود صريحة فوق نظير Dart (كانت تُخفي الخطأ بليلة وهمية):
+     * - نهاية قبل الوصول = **صفر**: وصول مستقبلي بلا استحقاق حتى
+     *   يصل (الآن قبل وصوله فلا ليلة)، ومجال معكوس (خروج قبل دخول)
+     *   مرفوض بصفر لا بليلة دنيا. النهاية عند لحظة الوصول نفسها
+     *   وصولٌ تمّ فيُحسب ليلة يوم الوصول.
+     * - أكثر من [MAX_NIGHTS] ليلة = صفر (خطأ سنة كـ1027)، لا قصّ
+     *   صامت عند السقف.
      */
-    fun nightsWithCutoff(checkIn: Long, checkOut: Long? = null): Int {
+    /**
+     * نتيجة عدّ الليالي مصنّفة — صفر واحد كان يخفي ثلاثة أسباب
+     * مختلفة العواقب: وصول لم يحن، ومجال معكوس، ومجال فوق سقف
+     * [MAX_NIGHTS]. فوق السقف خصوصاً ليس «صفر مستحق»: إقامة من
+     * 2026-01-01 عند 2027-01-02 (367 ليلة خام) دفترها المخزن
+     * 366 ليلة × 100 = 36,600 يجب أن يُجمَّد ويُعلَن لا أن يُدفن
+     * ويُصفَّر. المستهلك الذي يكتب دفتراً/كاشاً يفرّع على النوع.
+     */
+    sealed interface NightCountResult {
+        /** عدد صالح ضمن السقف. */
+        data class Valid(val nights: Int) : NightCountResult
+
+        /** نهاية الحساب (الآن) قبل الوصول: لا استحقاق حتى يصل. */
+        data object FutureCheckin : NightCountResult
+
+        /** خروج صريح قبل الدخول: مجال معكوس مرفوض. */
+        data object Reversed : NightCountResult
+
+        /** أكثر من [MAX_NIGHTS] ليلة خام: رفض/تجميد معلن يحفظ الدفتر. */
+        data class OverCap(val rawNights: Long) : NightCountResult
+    }
+
+    /** عدّ الليالي مصنّفاً — المصدر الواحد الذي يفوّض إليه [nightsWithCutoff]. */
+    fun nightCount(checkIn: Long, checkOut: Long? = null): NightCountResult {
         val end = checkOut ?: System.currentTimeMillis()
+        if (end < checkIn) {
+            return if (checkOut == null) {
+                NightCountResult.FutureCheckin
+            } else {
+                NightCountResult.Reversed
+            }
+        }
 
         val checkInCal = newCalendar().apply { timeInMillis = checkIn }
         // Start of the check-in hotel day at 14:01 on the same calendar date.
@@ -225,10 +271,46 @@ object HotelTimeEngine {
         // Long arithmetic like Dart's 64-bit int: an Int cast here overflowed
         // (and could go negative) for spans beyond ~68 years.
         val totalSeconds = (end - startCal.timeInMillis) / 1000L
-        if (totalSeconds <= 0) return 1
+        if (totalSeconds <= 0) return NightCountResult.Valid(1)
         val nights = totalSeconds / (24L * 3600L) + 1L
-        return if (nights > 0) nights.toInt() else 1
+        if (nights > MAX_NIGHTS) return NightCountResult.OverCap(nights)
+        return NightCountResult.Valid(if (nights > 0) nights.toInt() else 1)
     }
+
+    /**
+     * عدّ مفوتر يستبعد أيام فجوة إلغاء ([excludedHotelDays] مفاتيح
+     * `yyyy-MM-dd` إنجليزية): التصنيف (مستقبلي/معكوس/فوق سقف) من
+     * المجال الخام، والعدد الصالح منقوصاً منه المستبعد داخل المجال.
+     */
+    fun nightCountExcluding(
+        checkIn: Long,
+        checkOut: Long?,
+        excludedHotelDays: Set<String>
+    ): NightCountResult {
+        val raw = nightCount(checkIn, checkOut)
+        if (raw !is NightCountResult.Valid || excludedHotelDays.isEmpty()) {
+            return raw
+        }
+        val firstDay = LocalDate.parse(hotelDayKey(checkIn))
+        val lastDay = firstDay.plusDays((raw.nights - 1).toLong())
+        val excludedInRange = excludedHotelDays.count { key ->
+            val day = try {
+                LocalDate.parse(key.take(10))
+            } catch (_: Exception) {
+                null
+            }
+            day != null && !day.isBefore(firstDay) && !day.isAfter(lastDay)
+        }
+        return NightCountResult.Valid(
+            (raw.nights - excludedInRange).coerceAtLeast(0)
+        )
+    }
+
+    fun nightsWithCutoff(checkIn: Long, checkOut: Long? = null): Int =
+        when (val result = nightCount(checkIn, checkOut)) {
+            is NightCountResult.Valid -> result.nights
+            else -> 0
+        }
 
     /**
      * Ported from Dart `_countNightsWithDiscount` (booking_payment_screen.dart):
@@ -236,15 +318,23 @@ object HotelTimeEngine {
      * [discountStartDateIso]. The discount start day is normalized to the
      * 14:01 boundary; the effective start is `max(discountDayStart, checkin)`.
      */
-    fun countNightsWithDiscount(checkIn: Long, checkOut: Long?, discountStartDateIso: String?): Int {
+    fun countNightsWithDiscount(
+        checkIn: Long,
+        checkOut: Long?,
+        discountStartDateIso: String?,
+        excludedHotelDays: Set<String> = emptySet()
+    ): Int {
+        fun billable(from: Long): Int =
+            (nightCountExcluding(from, checkOut, excludedHotelDays)
+                as? NightCountResult.Valid)?.nights ?: 0
         // Dart (booking_payment_screen.dart l.223-230): a null discount start
         // date means the per-night discount applies to ALL nights of the stay.
         if (discountStartDateIso.isNullOrBlank()) {
-            return nightsWithCutoff(checkIn, checkOut)
+            return billable(checkIn)
         }
         val discountStart = parseDate(discountStartDateIso)
             // Unparseable start falls back to the same all-nights rule.
-            ?: return nightsWithCutoff(checkIn, checkOut)
+            ?: return billable(checkIn)
         // Normalize the discount day to its 14:01 hotel-day start.
         val dayStart = newCalendar().apply { timeInMillis = discountStart }
         val normalized = newCalendar().apply {
@@ -256,7 +346,7 @@ object HotelTimeEngine {
         }
         val effectiveStart = maxOf(normalized.timeInMillis, checkIn)
         if (checkOut != null && checkOut <= effectiveStart) return 0
-        return nightsWithCutoff(effectiveStart, checkOut)
+        return billable(effectiveStart)
     }
 
     // ---------------------------------------------------------------------------
@@ -351,23 +441,71 @@ object HotelTimeEngine {
     fun formatIso(time: Long): String =
         synchronized(isoFormat) { isoFormat.format(Date(time)) }
 
+    /**
+     * حارس حدود فقط: الإدخال يُجبَر إنجليزياً عند الكتابة
+     * (CurrencyFormatter.forceEnglishDigits، قرار المالك 2027-01-01)
+     * فلا يصل تاريخ عربي من الواجهة. يبقى التطبيع هنا لبيانات
+     * مخزنة/مسحوبة إرثية قد تحمل أرقاماً عربية، فيُقرأ كما قُصد
+     * بدل إسقاطه؛ ورفض Worker للمفاتيح العربية حارس الحدود الآخر.
+     */
+    private fun normalizeDigits(raw: String?): String? =
+        raw?.let { CurrencyFormatter.normalizeDigits(it) }?.trim()
+            ?.takeIf { it.isNotEmpty() }
+
+    /**
+     * لحظة تاريخ بلا وقت بدلالة واحدة في كل المحرك: التاريخ وحده
+     * يعني **يومه الفندقي نفسه** مثبّتاً عند حدّ 14:01، فيتفق
+     * [parseDate] و[parseHotelDateTime] و[computeHotelDayKey] —
+     * `2026-05-19` يومه الفندقي `2026-05-19` لا السابق (منتصف
+     * الليل كان ينتمي لليوم الفندقي السابق فيناقض مفتاح اليوم).
+     * تاريخ فاسد تقويمياً (2026-02-29) يُرفض `null`.
+     */
+    private fun parseDateOnly(trimmed: String): Long? {
+        val date = when {
+            DATE_ONLY_REGEX.matches(trimmed) -> {
+                val parts = trimmed.split('-')
+                try {
+                    LocalDate.of(parts[0].toInt(), parts[1].toInt(), parts[2].toInt())
+                } catch (_: Exception) {
+                    return null
+                }
+            }
+            DISPLAY_DATE_ONLY_REGEX.matches(trimmed) -> {
+                val parts = trimmed.split('/')
+                try {
+                    LocalDate.of(parts[2].toInt(), parts[1].toInt(), parts[0].toInt())
+                } catch (_: Exception) {
+                    return null
+                }
+            }
+            else -> return null
+        }
+        return atHotelTime(
+            date.year, date.monthValue, date.dayOfMonth, BOUNDARY_HOUR, BOUNDARY_MINUTE
+        )
+    }
+
     /** Best-effort parse of the app's stored date strings (ISO or `yyyy-MM-dd HH:mm`).
      *
      * Zone-less values are hotel wall-clock time (Asia/Aden), never device time.
      * Values carrying `Z` or an explicit `+hh:mm` offset are absolute instants.
+     * Arabic-Indic digits are normalized first. A corrupt time (`25:00`)
+     * is rejected as `null`, never truncated to a date-only midnight:
+     * legacy patterns must consume the whole string.
      */
     fun parseDate(raw: String?): Long? {
-        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val trimmed = normalizeDigits(raw) ?: return null
+        parseDateOnly(trimmed)?.let { return it }
         parseHotelDateTime(trimmed)?.let { return it }
         for (pattern in LEGACY_DATE_PATTERNS) {
-            try {
-                val fmt = formatter(pattern)
-                fmt.isLenient = false
-                val parsed = fmt.parse(trimmed) ?: continue
-                return parsed.time
-            } catch (_: ParseException) {
-                // try next pattern
-            }
+            val fmt = formatter(pattern)
+            fmt.isLenient = false
+            val position = ParsePosition(0)
+            val parsed = fmt.parse(trimmed, position) ?: continue
+            // استهلاك كامل إلزامي: SimpleDateFormat يقبل بادئة صالحة
+            // ويتجاهل الباقي، فكان `2026-09-18 25:00` يسقط لنمط
+            // التاريخ وحده ويصير منتصف ليل بدل رفض الوقت الفاسد.
+            if (position.index == trimmed.length) return parsed.time
         }
         return null
     }
@@ -377,10 +515,14 @@ object HotelTimeEngine {
      *
      * Zone-less legacy values are interpreted as hotel wall-clock time, while
      * values ending in `Z` or a numeric offset are treated as absolute instants.
+     * A date-only value is that hotel day pinned at 14:01 — the same
+     * semantics as [parseDate]. Arabic-Indic digits are normalized, and
+     * a corrupt time (`25:00`) is rejected, never read as midnight.
      * Mirrors Flutter `HotelTimezone.parseHotelDateTime`.
      */
     fun parseHotelDateTime(raw: String?): Long? {
-        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val trimmed = normalizeDigits(raw) ?: return null
+        parseDateOnly(trimmed)?.let { return it }
         val normalized = if (trimmed.contains('T')) trimmed else trimmed.replaceFirst(' ', 'T')
         return try {
             if (EXPLICIT_ZONE_REGEX.containsMatchIn(normalized)) {
@@ -398,20 +540,11 @@ object HotelTimeEngine {
      *
      * A date-only value denotes that calendar day and is pinned to the 14:01
      * boundary, so `2026-05-19` resolves to `2026-05-19` and never to the
-     * previous day. Mirrors Flutter `HotelDayKeyFixService.computeCorrectHotelDayKey`.
+     * previous day — the same instant [parseDate] returns for it.
+     * Mirrors Flutter `HotelDayKeyFixService.computeCorrectHotelDayKey`.
      */
     fun computeHotelDayKey(raw: String?): String? {
-        val trimmed = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        if (DATE_ONLY_REGEX.matches(trimmed)) {
-            val date = try {
-                LocalDate.parse(trimmed, DateTimeFormatter.ISO_LOCAL_DATE)
-            } catch (_: Exception) {
-                return null
-            }
-            return hotelDayKey(
-                atHotelTime(date.year, date.monthValue, date.dayOfMonth, BOUNDARY_HOUR, BOUNDARY_MINUTE)
-            )
-        }
+        val trimmed = normalizeDigits(raw) ?: return null
         val instant = parseHotelDateTime(trimmed) ?: return null
         return hotelDayKey(instant)
     }
@@ -421,7 +554,7 @@ object HotelTimeEngine {
      * Mirrors Flutter `HotelTimeEngine.resolvePaymentHotelDayKey`.
      */
     fun resolvePaymentHotelDayKey(storedHotelDayKey: String?, paymentDate: String?): String? {
-        storedHotelDayKey?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        normalizeDigits(storedHotelDayKey)?.let { return it }
         return computeHotelDayKey(paymentDate)
     }
 
@@ -440,7 +573,7 @@ object HotelTimeEngine {
      * فارغ) يُشتق من لحظة السحب بحدّ 14:01 — لا من تاريخها التقويمي.
      */
     fun resolveWithdrawalHotelDayKey(storedHotelDayKey: String?, withdrawDate: Long): String? {
-        storedHotelDayKey?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
+        normalizeDigits(storedHotelDayKey)?.let { return it }
         val millis = withdrawalMillis(withdrawDate)
         return if (millis > 0) hotelDayKey(millis) else null
     }
@@ -514,12 +647,16 @@ object HotelTimeEngine {
     private val BOOKING_COMPUTED_WIRE_NAMES: Set<String> =
         bookingComputedFields.map { computedBookingWireName(it) }.toSet()
 
+    // بلا أنماط تاريخ-وحده: دلالته 14:01 في parseDateOnly، ونمط
+    // تاريخ وحده هنا كان يبتلع بادئة وقت فاسد فيصير منتصف ليل.
     private val LEGACY_DATE_PATTERNS = listOf(
-        "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm", "yyyy-MM-dd",
-        "dd/MM/yyyy HH:mm", "dd/MM/yyyy"
+        "yyyy-MM-dd HH:mm:ss", "yyyy-MM-dd HH:mm",
+        "dd/MM/yyyy HH:mm"
     )
 
-    private val DATE_ONLY_REGEX = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+    private val DATE_ONLY_REGEX = Regex("^\\d{4}-\\d{1,2}-\\d{1,2}$")
+
+    private val DISPLAY_DATE_ONLY_REGEX = Regex("^\\d{1,2}/\\d{1,2}/\\d{4}$")
 
     private val EXPLICIT_ZONE_REGEX = Regex("(?:[zZ]|[+-]\\d{2}:?\\d{2})$")
 }

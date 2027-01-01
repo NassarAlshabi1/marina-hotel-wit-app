@@ -50,9 +50,15 @@ class BookingsRepositoryImpl @Inject constructor(
         // المجال لا يحمل `last_modified` أصلاً فكان يُكتب صفراً ⇒ يفوز صف
         // الخادم الأقدم على تعديلنا في «آخر كتابة تفوز».
         val now = SyncEpochs.nowSeconds()
-        val prepared = booking.copy(
+        // ختم إنشاء مباشر مكتمل/ملغي عند حد المستودع: بلا ختم
+        // كانت الليالي تنمو بعد الإنشاء كأنه نشط، والختم في فرع
+        // تعديل الشاشة وحده لا يحمي أي منشئ آخر.
+        val stamped = BookingCreationStamp.stampDirectCreation(
+            booking, System.currentTimeMillis()
+        )
+        val prepared = stamped.copy(
             localUuid = suppliedUuid.ifBlank { UUID.randomUUID().toString() },
-            createdAt = if (booking.createdAt == 0L) now else booking.createdAt,
+            createdAt = if (stamped.createdAt == 0L) now else stamped.createdAt,
             updatedAt = now
         )
         // معاملة واحدة: فحص الهوية + الصف + outbox + الحقول المشتقة. Dart يفعل
@@ -166,18 +172,32 @@ class BookingsRepositoryImpl @Inject constructor(
                     existing.id, enqueueOutbox = true, uploadBookingTotals = true
                 )
             }
+            // انتقال لمكتمل/ملغي بلا ختم من أي مستدعٍ يُختم عند
+            // حد المستودع أيضاً لا في فرع تعديل الشاشة وحده؛
+            // إعادة تفعيل ملغي بختم قائم تبقيه علامة فجوة كما هو.
+            val stampedPrepared = BookingCreationStamp.stampTransition(
+                existingStatus = existing?.status,
+                booking = prepared.copy(localUuid = bookingUuid),
+                nowMillis = System.currentTimeMillis()
+            )
+            // الكتابة على الكيان القائم: vectorClock وختم التجميد
+            // المالي وstayDurationIso لا يحملها المجال فلا تُصفَّر.
             bookingsDao.update(
-                prepared.toEntity().copy(
+                stampedPrepared.toEntity(existing).copy(
                     localUuid = bookingUuid,
-                    createdAt = if (prepared.createdAt == 0L) (existing?.createdAt ?: now) else prepared.createdAt,
+                    createdAt = if (stampedPrepared.createdAt == 0L) {
+                        existing?.createdAt ?: now
+                    } else {
+                        stampedPrepared.createdAt
+                    },
                     lastModified = now,
                     lastModifiedEpoch = now,
-                    version = (existing?.version ?: prepared.version) + 1
+                    version = (existing?.version ?: stampedPrepared.version) + 1
                 )
             )
             outboxRepository.enqueueObject(
                 "bookings", "update", bookingUuid,
-                stripComputed(prepared.copy(localUuid = bookingUuid)), baseObject = existing
+                stripComputed(stampedPrepared), baseObject = existing
             )
             // نقل الغرفة بالمقاطع (خطة التسوية مرحلة 3): الماضي بسعر
             // غرفته وتعديلاته، وليلة النقل وما بعدها بالغرفة الجديدة،
@@ -207,7 +227,7 @@ class BookingsRepositoryImpl @Inject constructor(
             // forceRebuild عند أول خروج فعلي (إنهاء الحجز) — كي تُسعَّر
             // الإقامة كاملة ولا يُعتمد الإجمالي المحلي المخزن القديم.
             val isFirstCheckout = existing?.actualCheckout.isNullOrBlank() &&
-                !prepared.actualCheckout.isNullOrBlank()
+                !stampedPrepared.actualCheckout.isNullOrBlank()
             // الخصم الإداري تعديل سعر: إجمالياته تُرفع مع الليالي عند
             // تغيّره وحده، لا مع كل تحديث حجز/مزامنة.
             val discountChanged = existing != null &&
@@ -243,7 +263,7 @@ class BookingsRepositoryImpl @Inject constructor(
         val existing = bookingsDao.getById(booking.id) ?: return
         val now = SyncEpochs.nowSeconds()
         bookingsDao.update(
-            booking.toEntity().copy(
+            booking.toEntity(existing).copy(
                 localUuid = booking.localUuid.ifBlank { existing.localUuid },
                 serverId = existing.serverId,
                 createdAt = if (booking.createdAt == 0L) existing.createdAt else booking.createdAt,
@@ -454,7 +474,12 @@ class BookingsRepositoryImpl @Inject constructor(
         val bookingEntity = bookingsDao.getById(bookingId)
         val ledger = db.bookingNightsDao()
             .getByBookingOrUuid(bookingId, bookingUuid)
-            .filter { it.deletedAt == null }
+            .filter {
+                it.deletedAt == null &&
+                    it.origin !=
+                        com.marina.marina.domain.model.BookingNight
+                            .CANCELLED_GAP_ORIGIN
+            }
         val newRoomPrice = db.roomsDao().getByNumber(newRoomNumber)
             ?.price?.let { kotlin.math.round(it).toLong() }
         fun elapsedNights(newBaseFromTransfer: Boolean) = ledger

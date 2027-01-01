@@ -23,7 +23,7 @@ worker/
     telegram-config.ts     ← إعداد Telegram المركزي المشفَّر (AES-GCM في D1)
     daily-report.ts        ← ملخص اليوم الفندقي (daily_summary)
   schema.sql               ← مخطط D1 الأساسي
-  migrations/              ← 0002…0020 (آخرها 0020 إعداد Telegram المشفَّر)
+  migrations/              ← 0002…0022 (آخرها 0022 تحقق الليالي/التواريخ)
   relay/                   ← جسر pages.dev (هوية العميل الحقيقية، RELAY_SECRET)
   test/                    ← vitest + @cloudflare/vitest-pool-workers (37 ملفاً)
   wrangler.toml            ← إعدادات النشر (D1 + DO×2 + AI + cron، بلا KV)
@@ -98,7 +98,9 @@ curl https://<worker>.workers.dev/health       # الاحتياطي — نفس �
       الـWorker بـkeep_bindings شاملاً الربطات الـ15 ← 4) تحقق
       `/health` على النطاقين (200 + `d1:"ok"`). لا تعكس الترتيب:
       كود يقرأ جدولاً غير موجود أو سراً غير مضبوط يفشل مغلقاً.
-- [ ] **`db:migrate:remote:full`** يغطي الآن 0002…0020 بالترتيب،
+- [ ] **`db:migrate:remote:full`** يغطي الآن 0002…0022 بالترتيب
+      (آخرها `0022_nights_dates_validation.sql`، وسكربته الفردي
+      `db:migrate:nights-dates-validation:remote`)،
       وهو لقاعدة جديدة/مرجع تسلسل — **لا تشغّله على إنتاج قائم**
       دفعة واحدة: ترحيلات `ADD COLUMN` (0005/0006/0007/0011/0012/
       0015/0016/0017/0019) ترتدّ إن العمود موجود أصلاً. على القائم

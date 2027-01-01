@@ -744,6 +744,98 @@ class FinanceHighItemsRepositoryTest {
     }
 
     @Test
+    fun backdatedCheckoutWithZeroScreenCreditStillRefundsVoidedNight() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        // دفع مسبق كامل 30,000 لثلاث ليالٍ: رصيد الشاشة صفر فلا رد
+        // متوقع منها، لكن المغادرة الرجعية تلغي الليلة الزائدة
+        // فيصير المستحق 20,000 والدائن 10,000 — يجب إنشاء الحركة
+        // داخل المعاملة لا بقاء مال النزيل بلا رد.
+        for ((uuid, passTemplate) in listOf(
+            "b-backdated-zero-credit" to true,
+            // بلا قالب رد ولا لقطة مستحق أصلاً (مستدعٍ آخر): إعادة
+            // الحساب وحدها تنشئ الحركة.
+            "b-backdated-no-template" to false
+        )) {
+            val bookingId = seedCreditBooking(uuid, paid = 30_000.0)
+            db.bookingsDao().getById(bookingId)!!.let { seeded ->
+                db.bookingsDao().update(seeded.copy(checkinDate = "2026-09-02 01:00"))
+            }
+            db.bookingNightsDao().deleteByBooking(bookingId)
+            db.bookingNightsDao().insert(
+                BookingNightEntity(
+                    bookingLocalId = bookingId, hotelDayKey = "2026-09-03",
+                    nightStart = "2026-09-03 14:01", nightEnd = "2026-09-04 14:00",
+                    nightlyRate = 10_000.0, sequence = 3, baseRate = 10_000.0,
+                    finalRate = 10_000.0, bookingUuidCache = uuid,
+                    localUuid = "night-extra-$uuid"
+                )
+            )
+            val booking = bookings.getById(bookingId)!!
+            val result = operations.checkout(
+                updatedBooking = booking.copy(
+                    status = "مكتمل", actualCheckout = "2026-09-03 12:00",
+                    calculatedNights = 2
+                ),
+                refundPayment = if (passTemplate) {
+                    refundPayment(bookingId, uuid, 0.0)
+                } else {
+                    null
+                },
+                totalDueAtCheckout = if (passTemplate) 30_000.0 else null
+            )
+            assertEquals(10_000.0, result.refundAmount, 0.0)
+            assertTrue(result.refundPaymentId != null)
+            val rows = db.paymentsDao().getByBookingOnce(bookingId)
+            val refund = rows.single { it.amount < 0 }
+            assertEquals(-10_000.0, refund.amount, 0.0)
+            assertEquals(
+                BookingFinanceOperations.CHECKOUT_REFUND_REFERENCE,
+                refund.referenceNumber
+            )
+            // الصافي بعد الرد = مستحق الليلتين تماماً.
+            assertEquals(
+                20_000.0,
+                rows.filter { !it.isVoided && !it.isPendingBalance }
+                    .sumOf { it.amount },
+                0.0
+            )
+            assertTrue(
+                db.bookingNightsDao().getByLocalUuid("night-extra-$uuid")!!
+                    .deletedAt != null
+            )
+            assertEquals("مكتمل", bookings.getById(bookingId)?.status)
+        }
+    }
+
+    @Test
+    fun futureCheckoutIsRejectedAtomically() = runBlocking {
+        seedRoom("101", price = 10_000.0)
+        val bookingId = seedCreditBooking("b-future-checkout", paid = 30_000.0)
+        val booking = bookings.getById(bookingId)!!
+        val future = com.marina.marina.domain.util.HotelTimeEngine.formatIso(
+            System.currentTimeMillis() + 86_400_000L
+        )
+        try {
+            operations.checkout(
+                updatedBooking = booking.copy(
+                    status = "مكتمل", actualCheckout = future,
+                    calculatedNights = 3
+                ),
+                refundPayment = refundPayment(bookingId, "b-future-checkout", 0.0),
+                totalDueAtCheckout = 30_000.0
+            )
+            fail("كان يجب رفض مغادرة مستقبلية")
+        } catch (expected: IllegalArgumentException) {
+            assertTrue(expected.message!!.contains("مستقبلي"))
+        }
+        // لا مغادرة ولا حركة رد بقيا.
+        assertEquals(null, bookings.getById(bookingId)?.actualCheckout)
+        assertTrue(
+            db.paymentsDao().getByBookingOnce(bookingId).none { it.amount < 0 }
+        )
+    }
+
+    @Test
     fun earlyCheckoutRefundAndVoidReversalRestoreCredit() = runBlocking {
         seedRoom("101", price = 10_000.0)
         // مدفوع 50,000 لخمس ليالٍ، مغادرة بعد ليلتين (تكلفة 20,000)

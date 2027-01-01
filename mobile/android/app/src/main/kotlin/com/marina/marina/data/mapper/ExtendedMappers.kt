@@ -131,7 +131,9 @@ fun BookingNightEntity.toDomain(): BookingNight = BookingNight(
     appliedAdjustmentsJson = appliedAdjustmentsJson,
     bookingUuidCache = bookingUuidCache,
     serverBookingId = serverBookingId,
-    localUuid = localUuid
+    localUuid = localUuid,
+    origin = origin,
+    deletedAt = deletedAt
 )
 
 fun BookingNight.toEntity(): BookingNightEntity = BookingNightEntity(
@@ -148,7 +150,9 @@ fun BookingNight.toEntity(): BookingNightEntity = BookingNightEntity(
     appliedAdjustmentUuid = appliedAdjustmentUuid,
     appliedAdjustmentsJson = appliedAdjustmentsJson,
     bookingUuidCache = bookingUuidCache,
-    serverBookingId = serverBookingId
+    serverBookingId = serverBookingId,
+    origin = origin,
+    deletedAt = deletedAt
 ).copy(id = id, localUuid = localUuid)
 
 fun BookingPriceAdjustmentEntity.toDomain(): BookingPriceAdjustment = BookingPriceAdjustment(

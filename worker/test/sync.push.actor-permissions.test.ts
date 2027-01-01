@@ -33,8 +33,27 @@ import {
   type PushResponseBody,
 } from './helpers';
 
+const DISCOUNT_BOOKING_UUID = '00000000-0000-4000-8000-000000009001';
+
 beforeEach(async () => {
   await resetDb();
+  // حجز هدف تعديلات السعر: رابط موجود وغرفة بسعر ليلة معروف
+  // للسقف التناسبي (عقد التحقق الدلالي الجديد).
+  await env.DB.prepare(
+    `INSERT INTO rooms (local_uuid, room_number, type, price, status,
+       created_at, updated_at, last_modified, version, vector_clock, device_id)
+     VALUES ('00000000-0000-4000-8000-000000009002', '101', 'double', 10000,
+       'available', 1700000000, 1700000000, 1700000000, 1, '{}', 'device-A')`
+  ).run();
+  await env.DB.prepare(
+    `INSERT INTO bookings (local_uuid, room_number, guest_name, guest_phone,
+       guest_nationality, checkin_date, checkout_date, status,
+       created_at, updated_at, last_modified, version, vector_clock, device_id)
+     VALUES (?, '101', 'نزيل', '777', 'يمني', '2027-05-30', '2027-06-05',
+       'محجوزة', 1700000000, 1700000000, 1700000000, 1, '{}', 'device-A')`
+  )
+    .bind(DISCOUNT_BOOKING_UUID)
+    .run();
 });
 
 async function push(auth: string, ops: unknown[]): Promise<PushResponseBody> {
@@ -99,11 +118,14 @@ function discountOp(actor?: Record<string, unknown>) {
     {
       ...base,
       local_uuid: localUuid,
-      booking_local_uuid: uniqueUuid('booking'),
+      booking_local_uuid: DISCOUNT_BOOKING_UUID,
+      booking_uuid: DISCOUNT_BOOKING_UUID,
+      room_number: '101',
       adjustment_type: 0,
       adjustment_mode: 'per_night',
-      amount: 5000,
-      effective_hotel_day: '2026-12-24',
+      amount: 1000,
+      reason: 'خصم اختبار',
+      effective_hotel_day: '2027-06-01',
     },
     actor ?? {}
   );
@@ -381,14 +403,17 @@ describe('actor gate bypass closures (integration)', () => {
     expect((await push(auth, [discount])).results[0].status).toBe('permission_revoked');
     expect(Number((await rowOf('bookings', created.localUuid))!.discount)).toBe(0);
 
-    // تحديث عادي بلا تغيير خصم/مغادرة يمر.
+    // تعديل اسم النزيل بلا bookings.update يُرفض (بوابة تعديل
+    // حجز غير الخصم — كان يمر لموظف عرض فقط).
     const ordinary = pushOp(
       'bookings',
       'update',
       { ...row, guest_name: 'نزيل آخر', version: 2 },
       { ...actorOf(userUuid), updatedAt: 2000000000 }
     );
-    expect((await push(auth, [ordinary])).summary.success).toBe(1);
+    expect((await push(auth, [ordinary])).results[0].status).toBe(
+      'permission_revoked'
+    );
   });
 
   it('deletes and settled/completed creates are gated', async () => {
@@ -399,6 +424,7 @@ describe('actor gate bypass closures (integration)', () => {
     const paymentUuid = uniqueUuid('pay');
     const payment = pushOp('payments', 'create', {
       ...base, local_uuid: paymentUuid, amount: 1000,
+      booking_uuid_cache: DISCOUNT_BOOKING_UUID, room_number: '101',
       payment_date: '2026-12-24', payment_method: 'cash', revenue_type: 'room',
     });
     expect((await push(auth, [payment])).summary.success).toBe(1);
@@ -413,8 +439,8 @@ describe('actor gate bypass closures (integration)', () => {
     const voidUuid = uniqueUuid('void');
     const voidRow = pushOp('payment_voids', 'create', {
       ...base, local_uuid: voidUuid,
-      original_payment_uuid: uniqueUuid('pay'), original_payment_id: 1,
-      booking_uuid: uniqueUuid('booking'), voided_amount: 1000,
+      original_payment_uuid: paymentUuid, original_payment_id: 1,
+      booking_uuid: DISCOUNT_BOOKING_UUID, voided_amount: 1000,
       void_reason: 'خطأ', voided_by: 'admin', voided_at: 1700000000,
       voided_at_iso: '2026-12-24', hotel_day_key: '2026-12-24',
     });
@@ -581,8 +607,9 @@ describe('actor gate rules (unit, catalog parity)', () => {
   it('actor shape: absent/null pass, malformed fails', () => {
     expect(validateActorShape(undefined)).toBeNull();
     expect(validateActorShape(null)).toBeNull();
-    expect(validateActorShape({ appUserUuid: 'u', credentialsVersion: 0 })).toBeNull();
-    expect(validateActorShape({ appUserUuid: 'u', credentialsVersion: 1.5 })).not.toBeNull();
+    expect(validateActorShape({ appUserUuid: '00000000-0000-4000-8000-000000000001', credentialsVersion: 0 })).toBeNull();
+    expect(validateActorShape({ appUserUuid: 'u', credentialsVersion: 0 })).not.toBeNull();
+    expect(validateActorShape({ appUserUuid: '00000000-0000-4000-8000-000000000001', credentialsVersion: 1.5 })).not.toBeNull();
     expect(validateActorShape([])).not.toBeNull();
   });
 
@@ -592,10 +619,10 @@ describe('actor gate rules (unit, catalog parity)', () => {
     expect(actorGateForOperation(op('payment_voids', 'delete'))).toBe('payments.void');
     expect(actorGateForOperation(op('salary_withdrawals', 'update'))).toBe('employees.withdraw');
     expect(actorGateForOperation(op('debts', 'update'))).toBe('debts.settle');
-    expect(actorGateForOperation(op('debts', 'create'))).toBeNull();
+    expect(actorGateForOperation(op('debts', 'create'))).toBe('debts.create');
     expect(
-      actorGateForOperation(op('debts', 'create', { data: { is_settled: 1 } }))
-    ).toBe('debts.settle');
+      actorGatesForOperation(op('debts', 'create', { data: { is_settled: 1 } }))
+    ).toEqual(['debts.create', 'debts.settle']);
     expect(actorGateForOperation(op('payments', 'delete'))).toBe('payments.delete');
     expect(actorGateForOperation(op('expenses', 'delete'))).toBe('expenses.delete');
     expect(
@@ -638,9 +665,11 @@ describe('actor gate rules (unit, catalog parity)', () => {
     ).toBeNull();
   });
 
-  it('managerial role alone does not grant discount/withdraw, but grants void', () => {
+  it('manager discounts without a key (Android parity); supervisor does not', () => {
     const manager = row({ user_type: 'manager', permissions: '["payments","employees"]' });
-    expect(evaluateActorAccess(manager, op('booking_price_adjustments', 'create')).ok).toBe(false);
+    expect(evaluateActorAccess(manager, op('booking_price_adjustments', 'create')).ok).toBe(true);
+    const supervisor = row({ user_type: 'supervisor', permissions: '["payments"]' });
+    expect(evaluateActorAccess(supervisor, op('booking_price_adjustments', 'create')).ok).toBe(false);
     expect(evaluateActorAccess(manager, op('salary_withdrawals', 'create')).ok).toBe(false);
     expect(evaluateActorAccess(manager, op('payment_voids', 'create')).ok).toBe(true);
   });

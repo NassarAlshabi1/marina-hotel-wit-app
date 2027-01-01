@@ -12,6 +12,7 @@ import {
 } from './access';
 import type { PushActor } from './actor-access';
 import { hotelDayKeyAden } from './daily-report';
+import { countedPaymentExpr } from './counted-payment';
 
 // ─── Types ────────────────────────────────────────────────────
 
@@ -282,8 +283,12 @@ export function classifyPushError(
   }
   const notNull = /NOT NULL constraint failed:\s*([^\n]+)/.exec(message);
   if (notNull) return { status: 'validation_error', constraint: notNull[1].trim() };
-  if (/CHECK constraint failed/.test(message)) {
-    return { status: 'validation_error', constraint: 'check' };
+  const check = /CHECK constraint failed(?::\s*([^\n]+))?/.exec(message);
+  if (check) {
+    // ✅ 0022: named CHECKs (chk_bookings_calculated_nights …) surface
+    // their name so the client sees WHICH bound it violated, not a
+    // bare 'check'. Unnamed legacy CHECKs keep the old label.
+    return { status: 'validation_error', constraint: check[1]?.trim() || 'check' };
   }
   if (/FOREIGN KEY constraint failed/.test(message)) {
     return { status: 'validation_error', constraint: 'foreign_key' };
@@ -359,6 +364,9 @@ const NON_SUBSTANTIVE_FIELDS = new Set([
   'idempotency_key', 'origin', 'device_id', 'deleted_at',
   'clear_employee_link', 'employee_link_cleared',
   '__upload_booking_totals',
+  // applied_by/at يختمهما الخادم من actor عند حدود sync — اختلافهما
+  // عن لقطة الجهاز ليس تعديلاً جوهرياً يصدم الدمج.
+  'applied_by', 'applied_at',
 ]);
 
 /**
@@ -373,7 +381,12 @@ const SUBSTANTIVE_ID_FIELDS = new Set([
   'received_by_cloud_id', 'telegram_chat_id', 'wa_api_instance_id',
 ]);
 
-export function isSubstantiveField(key: string): boolean {
+export function isSubstantiveField(key: string, entity?: string): boolean {
+  // origin ليلة الحجز جوهري عبر السلك: قبر cancelled-gap موسوم به
+  // يمنع المستقبِل من إعادة بناء/فوترة أيام فجوة الإلغاء، فتجريده
+  // في الدمج كان يحوّل فجوة 400 إلى 600. بقية الكيانات origin
+  // وصفي يختمه الخادم كما كان.
+  if (key === 'origin' && entity === 'booking_nights') return true;
   if (COMPUTED_BOOKING_FIELDS.has(key) || NON_SUBSTANTIVE_FIELDS.has(key)) return false;
   if (key.endsWith('_id') && !SUBSTANTIVE_ID_FIELDS.has(key)) return false;
   if (key.startsWith('created_at') || key.startsWith('updated_at') ||
@@ -454,7 +467,8 @@ export interface ThreeWayMergePlan {
 export function planThreeWayMerge(
   existing: Record<string, unknown>,
   incoming: Record<string, unknown>,
-  base: Record<string, unknown>
+  base: Record<string, unknown>,
+  entity?: string
 ): ThreeWayMergePlan {
   const data: Record<string, unknown> = { ...incoming };
   // ✅ (بند 11) الحقول غير الجوهرية لا تمر من مسار الدمج إطلاقاً:
@@ -462,7 +476,7 @@ export function planThreeWayMerge(
   // الرقمية *_id من لقطة قديمة كانت تطمس ربطاً أحدث. المحسوبة
   // (كاش الحجز) وحدها تمر كما كانت — يشتقها الجهاز ويختمها.
   for (const key of Object.keys(data)) {
-    if (!isSubstantiveField(key) && !COMPUTED_BOOKING_FIELDS.has(key) &&
+    if (!isSubstantiveField(key, entity) && !COMPUTED_BOOKING_FIELDS.has(key) &&
         key !== 'employee_link_cleared') {
       delete data[key];
     }
@@ -471,7 +485,7 @@ export function planThreeWayMerge(
   const serverKeptFields: string[] = [];
   const conflictFields: string[] = [];
   for (const key of Object.keys(incoming)) {
-    if (!isSubstantiveField(key)) continue;
+    if (!isSubstantiveField(key, entity)) continue;
     const baseValue = base[key];
     const incomingValue = incoming[key];
     const serverValue = existing[key];
@@ -592,6 +606,260 @@ export function normalizeAppliedAtSeconds(value: unknown): unknown {
     return Math.floor(n / 1000);
   }
   return n;
+}
+
+/**
+ * ✅ تحقق الليالي والتواريخ عند حدود sync push (2027-01-01):
+ *
+ * المشكلة: مفاتيح اليوم الفندقي والتواريخ تُقارن في التقارير
+ * نصياً (`BETWEEN '2026-01-01' AND …` و`substr(col,1,10)` —
+ * hotelDayExpr في daily-report.ts)، فأي قيمة بأرقام عربية
+ * (٢٠٢٦-٠١-٠١) أو صيغة فاسدة تُقبل وتُخزَّن ثم تختفي من كل
+ * تقرير بصمت. و`calculated_nights` العبثي (999 / "abc" / سالب)
+ * كان يمرّ: "abc" يبقى نصاً في عمود INTEGER (affinity لا تحوّله)
+ * فيفسد متوسطات/إيرادات الليالي.
+ *
+ * العقد:
+ *   * كل حقل `hotel_day*`/`*_hotel_day` (أي كيان): `yyyy-MM-dd`
+ *     بأرقام ASCII وتاريخ تقويمي حقيقي، أو null/فارغ (= غير
+ *     مضبوط؛ التقارير ترجع عندها لتاريخ الصف، وprice_adjustments
+ *     يُشتق خادمياً — gap #23). الفارغ مرفوض فقط حيث المفتاح هوية
+ *     أو NOT NULL بلا اشتقاق (ledger/booking_nights/audit/voids/
+ *     effective_hotel_day).
+ *   * تواريخ الحجوزات/الدفعات/الليالي: `yyyy-MM-dd` أو ISO
+ *     datetime بأرقام ASCII (`T`/مسافة + HH:MM[:SS[.fff]][Z/offset])
+ *     — العميل الشرعي يرسل الشكلين (formatIso / hotelDayKey).
+ *     الفارغ مرفوض في الحقول الإلزامية (checkin/payment/night_*).
+ *   * الليالي أعداد صحيحة 0..366: الحد سنة كبيسة كاملة — إقامة
+ *     واحدة أطول من سنة تُجدَّد/تُقسَّم حجزاً جديداً، و999 ليلة
+ *     (٢٫٧ سنة) فساد بيانات لا إقامة. (حدّ 3660 كان سيقبل 999
+ *     المطلوب رفضها، فالحد الأدنى الموثق هو 366.)
+ *   * أسعار الليالي (nightly/base/final_rate) أعداد ≥ 0؛
+ *     `adjustment` وحده قد يسلب (خصم) فيُفحص نوعه فقط.
+ *   * null يمرّ دائماً: عميل Kotlin بـserializeNulls يرسل كل
+ *     اختياري غائب null، ومسح NOT NULL تحكمه حماية gap #10.
+ *   * عمليات delete لا تُفحص (يجب أن يبقى دفن صف فاسد ممكناً)،
+ *     و`base` لا تُفحص (لقطة مقارنة لا تُكتب).
+ * الرفض رسالة validation_error صريحة باسم الحقل والقيمة، فيدخل
+ * العميل dead-letter فوراً بدل إعادة محاولة عبثية أو قبول صامت.
+ * طبقة D1 الثانية: CHECK في schema.sql (تثبيت جديد) ومشغّلات
+ * RAISE(ABORT) في migration 0022 (قاعدة قائمة — SQLite لا يدعم
+ * ADD CHECK وإعادة بناء الجداول الحية مخاطرة ببيانات قائمة).
+ */
+export const MAX_BOOKING_NIGHTS = 366;
+
+const HOTEL_DAY_FIELD_RE = /(^|_)hotel_day(_|$)/;
+const HOTEL_DAY_KEY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+const DATE_OR_DATETIME_RE =
+  /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|([+-])(\d{2}):?(\d{2}))?)?$/;
+
+/** حقول تاريخ إلزامية: الفارغ فيها فساد يختفي من التقارير. */
+const REQUIRED_DATE_FIELDS: Record<string, readonly string[]> = {
+  bookings: ['checkin_date'],
+  payments: ['payment_date'],
+  booking_nights: ['night_start', 'night_end'],
+  price_adjustments: ['effective_date'],
+  // مصروف/حركة صندوق بلا تاريخ صالح يختفيان من تقارير اليوم
+  // الفندقي بصمت — إلزاميان بنفس عقد الدفعة.
+  expenses: ['date'],
+  cash_transactions: ['transaction_time'],
+};
+
+/** حقول تاريخ اختيارية: الفارغ/null = غير مضبوط، وغير الفارغ يُفحص. */
+const OPTIONAL_DATE_FIELDS: Record<string, readonly string[]> = {
+  bookings: ['checkout_date', 'actual_checkout', 'discount_start_date'],
+  payments: ['discount_start_date'],
+  debts: ['checkin_date', 'checkout_date', 'payment_date', 'due_date', 'date', 'date_recorded'],
+  booking_price_adjustments: ['applied_date'],
+  salary_payments: ['payment_date_iso'],
+};
+
+/** مفاتيح يوم فندقي الفارغ فيها مرفوض (هوية/NOT NULL بلا اشتقاق). */
+const REQUIRED_HOTEL_DAY_FIELDS: Record<string, readonly string[]> = {
+  hotel_day_ledger: ['hotel_day_key'],
+  booking_nights: ['hotel_day_key'],
+  audit_logs: ['hotel_day_key'],
+  payment_voids: ['hotel_day_key'],
+  booking_price_adjustments: ['effective_hotel_day'],
+};
+
+function isRealCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1) return false;
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const daysInMonth = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return day <= daysInMonth[month - 1];
+}
+
+function isHotelDayKey(value: string): boolean {
+  const m = HOTEL_DAY_KEY_RE.exec(value);
+  return m !== null && isRealCalendarDate(Number(m[1]), Number(m[2]), Number(m[3]));
+}
+
+function isDateOrDateTime(value: string): boolean {
+  const m = DATE_OR_DATETIME_RE.exec(value);
+  if (m === null) return false;
+  if (!isRealCalendarDate(Number(m[1]), Number(m[2]), Number(m[3]))) return false;
+  if (m[4] !== undefined) {
+    if (Number(m[4]) > 23 || Number(m[5]) > 59) return false;
+    if (m[6] !== undefined && Number(m[6]) > 59) return false;
+  }
+  // إزاحة المنطقة: مدى واقعي -12:00..+14:00 ودقائق < 60 — قبل
+  // هذا كان +99:99 يمرّ فيفسد اشتقاق اليوم الفندقي بصمت.
+  if (m[8] !== undefined) {
+    const offsetMinutes = Number(m[9]) * 60 + Number(m[10]);
+    if (Number(m[10]) > 59) return false;
+    if (m[8] === '+' && offsetMinutes > 14 * 60) return false;
+    if (m[8] === '-' && offsetMinutes > 12 * 60) return false;
+  }
+  return true;
+}
+
+/**
+ * تاريخ سحب راتب: العميل الشرعي يرسل epoch بالميلي (Long)،
+ * والإرثي قد يكون ثوانٍ أو نصاً رقمياً أو ISO — نفس صيغ
+ * normalizeWithdrawDate. ما عداه (أرقام عربية، تاريخ مستحيل،
+ * epoch عبثي) يُرفض عند الحد بدل أن يرمي التطبيع لاحقاً أو
+ * يختفي السحب من تقارير الرواتب.
+ */
+function isWithdrawDate(value: unknown): boolean {
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return false;
+    const seconds = value > 4102444800 ? value / 1000 : value;
+    return seconds >= 946684800 && seconds <= 4102444800; // 2000..2100
+  }
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (/^\d+$/.test(trimmed)) return isWithdrawDate(Number(trimmed));
+  return isDateOrDateTime(trimmed);
+}
+
+function describeValue(value: unknown): string {
+  if (typeof value === 'string') {
+    const shown = value.length > 32 ? `${value.slice(0, 32)}…` : value;
+    return JSON.stringify(shown);
+  }
+  return `${typeof value} ${String(value)}`;
+}
+
+/**
+ * يفحص حقول الليالي/التواريخ/مفاتيح اليوم الفندقي في حمولة push.
+ * يُرجع رسالة رفض صريحة أو null عند السلامة. يُستدعى من
+ * validatePushOperation في sync.ts قبل أي كتابة.
+ */
+export function validatePushNightsAndDates(
+  entity: string,
+  operation: string,
+  data: Record<string, unknown>
+): string | null {
+  if (operation === 'delete') return null;
+
+  // ─── مفاتيح اليوم الفندقي (كل الكيانات) ─────────────────────
+  const requiredHotelDay = new Set(REQUIRED_HOTEL_DAY_FIELDS[entity] ?? []);
+  for (const [key, value] of Object.entries(data)) {
+    if (!HOTEL_DAY_FIELD_RE.test(key)) continue;
+    if (value === null || value === undefined) continue;
+    if (typeof value === 'string' && value.trim() === '') {
+      if (requiredHotelDay.has(key)) {
+        return `Invalid ${entity}.${key}: hotel day key is required as yyyy-MM-dd (got empty)`;
+      }
+      continue; // فارغ = غير مضبوط؛ التقارير ترجع لتاريخ الصف
+    }
+    if (typeof value !== 'string' || !isHotelDayKey(value)) {
+      return (
+        `Invalid ${entity}.${key}: must be a yyyy-MM-dd hotel day key ` +
+        `with ASCII digits (got ${describeValue(value)})`
+      );
+    }
+  }
+
+  // ─── تواريخ الحجوزات/الدفعات/الليالي ────────────────────────
+  const dateFields: Array<{ field: string; required: boolean }> = [
+    ...(REQUIRED_DATE_FIELDS[entity] ?? []).map((field) => ({ field, required: true })),
+    ...(OPTIONAL_DATE_FIELDS[entity] ?? []).map((field) => ({ field, required: false })),
+  ];
+  for (const { field, required } of dateFields) {
+    if (!(field in data)) continue;
+    const value = data[field];
+    if (value === null || value === undefined) continue;
+    if (typeof value === 'string' && value.trim() === '') {
+      if (required) {
+        return `Invalid ${entity}.${field}: date is required as yyyy-MM-dd (got empty)`;
+      }
+      continue;
+    }
+    if (typeof value !== 'string' || !isDateOrDateTime(value)) {
+      return (
+        `Invalid ${entity}.${field}: must be yyyy-MM-dd or ISO datetime ` +
+        `with ASCII digits (got ${describeValue(value)})`
+      );
+    }
+  }
+
+  // ─── تاريخ سحب الراتب (epoch/ISO) ────────────────────────────
+  if (entity === 'salary_withdrawals' && 'withdraw_date' in data) {
+    const value = data.withdraw_date;
+    if (value !== null && value !== undefined) {
+      if ((typeof value === 'string' && value.trim() === '') || !isWithdrawDate(value)) {
+        return (
+          `Invalid salary_withdrawals.withdraw_date: must be epoch ` +
+          `seconds/millis or ISO date/datetime with ASCII digits ` +
+          `(got ${describeValue(value)})`
+        );
+      }
+    }
+  }
+
+  // ─── عدد الليالي ─────────────────────────────────────────────
+  const nightCountFields =
+    entity === 'bookings'
+      ? ['calculated_nights', 'expected_nights', 'total_nights_cached']
+      : entity === 'booking_nights'
+        ? ['sequence']
+        : [];
+  for (const field of nightCountFields) {
+    if (!(field in data)) continue;
+    const value = data[field];
+    if (value === null || value === undefined) continue;
+    if (
+      typeof value !== 'number' ||
+      !Number.isInteger(value) ||
+      value < 0 ||
+      value > MAX_BOOKING_NIGHTS
+    ) {
+      return (
+        `Invalid ${entity}.${field}: must be an integer between 0 and ` +
+        `${MAX_BOOKING_NIGHTS} nights (got ${describeValue(value)})`
+      );
+    }
+  }
+
+  // ─── أسعار/مبالغ الليالي ────────────────────────────────────
+  if (entity === 'booking_nights') {
+    for (const field of ['nightly_rate', 'base_rate', 'final_rate']) {
+      if (!(field in data)) continue;
+      const value = data[field];
+      if (value === null || value === undefined) continue;
+      if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) {
+        return (
+          `Invalid booking_nights.${field}: must be a non-negative number ` +
+          `(got ${describeValue(value)})`
+        );
+      }
+    }
+    // adjustment قد يكون سالباً شرعياً (خصم على سعر الليلة) —
+    // يُرفض النوع الفاسد فقط لا الإشارة.
+    if ('adjustment' in data && data.adjustment != null) {
+      const value = data.adjustment;
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        return (
+          `Invalid booking_nights.adjustment: must be a number ` +
+          `(got ${describeValue(value)})`
+        );
+      }
+    }
+  }
+
+  return null;
 }
 
 /**
@@ -753,23 +1021,33 @@ export class Database {
     afterUuid: string,
     delClause: string,
     excludeDevice: string | null,
-    limit: number
+    limit: number,
+    snapshotH: number
   ): Promise<D1Result<Record<string, unknown>>> {
     const devFilter = excludeDevice
       ? ' AND (device_id IS NULL OR device_id != ?)'
       : '';
+    // حد لقطة السحب H: لا صف سليم فوقه في هذه الصفحة مهما التزم
+    // أثناء الجلب؛ مسار السم (> FUTURE) وحده مفتوح للشفاء الذاتي.
     const sql =
       `SELECT * FROM ${table} WHERE ${delClause}` +
       '(updated_at > ? OR (updated_at = ? AND local_uuid > ?))' +
+      ' AND (updated_at <= ? OR updated_at > ?)' +
       `${devFilter} ORDER BY updated_at ASC, local_uuid ASC LIMIT ?`;
     return excludeDevice
       ? this.db
           .prepare(sql)
-          .bind(afterTs, afterTs, afterUuid, excludeDevice, limit)
+          .bind(
+            afterTs, afterTs, afterUuid, snapshotH,
+            Database.FUTURE_TIMESTAMP_THRESHOLD, excludeDevice, limit
+          )
           .all<Record<string, unknown>>()
       : this.db
           .prepare(sql)
-          .bind(afterTs, afterTs, afterUuid, limit)
+          .bind(
+            afterTs, afterTs, afterUuid, snapshotH,
+            Database.FUTURE_TIMESTAMP_THRESHOLD, limit
+          )
           .all<Record<string, unknown>>();
   }
 
@@ -838,6 +1116,90 @@ export class Database {
       (ent) => !PULL_EXCLUDED_ENTITIES.has(ent) && canPullEntity(role, ent)
     );
     const baseLimit = Math.max(1, limit);
+    // ─── حد لقطة السحب H ──────────────────────────────────────
+    // يُقرأ sync_clock.last_ts قبل جلب أي جدول ويُقيَّد كل جلب به:
+    // تعديل يُدفع أثناء السحب يأخذ طابعاً > H فيُستبعد من هذه
+    // الصفحة كلها (لا يظهر في جدول متأخر ويرفع المؤشر فوق تعديل
+    // فات جدولاً جُلب قبله) ويصل كاملاً في السحب التالي.
+    // صفوف إرثية سليمة فوق الساعة (زرع مباشر/ترحيل لم يتقدم
+    // بالساعة) لا تُخفى: H يرتفع إلى أحدث طابع سليم قائم وتتقدم
+    // الساعة إليه قبل الجلب فتبقى التخصيصات اللاحقة فوقه.
+    // الصفوف المسمومة (> FUTURE) خارج H لكنها تمر بمسار الشفاء
+    // الذاتي القائم: تُكتشف وتُعاد ختمها ولا تُقدَّم أبداً.
+    // حدّ متبقٍّ صريح: عملية خصّصت طابعها قبل قراءة H ولم تلتزم
+    // إلا بعد جلب جدولها قد تقع خلف مؤشر تقدّم بصفوف أحدث منها؛
+    // إغلاقه يتطلب تخصيص الطابع داخل batch الالتزام نفسه.
+    const snapshotErrors: Array<{ entity: string; error: string }> = [];
+    let snapshotH = cursor;
+    {
+      let clockLast = 0;
+      try {
+        const clockRow = await this.db
+          .prepare('SELECT last_ts FROM sync_clock WHERE id = 1')
+          .first<{ last_ts: number }>();
+        clockLast = Number(clockRow?.last_ts ?? 0) || 0;
+      } catch (err) {
+        console.error('[SYNC/PULL] sync_clock read failed:', String(err).slice(0, 200));
+        snapshotErrors.push({ entity: 'sync_clock', error: 'snapshot bound unavailable' });
+      }
+      const maxResults = await Promise.allSettled(
+        entities.map((ent) =>
+          this.db
+            .prepare(
+              `SELECT MAX(updated_at) AS m FROM ${ENTITY_TABLES[ent]} ` +
+                'WHERE updated_at <= ?'
+            )
+            .bind(Database.FUTURE_TIMESTAMP_THRESHOLD)
+            .first<{ m: number | null }>()
+        )
+      );
+      let maxSane = 0;
+      for (const result of maxResults) {
+        if (result.status === 'fulfilled') {
+          maxSane = Math.max(maxSane, Number(result.value?.m ?? 0) || 0);
+        }
+      }
+      // ساعة صفر مع بيانات قائمة = استعادة جزئية: حارس epoch
+      // يدور ويعيد زرع الساعة قبل أن يقدّمها حد اللقطة فيطمس
+      // إشارة الاستعادة.
+      if (!(clockLast > 0) && maxSane > 0) {
+        await this.getSyncEpoch();
+        try {
+          const reseeded = await this.db
+            .prepare('SELECT last_ts FROM sync_clock WHERE id = 1')
+            .first<{ last_ts: number }>();
+          clockLast = Number(reseeded?.last_ts ?? 0) || 0;
+        } catch {
+          clockLast = 0;
+        }
+      }
+      snapshotH = Math.max(clockLast, maxSane);
+      if (snapshotH > clockLast) {
+        try {
+          const advanced = await this.db
+            .prepare(
+              'UPDATE sync_clock SET last_ts = MAX(last_ts, ?) WHERE id = 1'
+            )
+            .bind(snapshotH)
+            .run();
+          if ((advanced.meta?.changes ?? 0) === 0) {
+            await this.db
+              .prepare('INSERT OR IGNORE INTO sync_clock (id, last_ts) VALUES (1, ?)')
+              .bind(snapshotH)
+              .run();
+            await this.db
+              .prepare(
+                'UPDATE sync_clock SET last_ts = MAX(last_ts, ?) WHERE id = 1'
+              )
+              .bind(snapshotH)
+              .run();
+          }
+        } catch (err) {
+          console.error('[SYNC/PULL] sync_clock advance failed:', String(err).slice(0, 200));
+          snapshotErrors.push({ entity: 'sync_clock', error: 'snapshot bound unavailable' });
+        }
+      }
+    }
     const allChanges: SyncRecord[] = [];
     const delClause = tombstonesOnly ? 'deleted_at IS NOT NULL AND ' : '';
 
@@ -847,7 +1209,7 @@ export class Database {
     // rows (device_id '') are never excluded.
     const excludeDevice =
       excludeDeviceId && excludeDeviceId.length > 0 ? excludeDeviceId : null;
-    const errors: Array<{ entity: string; error: string }> = [];
+    const errors: Array<{ entity: string; error: string }> = [...snapshotErrors];
     let windowTruncated = false;
 
     // Safety cap for the group-completion loop below. A legacy dataset
@@ -918,7 +1280,8 @@ export class Database {
           // الأخير بالضبط، فلا سقف على حجم المجموعة ولا إعادة ختم لأي
           // صف. النافذة limit+1: صف الاستقصاء يكشف وجود المزيد.
           const keysetRows = await this.fetchKeysetWindow(
-            table, cursor, keysetUuid, delClause, excludeDevice, window
+            table, cursor, keysetUuid, delClause, excludeDevice, window,
+            snapshotH
           );
           return {
             ent,
@@ -930,15 +1293,15 @@ export class Database {
           excludeDevice
             ? this.db
                 .prepare(
-                  `SELECT * FROM ${table} WHERE ${delClause}updated_at > ?${devFilter} ORDER BY updated_at ASC, local_uuid ASC LIMIT ?`
+                  `SELECT * FROM ${table} WHERE ${delClause}updated_at > ? AND (updated_at <= ? OR updated_at > ?)${devFilter} ORDER BY updated_at ASC, local_uuid ASC LIMIT ?`
                 )
-                .bind(afterTs, ...devBind, lim)
+                .bind(afterTs, snapshotH, Database.FUTURE_TIMESTAMP_THRESHOLD, ...devBind, lim)
                 .all<Record<string, unknown>>()
             : this.db
                 .prepare(
-                  `SELECT * FROM ${table} WHERE ${delClause}updated_at > ? ORDER BY updated_at ASC, local_uuid ASC LIMIT ?`
+                  `SELECT * FROM ${table} WHERE ${delClause}updated_at > ? AND (updated_at <= ? OR updated_at > ?) ORDER BY updated_at ASC, local_uuid ASC LIMIT ?`
                 )
-                .bind(afterTs, lim)
+                .bind(afterTs, snapshotH, Database.FUTURE_TIMESTAMP_THRESHOLD, lim)
                 .all<Record<string, unknown>>();
         let tableRows: Record<string, unknown>[] = [];
         const first = await fullFetch(cursor, window);
@@ -1176,8 +1539,23 @@ export class Database {
       (keyset && tableResults.some((r) => r.rows.length === window));
     // healedPoison > 0 → has_more true حتى لو نفدت الصفوف: النسخ المُصلحة
     // (الأحدث الآن) تُسلَّم للعميل في الصفحة التالية فوراً بدل انتظار دورة.
+    // دفعٌ التزم أثناء الجلب رفع الساعة فوق H: صفوفه خارج هذه
+    // اللقطة لكنها تنتظر فوراً — has_more حتى لا ينام العميل
+    // حتى دورته الدورية والمؤشر لم يتجاوزها.
+    let clockAdvancedDuringPull = false;
+    if (safeToAdvance && !hasMoreRows && healedPoison === 0) {
+      try {
+        const clockRow = await this.db
+          .prepare('SELECT last_ts FROM sync_clock WHERE id = 1')
+          .first<{ last_ts: number }>();
+        clockAdvancedDuringPull = Number(clockRow?.last_ts ?? 0) > snapshotH;
+      } catch {
+        clockAdvancedDuringPull = false;
+      }
+    }
     const hasMore =
-      safeToAdvance && (hasMoreRows || healedPoison > 0);
+      safeToAdvance &&
+      (hasMoreRows || healedPoison > 0 || clockAdvancedDuringPull);
 
     // ✅ CRITICAL FIX: cursor must be the updated_at of the LAST SANE record
     // actually returned in this page — never the max across all fetched
@@ -1230,10 +1608,14 @@ export class Database {
           .map(([, table]) => table);
         // ✅ W7: العدّ بنفس نقطة الاستئناف — في الوضع المركّب تُستبعد
         // صفوف الطابق (updated_at = cursor) التي سبقت cursor_uuid أيضاً.
-        const afterClause = keyset
-          ? '(updated_at > ? OR (updated_at = ? AND local_uuid > ?))'
-          : 'updated_at > ?';
-        const cursorBinds: unknown[] = keyset ? [cursor, cursor, keysetUuid] : [cursor];
+        const afterClause =
+          (keyset
+            ? '(updated_at > ? OR (updated_at = ? AND local_uuid > ?))'
+            : 'updated_at > ?') +
+          ' AND (updated_at <= ? OR updated_at > ?)';
+        const cursorBinds: unknown[] = keyset
+          ? [cursor, cursor, keysetUuid, snapshotH, Database.FUTURE_TIMESTAMP_THRESHOLD]
+          : [cursor, snapshotH, Database.FUTURE_TIMESTAMP_THRESHOLD];
         const counts = await this.db.batch(
           tables.map((t) =>
             excludeDevice
@@ -1255,7 +1637,11 @@ export class Database {
         // المُصلحة لم تُسلَّم في هذه الصفحة (أُعيد ختمها بطوابع أحدث
         // فتصل في الصفحة التالية)، فكان خصمها من المتبقي يجعل المؤشر
         // يرتفع من جديد بعد أن بلغ الصفر.
-        remaining = Math.max(0, totalPending - servedPage.length);
+        // المُصلحة أُعيد ختمها فوق H فخرجت من عدّ اللقطة وهي
+        // تنتظر الصفحة التالية — تُضاف حتى لا يبلغ المؤشر صفراً
+        // ثم يرتفع.
+        remaining =
+          Math.max(0, totalPending - servedPage.length) + healedPoison;
       } catch (err) {
         // فشل العدّاد لا يُفسد السحب أبداً — المؤشر يعمل بلا remaining.
         console.error('[SYNC/PULL] remaining count failed (pull continues):', err);
@@ -1966,7 +2352,12 @@ export class Database {
           ? Math.floor(createdAtNum)
           : now,
       updated_at: serverUpdatedAt,
-      deleted_at: null,
+      // قبر وارد (deleted_at رقمي) يُحفظ قبراً لا يُبعث حياً —
+      // قبر cancelled-gap لليلة غائبة خادمياً يجب أن يصل المستقبِل.
+      deleted_at:
+        typeof normalized.deleted_at === 'number'
+          ? normalizeSoftDeleteStamp(normalized.deleted_at) ?? serverUpdatedAt
+          : null,
       version: this.incomingCreateVersion(normalized),
       // ✅ 0019 (gap #16): devices.device_id is the row's own identity,
       // not "last writer" — never overwrite a supplied identity with
@@ -1978,7 +2369,14 @@ export class Database {
           ? normalized.device_id
           : deviceId,
       vector_clock: vectorClockJson,
-      origin: 'cloud',
+      // origin الليلة عقد سلكي (cancelled-gap/derived) يُحفظ كما
+      // ورد؛ بقية الكيانات يختمها الخادم cloud كما كان.
+      origin:
+        entity === 'booking_nights' &&
+        typeof normalized.origin === 'string' &&
+        normalized.origin.length > 0
+          ? normalized.origin
+          : 'cloud',
     };
 
     // Remove 'id' — D1 INTEGER autoIncrement will generate it
@@ -2171,7 +2569,7 @@ export class Database {
       : null;
     const mergeBase = softDeleteRequested ? null : usableMergeBase(base);
     if (mergeBase) {
-      const merge = planThreeWayMerge(existing, normalizedData, mergeBase);
+      const merge = planThreeWayMerge(existing, normalizedData, mergeBase, entity);
       if (merge.conflictFields.length > 0) {
         await this.saveConflict(
           entity, recordId, existing, normalizedData,
@@ -2467,7 +2865,10 @@ export class Database {
           ? Math.floor(createdAtNum)
           : now,
       updated_at: serverUpdatedAt,
-      deleted_at: null,
+      deleted_at:
+        typeof mirrored.deleted_at === 'number'
+          ? normalizeSoftDeleteStamp(mirrored.deleted_at) ?? serverUpdatedAt
+          : null,
       version: this.incomingCreateVersion(mirrored),
       // ✅ 0019 (gap #16): devices identity exception — see createRecord.
       device_id:
@@ -2477,7 +2878,12 @@ export class Database {
           ? mirrored.device_id
           : deviceId,
       vector_clock: vectorClockJson,
-      origin: 'cloud',
+      origin:
+        table === 'booking_nights' &&
+        typeof mirrored.origin === 'string' &&
+        mirrored.origin.length > 0
+          ? mirrored.origin
+          : 'cloud',
     };
 
     // Remove 'id' — D1 INTEGER autoIncrement will generate it
@@ -2791,6 +3197,97 @@ export class Database {
             .bind(op.entity, entityId, revived ? 'revive' : 'update', decision.newVersion, deviceId, now, JSON.stringify(sanitizeAuditPayload(build.cleanUpdate)), entityId, decision.newVersion, serverUpdatedAt),
         ];
       };
+      // قبر وارد عبر create/update (deleted_at رقمي في الحمولة):
+      // لا يُبعث حياً أبداً. على قبر قائم تُرقّى وسمة cancelled-gap
+      // بطابع جديد؛ وعلى حي يُدفن بحسم حداثة كالحذف الصريح.
+      const incomingTombstone =
+        op.operation !== 'delete' && typeof op.data.deleted_at === 'number';
+      const gapOrigin =
+        op.entity === 'booking_nights' &&
+        op.data.origin === 'cancelled-gap';
+      const planOriginUpgrade = async (row: SyncRecord): Promise<void> => {
+        const decision = this.resolveLwwDecision(
+          row, op.data, op.vectorClock, op.updatedAt
+        );
+        const newVersion = this.sanitizeVersion(row.version) + 1;
+        const serverUpdatedAt = await this.allocateUpdatedAt();
+        entityId = row.local_uuid;
+        responsePayload = {
+          entity: op.entity,
+          entityId,
+          operation: op.operation,
+          status: 'deleted',
+          deleted: true,
+          record: serverRecord({
+            ...(row as Record<string, unknown>),
+            origin: 'cancelled-gap',
+            version: newVersion,
+            updated_at: serverUpdatedAt,
+          }),
+        };
+        statements = [
+          claim(entityId, responsePayload, undefined, {
+            version: newVersion,
+            updated_at: serverUpdatedAt,
+          }),
+          this.db
+            .prepare(
+              `UPDATE ${table} SET origin = 'cancelled-gap', updated_at = ?, last_modified = ?, version = ?, device_id = ?, vector_clock = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NOT NULL` +
+                mutationClaimGuard()
+            )
+            .bind(serverUpdatedAt, serverUpdatedAt, newVersion, deviceId, decision.mergedVc, entityId, row.version, ...mutationClaimBinds()),
+          this.db
+            .prepare(
+              `INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload)
+               SELECT ?, ?, 'delete', ?, ?, ?, NULL
+               WHERE EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? AND version = ? AND updated_at = ? AND deleted_at IS NOT NULL)`
+            )
+            .bind(op.entity, entityId, newVersion, deviceId, now, entityId, newVersion, serverUpdatedAt),
+        ];
+      };
+      const planBuryExisting = async (
+        row: SyncRecord,
+        decision: ReturnType<Database['resolveLwwDecision']>
+      ): Promise<void> => {
+        const serverUpdatedAt = await this.allocateUpdatedAt();
+        const build = await this.buildUpdateStatement(
+          table, row, op.data, decision.mergedVc, decision.newVersion,
+          deviceId, serverUpdatedAt
+        );
+        const stamp =
+          normalizeSoftDeleteStamp(op.data.deleted_at) ?? serverUpdatedAt;
+        entityId = row.local_uuid;
+        responsePayload = {
+          entity: op.entity,
+          entityId,
+          operation: op.operation,
+          status: 'deleted',
+          deleted: true,
+          ...(build.droppedFields.length > 0
+            ? { dropped_fields: build.droppedFields }
+            : {}),
+        };
+        statements = [
+          claim(entityId, responsePayload, undefined, {
+            version: decision.newVersion,
+            updated_at: serverUpdatedAt,
+          }),
+          this.db
+            .prepare(
+              `UPDATE ${table} SET ${build.setClauses}, deleted_at = ? ` +
+                'WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL' +
+                mutationClaimGuard()
+            )
+            .bind(...build.values, stamp, entityId, row.version, ...mutationClaimBinds()),
+          this.db
+            .prepare(
+              `INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload)
+               SELECT ?, ?, 'delete', ?, ?, ?, NULL
+               WHERE EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? AND version = ? AND updated_at = ? AND deleted_at IS NOT NULL)`
+            )
+            .bind(op.entity, entityId, decision.newVersion, deviceId, now, entityId, decision.newVersion, serverUpdatedAt),
+        ];
+      };
       const incomingWinsOver = (
         row: SyncRecord,
         decision: ReturnType<Database['resolveLwwDecision']>
@@ -2811,7 +3308,40 @@ export class Database {
           const decision = this.resolveLwwDecision(
             dupLocalUuid, op.data, op.vectorClock, op.updatedAt
           );
-          if (incomingWinsOver(dupLocalUuid, decision)) {
+          if (incomingTombstone && dupLocalUuid.deleted_at != null) {
+            if (gapOrigin && dupLocalUuid.origin !== 'cancelled-gap') {
+              await planOriginUpgrade(dupLocalUuid);
+            } else {
+              responsePayload = {
+                entity: op.entity,
+                entityId,
+                operation: 'create',
+                status: 'deleted',
+                deleted: true,
+                record: serverRecord(dupLocalUuid as Record<string, unknown>),
+              };
+              claimGuarded = true;
+              statements = [claim(entityId, responsePayload, rowGuard(dupLocalUuid))];
+            }
+          } else if (incomingTombstone) {
+            // قبر وارد على صف حي: دفن بحسم حداثة لا إحياء/تحديث حي.
+            if (
+              decision.conflict === 'remote_newer' ||
+              !decision.timestampLoss
+            ) {
+              await planBuryExisting(dupLocalUuid, decision);
+            } else {
+              responsePayload = {
+                entity: op.entity,
+                entityId,
+                operation: 'create',
+                status: 'duplicate',
+                record: serverRecord(dupLocalUuid as Record<string, unknown>),
+              };
+              claimGuarded = true;
+              statements = [claim(entityId, responsePayload, rowGuard(dupLocalUuid))];
+            }
+          } else if (incomingWinsOver(dupLocalUuid, decision)) {
             // ✅ (بند 5) إنشاء أحدث على قبر/قائم: إحياء/تحديث آمن
             // بالـUUID بدل duplicate يجمّد التباعد للأبد.
             await planApplyToExisting(dupLocalUuid, decision);
@@ -2916,7 +3446,20 @@ export class Database {
           // (عقد F1: الحذف يفوز) — الإحياء بالتحديث للمهيمن على
           // ساعة القبر وحده (رأى الحذف ثم أعاد الإنشاء)، والإنشاء
           // الصريح على قبر يكفيه فوز الحداثة أعلاه.
-          if (decision.conflict === 'remote_newer') {
+          if (incomingTombstone && gapOrigin && existing.origin !== 'cancelled-gap') {
+            await planOriginUpgrade(existing);
+          } else if (incomingTombstone) {
+            responsePayload = {
+              entity: op.entity,
+              entityId,
+              operation: 'update',
+              status: 'deleted',
+              deleted: true,
+              record: serverRecord(existing as Record<string, unknown>),
+            };
+            claimGuarded = true;
+            statements = [claim(entityId, responsePayload, rowGuard(existing))];
+          } else if (decision.conflict === 'remote_newer') {
             await planApplyToExisting(existing, decision);
           } else {
             responsePayload = {
@@ -2956,7 +3499,7 @@ export class Database {
             : null;
           const mergeBase = softDeleteRequested ? null : usableMergeBase(op.base);
           const merge = mergeBase
-            ? planThreeWayMerge(existing, op.data, mergeBase)
+            ? planThreeWayMerge(existing, op.data, mergeBase, op.entity)
             : null;
           // ✅ (بند 10) مساواة الساعات لا تعني حداثة: وارد قديم بساعة
           // مساوية كان يُطبَّق بلا حسم. الآن يخسر superseded كغيره،
@@ -3140,7 +3683,53 @@ export class Database {
         }
       } else {
         // ─── delete ───
-        if (!existing) {
+        // قبر cancelled-gap موسوم: غياب الصف خادمياً لا يعني نجاحاً
+        // بلا أثر — المستقبِل يحتاج القبر الموسوم نفسه ليستبعد يوم
+        // الفجوة، فغيابه كان نجاحاً وهمياً يعيد فوترة اليوم.
+        const gapTombstone =
+          op.entity === 'booking_nights' &&
+          op.data.origin === 'cancelled-gap';
+        if (!existing && gapTombstone) {
+          const serverUpdatedAt = await this.allocateUpdatedAt();
+          const row = await this.prepareInsertRow(
+            table,
+            { ...op.data, deleted_at: serverUpdatedAt },
+            deviceId,
+            serverUpdatedAt,
+            op.vectorClock
+          );
+          entityId = row.localUuid;
+          responsePayload = {
+            entity: op.entity,
+            entityId,
+            operation: 'delete',
+            status: 'deleted',
+            deleted: true,
+            record: serverRecord(row.cleanRecord),
+          };
+          claimGuarded = true;
+          statements = [
+            claim(entityId, responsePayload, absentGuard(entityId), {
+              version: Number(row.cleanRecord.version ?? 1),
+              updated_at: serverUpdatedAt,
+            }),
+            this.db
+              .prepare(
+                `INSERT INTO ${table} (${row.columns.join(', ')}) ` +
+                  `SELECT ${row.columns.map(() => '?').join(', ')} ` +
+                  `WHERE NOT EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ?)` +
+                  mutationClaimGuard()
+              )
+              .bind(...row.values, entityId, ...mutationClaimBinds()),
+            this.db
+              .prepare(
+                'INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload) ' +
+                  'SELECT ?, ?, ?, ?, ?, ?, NULL ' +
+                  `WHERE EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? AND version = ? AND updated_at = ? AND deleted_at IS NOT NULL)`
+              )
+              .bind(op.entity, entityId, 'delete', Number(row.cleanRecord.version ?? 1), deviceId, now, entityId, Number(row.cleanRecord.version ?? 1), serverUpdatedAt),
+          ];
+        } else if (!existing) {
           // ✅ بند 6: حذف غائب/محذوف أصلاً نجاح deleted صريح —
           // الهدف (غياب الصف) متحقق، فلا lost_race ولا تعارض وهمي.
           // (الرد مسجل idempotency فتعيده إعادة المحاولة كما هو.)
@@ -3154,6 +3743,52 @@ export class Database {
           };
           claimGuarded = true;
           statements = [claim(entityId, responsePayload, absentGuard(entityId))];
+        } else if (
+          existing.deleted_at != null &&
+          gapTombstone &&
+          existing.origin !== 'cancelled-gap'
+        ) {
+          // قبر قائم بلا وسم + حذف موسوم: ترقية الوسم بطابع جديد
+          // حتى يصل المستقبِل — بلا ذلك يبقى يوم الفجوة قابلاً
+          // لإعادة البناء عنده.
+          entityId = existing.local_uuid;
+          const newVersion = this.sanitizeVersion(existing.version) + 1;
+          const serverUpdatedAt = await this.allocateUpdatedAt();
+          const decision = this.resolveLwwDecision(
+            existing, op.data, op.vectorClock, op.updatedAt
+          );
+          responsePayload = {
+            entity: op.entity,
+            entityId,
+            operation: 'delete',
+            status: 'deleted',
+            deleted: true,
+            record: serverRecord({
+              ...(existing as Record<string, unknown>),
+              origin: 'cancelled-gap',
+              version: newVersion,
+              updated_at: serverUpdatedAt,
+            }),
+          };
+          statements = [
+            claim(entityId, responsePayload, undefined, {
+              version: newVersion,
+              updated_at: serverUpdatedAt,
+            }),
+            this.db
+              .prepare(
+                `UPDATE ${table} SET origin = 'cancelled-gap', updated_at = ?, last_modified = ?, version = ?, device_id = ?, vector_clock = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NOT NULL` +
+                  mutationClaimGuard()
+              )
+              .bind(serverUpdatedAt, serverUpdatedAt, newVersion, deviceId, decision.mergedVc, entityId, existing.version, ...mutationClaimBinds()),
+            this.db
+              .prepare(
+                `INSERT INTO sync_log (entity, entity_id, operation, version, device_id, timestamp, payload)
+                 SELECT ?, ?, ?, ?, ?, ?, NULL
+                 WHERE EXISTS (SELECT 1 FROM ${table} WHERE local_uuid = ? AND version = ? AND updated_at = ? AND deleted_at IS NOT NULL)`
+              )
+              .bind(op.entity, entityId, 'delete', newVersion, deviceId, now, entityId, newVersion, serverUpdatedAt),
+          ];
         } else if (existing.deleted_at != null) {
           // ✅ بند 6: قبر قائم — نجاح deleted صريح بلا رفع نسخة/
           // طابع وبلا سجل تعارض، والقبر يعود ليتبنّاه العميل.
@@ -3241,7 +3876,9 @@ export class Database {
                   // هوية: device_id هوية الصف لا الكاتب.
                   (table === 'devices'
                     ? `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ?, vector_clock = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
-                    : `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ?, device_id = ?, vector_clock = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`) +
+                    : gapTombstone
+                      ? `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ?, device_id = ?, vector_clock = ?, origin = 'cancelled-gap' WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`
+                      : `UPDATE ${table} SET deleted_at = ?, updated_at = ?, last_modified = ?, version = ?, device_id = ?, vector_clock = ? WHERE local_uuid = ? AND version = ? AND deleted_at IS NULL`) +
                     mutationClaimGuard()
                 )
                 .bind(
@@ -4106,8 +4743,9 @@ export class Database {
    * آمنة لا تُنفَّذ على إنتاج إلا بقرار صريح: dry-run افتراضي يعيد
    * الفروق فقط، والتطبيق يشترط confirm ويكتب total_paid_cached
    * وحده (لا يخترع دلالة remaining/is_fully_paid) بحارس version
-   * وطابع مشترك واحد فتصل كل الأجهزة بالدلتا. المحسوب: دفعات حية
-   * غير مبطلة وغير معلّقة مرتبطة بالـUUID حصراً (booking_uuid_cache)
+   * وطابع مشترك واحد فتصل كل الأجهزة بالدلتا. المحسوب: مسند
+   * counted-payment.ts الموحّد (أي علامة إبطال/معلّقة/رد مغادرة
+   * لحجز نشط تُستبعد) مرتبطة بالـUUID حصراً (booking_uuid_cache)
    * وبريال كامل. لا اعتماد على id رقمي إطلاقاً.
    */
   async recomputeActiveBookingPaidCache(opts?: {
@@ -4138,9 +4776,7 @@ export class Database {
          FROM bookings b
          LEFT JOIN payments p
            ON LOWER(REPLACE(p.booking_uuid_cache, '-', '')) = LOWER(REPLACE(b.local_uuid, '-', ''))
-          AND p.deleted_at IS NULL
-          AND COALESCE(p.is_voided, 0) = 0
-          AND COALESCE(p.is_pending_balance, 0) = 0
+          AND ${countedPaymentExpr('p')}
          WHERE b.deleted_at IS NULL
            AND LOWER(COALESCE(b.status, '')) NOT IN
              ('checked_out', 'checkout', 'cancelled', 'canceled', 'completed')

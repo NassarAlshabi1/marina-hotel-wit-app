@@ -53,6 +53,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 
+import com.marina.marina.domain.util.CurrencyFormatter
 import com.marina.marina.ui.theme.AppColors
 import com.marina.marina.ui.components.MarinaCard
 import com.marina.marina.ui.components.MarinaCardVariant
@@ -162,9 +163,10 @@ fun CloudflareD1Tab(
                     OutlinedTextField(
                         value = state.accountId,
                         onValueChange = { v ->
-                            viewModel.updateConnection(v, state.databaseId, state.apiToken, state.deviceLabel)
+                            viewModel.updateConnection(CurrencyFormatter.normalizeIdInput(v), state.databaseId, state.apiToken, state.deviceLabel)
                         },
                         label = { Text("Account ID") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -172,9 +174,10 @@ fun CloudflareD1Tab(
                     OutlinedTextField(
                         value = state.databaseId,
                         onValueChange = { v ->
-                            viewModel.updateConnection(state.accountId, v, state.apiToken, state.deviceLabel)
+                            viewModel.updateConnection(state.accountId, CurrencyFormatter.normalizeIdInput(v), state.apiToken, state.deviceLabel)
                         },
                         label = { Text("Database ID (uuid)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )

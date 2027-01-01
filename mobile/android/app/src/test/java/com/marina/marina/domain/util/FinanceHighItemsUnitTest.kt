@@ -188,7 +188,8 @@ class FinanceHighItemsUnitTest {
             discountType = "per_night"
         )
         val total = BookingFinancials.adminDiscountTotal(
-            booking, additionalAmount = 500.0, nowMillis = checkin + 10L * 24 * 3600 * 1000
+            booking, additionalAmount = 500.0, nowMillis = checkin + 10L * 24 * 3600 * 1000,
+            nights = emptyList()
         )
         assertEquals(5_500.0, total, 0.0)
     }
@@ -196,8 +197,8 @@ class FinanceHighItemsUnitTest {
     @Test
     fun adminDiscountOnTotalOrNone() {
         val totalBooking = Booking(discount = 2_000.0, discountType = "total")
-        assertEquals(2_500.0, BookingFinancials.adminDiscountTotal(totalBooking, 500.0), 0.0)
-        assertEquals(500.0, BookingFinancials.adminDiscountTotal(Booking(), 500.0), 0.0)
+        assertEquals(2_500.0, BookingFinancials.adminDiscountTotal(totalBooking, 500.0, nights = emptyList()), 0.0)
+        assertEquals(500.0, BookingFinancials.adminDiscountTotal(Booking(), 500.0, nights = emptyList()), 0.0)
     }
 
     // ── بند 5: حارس نقر مزدوج ───────────────────────────────────────

@@ -86,7 +86,9 @@ class GuestPriceAdjustmentService @Inject constructor(
         val paid: Long,
         val futureBaseRate: Long,
         val futureStartDay: LocalDate,
-        val today: LocalDate
+        val today: LocalDate,
+        /** أيام فجوة إلغاء مستبعدة من المنقضي والتوقّع معاً. */
+        val excludedHotelDays: Set<String> = emptySet()
     )
 
     /**
@@ -920,13 +922,15 @@ class GuestPriceAdjustmentService @Inject constructor(
             var day = extended.last().day.plusDays(1)
             val end = minOf(proposedHorizon, horizonCap)
             while (!day.isAfter(end)) {
-                extended.add(
-                    GuestSettlementEngine.NightInput(
-                        day = day,
-                        roomNumber = context.booking.roomNumber,
-                        baseRate = context.futureBaseRate
+                if (day.toString() !in context.excludedHotelDays) {
+                    extended.add(
+                        GuestSettlementEngine.NightInput(
+                            day = day,
+                            roomNumber = context.booking.roomNumber,
+                            baseRate = context.futureBaseRate
+                        )
                     )
-                )
+                }
                 day = day.plusDays(1)
             }
             extended
@@ -964,6 +968,16 @@ class GuestPriceAdjustmentService @Inject constructor(
             context.booking.id,
             enqueueOutbox = !unknownPast,
             uploadBookingTotals = !unknownPast
+        )
+        // مصالحة دين المتبقي داخل معاملة تعديل السعر نفسها:
+        // تخفيض 15,000 فوق متبقٍّ 40,000 يجعل الدين 25,000 لا
+        // يبقى 40,000 يُحصَّل فوق المستحق الجديد.
+        DebtReconciliation.reconcileBookingRemaining(
+            db = db,
+            outboxRepository = outboxRepository,
+            bookingId = context.booking.id,
+            bookingUuid = context.booking.localUuid.ifBlank { null },
+            bookingRemaining = preview.after.remaining.toDouble()
         )
         // null الصريح جزء من عقد التدقيق (فترة مفتوحة بلا نهاية):
         // Gson الافتراضي يحذف المفتاح فيبدو الحقل ناقصاً.
@@ -1074,6 +1088,7 @@ class GuestPriceAdjustmentService @Inject constructor(
         val today = LocalDate.parse(HotelTimeEngine.currentHotelDayKey())
         val breakdown = enhancedCalculation.buildNightlyBreakdown(booking)
         val (_, adjustments) = enhancedCalculation.settlementInputs(booking)
+        val excludedHotelDays = enhancedCalculation.cancelledGapDays(booking)
         val roomRate = roomsRepository.getByNumber(booking.roomNumber)?.price
             ?.let { BookingFinancials.wholeAmount(it).toLong() } ?: 0L
         val checkinDay = hotelDayOfStored(booking.checkinDate) ?: today
@@ -1139,6 +1154,12 @@ class GuestPriceAdjustmentService @Inject constructor(
             projectedHorizon = checkinDay
         }
         while (!projectedDay.isAfter(projectedHorizon)) {
+            // يوم فجوة إلغاء لا يدخل التوقّع: لا فوترة لفترة الإلغاء
+            // في أي أفق، منقضياً كان أو متوقعاً.
+            if (projectedDay.toString() in excludedHotelDays) {
+                projectedDay = projectedDay.plusDays(1)
+                continue
+            }
             projectedNights.add(
                 if (projectedDay in elapsedDaySet) {
                     nightInput(projectedDay)
@@ -1174,8 +1195,12 @@ class GuestPriceAdjustmentService @Inject constructor(
             legacy = legacy,
             paid = paid,
             futureBaseRate = roomRate,
-            futureStartDay = (elapsedDays.lastOrNull() ?: today).plusDays(1),
-            today = today
+            futureStartDay = generateSequence(
+                (elapsedDays.lastOrNull() ?: today).plusDays(1)
+            ) { it.plusDays(1) }
+                .first { it.toString() !in excludedHotelDays },
+            today = today,
+            excludedHotelDays = excludedHotelDays
         )
     }
 

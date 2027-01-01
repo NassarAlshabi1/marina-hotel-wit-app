@@ -935,6 +935,32 @@ class SyncPreferences @Inject constructor(
         )
     }
 
+    /**
+     * نقطة تفتيش سحب ذرية: المؤشر بمكوّنيه وepoch وأعلام replay
+     * واكتمال المزامنة في commitValues واحدة — موت العملية بين
+     * كتابات منفصلة كان يترك مؤشر جيل مع epoch جيل آخر أو علم
+     * replay ممسوحاً فوق صفحات لم تكتمل. null يعني «لا تغيير».
+     */
+    @Synchronized
+    fun commitPullCheckpoint(
+        cursor: Long,
+        cursorUuid: String? = null,
+        epoch: String? = null,
+        fullReplayPending: Boolean? = null,
+        fullSyncComplete: Boolean? = null
+    ) {
+        val values = mutableMapOf<String, Any>(
+            KEY_LAST_PULL_CURSOR to cursor,
+            KEY_LAST_PULL_CURSOR_UUID to
+                (cursorUuid?.takeIf { it.isNotBlank() } ?: "")
+        )
+        epoch?.trim()?.takeIf { it.isNotEmpty() }
+            ?.let { values[KEY_SYNC_EPOCH] = it }
+        fullReplayPending?.let { values[KEY_FULL_REPLAY_PENDING] = it }
+        fullSyncComplete?.let { values[KEY_FULL_SYNC_COMPLETE] = it }
+        preferencesManager.commitValues(values)
+    }
+
     fun getLastPullCursor(): Long {
         return preferencesManager.getLong(KEY_LAST_PULL_CURSOR, 0L)
     }
@@ -1060,12 +1086,22 @@ class SyncPreferences @Inject constructor(
                 // النطاق (موت العملية بينهما يعيد الاستهلاك لا يفقده)
                 // ويُستهلك عند نهاية الدورة أو بداية التالية.
                 preferencesManager.commitValues(
-                    mapOf(KEY_PULL_ROLE_REPLAY_PENDING to true)
+                    mapOf(
+                        KEY_PULL_ROLE_REPLAY_PENDING to true,
+                        KEY_PULL_ROLE_SCOPE to scope
+                    )
                 )
-                preferencesManager.saveStringDurable(KEY_PULL_ROLE_SCOPE, scope)
             } else {
-                resetPullCursorForFreshReplay()
-                preferencesManager.saveStringDurable(KEY_PULL_ROLE_SCOPE, scope)
+                preferencesManager.commitValues(
+                    mapOf(
+                        KEY_LAST_PULL_CURSOR to 0L,
+                        KEY_LAST_PULL_CURSOR_UUID to "",
+                        KEY_FULL_SYNC_COMPLETE to false,
+                        KEY_FULL_REPLAY_PENDING to true,
+                        KEY_PULL_ROLE_REPLAY_PENDING to false,
+                        KEY_PULL_ROLE_SCOPE to scope
+                    )
+                )
             }
             return true
         }

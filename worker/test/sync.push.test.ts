@@ -230,28 +230,28 @@ describe('push: create flow', () => {
     expect(count?.c).toBe(1);
   });
 
-  it('fills NOT NULL columns without defaults and filters unknown columns', async () => {
+  it('rejects incomplete create instead of zero-filling NOT NULL columns', async () => {
     const auth = await adminAuthHeader();
     const payload = {
       local_uuid: uniqueUuid('emp'),
       name: 'Ahmad',
       not_a_real_column: 'should be dropped',
-      // basic_salary / position / status are NOT NULL — omitted on purpose
+      // basic_salary / status are NOT NULL without defaults — omitted
+      // on purpose: إنشاء ناقص يُرفض صراحة لا يُستكمل صفراً/فارغاً.
       created_at: 1700000000,
       updated_at: 1700000000,
       device_id: 'device-A',
     };
     const res = await pushOperations(auth, [pushOp('employees', 'create', payload)]);
     const body = (await res.json()) as PushResponseBody;
-    expect(body.summary.success).toBe(1);
+    expect(body.summary.success).toBe(0);
+    expect(body.results[0].status).toBe('validation_error');
+    expect(body.results[0].error).toContain('employees.');
 
     const row = await env.DB.prepare('SELECT * FROM employees WHERE local_uuid = ?')
       .bind(payload.local_uuid)
       .first<Record<string, unknown>>();
-    expect(row?.['basic_salary']).toBe(0); // numeric NOT NULL without default filled
-    expect(row?.['status']).toBe(''); // text NOT NULL without default filled
-    expect(row?.['position']).toBe('موظف'); // NOT NULL WITH default keeps its default
-    expect(row).not.toHaveProperty('not_a_real_column');
+    expect(row).toBeNull();
   });
 });
 
@@ -428,7 +428,7 @@ describe('push: D7 gap closure — inventory & blacklist entities', () => {
 
   it('app_users delta: update via outbox-style snake payload + per-entity pull', async () => {
     const auth = await adminAuthHeader();
-    const docId = 'user_sync_test';
+    const docId = '00000000-0000-4000-8000-000000007001';
     await pushOperations(auth, [
       pushOp('app_users', 'create', {
         local_uuid: docId,

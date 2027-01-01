@@ -62,6 +62,20 @@ suspend fun getByBookingsOrUuids(
     bookingUuids: List<String>
 ): List<BookingNightEntity>
 
+/**
+ * نفس الدفعة شاملة قبور فجوة الإلغاء: محرك التقارير يستبعد
+ * أيامها من العقد نفسه، وقراءتها حية فقط كانت تعيد فوترتها.
+ */
+@Query(
+    "SELECT * FROM booking_nights WHERE " +
+        "(booking_local_id IN (:bookingIds) OR " +
+        "booking_uuid_cache IN (:bookingUuids)) ORDER BY sequence ASC"
+)
+suspend fun getByBookingsOrUuidsIncludingDeleted(
+    bookingIds: List<Long>,
+    bookingUuids: List<String>
+): List<BookingNightEntity>
+
 /** نفس الاتحاد شاملاً المدفونة — لتفادي إدراج نسخة ثانية ليوم محذوف. */
 @Query(
     "SELECT * FROM booking_nights WHERE " +

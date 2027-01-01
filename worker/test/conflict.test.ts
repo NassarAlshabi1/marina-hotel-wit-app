@@ -108,7 +108,7 @@ describe('conflict: vector clock classification', () => {
     expect(body.summary.success).toBe(1);
 
     const row = await serverRow(p.local_uuid as string);
-    expect(row.price).toBe(100.5); // unchanged — server copy survived
+    expect(row.price).toBe(10000); // unchanged — server copy survived
     expect(row.updated_at).toBe(server.updated_at);
   });
 });
@@ -159,7 +159,7 @@ describe('conflict: equal-timestamp version tie-break (plan 2.4)', () => {
       const body = (await res.json()) as PushResponseBody;
       expect(body.summary.success).toBe(1);
       const row = await serverRow(p.local_uuid as string);
-      expect(row.price).toBe(100.5); // rejected every time
+      expect(row.price).toBe(10000); // rejected every time
     }
   });
 
@@ -176,7 +176,7 @@ describe('conflict: equal-timestamp version tie-break (plan 2.4)', () => {
       }),
     ]);
     const row = await serverRow(p.local_uuid as string);
-    expect(row.price).toBe(100.5);
+    expect(row.price).toBe(10000);
   });
 
   it('strictly-earlier timestamp loses even with a higher version (time still dominates)', async () => {
@@ -190,7 +190,7 @@ describe('conflict: equal-timestamp version tie-break (plan 2.4)', () => {
       }),
     ]);
     const row = await serverRow(p.local_uuid as string);
-    expect(row.price).toBe(100.5);
+    expect(row.price).toBe(10000);
   });
 });
 
@@ -248,7 +248,7 @@ describe('conflict: delete-vs-update contract (F1 2026-09-22)', () => {
 
     // No zombie row: content unchanged, tombstone intact, no re-stamp.
     const row = await serverRow(p.local_uuid as string);
-    expect(row.price).toBe(100.5);
+    expect(row.price).toBe(10000);
     expect(row.deleted_at).not.toBeNull();
     expect(row.updated_at).toBe(tomb.updated_at);
 
@@ -311,7 +311,7 @@ describe('conflict: clock-skew-tolerant LWW (F2 2026-09-22)', () => {
     const body = (await res.json()) as PushResponseBody;
     expect(body.summary.success).toBe(1);
     const row = await serverRow(p.local_uuid as string);
-    expect(row.price).toBe(100.5); // rejected — version did not win
+    expect(row.price).toBe(10000); // rejected — version did not win
   });
 
   it('fast-clock clamp: op stamped beyond serverNow+allowance is clamped — cannot beat a future-stamped row', async () => {
@@ -335,7 +335,7 @@ describe('conflict: clock-skew-tolerant LWW (F2 2026-09-22)', () => {
     const body = (await res.json()) as PushResponseBody;
     expect(body.summary.success).toBe(1);
     const row = await serverRow(p.local_uuid as string);
-    expect(row.price).toBe(100.5); // clamped timestamp lost
+    expect(row.price).toBe(10000); // clamped timestamp lost
     expect(row.updated_at).toBe(nowSec + 3600); // future stamp untouched
   });
 });

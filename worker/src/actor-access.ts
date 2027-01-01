@@ -47,7 +47,14 @@
 //  المطابق Dart AuthLocalStore): isAdmin = user_type 'admin' أو
 //  مفتاح 'all'، والدور الإداري admin/manager/supervisor/'all'،
 //  وcanPerform(module,action) = دخول الوحدة (مفتاح الوحدة أو أي
-//  module.*) مع دور إداري أو مفتاح module.action الصريح.
+//  module.*)؛ view/create بدخول الوحدة وحده، وupdate/delete
+//  بدخولها مع دور إداري أو مفتاح module.action الصريح.
+//  الخصم: isSettlementManager (admin/'all' أو manager بلا مفتاح)
+//  أو مفتاح payments.discount — المشرف لا يرث. والتصحيح الرجعي
+//  (سريان قبل اليوم الفندقي الحالي 14:01 Asia/Aden، أو إلغاء/
+//  تصحيح فترة ماضية) للمدير الكامل وحده ببوابة مستقلة، عدا خصم
+//  التسوية المقطوع (type 0 + total) الذي يسمح به العميل لصاحب
+//  المفتاح على ليالٍ منقضية.
 //
 //  إعادة التشغيل idempotent ليست هنا: handlePush يتخطى هذا الفحص
 //  إن وُجدت مطالبة idempotency_log للمفتاح، فعملية سبق التزامها
@@ -55,6 +62,7 @@
 // ═══════════════════════════════════════════════════════════════
 
 import { EXPENSE_KINDS, legacyExpenseKind } from './expense-kind';
+import { hotelDayKeyAden } from './daily-report';
 
 /** منشئ العملية على الجهاز كما يرسله العميل (اختياري على السلك). */
 export interface PushActor {
@@ -108,6 +116,15 @@ export function validateActorShape(actor: unknown): string | null {
   if (appUserUuid.length > MAX_ACTOR_UUID_LENGTH) {
     return `actor.appUserUuid too long (max ${MAX_ACTOR_UUID_LENGTH})`;
   }
+  // هوية app_users UUID قانونية (v3/v4/v5) — repair:/نص حر عند حد
+  // sync ادعاء هوية لا يمكن أن يطابق صفاً شرعياً فيُرفض صراحة.
+  if (
+    !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$/.test(
+      appUserUuid
+    )
+  ) {
+    return 'actor.appUserUuid must be a canonical UUID';
+  }
   if (
     typeof credentialsVersion !== 'number' ||
     !Number.isInteger(credentialsVersion) ||
@@ -148,6 +165,9 @@ export function parseActorPermissions(raw: unknown): string[] {
 /** بوابات العمليات الحساسة — بمفاتيح الكتالوج نفسها. */
 export type ActorGate =
   | 'payments.discount'
+  // تصحيح/إلغاء سعر بأثر رجعي: مدير كامل وحده (canRetroactive-
+  // PriceCorrection في Android) ولو ملك مفتاح الخصم.
+  | 'payments.discount.retroactive'
   | 'payments.void'
   | 'employees.withdraw'
   | 'debts.settle'
@@ -157,10 +177,21 @@ export type ActorGate =
   // (دور إداري مع دخول الوحدة أو مفتاح module.delete الصريح) —
   // حذف دفعة/مصروف كان يمر خارج البوابات الست كلها.
   | 'payments.delete'
-  | 'expenses.delete';
+  | 'expenses.delete'
+  // إنشاء/تعديل مال وحجز ودين بقاعدة canPerform نفسها: إنشاء
+  // الدفعة/الدين بدخول الوحدة، وتعديل مبلغ/ربط/تعليق دفعة وحذف
+  // حجز وتعديل حجز غير الخصم بدخولها مع دور إداري أو مفتاح دقيق.
+  // بلا هذه كان موظف عرض فقط ينشئ دفعة ويغيّر مبلغها ويحذف حجزاً.
+  | 'payments.create'
+  | 'payments.update'
+  | 'bookings.delete'
+  | 'bookings.update'
+  | 'debts.create';
 
 const GATE_LABELS: Record<ActorGate, string> = {
   'payments.discount': 'خصم/تعديل سعر الحجز (payments.discount)',
+  'payments.discount.retroactive':
+    'تصحيح سعر بأثر رجعي للمدير فقط (payments.discount.retroactive)',
   'payments.void': 'إلغاء دفعة (payments.void)',
   'employees.withdraw': 'سلفة/سحب/خصم موظف (employees.withdraw)',
   'debts.settle': 'سداد دين (debts.settle)',
@@ -168,6 +199,11 @@ const GATE_LABELS: Record<ActorGate, string> = {
   'bookings.checkout': 'تسجيل مغادرة (bookings.checkout)',
   'payments.delete': 'حذف دفعة (payments.delete)',
   'expenses.delete': 'حذف مصروف (expenses.delete)',
+  'payments.create': 'إنشاء دفعة (payments.create)',
+  'payments.update': 'تعديل دفعة (payments.update)',
+  'bookings.delete': 'حذف حجز (bookings.delete)',
+  'bookings.update': 'تعديل حجز (bookings.update)',
+  'debts.create': 'إنشاء دين (debts.create)',
 };
 
 /**
@@ -249,6 +285,193 @@ function debtCreatedSettled(data: Record<string, unknown>): boolean {
   return total > 0 && paid >= total;
 }
 
+function dayKeyOf(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const day = value.trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
+}
+
+function nextDayKey(day: string): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const next = new Date(Date.UTC(y!, m! - 1, d! + 1));
+  return next.toISOString().slice(0, 10);
+}
+
+function fieldChanged(
+  op: ActorCheckedOperation,
+  field: string
+): boolean {
+  if (!(field in op.data)) return false;
+  if (!op.existing) return true;
+  const incoming = op.data[field];
+  const stored = op.existing[field];
+  if (typeof incoming === 'number' || typeof stored === 'number') {
+    return numOr(incoming, Number.NaN) !== numOr(stored, Number.NaN);
+  }
+  return String(incoming ?? '') !== String(stored ?? '');
+}
+
+function anyFieldChanged(
+  op: ActorCheckedOperation,
+  fields: readonly string[]
+): boolean {
+  return fields.some((field) => fieldChanged(op, field));
+}
+
+/** علامة إبطال دفعة بأي حقل — تعريف counted-payment نفسه. */
+function paymentVoidMarked(row: Record<string, unknown>): boolean {
+  return (
+    truthyFlag(row.is_voided) ||
+    numOr(row.voided_at, 0) > 0 ||
+    String(row.void_reason ?? '').trim() !== ''
+  );
+}
+
+/**
+ * رجعية تعديل سعر: سريان قبل اليوم الفندقي الحالي، أو تصحيح/
+ * إلغاء فترة بدأت في الماضي. خصم التسوية المقطوع (type 0 +
+ * total) عند إنشائه على ليالٍ منقضية مسموح لصاحب مفتاح الخصم
+ * في العميل (allowRetroactiveDiscount) فلا يُبوَّب رجعياً؛
+ * تصحيحه بعد إنشائه يبقى للمدير كأي تصحيح في المكان.
+ */
+function isRetroactivePriceOperation(
+  op: ActorCheckedOperation,
+  todayHotelDay: string
+): boolean {
+  const existing = op.existing;
+  if (op.entity === 'booking_price_adjustments') {
+    const existingEff = dayKeyOf(existing?.effective_hotel_day);
+    const incomingEff =
+      dayKeyOf(op.data.effective_hotel_day) ?? existingEff;
+    const type = op.data.adjustment_type ?? existing?.adjustment_type;
+    const mode = op.data.adjustment_mode ?? existing?.adjustment_mode;
+    const settlementDiscount =
+      Number(type) === 0 && String(mode ?? '') === 'total';
+    if (isDeleteOperation(op)) {
+      return existingEff !== null && existingEff < todayHotelDay;
+    }
+    if (!existing) {
+      return (
+        incomingEff !== null &&
+        incomingEff < todayHotelDay &&
+        !settlementDiscount
+      );
+    }
+    // تعطيل فترة ماضية إلغاء رجعي؛ تعطيل فترة اليوم/المستقبل
+    // إيقاف عادي (persistClosed عند إغلاق بلا حصة منقضية).
+    if (
+      'is_active' in op.data &&
+      truthyFlag(existing.is_active) &&
+      !truthyFlag(op.data.is_active)
+    ) {
+      return existingEff !== null && existingEff < todayHotelDay;
+    }
+    if (
+      'is_active' in op.data &&
+      !truthyFlag(existing.is_active) &&
+      truthyFlag(op.data.is_active) &&
+      existingEff !== null &&
+      existingEff < todayHotelDay
+    ) {
+      return true;
+    }
+    // تصحيح في المكان (مبلغ/نوع/نمط/بداية) لفترة ماضية أو إلى
+    // بداية ماضية — للمدير وحده ولو كان خصم تسوية.
+    if (
+      anyFieldChanged(op, [
+        'amount',
+        'adjustment_type',
+        'adjustment_mode',
+        'effective_hotel_day',
+      ]) &&
+      ((existingEff !== null && existingEff < todayHotelDay) ||
+        (incomingEff !== null && incomingEff < todayHotelDay))
+    ) {
+      return true;
+    }
+    // إغلاق/إيقاف بتغيير النهاية وحده: يوم الإيقاف = النهاية+1؛
+    // إيقاف قبل اليوم رجعي، ونهاية قبل البداية إلغاء كامل رجعي.
+    // إغلاق عند أمس (إيقاف من اليوم) عادي لصاحب المفتاح.
+    if (fieldChanged(op, 'end_hotel_day')) {
+      const newEnd = dayKeyOf(op.data.end_hotel_day);
+      if (newEnd !== null) {
+        if (existingEff !== null && newEnd < existingEff) return true;
+        if (nextDayKey(newEnd) < todayHotelDay) return true;
+      }
+    }
+    return false;
+  }
+  if (op.entity === 'price_adjustments') {
+    const existingEff =
+      dayKeyOf(existing?.hotel_day_key) ?? dayKeyOf(existing?.effective_date);
+    const incomingEff =
+      dayKeyOf(op.data.hotel_day_key) ??
+      dayKeyOf(op.data.effective_date) ??
+      existingEff;
+    if (isDeleteOperation(op)) {
+      return existingEff !== null && existingEff < todayHotelDay;
+    }
+    if (!existing) {
+      return incomingEff !== null && incomingEff < todayHotelDay;
+    }
+    return (
+      anyFieldChanged(op, [
+        'new_value',
+        'previous_value',
+        'target_uuid',
+        'effective_date',
+        'hotel_day_key',
+      ]) &&
+      ((existingEff !== null && existingEff < todayHotelDay) ||
+        (incomingEff !== null && incomingEff < todayHotelDay))
+    );
+  }
+  return false;
+}
+
+/** حقول دفعة جوهرية: تغييرها تعديل مال لا تحديث كاش. */
+const PAYMENT_SUBSTANTIVE_FIELDS = [
+  'amount',
+  'booking_uuid_cache',
+  'booking_id',
+  'booking_local_id',
+  'debt_uuid',
+  'linked_debt_uuid',
+  'is_pending_balance',
+  'room_number',
+  'payment_date',
+  'hotel_day_key',
+  'payment_method',
+  'revenue_type',
+  'reference_number',
+  'discount_amount',
+] as const;
+
+/**
+ * حقول حجز جوهرية غير الخصم/المغادرة: تغييرها bookings.update.
+ * كاشات الإجماليات/الليالي المحسوبة مستثناة — إعادة اشتقاقها
+ * بعد دفعة لا يجب أن تُحجب عن موظف لا يملك تعديل الحجز.
+ */
+const BOOKING_SUBSTANTIVE_FIELDS = [
+  'room_number',
+  'guest_name',
+  'guest_phone',
+  'guest_id_type',
+  'guest_id_number',
+  'guest_id_issue_date',
+  'guest_id_issue_place',
+  'guest_nationality',
+  'guest_email',
+  'guest_address',
+  'checkin_date',
+  'checkout_date',
+  'status',
+  'notes',
+  'expected_nights',
+  'hotel_day_checkin',
+  'hotel_day_checkout',
+] as const;
+
 /**
  * كل بوابات العملية الحساسة (عملية واحدة قد تحمل خصماً ومغادرة
  * معاً، ففحص بوابة واحدة كان التفافاً على الأخرى). الانتقالات
@@ -256,7 +479,8 @@ function debtCreatedSettled(data: Record<string, unknown>): boolean {
  * existing مقروء تُستخدم base للمغادرة وحدها كالسابق.
  */
 export function actorGatesForOperation(
-  op: ActorCheckedOperation
+  op: ActorCheckedOperation,
+  todayHotelDay: string = hotelDayKeyAden(Date.now())
 ): ActorGate[] {
   const gates: ActorGate[] = [];
   const add = (gate: ActorGate): void => {
@@ -267,6 +491,9 @@ export function actorGatesForOperation(
     case 'booking_price_adjustments':
     case 'price_adjustments':
       add('payments.discount');
+      if (isRetroactivePriceOperation(op, todayHotelDay)) {
+        add('payments.discount.retroactive');
+      }
       break;
     case 'payment_voids':
       // إنشاء/تعديل/حذف سجل الإلغاء كلها أفعال إلغاء: حذف سجل
@@ -283,17 +510,32 @@ export function actorGatesForOperation(
         add('employees.withdraw');
       }
       break;
-    case 'payments':
+    case 'payments': {
       if (isDeleteOperation(op)) {
         add('payments.delete');
         break;
       }
-      // إبطال مباشر على صف الدفعة (is_voided) التفاف حول
-      // payment_voids إن مر بلا بوابة الإلغاء.
-      if (
-        truthyFlag(op.data.is_voided) &&
-        !(existing && truthyFlag(existing.is_voided))
-      ) {
+      // إنشاء دفعة (أو تحديث-كإنشاء لصف غائب) بدخول وحدة
+      // المدفوعات؛ وتغيير مبلغ/ربط/تعليق/تاريخ قائم تعديل مال.
+      // لقطة كاملة بلا تغيير جوهري لا تُبوَّب فلا تنكسر إعادة
+      // المزامنة/الكاش.
+      if (existing === null || (existing === undefined && op.operation === 'create')) {
+        add('payments.create');
+      } else if (anyFieldChanged(op, PAYMENT_SUBSTANTIVE_FIELDS)) {
+        add('payments.update');
+      }
+      // إبطال مباشر على صف الدفعة بأي علامة التفاف حول
+      // payment_voids إن مر بلا بوابة الإلغاء — وفكّ الإبطال
+      // (مسح العلامات عن مبطلة قائمة) إحياء مال بنفس البوابة.
+      const incomingMarked = paymentVoidMarked(op.data);
+      const existingMarked = existing ? paymentVoidMarked(existing) : false;
+      const markerTouched =
+        'is_voided' in op.data ||
+        'voided_at' in op.data ||
+        'void_reason' in op.data;
+      if (incomingMarked && !existingMarked) {
+        add('payments.void');
+      } else if (existingMarked && markerTouched && !incomingMarked) {
         add('payments.void');
       }
       if (
@@ -304,10 +546,34 @@ export function actorGatesForOperation(
         add('payments.discount');
       }
       break;
+    }
     case 'debts':
-      // تحديث/حذف دين سدادٌ أو محو مستحق؛ وإنشاء دين بحالة مسددة
-      // سدادٌ مقنّع — كلها ببوابة السداد. إنشاء دين مفتوح عادي.
-      if (op.operation !== 'create' || debtCreatedSettled(op.data)) {
+      // إنشاء دين بدخول وحدة الديون؛ وتحديث/حذف دين سدادٌ أو محو
+      // مستحق، وإنشاء دين بحالة مسددة سدادٌ مقنّع — ببوابة السداد
+      // فوق بوابة الإنشاء.
+      if (existing) {
+        // تحديث/حذف قائم — أو إنشاء مقنّع فوق قائم يغيّر مستحقه.
+        if (
+          op.operation !== 'create' ||
+          anyFieldChanged(op, [
+            'total_amount',
+            'paid_amount',
+            'remaining_amount',
+            'is_settled',
+            'status',
+            'guest_name',
+            'booking_uuid_cache',
+          ])
+        ) {
+          add('debts.settle');
+        }
+      } else if (
+        op.operation === 'create' ||
+        (op.operation === 'update' && existing === null)
+      ) {
+        add('debts.create');
+        if (debtCreatedSettled(op.data)) add('debts.settle');
+      } else {
         add('debts.settle');
       }
       break;
@@ -333,7 +599,25 @@ export function actorGatesForOperation(
       }
       break;
     case 'bookings': {
-      if (isDeleteOperation(op)) break;
+      if (isDeleteOperation(op)) {
+        add('bookings.delete');
+        break;
+      }
+      // تعديل حجز جوهري غير الخصم/المغادرة (اسم/غرفة/تواريخ/
+      // حالة…) ببوابة bookings.update. إنشاء/تحديث-كإنشاء لصف
+      // غائب ليس تعديلاً، ولقطة كاش محسوبة وحدها لا تُبوَّب.
+      if (
+        existing &&
+        anyFieldChanged(op, BOOKING_SUBSTANTIVE_FIELDS)
+      ) {
+        add('bookings.update');
+      } else if (
+        existing === undefined &&
+        op.operation === 'update' &&
+        anyFieldChanged(op, BOOKING_SUBSTANTIVE_FIELDS)
+      ) {
+        add('bookings.update');
+      }
       // خصم مباشر على الحجز التفاف حول booking_price_adjustments:
       // تغيّر discount عن المخزن (أو إنشاء بخصم) ببوابة الخصم،
       // وتغيّر نوعه/بدايته أثناء خصم قائم/وارد كذلك. لقطة كاملة
@@ -412,9 +696,9 @@ function canManageRecords(account: ActorAccount): boolean {
 /**
  * Dart AuthLocalStore.canPerform(module, action) حرفياً لغير
  * الحساس: دخول الوحدة شرط أول (مفتاح الوحدة القديم أو أي
- * module.*)، ثم دور إداري أو مفتاح module.action الصريح. دور
- * إداري بلا دخول وحدة لا يمنح، ومفتاح الوحدة وحده لغير الإداري
- * لا يمنح.
+ * module.*)؛ view/create بدخول الوحدة وحده، وupdate/delete
+ * بدخولها مع دور إداري أو مفتاح module.action الصريح. دور
+ * إداري بلا دخول وحدة لا يمنح.
  */
 function canPerformAction(
   account: ActorAccount,
@@ -426,9 +710,18 @@ function canPerformAction(
     account.permissions.includes(module) ||
     account.permissions.some((p) => p.startsWith(`${module}.`));
   if (!canEnter) return false;
+  if (action === 'view' || action === 'create') return true;
   return (
     canManageRecords(account) ||
     account.permissions.includes(`${module}.${action}`)
+  );
+}
+
+/** Android isSettlementManager: admin/'all' أو manager بلا مفتاح. */
+function isSettlementManager(account: ActorAccount): boolean {
+  return (
+    isAdmin(account) ||
+    account.userType.trim().toLowerCase() === 'manager'
   );
 }
 
@@ -437,8 +730,12 @@ function gateAllowed(account: ActorAccount, gate: ActorGate): boolean {
   const has = (key: string): boolean => account.permissions.includes(key);
   switch (gate) {
     case 'payments.discount':
-      // المدير/'all' أو المفتاح الصريح فقط — لا الدور الإداري.
-      return isAdmin(account) || has('payments.discount');
+      // مدير التسوية (admin/'all'/manager بلا مفتاح) أو المفتاح
+      // الصريح فقط — المشرف لا يرث الخصم كما Android.
+      return isSettlementManager(account) || has('payments.discount');
+    case 'payments.discount.retroactive':
+      // الرجعي للمدير الكامل وحده ولو ملك مفتاح الخصم.
+      return isSettlementManager(account);
     case 'payments.void':
       return isAdmin(account) || canManageRecords(account) || has('payments.void');
     case 'employees.withdraw':
@@ -463,6 +760,16 @@ function gateAllowed(account: ActorAccount, gate: ActorGate): boolean {
       return canPerformAction(account, 'payments', 'delete');
     case 'expenses.delete':
       return canPerformAction(account, 'expenses', 'delete');
+    case 'payments.create':
+      return canPerformAction(account, 'payments', 'create');
+    case 'payments.update':
+      return canPerformAction(account, 'payments', 'update');
+    case 'bookings.delete':
+      return canPerformAction(account, 'bookings', 'delete');
+    case 'bookings.update':
+      return canPerformAction(account, 'bookings', 'update');
+    case 'debts.create':
+      return canPerformAction(account, 'debts', 'create');
   }
 }
 
@@ -480,7 +787,8 @@ export type ActorVerdict = { ok: true } | { ok: false; error: string };
 export function evaluateActorAccess(
   row: ActorAccountRow | null,
   op: ActorCheckedOperation,
-  actor?: PushActor
+  actor?: PushActor,
+  todayHotelDay: string = hotelDayKeyAden(Date.now())
 ): ActorVerdict {
   if (!row || row.deleted_at != null) {
     return {
@@ -504,7 +812,7 @@ export function evaluateActorAccess(
     userType: typeof row.user_type === 'string' ? row.user_type : '',
     permissions: parseActorPermissions(row.permissions),
   };
-  for (const gate of actorGatesForOperation(op)) {
+  for (const gate of actorGatesForOperation(op, todayHotelDay)) {
     if (gateAllowed(account, gate)) continue;
     return {
       ok: false,
@@ -587,16 +895,27 @@ function gatePredicateSql(gate: ActorGate): SqlPredicate {
     hasKeySql('all')
   );
   const canPerform = (module: string, action: string): SqlPredicate =>
-    or(
-      admin,
-      and(
-        or(hasKeySql(module), hasModulePrefixSql(module)),
-        or(manage, hasKeySql(`${module}.${action}`))
-      )
-    );
+    action === 'view' || action === 'create'
+      ? or(
+          admin,
+          or(hasKeySql(module), hasModulePrefixSql(module))
+        )
+      : or(
+          admin,
+          and(
+            or(hasKeySql(module), hasModulePrefixSql(module)),
+            or(manage, hasKeySql(`${module}.${action}`))
+          )
+        );
+  const settlementManager = or(
+    admin,
+    literal(`LOWER(TRIM(COALESCE(user_type, ''))) = 'manager'`)
+  );
   switch (gate) {
     case 'payments.discount':
-      return or(admin, hasKeySql('payments.discount'));
+      return or(settlementManager, hasKeySql('payments.discount'));
+    case 'payments.discount.retroactive':
+      return settlementManager;
     case 'payments.void':
       return or(admin, manage, hasKeySql('payments.void'));
     case 'employees.withdraw':
@@ -615,6 +934,16 @@ function gatePredicateSql(gate: ActorGate): SqlPredicate {
       return canPerform('payments', 'delete');
     case 'expenses.delete':
       return canPerform('expenses', 'delete');
+    case 'payments.create':
+      return canPerform('payments', 'create');
+    case 'payments.update':
+      return canPerform('payments', 'update');
+    case 'bookings.delete':
+      return canPerform('bookings', 'delete');
+    case 'bookings.update':
+      return canPerform('bookings', 'update');
+    case 'debts.create':
+      return canPerform('debts', 'create');
   }
 }
 

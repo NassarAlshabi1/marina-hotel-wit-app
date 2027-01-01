@@ -20,8 +20,59 @@ data class BookingNight(
     val appliedAdjustmentsJson: String? = null,
     val bookingUuidCache: String? = null,
     val serverBookingId: Int? = null,
-    val localUuid: String = ""
-) : Parcelable
+    val localUuid: String = "",
+    /**
+     * أصل الصف كما في الكيان (`origin`): «cancelled-gap» قبر يوم
+     * كان الحجز فيه ملغياً ثم أُعيد تفعيله — يوم مستبعد من كل
+     * حساب، لا ليلة مفوترة ولا تُحيا بإعادة بناء. حمله في نموذج
+     * المجال هو عقد الحساب الواحد: كل محرك يقرأ الأيام المستبعدة
+     * من الليالي نفسها بدل ترقيع مستدعٍ يصفّي breakdown بعده.
+     */
+    val origin: String = "local",
+    /** طابع حذف الصف (ثوانٍ) — قبر الفجوة يصل المحركات بهذا و[origin]. */
+    val deletedAt: Long? = null
+) : Parcelable {
+
+    /** يوم فجوة إلغاء مستبعد من الفوترة ولو وصل حياً شاذاً بمزامنة. */
+    val isCancelledGap: Boolean get() = origin == CANCELLED_GAP_ORIGIN
+
+    /** ليلة حية مفوترة: غير محذوفة وليست يوم فجوة إلغاء. */
+    val isBillable: Boolean get() = deletedAt == null && !isCancelledGap
+
+    companion object {
+        /** وسم origin لقبور أيام فجوة الإلغاء — يسافر في outbox ويحترمه المستقبِل. */
+        const val CANCELLED_GAP_ORIGIN = "cancelled-gap"
+    }
+}
+
+/** مفتاح يوم فندقي بأرقام إنجليزية دائماً (مخزّن إرثي عربي الأرقام يُطبَّع). */
+fun normalizedHotelDayKey(raw: String): String = buildString(raw.length) {
+    for (ch in raw.trim()) {
+        append(
+            when (ch) {
+                in '٠'..'٩' -> '0' + (ch - '٠')
+                in '۰'..'۹' -> '0' + (ch - '۰')
+                else -> ch
+            }
+        )
+    }
+}
+
+/**
+ * أيام فجوة الإلغاء المستبعدة من دفتر ليالٍ — العقد الواحد الذي
+ * يستهلكه BookingFinancials ومحرك الحساب التفصيلي والتسوية وشاشة
+ * الدفع: دخول 2026-01-01 بسعر 100 وإلغاء 2026-01-03 وإعادة تفعيل
+ * 2026-01-06 يعطي مستحق 400 (Jan1..Jan3 + Jan6) لا 600.
+ */
+fun List<BookingNight>.cancelledGapDays(): Set<String> =
+    filter { it.isCancelledGap }
+        .map { normalizedHotelDayKey(it.hotelDayKey) }
+        .filter { it.isNotEmpty() }
+        .toSet()
+
+/** الليالي الحية المفوترة وحدها من دفتر قد يحمل قبور فجوة. */
+fun List<BookingNight>.billableNights(): List<BookingNight> =
+    filter { it.isBillable }
 
 @Parcelize
 data class BookingPriceAdjustment(
