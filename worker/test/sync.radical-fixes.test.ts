@@ -330,7 +330,7 @@ describe('2) cancelled-gap origin across the wire (400 not 600)', () => {
 });
 
 describe('3) manager discount parity + retroactive gate', () => {
-  it('manager discounts without a key; retroactive is manager-only; settlement lump stays key-allowed', async () => {
+  it('discounts are manager-only (a payments.discount key grants nothing); retroactive is manager-only; settlement lump is manager-only', async () => {
     const auth = await adminAuthHeader();
     await seedRoomAndBooking();
     const manager = await seedAppUser({ user_type: 'manager', permissions: '[]' });
@@ -344,13 +344,24 @@ describe('3) manager discount parity + retroactive gate', () => {
     const sup = await push(auth, [bpaOp({}, actorOf(supervisor)).op]);
     expect(sup.results[0].status).toBe('permission_revoked');
 
+    // ✅ (2027-01-02) سياسة «المدير فقط» (b16fd742/3518dd35): مفتاح
+    // payments.discount لم يعد يمنح الخصم لأي دور — صاحبه يُرفض على
+    // بوابة الخصم نفسها قبل أي فحص رجعي، وبلا كتابة.
+    const keyPlain = bpaOp({}, actorOf(keyHolder));
+    const plainKey = await push(auth, [keyPlain.op]);
+    expect(plainKey.results[0].status).toBe('permission_revoked');
+    expect(plainKey.results[0].error).toContain('payments.discount');
+    expect(await rowOf('booking_price_adjustments', keyPlain.localUuid)).toBeNull();
+
+    // الرجعي للمدير وحده: supervisor/موظف ولو ملك المفتاح لا يصلون إليه
+    // (يُرفضون على بوابة الخصم نفسها أولاً)، والمدير يمر.
     const retro = { effective_hotel_day: '2026-01-01' };
-    const keyRetro = await push(auth, [bpaOp(retro, actorOf(keyHolder)).op]);
-    expect(keyRetro.results[0].status).toBe('permission_revoked');
-    expect(keyRetro.results[0].error).toContain('retroactive');
+    const supRetro = await push(auth, [bpaOp(retro, actorOf(supervisor)).op]);
+    expect(supRetro.results[0].status).toBe('permission_revoked');
+    expect(supRetro.results[0].error).toContain('payments.discount');
     expect((await push(auth, [bpaOp(retro, actorOf(manager)).op])).summary.success).toBe(1);
 
-    // خصم تسوية مقطوع على ليالٍ منقضية: صاحب المفتاح يمر كما Android.
+    // خصم تسوية مقطوع على ليالٍ منقضية: يمر للمدير كما في Android.
     const settlement = await push(auth, [
       bpaOp(
         {
@@ -359,7 +370,7 @@ describe('3) manager discount parity + retroactive gate', () => {
           effective_hotel_day: '2026-01-01',
           end_hotel_day: '2026-01-03',
         },
-        actorOf(keyHolder)
+        actorOf(manager)
       ).op,
     ]);
     expect(settlement.summary.success).toBe(1);

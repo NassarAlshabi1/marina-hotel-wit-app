@@ -183,8 +183,11 @@ describe('actor push permission recheck (integration)', () => {
 
   it('discount after payments.discount is revoked in D1 is rejected and not written', async () => {
     const auth = await adminAuthHeader();
+    // ✅ (2027-01-02) سياسة «المدير فقط»: الخصم يُمنح بدور manager لا
+    // بمفتاح payments.discount، فالسحب هنا خفض الدور إلى موظف.
     const userUuid = await seedAppUser({
-      permissions: '["payments","payments.discount"]',
+      user_type: 'manager',
+      permissions: '["payments"]',
       credentials_version: 3,
     });
 
@@ -192,11 +195,11 @@ describe('actor push permission recheck (integration)', () => {
     const before = discountOp(actorOf(userUuid, 3));
     expect((await push(auth, [before.op])).summary.success).toBe(1);
 
-    // السحب في D1 (الصلاحية تُنزع والنسخة تتقدم) بينما الجهاز أوفلاين.
+    // السحب في D1 (الدور يُخفض والنسخة تتقدم) بينما الجهاز أوفلاين.
     await env.DB.prepare(
-      'UPDATE app_users SET permissions = ?, credentials_version = 4 WHERE local_uuid = ?'
+      'UPDATE app_users SET user_type = ?, credentials_version = 4 WHERE local_uuid = ?'
     )
-      .bind('["payments"]', userUuid)
+      .bind('employee', userUuid)
       .run();
 
     // عملية أُنشئت بالنسخة القديمة تصل بعد إعادة الاتصال → رفض بلا كتابة.
@@ -213,7 +216,7 @@ describe('actor push permission recheck (integration)', () => {
     // كلمة المرور/الصلاحيات تغيّرت (النسخة 5) والمفتاح باقٍ؛
     // العملية أُنشئت بجلسة النسخة 2 التي لم تعد صالحة.
     const userUuid = await seedAppUser({
-      permissions: '["payments.discount"]',
+      user_type: 'manager',
       credentials_version: 5,
     });
     const stale = discountOp(actorOf(userUuid, 2));
@@ -263,17 +266,17 @@ describe('actor push permission recheck (integration)', () => {
   it('replay of a committed operation returns its saved result after revocation', async () => {
     const auth = await adminAuthHeader();
     const userUuid = await seedAppUser({
-      permissions: '["payments.discount"]',
+      user_type: 'manager',
       credentials_version: 1,
     });
     const { op, localUuid } = discountOp(actorOf(userUuid, 1));
     expect((await push(auth, [op])).summary.success).toBe(1);
 
-    // سحب كامل بعد الالتزام: تعطيل + نزع المفتاح.
+    // سحب كامل بعد الالتزام: تعطيل + خفض الدور.
     await env.DB.prepare(
-      'UPDATE app_users SET permissions = ?, active = 0, credentials_version = 2 WHERE local_uuid = ?'
+      'UPDATE app_users SET user_type = ?, active = 0, credentials_version = 2 WHERE local_uuid = ?'
     )
-      .bind('[]', userUuid)
+      .bind('employee', userUuid)
       .run();
 
     // إعادة الإرسال بالمفتاح نفسه (timeout/انقطاع) تعيد النتيجة المحفوظة.
