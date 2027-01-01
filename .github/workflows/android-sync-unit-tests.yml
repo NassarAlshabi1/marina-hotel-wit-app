@@ -236,16 +236,14 @@ jobs:
           PY
           gh api -X POST "repos/${{ github.repository }}/check-runs" --input "$RUNNER_TEMP/summary.json" >/dev/null
 
-      # فحص ثابت إعلامي (غير حاجب): بوابة الجودة الكاملة في هذا المستودع
-      # كانت حمراء قبل هذه الدفعة، فلا ندّعي جعلها خضراء — لكن نُظهر أي
-      # ملاحظة Detekt تخصّ ملفات هذه الدفعة تحديداً حتى لا تمرّ صامتة.
-      - name: Detekt (informational, changed files only)
-        if: always()
-        continue-on-error: true
+      # فحص ثابت حاجب: مع الأساس (config/detekt/detekt-baseline.xml) وignoreFailures=false
+      # تجتاز المهمة شجرة اليوم، وتفشل فقط على ملاحظة جديدة — فصارت
+      # بوابة فعلية على هذا الفرع. يليها ملخص ملاحظات ملفات الدفعة للقراءة.
+      - name: Detekt (blocking, baseline-gated) + changed-files summary
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          ./gradlew :app:detekt --console=plain 2>&1 | tail -40 || true
+          ./gradlew :app:detekt --console=plain 2>&1 | tail -40
           export CHANGED_FILES="$(cat "$RUNNER_TEMP/changed.txt" 2>/dev/null || true)"
           python3 - <<'PY' > "$RUNNER_TEMP/detekt.json"
           import json, os, pathlib, re, subprocess, xml.etree.ElementTree as ET

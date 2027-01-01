@@ -1,5 +1,40 @@
-# Compose functions deliberately use UpperCamelCase. All other default rules
-# remain enabled; no baseline and no blanket ignoreFailures.
+# detekt — Marina Hotel (Android/Compose)
+#
+# السياسة (2027-01-02):
+#  • buildUponDefaultConfig: كل قواعد detekt الافتراضية مفعّلة.
+#  • المعايرة أدناه ليست تعطيلاً للقواعد بل ضبطها لسياق Compose/Kotlin
+#    حيث الخيار الافتراضي يصنّف الأسلوب المقصود للإطار كرائحة:
+#      – MagicNumber داخل @Composable: أبعاد dp/sp وألوان الصفحة هي
+#        قيم تنسيق بصرية مقروءة في موضعها؛ خارج Composable تبقى الرائحة.
+#      – WildcardImport: نجمة androidx.compose.* هي أسلوب Compose الرسمي
+#        (وإلا 50+ استيراداً في كل شاشة)؛ بقية الحزم تبقى صريحة.
+#      – ReturnCount: بنود الحماية (guard clauses) بـreturn مبكر أسلوب
+#        مرغوب؛ العدد الأقصى 3 بدل 2.
+#  • ما تبقّى من دين بنيوي قديم (LongMethod/CyclomaticComplexMethod/
+#    TooManyFunctions/LongParameterList/MaxLineLength…) مسجَّل في
+#    config/detekt/detekt-baseline.xml) مع ignoreFailures=false: أي مشكلة
+#    جديدة، والأساس يُقلَّص كلما أُعيدت هيكلة ملف (احذف مدخلاته منه).
+#  • ما لا يدخل الأساس أبداً: SwallowedException، TooGenericExceptionThrown،
+#    UnusedPrivateProperty، UnusedParameter، InstanceOfCheckForException —
+#    فهي عيوب حقيقية تُصلح في الكود.
 naming:
   FunctionNaming:
     ignoreAnnotated: ['Composable']
+style:
+  ReturnCount:
+    max: 3
+    excludeGuardClauses: true
+  MagicNumber:
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+    ignoreAnnotated: ['Composable']
+    # PdfExporter: إحداثيات/أحجام خطوط نقاط الرسم — تنسيق بصري كما Compose.
+    excludes:
+      - '**/util/PdfExporter.kt'
+  WildcardImport:
+    excludeImports:
+      - 'androidx.compose.*'
+      - 'java.util.*'
+  # رباعية (جدول، حقل، أب، مفتاح أجنبي) في حلقات ترحيل قصيرة ومقروءة.
+  DestructuringDeclarationWithTooManyEntries:
+    maxDestructuringEntries: 4

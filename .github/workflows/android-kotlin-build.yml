@@ -12,6 +12,7 @@ on:
       - agent/nights-rebuild-after-pull
     paths:
       - 'mobile/android/**'
+      - 'config/detekt/**'
       - '.github/workflows/android-kotlin-build.yml'
   workflow_dispatch:
 
@@ -85,6 +86,25 @@ jobs:
           ls "$ANDROID_HOME/platforms" 2>/dev/null || true
           echo "--- installed build-tools ---"
           ls "$ANDROID_HOME/build-tools" 2>/dev/null || true
+
+      # بوابة detekt حاجبة: القواعد كلها مفعّلة مع أساس config/detekt/
+      # detekt-baseline.xml مع ignoreFailures=false (app/build.gradle) — أي ملاحظة
+      # جديدة خارجة عن الأساس تفشل البناء قبل الاختبارات. كانت الخطوة
+      # في workflows أخرى إعلامية (|| true) فلم تحمِ هذا الفرع أبداً.
+      - name: Detekt static analysis (blocking, baseline-gated)
+        run: |
+          set -o pipefail
+          ./gradlew :app:detekt --console=plain 2>&1 \
+            | tee "$RUNNER_TEMP/android-detekt.log"
+
+      - name: Upload detekt report (evidence)
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: marina-detekt-report
+          path: mobile/build/app/reports/detekt/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Run unit tests (launch smoke + domain logic)
         run: |

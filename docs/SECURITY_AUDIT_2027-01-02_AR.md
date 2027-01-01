@@ -66,7 +66,7 @@
 | 6 | 290 `remember` مقابل 3 `rememberSaveable` — فقدان النماذج عند موت العملية | نقل حالة النماذج إلى ViewModels أو `rememberSaveable` |
 | 7 | 4 وظائف `catch (e: Exception)` في coroutines تبتلع `CancellationException` (~145 موضعاً) | `runCatchingCancellable` الموحّد (موجود في 36 ملفًا) |
 | 8 | 4,286 سلسلة عربية ثابتة، 0 `stringResource` | استخراج المشترك أولاً («إلغاء»، «حفظ»، «نقدي»، «مكتمل») |
-| 9 | detekt فعلياً الافتراضي ولا يحمي الفرع | `detektBaseline` + `maxIssues: 0`، ثم قواعد complexity/exceptions/coroutines، ثم ربطه بـ`pull_request` |
+| 9 | detekt فعلياً الافتراضي ولا يحمي الفرع | **أُنجز (ملحق هـ/3):** معايرة Compose + أساس + بوابة حاجبة في `android-kotlin-build.yml`؛ المتبقي تقليل الأساس بإعادة هيكلة الملفات الكبيرة |
 | 10 | CI: 5 استخدامات `reactivecircus/android-emulator-runner@v2` وغيرها بوسوم متحركة، `persist-credentials` افتراضي، `${{ }}` في `run`، لا `pull_request` triggers | تثبيت على SHA، `persist-credentials: false`، تمرير عبر `env:`، إضافة `pull_request` |
 | 11 | مسؤولو ملفات ضخمة: `PdfExporter.kt` 2183، `BookingFinancials.kt` 1659، `BookingPaymentViewModel.kt` 1442 | الانقسامات المقترحة في الجدول أدناه |
 
@@ -76,3 +76,27 @@
 
 ## د. ما فحصناه ووجدناه سليماً
 توقيع JWT يُتحقق قبل الادعاءات مع HMAC ثابت (لا `alg:none`)؛ مقارنات constant-time لكلمة المرور والتوقيع ومفتاح الجسر؛ ترويسات `x-mh-*` لا تُصدَّق إلا بمفتاح جسر صحيح؛ Telegram config مشفّر AES-256-GCM بـIV عشوائي وHKDF؛ لا SQL injection كلاسيكي (كل القيم bound، أسماء الجداول بيضاء)؛ Room بلا `fallbackToDestructiveMigration`؛ enqueue ذري داخل معاملة؛ معرفات idempotency طرف-لطرف؛ المؤشر يُحفظ بعد التطبيق؛ لا `HttpLoggingInterceptor` ولا `GlobalScope`/`runBlocking`؛ Manifest/backup/network config سليمة.
+
+---
+
+## هـ. ملحق تنفيذ (2027-01-02، نفس الفرع) — ما أُغلق فعلاً في هذا الدفع
+
+### 1. الثغرة ب/4 (حقن تعليق SQL في migrate) — مُغلقة جذرياً
+- **السبب الجذري:** مُصادِق `/api/sync/migrate` كان ينزع `'النصوص'` بنازع لا يعرف التعليقات، ثم يبحث عن كلمات ممنوعة في الباقي. تعليق يحوي apostrophe (`-- can't` أو `/* it's */`) يُفقد النازع تزامنه فيبتلع اقتباس القيمة التالية ويخفي `SELECT` استعلاماً فرعياً يُنفَّذ على D1 (`INSERT INTO booking_notes … VALUES ('u', (SELECT password_hash FROM users))`).
+- **الإصلاح:** `worker/src/migrate-sql.ts` — مُصادِق بنيوي (allowlist grammar) يحلّل العبارة حرفاً بحرف: `INSERT [OR IGNORE] INTO <كيان> (أعمدة) VALUES (literal…)` حيث literal ∈ {نص بـ'' escape، عدد، NULL، TRUE/FALSE، X'hex'}، ولا شيء غير ذلك. كل خارج عن القواعد (تعليق، استعلام فرعي، دالة مثل randomblob، OR REPLACE، ON CONFLICT، RETURNING، معرّف مقتبس، محارف بعد الفاصلة المنقوطة) يُرفض والدفعة كلها لا تُنفَّذ. `sync.ts` لم يعد يحتوي `stripSqlStrings`/`FORBIDDEN_TAIL_RE`.
+- **الاختبارات:** `test/migrate-sql.parser.test.ts` (36 حالة وحدة) + 6 حالات E2E في `migrate.security.test.ts` (تعليق السطر/الكتلة المحتوي apostrophe، دالة، OR REPLACE بعد تعليق، RETURNING، معرّف مقتبس). 81/81 لملفات migrate.
+
+### 2. اختبارات Worker المسبقة الفاشلة (4) — حُاذت مع سياسة «المدير فقط»
+السياسة b16fd742/3518dd35 (الخصم والزيادة للمدير وحدهما، ومفتاح `payments.discount` لا يمنحه) جعلت 4 اختبارات تشفّر السياسة القديمة (صاحب المفتاح يخصم). حُدِّثت لتُثبّت السياسة الحالية: صاحب المفتاح يُرفض `permission_revoked` على بوابة `payments.discount` بلا كتابة، والموضوع الأصلي لكل اختبار (سحب الصلاحية، نسخة اعتمادات قديمة، إعادة تشغيل ملتزمة) يُختبر بمدير خُفض دوره.
+
+### 3. detekt — من تقرير أحمر مُهمَل إلى بوابة فعلية
+| | قبل | بعد |
+|---|---|---|
+| النتائج على `src/main` | 3,288 (الافتراضي بالكامل) | 2,150 مسجّلة في الأساس + **0 جديدة** (يفشل على أول ملاحظة خارجة عن الأساس) |
+| تشغيل CI على هذا الفرع | لا شيء (إعلامي `|| true` في workflow لفرع آخر) | خطوة حاجبة في `android-kotlin-build.yml` قبل الاختبارات |
+| محلياً `:app:detekt` | يفشل دائماً (3,288) | ينجح، ويفشل فقط على ملاحظة جديدة (`ignoreFailures=false` + أساس) |
+
+- **معايرة موثّقة في `config/detekt/detekt.yml`** (لا تعطيل قواعد): MagicNumber يتجاهل `@Composable` والخصائص المسماة و`PdfExporter.kt` (إحداثيات رسم)؛ WildcardImport يسمح نجمة `androidx.compose`؛ ReturnCount يستثني guard clauses (max 3)؛ Destructuring بحد 4.
+- **عُوملت في الكود لا في الأساس (≈215 ملاحظة):** SwallowedException 23→0، TooGenericExceptionThrown 10→0، UseCheckOrError 25→0، UnusedPrivateProperty 4→0، UnusedParameter 2→0، InstanceOfCheckForException 3→0، MatchingDeclarationName 2→0 (نقل `TopLevelNavAction` لملفه، rename `SessionPermissionsViewModel.kt`)، NewLineAtEndOfFile 5→0، SpreadOperator بـsuppress موضعي مبرَّر، ConstructorParameterNaming بـsuppress موضعي (POJO إسقاط Room).
+- **إصلاح صحيح للأخطاء في coroutines (99 موضعاً في 56 ملفاً):** كل `catch (e: Exception)` داخل سياق coroutine بلا معالج إلغاء قبله صار يسبقه `catch (e: CancellationException) { throw e }` — كان ابتلاع الإلغاء يجعل الدوال تكمل عملها بعد إلغاء الـscope (البند ج/7 من هذا التقرير). المتغير غير المستخدم في `catch` سُمّي `_`.
+- **الأساس `config/detekt/detekt-baseline.xml`:** دين بنيوي قديم فقط (LongMethod 189، CyclomaticComplexMethod 158، LongParameterList 151، TooManyFunctions 83، MaxLineLength، MagicNumber في منطق الأعمال، TooGenericExceptionCaught لالتقاطات عامة تُعيد رمي الإلغاء). يُقلَّص بحذف مدخلات الملف عند إعادة هيكلته؛ لا يُعاد توليده لكتم ملاحظات جديدة.
