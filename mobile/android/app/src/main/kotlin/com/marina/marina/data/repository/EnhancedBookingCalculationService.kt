@@ -811,17 +811,21 @@ class EnhancedBookingCalculationService @Inject constructor(
                 // يكتبانه؛ ليلة مخزنة بلا مصدر مجدول تحفظ تاريخها.
                 val writeApplied = adjustmentEntities.isNotEmpty() ||
                     sourceEntity == null
-                val json = if (writeApplied) {
-                    breakdownNight.appliedAdjustments
+                // فرع الحفظ يشترط الصف القائم صراحة فيثبت عدم
+                // فراغه للمترجم، بدل الاعتماد على استنتاج writeApplied
+                // عبر متغير وسيط لا يراه فحص الفراغ.
+                val json = when {
+                    writeApplied -> breakdownNight.appliedAdjustments
                         .takeIf { it.isNotEmpty() }
                         ?.let { gson.toJson(it) }
-                } else {
-                    sourceEntity.appliedAdjustmentsJson
+                    sourceEntity != null -> sourceEntity.appliedAdjustmentsJson
+                    else -> null
                 }
-                val appliedUuid = if (writeApplied) {
-                    breakdownNight.appliedAdjustments.singleOrNull()?.uuid
-                } else {
-                    sourceEntity.appliedAdjustmentUuid
+                val appliedUuid = when {
+                    writeApplied ->
+                        breakdownNight.appliedAdjustments.singleOrNull()?.uuid
+                    sourceEntity != null -> sourceEntity.appliedAdjustmentUuid
+                    else -> null
                 }
                 if (sourceEntity != null) {
                     keptIds += sourceEntity.id
