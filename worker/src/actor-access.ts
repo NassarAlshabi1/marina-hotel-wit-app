@@ -233,7 +233,9 @@ function numOr(value: unknown, fallback: number): number {
 function isDeleteOperation(op: ActorCheckedOperation): boolean {
   return (
     op.operation === 'delete' ||
-    (op.operation === 'update' && typeof op.data.deleted_at === 'number')
+    ((op.operation === 'create' ||
+        op.operation === 'update') &&
+        typeof op.data.deleted_at === 'number')
   );
 }
 
@@ -488,6 +490,14 @@ export function actorGatesForOperation(
   };
   const existing = op.existing;
   switch (op.entity) {
+    case 'rooms':
+      // تغيير سعر الغرف فعل مدير (ai.ts يرفضه لغير المدير) — كان مسار
+      // المزامنة يقبله من staff بلا بوابة.
+      if (isMoneyFieldChange(op, 'price')) add('payments.discount');
+      break;
+    case 'employees':
+      if (isMoneyFieldChange(op, 'basic_salary')) add('employees.withdraw');
+      break;
     case 'booking_price_adjustments':
     case 'price_adjustments':
       add('payments.discount');
@@ -679,6 +689,17 @@ interface ActorAccount {
   permissions: string[];
 }
 
+/** هل تغيّر حقل مالي بين الحالة المخزنة/base والقيمة الجديدة؟ */
+function isMoneyFieldChange(op: ActorCheckedOperation, field: string): boolean {
+  const next = op.data[field];
+  if (next === undefined || next === null) return false;
+  // إنشاء صف جديد: السعر/الراتب تعريفٌ للصف لا تعديلٌ عليه — لا بوابة.
+  if (op.existing === null) return false;
+  const before = op.existing ? op.existing[field] : op.base ? op.base[field] : undefined;
+  if (before === undefined || before === null) return false;
+  return Number(before) !== Number(next);
+}
+
 function isAdmin(account: ActorAccount): boolean {
   return account.userType === 'admin' || account.permissions.includes('all');
 }
@@ -787,8 +808,31 @@ export function evaluateActorAccess(
   row: ActorAccountRow | null,
   op: ActorCheckedOperation,
   actor?: PushActor,
-  todayHotelDay: string = hotelDayKeyAden(Date.now())
+  todayHotelDay: string = hotelDayKeyAden(Date.now()),
+  jwtRole?: string,
 ): ActorVerdict {
+  // ─── سقف الصلاحية (إصلاح جذري 2027-01-02) ───
+  // actor ادعاء من العميل لا يربطه شيء بالـJWT، فكان حساب خدمة staff
+  // يستطيع ادعاء UUID مدير فيتجاوز مصفوفة البوابات كاملة. القاعدة:
+  // الهوية البشرية المُدّعاة لا تتجاوز دور التوكن الذي يحملها — JWT
+  // غير مميّز لا يتصرّف باسم حساب إداري، ومدير لا يتصرّف باسم مشرف.
+  // غياب الدور = مسار الوحدات القديمة (لا تغيير).
+  if (jwtRole && row && row.deleted_at == null && Number(row.active) > 0) {
+    const ceiling: ActorAccount = {
+      userType: typeof row.user_type === 'string' ? row.user_type : '',
+      permissions: parseActorPermissions(row.permissions),
+    };
+    const jwtPriv = jwtRole === 'admin' || jwtRole === 'manager';
+    const exceeds =
+      (!jwtPriv && canManageRecords(ceiling)) ||
+      (jwtPriv && jwtRole !== 'admin' && isAdmin(ceiling));
+    if (exceeds) {
+      return { ok: false, error:
+        'رُفضت العملية: هوية منشئها المُدّعاة (actor) أعلى صلاحية من دور ' +
+        'حساب الدخول الذي يرسلها — لا يجوز لحساب أن يتصرّف باسم حساب ' +
+        'أعلى منه؛ لم تُحفظ العملية' };
+    }
+  }
   if (!row || row.deleted_at != null) {
     return {
       ok: false,

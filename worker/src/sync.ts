@@ -50,6 +50,8 @@ const ACTOR_GATE_ENTITIES: ReadonlySet<string> = new Set([
   'booking_notes',
   'shift_notes',
   'bookings',
+  // 2027-01-02: أسعار الغرف والرواتب صارت مُبوَّبة فتُقرأ حالتها المخزنة.
+  'rooms', 'employees',
 ]);
 const MAX_PAYLOAD_SIZE = 5 * 1024 * 1024; // 5MB
 
@@ -860,11 +862,7 @@ export async function handlePush(
             )
             .bind(op.actor.appUserUuid)
             .first<ActorAccountRow>();
-          const verdict = evaluateActorAccess(
-            accountRow ?? null,
-            checkedOp,
-            op.actor
-          );
+          const verdict = evaluateActorAccess(accountRow ?? null, checkedOp, op.actor, undefined, ctx.role);
           if (!verdict.ok) rejection = verdict.error;
         } else if (gates.length > 0 && !isPrivilegedRole(ctx.role)) {
           rejection =
@@ -1056,11 +1054,7 @@ export async function handlePush(
                 )
                 .bind(op.actor.appUserUuid)
                 .first<ActorAccountRow>();
-              const verdict = evaluateActorAccess(
-                accountRow ?? null,
-                checkedOp,
-                op.actor
-              );
+              const verdict = evaluateActorAccess(accountRow ?? null, checkedOp, op.actor, undefined, ctx.role);
               if (!verdict.ok) {
                 rejection = verdict.error;
               } else {

@@ -96,7 +96,8 @@ async function checkRateLimit(
   clientId: string,
   window: number,
   maxRequests: number,
-  requestId?: string
+  requestId?: string,
+  failClosed = false,
 ): Promise<{ allowed: boolean; remaining: number; resetAt: number }> {
   const now = Date.now();
   const windowStart = Math.floor(now / (window * 1000)) * (window * 1000);
@@ -138,6 +139,11 @@ async function checkRateLimit(
         error: err instanceof Error ? err.message : String(err),
       })
     );
+    // دلو تسجيل الدخول يفشل مغلقًا: عطل D1 لا يعطّل حماية brute-force.
+    if (failClosed) {
+      console.warn(JSON.stringify({ event: 'rate_limit_fail_closed', request_id: requestId ?? null }));
+      return { allowed: false, remaining: 0, resetAt: now + window * 1000 };
+    }
     return { allowed: true, remaining: maxRequests, resetAt: now + window * 1000 };
   }
 }
@@ -452,7 +458,8 @@ async function handleRequest(request: Request, env: Env, requestId: string): Pro
         `login:${clientIp}`,
         rateLimitWindow,
         LOGIN_RATE_LIMIT_MAX,
-        requestId
+        requestId,
+        true
       );
       if (!loginLimit.allowed) {
         logRequest(method, path, 429, Date.now() - startTime, clientIp, requestId);
