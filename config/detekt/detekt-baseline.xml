@@ -93,7 +93,6 @@
     <ID>CyclomaticComplexMethod:DebtsListScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable fun DebtsListScreen( onCreateFromBooking: () -&gt; Unit = {}, viewModel: DebtsViewModel = hiltViewModel() )</ID>
     <ID>CyclomaticComplexMethod:DebtsListScreen.kt$@OptIn(ExperimentalMaterial3Api::class) @Composable private fun DebtFormDialog( existing: Debt?, onValidationError: (String, Boolean) -&gt; Unit, onDismiss: () -&gt; Unit, onSave: (DebtForm, String, Boolean) -&gt; Unit )</ID>
     <ID>CyclomaticComplexMethod:DebtsReportScreen.kt$@Composable fun DebtsReportScreen( onBack: () -&gt; Unit = {}, viewModel: DebtsReportViewModel = hiltViewModel() )</ID>
-    <ID>CyclomaticComplexMethod:DebtsReportViewModel.kt$DebtsReportViewModel$fun fetch()</ID>
     <ID>CyclomaticComplexMethod:EmployeesListScreen.kt$@Composable fun EmployeesListScreen( viewModel: EmployeesViewModel = hiltViewModel() )</ID>
     <ID>CyclomaticComplexMethod:EnhancedBookingCalculationService.kt$EnhancedBookingCalculationService$private suspend fun buildNightlyBreakdownInternal( booking: Booking, nowMillis: Long, preloaded: PreloadedInputs? ): BreakdownResult</ID>
     <ID>CyclomaticComplexMethod:EnhancedBookingCalculationService.kt$EnhancedBookingCalculationService$suspend fun rebuildActiveNights( booking: Booking, breakdown: List&lt;NightlyBreakdown&gt;, enqueueOutbox: Boolean, allowBookingNights: Boolean = false )</ID>

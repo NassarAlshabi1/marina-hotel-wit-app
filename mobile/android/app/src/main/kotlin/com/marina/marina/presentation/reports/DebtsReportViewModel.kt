@@ -65,6 +65,12 @@ class DebtsReportViewModel @Inject constructor(
     private val _state = MutableStateFlow(DebtsReportUiState())
     val state: StateFlow<DebtsReportUiState> = _state.asStateFlow()
 
+    /** قفل تعديل الحالة: قراءة-تعديل-كتابة ذرّية بين خيوط Default وخيط المستدعي. */
+    private val stateLock = Any()
+
+    /** جيل آخر طلب جلب (تحت stateLock): يزداد مع كل fetch() بترتيب الطلب. */
+    private var fetchGeneration = 0
+
     init {
         fetch()
         hotelDayClock.followReportRange(
@@ -73,20 +79,22 @@ class DebtsReportViewModel @Inject constructor(
     }
 
     fun setRange(range: ReportDateRange) {
-        _state.value = _state.value.copy(range = range)
+        mutate { it.copy(range = range) }
         fetch()
     }
 
     fun fetch() {
         // قراءة الجداول الكاملة وتجميع التقرير على Default لا Main
-        // (نظير IncomeExpenseReportViewModel)؛ StateFlow آمن عبر الخيوط.
+        // (نظير IncomeExpenseReportViewModel)؛ تعديل الحالة عبر mutate/commit
+        // فقط (تحت stateLock). الجيل يُلتقط عند الطلب لا عند تنفيذ
+        // الـcoroutine: الأحدث هو آخر طلب، ولولا ذلك لطغت نتيجة init
+        // (نطاق اليوم) على نتيجة setRange متى تأخر جلبها على Default.
+        val generation = synchronized(stateLock) { ++fetchGeneration }
         viewModelScope.launch(Dispatchers.Default) {
             try {
-                _state.value = _state.value.copy(
-                    isLoading = true,
-                    error = null,
-                    isStale = _state.value.rows.isNotEmpty()
-                )
+                commit(generation) {
+                    it.copy(isLoading = true, error = null, isStale = it.rows.isNotEmpty())
+                }
                 val range = _state.value.range
                 val all = debtsRepository.getAll().firstOrNull() ?: emptyList()
 
@@ -104,23 +112,6 @@ class DebtsReportViewModel @Inject constructor(
                     key >= range.fromHotelDayKey && key <= range.toHotelDayKey
                 }.sortedByDescending { debtHotelDay(it) ?: "" }
 
-                // التجميع بهوية الحجز/الهاتف لا الاسم وحده: نزيلان بنفس
-                // الاسم لا يندمجان في ملخص واحد.
-                val guests = rows.groupBy { debt ->
-                    debt.bookingUuidCache?.takeIf { it.isNotBlank() }
-                        ?: debt.bookingLocalId?.let { "booking:$it" }
-                        ?: debt.guestPhone?.takeIf { it.isNotBlank() }
-                        ?: debt.guestName
-                }.map { (_, list) ->
-                    DebtGuestSummary(
-                        guestName = list.first().guestName,
-                        totalDebt = list.sumOf { BookingFinancials.wholeAmount(it.totalAmount) },
-                        paid = list.sumOf { BookingFinancials.wholeAmount(it.paidAmount) },
-                        remaining = list.sumOf { BookingFinancials.wholeAmount(it.remainingAmount) },
-                        count = list.size
-                    )
-                }.sortedByDescending { it.remaining }
-
                 // نظير Dart l.127-136: خريطة سعر الغرفة من كل الحجوزات.
                 val roomPrices = (enhancedCalculation
                     ?.withRecomputedBalances(
@@ -132,26 +123,61 @@ class DebtsReportViewModel @Inject constructor(
                     .filter { it.totalNightsCached > 0 }
                     .associate { it.id to BookingFinancials.wholeAverage(it.totalDueCached, it.totalNightsCached) }
 
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    error = null,
-                    isStale = false,
-                    rows = rows,
-                    guestSummaries = guests,
-                    totalDebt = rows.sumOf { BookingFinancials.wholeAmount(it.totalAmount) },
-                    totalPaid = rows.sumOf { BookingFinancials.wholeAmount(it.paidAmount) },
-                    totalRemaining = rows.sumOf { BookingFinancials.wholeAmount(it.remainingAmount) },
-                    roomPriceByBookingId = roomPrices
-                )
+                commit(generation) {
+                    it.copy(
+                        isLoading = false,
+                        error = null,
+                        isStale = false,
+                        rows = rows,
+                        guestSummaries = guestSummariesOf(rows),
+                        totalDebt = rows.sumOf { BookingFinancials.wholeAmount(it.totalAmount) },
+                        totalPaid = rows.sumOf { BookingFinancials.wholeAmount(it.paidAmount) },
+                        totalRemaining = rows.sumOf { BookingFinancials.wholeAmount(it.remainingAmount) },
+                        roomPriceByBookingId = roomPrices
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                _state.value = _state.value.copy(
-                    isLoading = false,
-                    error = REPORT_LOAD_ERROR,
-                    isStale = _state.value.rows.isNotEmpty()
-                )
+                commit(generation) {
+                    it.copy(
+                        isLoading = false,
+                        error = REPORT_LOAD_ERROR,
+                        isStale = it.rows.isNotEmpty()
+                    )
+                }
             }
         }
     }
+
+    /** تعديل الحالة تحت stateLock: لا تُفقد كتابة منها أخرى. */
+    private fun mutate(transform: (DebtsReportUiState) -> DebtsReportUiState) {
+        synchronized(stateLock) { _state.value = transform(_state.value) }
+    }
+
+    /** كـmutate لكن يُتجاهل إن سبقه جلب أحدث: نتيجة نطاق قديم لا تطغى على الأحدث. */
+    private fun commit(generation: Int, transform: (DebtsReportUiState) -> DebtsReportUiState) {
+        synchronized(stateLock) {
+            if (generation == fetchGeneration) {
+                _state.value = transform(_state.value)
+            }
+        }
+    }
+
+    /** التجميع بهوية الحجز/الهاتف لا الاسم وحده: نزيلان بنفس الاسم لا يندمجان في ملخص واحد. */
+    private fun guestSummariesOf(rows: List<Debt>): List<DebtGuestSummary> =
+        rows.groupBy { debt ->
+            debt.bookingUuidCache?.takeIf { it.isNotBlank() }
+                ?: debt.bookingLocalId?.let { "booking:$it" }
+                ?: debt.guestPhone?.takeIf { it.isNotBlank() }
+                ?: debt.guestName
+        }.map { (_, list) ->
+            DebtGuestSummary(
+                guestName = list.first().guestName,
+                totalDebt = list.sumOf { BookingFinancials.wholeAmount(it.totalAmount) },
+                paid = list.sumOf { BookingFinancials.wholeAmount(it.paidAmount) },
+                remaining = list.sumOf { BookingFinancials.wholeAmount(it.remainingAmount) },
+                count = list.size
+            )
+        }.sortedByDescending { it.remaining }
 }

@@ -7,7 +7,10 @@ import com.marina.marina.domain.util.HotelTimeEngine
 import java.lang.reflect.Proxy
 import java.util.Calendar
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -120,6 +123,64 @@ class ReportLoadErrorTest {
         assertFalse(recovered.isStale)
         assertTrue(recovered.canExport)
         assertEquals(1, recovered.rows.size)
+    }
+
+    @Test
+    fun supersededFetchDoesNotOverwriteNewerRangeRows() = runBlocking {
+        // سباق "من كتب آخراً": جلب init يعمل بنطاق اليوم الافتراضي (لا يشمل
+        // 2026-01-15 فصفوفه فارغة). نعلّقه داخل المستودع حتى ينتهي جلب
+        // setRange، ثم نطلقه. إن كتب نتيجته الفارغة فوق صفوف النطاق الأحدث
+        // فلن يتحقق شرط الصفوف أبداً — وهو ما أفشل التشغيل #347 بمهلة 15 ثانية.
+        val initFetchSuspended = CompletableDeferred<Unit>()
+        val releaseInitFetch = CompletableDeferred<Unit>()
+        val getAllCalls = AtomicInteger()
+        val debt = Debt(
+            id = 1,
+            guestName = "نزيل",
+            totalAmount = 10_000.0,
+            remainingAmount = 10_000.0,
+            paymentDate = "2026-01-15"
+        )
+        val debtsRepository = proxy<DebtsRepository> { method ->
+            when (method) {
+                "getAll" -> if (getAllCalls.incrementAndGet() == 1) {
+                    flow<List<Debt>> {
+                        initFetchSuspended.complete(Unit)
+                        releaseInitFetch.await()
+                        emit(emptyList())
+                    }
+                } else {
+                    flowOf(listOf(debt))
+                }
+                else -> null
+            }
+        }
+        val bookingsRepository = proxy<BookingsRepository> { method ->
+            if (method == "getAll") flowOf(emptyList<Any>()) else null
+        }
+        val viewModel = DebtsReportViewModel(debtsRepository, bookingsRepository)
+
+        // الجلب الأول معلّق بعد قراءة النطاق الافتراضي.
+        initFetchSuspended.await()
+        val fixed = Calendar.getInstance(TimeZone.getTimeZone(HotelTimeEngine.HOTEL_TIME_ZONE_ID))
+            .apply {
+                set(2026, Calendar.JANUARY, 15, 15, 0, 0)
+                set(Calendar.MILLISECOND, 0)
+            }.timeInMillis
+        viewModel.setRange(
+            ReportDateRange(HotelTimeEngine.hotelDayStart(fixed), HotelTimeEngine.hotelDayEnd(fixed) - 1)
+        )
+        withTimeout(15_000) {
+            viewModel.state.first { !it.isLoading && it.rows.size == 1 }
+        }
+
+        releaseInitFetch.complete(Unit)
+        // الجلب السابق يجب ألا يغيّر الحالة، فلا حدث ننتظره: نمنحه فرصة
+        // الكتابة ثم نتأكد أن صفوف النطاق الأحدث باقية.
+        delay(500)
+
+        assertEquals(1, viewModel.state.value.rows.size)
+        assertFalse(viewModel.state.value.isLoading)
     }
 
     /** واجهة مستودع بلا تنفيذ كامل: فقط الطرق التي يستدعيها الـViewModel. */
