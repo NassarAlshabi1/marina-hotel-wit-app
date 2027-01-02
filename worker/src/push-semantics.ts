@@ -141,7 +141,10 @@ const MONEY_FIELDS: Record<string, Array<[string, number, number]>> = {
   cash_transactions: [['amount', 1, MAX_MONEY_YER]],
   salary_withdrawals: [['amount', 1, MAX_MONEY_YER]],
   salary_payments: [['amount', 1, MAX_MONEY_YER]],
-  payment_voids: [['voided_amount', 1, MAX_MONEY_YER]],
+  payment_voids: [
+    ['voided_amount', 1, MAX_MONEY_YER],
+    ['original_amount', 0, MAX_MONEY_YER],
+  ],
   debts: [
     ['total_amount', 1, MAX_MONEY_YER],
     ['paid_amount', 0, MAX_MONEY_YER],
@@ -158,12 +161,18 @@ const MONEY_FIELDS: Record<string, Array<[string, number, number]>> = {
     ['discount', 0, MAX_MONEY_YER],
     ['total_due_cached', 0, MAX_MONEY_YER],
     ['total_paid_cached', 0, MAX_MONEY_YER],
+    // رصيد متبقٍ سالب = رصيد دائن للنزيل؛ عدد صحيح دائماً.
+    ['remaining_balance_cached', -MAX_MONEY_YER, MAX_MONEY_YER],
   ],
   booking_nights: [
     ['nightly_rate', 0, MAX_NIGHT_PRICE_YER],
     ['base_rate', 0, MAX_NIGHT_PRICE_YER],
     ['final_rate', 0, MAX_NIGHT_PRICE_YER],
+    // تعديل موجب (زيادة) أو سالب (خصم): عدد صحيح.
+    ['adjustment', -MAX_MONEY_YER, MAX_MONEY_YER],
   ],
+  // ترحيل راتب موجب أو سالب: عدد صحيح.
+  salary_carry_over_logs: [['amount', -MAX_MONEY_YER, MAX_MONEY_YER]],
   booking_price_adjustments: [['amount', 1, MAX_MONEY_YER]],
   price_adjustments: [
     ['previous_value', 1, MAX_NIGHT_PRICE_YER],

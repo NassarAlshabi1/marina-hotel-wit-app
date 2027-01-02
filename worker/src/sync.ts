@@ -77,8 +77,12 @@ const MAX_PULL_BATCH_SIZE = 500;
  * 'unknown-origin' ولا تُبث أصلاً بهوية فارغة.
  */
 function opDeviceId(op: PushOperation, ctx: AuthContext): string {
-  if (typeof op.deviceId === 'string' && op.deviceId.length > 0) return op.deviceId;
+  // الختم من التوكن أولاً: deviceId داخل العملية ادعاء من العميل، واعتماده
+  // كان يسمح بختم صفوف بجهاز ضحية فتُحجب عنه في سحبه (exclude_device)
+  // وتزوير نسبة السجل. يسقط إلى ادعاء العميل فقط بلا معرف في التوكن
+  // (العميل القديم/المدير المدمج).
   if (typeof ctx.deviceId === 'string' && ctx.deviceId.length > 0) return ctx.deviceId;
+  if (typeof op.deviceId === 'string' && op.deviceId.length > 0) return op.deviceId;
   return 'unknown-origin';
 }
 
@@ -1098,7 +1102,12 @@ export async function handlePush(
         // رفض دائم (validation_error): العميل يضعه في dead-letter فوراً
         // بدل إعادة دفعه للأبد (عقد fix M4). حذف موظف بلا أي تاريخ
         // مالي يبقى ممكناً (تنظيف إدخال خاطئ حديث).
-        if (op.operation === 'delete' && op.entity === 'employees') {
+        // الحذف الناعم بتحديث يحمل deleted_at رقمياً نفس الفعل — كان الحارس يفحص
+        // delete فقط فيُحذف موظف له تاريخ مالي عبر update فيتيمّ.
+        if (
+          (op.operation === 'delete' || (op.operation === 'update' && typeof op.data.deleted_at === 'number')) &&
+          op.entity === 'employees'
+        ) {
           const candidateId = (op.data.local_uuid ?? op.data.id ?? op.data.server_id) as string | number | undefined;
           if (candidateId !== undefined && candidateId !== null && String(candidateId).length > 0) {
             const history = await db.employeeFinancialHistoryCount(String(candidateId));

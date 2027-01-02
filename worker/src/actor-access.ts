@@ -497,6 +497,12 @@ export function actorGatesForOperation(
     if (!gates.includes(gate)) gates.push(gate);
   };
   const existing = op.existing;
+  // إحياء صف محذوف (tombstone) بعملية ليست حذفاً هو إنشاءٌ من جديد، فيحتاج
+  // بوابة إنشاء الكيان نفسها. قبل هذا كان «create» على صف محذوف بحمولة
+  // لا تُغيّر حقلاً يمرّ من staff بلا أي بوابة فيُعاد الصف إلى الإيرادات.
+  if (existing != null && existing.deleted_at != null && !isDeleteOperation(op)) {
+    actorGatesForOperation({ ...op, operation: 'create', existing: null }, todayHotelDay).forEach(add);
+  }
   switch (op.entity) {
     case 'rooms':
       // تغيير سعر الغرف فعل مدير (ai.ts يرفضه لغير المدير) — كان مسار

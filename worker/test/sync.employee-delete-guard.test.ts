@@ -378,4 +378,18 @@ describe('حارس حذف الموظفين — «الحذف يتيّم التا�
     expect(second.results[0]!.skipped).toBeUndefined();
     await expectEmployeeLive(empUuid);
   });
+
+  it('يرفض الحذف الناعم عبر update يحمل deleted_at لموظف له تاريخ مالي (نفس حارس delete)', async () => {
+    const empUuid = await createEmployee();
+    await push([
+      pushOp('salary_withdrawals', 'create', withdrawalPayload({ employee_uuid: empUuid })),
+    ]);
+    const body = await push([
+      pushOp('employees', 'update', { local_uuid: empUuid, deleted_at: Math.floor(Date.now() / 1000) },
+        { vectorClock: '{"device-A":99}', updatedAt: Math.floor(Date.now() / 1000) + 1000 }),
+    ]);
+    expect(body.results[0].success).toBe(false);
+    expect(body.results[0].status).toBe('validation_error');
+    await expectEmployeeLive(empUuid);
+  });
 });
