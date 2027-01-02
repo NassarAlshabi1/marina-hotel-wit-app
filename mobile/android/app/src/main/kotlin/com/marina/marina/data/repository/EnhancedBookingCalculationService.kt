@@ -91,7 +91,10 @@ class EnhancedBookingCalculationService @Inject constructor(
     private val db: AppDatabase? = null,
     // سجل تغيير سعر الغرفة: سعر مستقبلي السريان يبقي السابق قبله.
     // اختياري أخير كي لا تنكسر منشئات الاختبارات؛ Hilt يحقنه إنتاجياً.
-    private val priceAdjustmentsDao: PriceAdjustmentsDao? = null
+    private val priceAdjustmentsDao: PriceAdjustmentsDao? = null,
+    // تشخيص مرئي فقط (تحذير ليالٍ مجانية مدموجة من أجهزة متعددة) —
+    // اختياري أخير كي لا تنكسر منشئات الاختبارات؛ Hilt يحقنه إنتاجياً.
+    private val preferences: com.marina.marina.data.remote.SyncPreferences? = null
 ) {
 
     private suspend fun <T> inTransaction(block: suspend () -> T): T =
@@ -617,6 +620,46 @@ class EnhancedBookingCalculationService @Inject constructor(
         breakdown: List<NightlyBreakdown>,
         enqueueOutbox: Boolean,
         allowBookingNights: Boolean = false
+    ) {
+        warnIfMergedFreeNights(booking, breakdown)
+        rebuildActiveNightsInternal(booking, breakdown, enqueueOutbox, allowBookingNights)
+    }
+
+    /**
+     * كشف مرئي (P1 من تدقيق المزامنة متعددة الأجهزة): `guardFreeNights`
+     * في [GuestPriceAdjustmentService] يمنع "لا ليالٍ مجانية" فقط ضمن
+     * معاملة الكتابة المحلية على جهاز واحد — تعديلان مبرَّران من
+     * جهازين غير متصلين يجتازان الحارس كلٌ منفرداً ثم يصلان عبر
+     * السحب فيُدمجان هنا بلا أي حارس يراهما معاً. هذا لا يغيّر حساب
+     * المال (المقاصة عبر ليالٍ أخرى سياسة موثقة ومتعمدة في
+     * [GuestSettlementEngine]) بل يسجّل تحذيراً غير قاتل يراه المشغل
+     * في شاشة تشخيص المزامنة بدل أن يُحسم صامتاً بلا أثر — أي قرار
+     * تصحيحي (رفض/تعديل تلقائي) يحتاج سياسة محاسبية صريحة من المالك
+     * أولاً، فهذا تعمداً كشف لا تصحيح.
+     */
+    private fun warnIfMergedFreeNights(booking: Booking, breakdown: List<NightlyBreakdown>) {
+        val violations = breakdown.filter { it.baseRate > 0 && it.finalRate < 1.0 }
+        if (violations.isEmpty()) return
+        val message = "تعديلات مدموجة من أكثر من جهاز أنتجت ليلة صافيها أقل من ريال " +
+            "للحجز #${booking.id} (${booking.localUuid.take(8)}) — الأيام: " +
+            violations.take(5).joinToString(", ") { it.hotelDayKey }
+        Log.w("EnhancedBookingCalc", message)
+        val prefs = preferences ?: return
+        runCatching {
+            prefs.recordSyncError(
+                operation = "merged_free_night_violation",
+                message = message,
+                pullCursor = prefs.getLastPullCursor(),
+                deviceId = prefs.getDeviceId()
+            )
+        }
+    }
+
+    private suspend fun rebuildActiveNightsInternal(
+        booking: Booking,
+        breakdown: List<NightlyBreakdown>,
+        enqueueOutbox: Boolean,
+        allowBookingNights: Boolean
     ) = inTransaction {
         // ذرّية #11: حذف القبور + كتابة الليالي + enqueue في معاملة واحدة —
         // فشل منتصف إعادة البناء لا يترك دفتراً نصف مكتوب بلا رفع.
