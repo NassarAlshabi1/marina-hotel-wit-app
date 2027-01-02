@@ -2,8 +2,9 @@
 
 **الفرع المرجعي:** `agent/android-cloudflare` (نقطة الانطلاق `915317d0`)
 **فرع العمل:** الفرع الحالي، بعد الـcommits: `da2e6e36`, `cf0eefef`, `356e5c17`, `9b69ecc1`,
-`9b0408be`, `1a5b362b`, `a58e2f3d`, `27a8791f` + إصلاح الشارة المرئية لتصعيد عامل
-الرفع (هذا الـcommit).
+`9b0408be`, `1a5b362b`, `a58e2f3d`, `27a8791f`, `c9963dbd` (الشارة المرئية لتصعيد عامل
+الرفع) + كشف الليالي المدموجة (`fe21e91b`) + **إصلاح جذري لحجب مزامنة
+المصروفات/مصروفات الرواتب** (`0a295e97`).
 
 هذا تقرير ختامي يوثّق الفجوات التي كُشفت عبر جولتين تشخيصيتين عميقتين
 (code review ثابت، بلا بناء/تشغيل اختبارات بسبب غياب بيئة Android/JVM هنا)
@@ -19,6 +20,7 @@
 | 2 | `refreshForBookingId(...)` كان يفترض `enqueueOutbox=true` افتراضياً، فأي تحديث حجز عادي (بلا تغيير مالي) يرفع `lastModified/version` لصف الليلة إلى "الآن" دون أي outbox فعلي — طابع زمني مزوَّر يفوز لاحقاً في مقارنات LWW مباشرة | **P2** | الافتراضي أصبح `enqueueOutbox=false`؛ الاستدعاءات التي تحتاج رفعاً فعلياً تُمرّره صراحة | `BookingDerivedRefreshService.kt` |
 | 3 | `OutboxPushWorker` يوقف نفسه بعد 5 محاولات غير عابرة (`Result.failure()`) وتبقى الصفوف pending، لكن لا إشعار مرئي على الشاشة الرئيسية — المستخدم لا يكتشف تعليق رفع مالي إلا بفتح شاشة تشخيص عميقة يدوياً | **P2** | علم محفوظ `cf_outbox_worker_escalated` (`SyncPreferences.setOutboxWorkerEscalated/isOutboxWorkerEscalated`) يُضبط عند التصعيد ويُمسح تلقائياً عند أي استئناف رفع ناجح (من الوركر أو من `SyncManager.performPushOnly` اليدوي)؛ `SyncRepository.hasEscalatedOutboxWork()` يدمجه مع عدّ pending الحي فيُغلق تلقائياً بمجرد وصول الصفوف؛ شارة تحذير جديدة على `DashboardScreen` | `CloudflareSyncService.kt` (`SyncPreferences`), `OutboxPushWorker.kt`, `SyncManager.kt`, `SyncRepository.kt`, `DashboardViewModel.kt`, `DashboardScreen.kt` |
 | 4 | لا سحب خلفي دوري مطلقاً (سلوك مقصود موثَّق بالكود) — جهاز مغلق تماماً لا يرى تغييرات جهاز آخر إلا عند فتح التطبيق فعلياً | **P3 (توثيق)** | سلوك مقصود (توفير بطارية/بيانات)؛ موثَّق هنا صراحة كحد SLA معروف بدل اعتباره خللاً خفياً | — |
+| 11 | **بلاغ مستخدم مباشر: "مزامنة المصروفات ومصروفات الرواتب لا تعمل"**. `CloudflareSyncService.push()` كان يحجب أي دفعة فيها مصروف مصنَّف (`expense_kind != null` — ينطبق على كل مصروف تقريباً بما فيها كل سحب/سلفة/خصم راتب لأن `ExpenseKind.fromLegacy` لا يُعيد null أبداً) خلف فحص قدرة استباقي (`GET /api/health/d1`, مهلة 8 ثوانٍ). أي تعثر في الفحص وحده (مهلة، Worker قديم لا يُرجع الحقل، شبكة متذبذبة) يُصنَّف استثناءً **عابراً** فتُعاد محاولة الدفعة كاملة إلى ما لا نهاية بلا أي تقدّم — لا المصروف يصل ولا غيره من عمليات نفس الدفعة | **P0** | إسقاط الفحص الاستباقي بالكامل: الخادم (`worker/src/database.ts`) يتعامل أصلاً مع عمود غير معروف بأمان تام عبر whitelist حي بمخطط D1 الفعلي (`cleanInsertRecord`/`buildUpdateStatement`) فلا "no such column" أبداً، والعملية تنجح دوماً (توافق أمامي) مع تعارض مرئي غير حاجب (`dropped_fields`) يسجّله `OutboxRepository` عند إسقاط فعلي — الفحص المحلي كان تخميناً زائداً أخطر من إرسال البيانات مباشرة | `CloudflareSyncService.kt` |
 
 ---
 
@@ -52,6 +54,13 @@
 تحتاج تصميم سياسة محاسبية صريحة (مقاصة صافي سالب عبر ليالٍ أخرى أم
 رفضه) قبل أي تنفيذ، تفادياً لتغيير سلوك مالي ضمنياً بلا قرار مالك واضح.
 
+أضيفت في هذه الجولة كشفاً غير حاجب (لا تصحيح تلقائي) في
+`EnhancedBookingCalculationService.rebuildActiveNights`: أي ليلة مدموجة
+من تعديلات أجهزة متعددة ينتج صافيها أقل من ريال واحد تُسجَّل تحذيراً
+(`Log.w` + `SyncPreferences.recordSyncError`) يراه المشغل في شاشة تشخيص
+المزامنة، بدل أن تُحسم صامتاً عبر سياسة المقاصة الموثَّقة في
+`GuestSettlementEngine` بلا أي أثر مرئي.
+
 ---
 
 ## 5) ملخص الإصلاحات المنفَّذة في هذا الـcommit
@@ -65,6 +74,8 @@
 - `CloudflareSyncService.kt` (`SyncPreferences`): `setOutboxWorkerEscalated` / `isOutboxWorkerEscalated`.
 - `SyncManager.kt` / `SyncRepository.kt`: `hasEscalatedOutboxWork()` يدمج العلم مع عدّ pending الحي فيُغلق تلقائياً.
 - `DashboardViewModel.kt` / `DashboardScreen.kt`: شارة تحذير مرئية على الشاشة الرئيسية عند تعليق الرفع الخلفي.
+- `EnhancedBookingCalculationService.kt`: كشف مرئي غير حاجب (`warnIfMergedFreeNights`) لليالٍ المدموجة بصافٍ أقل من ريال بعد دمج تعديلات من أجهزة متعددة.
+- `CloudflareSyncService.kt`: **إصلاح جذري P0** — إزالة فحص القدرة الاستباقي (`/api/health/d1` + `expenseKindSupported`) الذي كان يحجب رفع أي مصروف/مصروف راتب مصنَّف عند أي تعثر في الفحص نفسه؛ الخادم يتعامل مع عمود غير معروف بأمان أصلاً فلا حاجة لتخمين محلي مسبق.
 
 ## 6) الفجوات المتبقية التي تحتاج قراراً من المالك قبل التنفيذ
 
