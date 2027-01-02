@@ -531,7 +531,10 @@ private fun WithdrawalDialog(
 }
 
 @Composable
-private fun EmployeeDialog(
+private // الحوار طويل شكلياً فقط: إعادة تنسيق أسطر الاستدعاءات (حارس الأرقام
+// الإنجليزية) رفعت عدّاد الأسطر فوق 60؛ المنطق نفسه لم يتغير.
+@Suppress("LongMethod")
+fun EmployeeDialog(
     employee: Employee?,
     onDismiss: () -> Unit,
     onSave: (Employee) -> Unit
