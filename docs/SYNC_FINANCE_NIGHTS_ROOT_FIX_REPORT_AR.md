@@ -4,7 +4,10 @@
 **فرع العمل:** الفرع الحالي، بعد الـcommits: `da2e6e36`, `cf0eefef`, `356e5c17`, `9b69ecc1`,
 `9b0408be`, `1a5b362b`, `a58e2f3d`, `27a8791f`, `c9963dbd` (الشارة المرئية لتصعيد عامل
 الرفع) + كشف الليالي المدموجة (`fe21e91b`) + **إصلاح جذري لحجب مزامنة
-المصروفات/مصروفات الرواتب** (`0a295e97`).
+المصروفات/مصروفات الرواتب** (`0a295e97`) + **إصلاح جذري لدفن كل إنشاء
+مصروف/سحب راتب** (`9924221a` — `last_modified` في `SERVER_STAMPED_COLUMNS`
++ افتراضي `description` غير فارغ)، مُثبَّت باختبار يكرر الدفن الحقيقي
+حرفياً (`worker/test/sync.expense-salary-last-modified.test.ts`).
 
 هذا تقرير ختامي يوثّق الفجوات التي كُشفت عبر جولتين تشخيصيتين عميقتين
 (code review ثابت، بلا بناء/تشغيل اختبارات بسبب غياب بيئة Android/JVM هنا)
@@ -21,6 +24,8 @@
 | 3 | `OutboxPushWorker` يوقف نفسه بعد 5 محاولات غير عابرة (`Result.failure()`) وتبقى الصفوف pending، لكن لا إشعار مرئي على الشاشة الرئيسية — المستخدم لا يكتشف تعليق رفع مالي إلا بفتح شاشة تشخيص عميقة يدوياً | **P2** | علم محفوظ `cf_outbox_worker_escalated` (`SyncPreferences.setOutboxWorkerEscalated/isOutboxWorkerEscalated`) يُضبط عند التصعيد ويُمسح تلقائياً عند أي استئناف رفع ناجح (من الوركر أو من `SyncManager.performPushOnly` اليدوي)؛ `SyncRepository.hasEscalatedOutboxWork()` يدمجه مع عدّ pending الحي فيُغلق تلقائياً بمجرد وصول الصفوف؛ شارة تحذير جديدة على `DashboardScreen` | `CloudflareSyncService.kt` (`SyncPreferences`), `OutboxPushWorker.kt`, `SyncManager.kt`, `SyncRepository.kt`, `DashboardViewModel.kt`, `DashboardScreen.kt` |
 | 4 | لا سحب خلفي دوري مطلقاً (سلوك مقصود موثَّق بالكود) — جهاز مغلق تماماً لا يرى تغييرات جهاز آخر إلا عند فتح التطبيق فعلياً | **P3 (توثيق)** | سلوك مقصود (توفير بطارية/بيانات)؛ موثَّق هنا صراحة كحد SLA معروف بدل اعتباره خللاً خفياً | — |
 | 11 | **بلاغ مستخدم مباشر: "مزامنة المصروفات ومصروفات الرواتب لا تعمل"**. `CloudflareSyncService.push()` كان يحجب أي دفعة فيها مصروف مصنَّف (`expense_kind != null` — ينطبق على كل مصروف تقريباً بما فيها كل سحب/سلفة/خصم راتب لأن `ExpenseKind.fromLegacy` لا يُعيد null أبداً) خلف فحص قدرة استباقي (`GET /api/health/d1`, مهلة 8 ثوانٍ). أي تعثر في الفحص وحده (مهلة، Worker قديم لا يُرجع الحقل، شبكة متذبذبة) يُصنَّف استثناءً **عابراً** فتُعاد محاولة الدفعة كاملة إلى ما لا نهاية بلا أي تقدّم — لا المصروف يصل ولا غيره من عمليات نفس الدفعة | **P0** | إسقاط الفحص الاستباقي بالكامل: الخادم (`worker/src/database.ts`) يتعامل أصلاً مع عمود غير معروف بأمان تام عبر whitelist حي بمخطط D1 الفعلي (`cleanInsertRecord`/`buildUpdateStatement`) فلا "no such column" أبداً، والعملية تنجح دوماً (توافق أمامي) مع تعارض مرئي غير حاجب (`dropped_fields`) يسجّله `OutboxRepository` عند إسقاط فعلي — الفحص المحلي كان تخميناً زائداً أخطر من إرسال البيانات مباشرة | `CloudflareSyncService.kt` |
+| 12 | **تتمة نفس البلاغ — دليل دفن فعلي** (تقرير تعارضات 2027-01-02): كل إنشاء `expenses`/`salary_withdrawals` كان يُدفن بـ`validation_error: Invalid <table>.last_modified: required field missing on create`. الخادم (`push-semantics.ts`) يفرض وجود أي عمود `NOT NULL` بلا افتراضي **حي** حسب `PRAGMA table_info` وقت الفحص؛ D1 المنشورة فيها `last_modified`/`created_at_epoch`/`last_modified_epoch` بلا `DEFAULT 0` (انجراف عن `schema.sql` الحالي) رغم أن `createRecord` يملأ هذه الأعمدة الثلاثة دوماً حين تغيب — بلا أي شرط على المخطط الحي | **P0** | إدراج الأعمدة الثلاثة في `SERVER_STAMPED_COLUMNS` — الفحص يطابق الآن سلوك `createRecord` الفعلي المضمون بدل الاعتماد الهش على مخطط D1 حي قد ينجرف؛ لا حاجة لأي ترحيل D1 يدوي | `push-semantics.ts` |
+| 13 | **فجوة ثانية مستقلة كشفها نفس الدفن**: حمولتا الدفن الحقيقيتان حملتا `description:""`. `expenses.description` عمود `NOT NULL` بلا افتراضي، و`REQUIRED_TEXT_FIELDS` يرفض الفارغ صراحة عند الإنشاء — لكن شاشتي المصروفات والموظفين تسمحان بحفظ سحب/سلفة/خصم راتب بلا كتابة ملاحظة (الحالة الشائعة)، فيُدفن دائماً | **P0** | حارس واحد على مستوى المستودع (`ExpensesRepositoryImpl.insert`) يُعوّض الوصف الفارغ بنوع المصروف نفسه — يحمي كل المنادين الحاليين والمستقبليين بدل ترقيع كل شاشة على حدة | `ExpensesRepositoryImpl.kt` |
 
 ---
 
