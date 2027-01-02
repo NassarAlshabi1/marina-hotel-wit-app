@@ -300,13 +300,23 @@ const LINK_FIELDS: Record<string, LinkSpec[]> = {
   inventory_transactions: [{ field: 'item_local_uuid', target: 'inventory_items' }],
 };
 
-/** أعمدة يختمها الخادم أو يشتقها — لا تُطلب من العميل عند الإنشاء. */
+/** أعمدة يختمها الخادم أو يشتقها — لا تُطلب من العميل عند الإنشاء.
+ *
+ * last_modified وlast_modified_epoch من ختم createRecord (يختم `now` عند
+ * غياب last_modified، وكل تحديث يعيد ختمه). فحص الاكتمال أعلاه يقرأ
+ * `PRAGMA table_info` لقاعدة التشغيل: مخطط الإنتاج يعرف last_modified بلا
+ * قيمة افتراضية في كل الجداول المتزامنة (schema.sql يعطيه DEFAULT 0)، فبدون
+ * هذا الإدراج طلبه من كل إنشاء — وتطبيق Android يرسل نموذج المجال لأكثر من
+ * 12 كياناً ولا نموذج مجال يحمله، فكان كل إنشاء منها يُدفن.
+ */
 const SERVER_STAMPED_COLUMNS = new Set([
   'id',
   'local_uuid',
   'created_at',
   'updated_at',
   'server_id',
+  'last_modified',
+  'last_modified_epoch',
 ]);
 
 const columnMetaCache = new Map<
