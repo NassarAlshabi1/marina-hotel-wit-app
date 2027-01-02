@@ -6,8 +6,8 @@ name: Android Release APK Build
 on:
   push:
     branches:
-      - agent/wave-cloud-bi9f
-      - agent/pulse-storm-pdj1
+      - agent/drift-stone-xfbh
+    
       - agent/android-cloudflare
       - agent/nights-rebuild-after-pull
     paths:
