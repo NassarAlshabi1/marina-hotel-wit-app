@@ -547,8 +547,18 @@ private fun EmployeeDialog(
         title = { Text(if (employee == null) "إضافة موظف" else "تعديل الموظف", style = AppTypography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                MarinaOutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم") }, singleLine = true)
-                MarinaOutlinedTextField(value = position, onValueChange = { position = it }, label = { Text("المنصب") }, singleLine = true)
+                MarinaOutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("الاسم") },
+                    singleLine = true
+                )
+                MarinaOutlinedTextField(
+                    value = position,
+                    onValueChange = { position = it },
+                    label = { Text("المنصب") },
+                    singleLine = true
+                )
                 MarinaOutlinedTextField(
                     value = salary,
                     onValueChange = { salary = CurrencyFormatter.normalizeAmountInput(it); salaryError = null },
@@ -558,7 +568,13 @@ private fun EmployeeDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
-                MarinaOutlinedTextField(value = phone, onValueChange = { phone = CurrencyFormatter.normalizePhoneInput(it) }, label = { Text("الهاتف") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
+                MarinaOutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = CurrencyFormatter.normalizePhoneInput(it) },
+                    label = { Text("الهاتف") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true
+                )
             }
         },
         confirmButton = {

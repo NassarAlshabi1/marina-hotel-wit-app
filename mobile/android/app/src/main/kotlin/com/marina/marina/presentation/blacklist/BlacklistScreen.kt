@@ -304,9 +304,26 @@ private fun BlacklistEditorDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 MarinaOutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم *") })
-                MarinaOutlinedTextField(value = nationalId, onValueChange = { nationalId = CurrencyFormatter.normalizeIdInput(it) }, label = { Text("رقم الهوية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), singleLine = true)
-                MarinaOutlinedTextField(value = phone, onValueChange = { phone = CurrencyFormatter.normalizePhoneInput(it) }, label = { Text("الهاتف") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
-                MarinaOutlinedTextField(value = nationality, onValueChange = { nationality = it }, label = { Text("الجنسية") }, singleLine = true)
+                MarinaOutlinedTextField(
+                    value = nationalId,
+                    onValueChange = { nationalId = CurrencyFormatter.normalizeIdInput(it) },
+                    label = { Text("رقم الهوية") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                    singleLine = true
+                )
+                MarinaOutlinedTextField(
+                    value = phone,
+                    onValueChange = { phone = CurrencyFormatter.normalizePhoneInput(it) },
+                    label = { Text("الهاتف") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    singleLine = true
+                )
+                MarinaOutlinedTextField(
+                    value = nationality,
+                    onValueChange = { nationality = it },
+                    label = { Text("الجنسية") },
+                    singleLine = true
+                )
                 MarinaOutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("السبب") })
                 MarinaOutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("ملاحظات") })
             }

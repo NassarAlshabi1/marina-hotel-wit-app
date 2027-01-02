@@ -159,7 +159,9 @@ fun MaintenanceScreen(
                         1 -> {
                             item {
                                 MaintenanceCard("البحث في الحجر الصحي") {
-                                    MarinaOutlinedTextField(value = state.draftSearch, onValueChange = viewModel::editSearch,
+                                    MarinaOutlinedTextField(
+                                        value = state.draftSearch,
+                                        onValueChange = viewModel::editSearch,
                                         modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
                                         label = { Text("الجدول أو المعرف أو سبب الرفض") },
                                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) })

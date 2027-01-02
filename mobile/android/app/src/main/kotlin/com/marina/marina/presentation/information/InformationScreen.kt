@@ -681,7 +681,10 @@ private fun InformationEditorDialog(
             ) {
                 MarinaOutlinedTextField(
                     value = room,
-                    onValueChange = { room = CurrencyFormatter.normalizeDigits(it).filter { c -> c.isLetterOrDigit() }; roomError = false },
+                    onValueChange = {
+                        CurrencyFormatter.normalizeDigits(it)
+                                .filter { c -> c.isLetterOrDigit() }; roomError = false
+                    },
                     label = { Text("رقم الغرفة") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = roomError && room.trim().isEmpty(),

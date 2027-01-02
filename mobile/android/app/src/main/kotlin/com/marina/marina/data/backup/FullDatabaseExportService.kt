@@ -232,7 +232,11 @@ class FullDatabaseExportService @Inject constructor(
      * (وكان يُقرأ من مجلد خارجي على API 26-28). بقية أعمدة الجدول نفسه
      * تبقى — لا يُسقط جدول كامل فلا تُفقد بيانات.
      */
-    private fun exportableColumns(sq: androidx.sqlite.db.SupportSQLiteDatabase, quoted: String, table: String): List<String> {
+    private fun exportableColumns(
+        sq: androidx.sqlite.db.SupportSQLiteDatabase,
+        quoted: String,
+        table: String
+    ): List<String> {
         val redacted = REDACTED_COLUMNS[table].orEmpty()
         val names = mutableListOf<String>()
         sq.query("PRAGMA table_info(\"$quoted\")").use { c ->

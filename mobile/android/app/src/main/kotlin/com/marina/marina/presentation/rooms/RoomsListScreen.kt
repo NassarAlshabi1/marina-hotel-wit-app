@@ -442,7 +442,9 @@ private fun RoomDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 MarinaOutlinedTextField(
                     value = number,
-                    onValueChange = { if (!isEdit) number = CurrencyFormatter.normalizeDigits(it).filter { c -> c.isLetterOrDigit() } },
+                    onValueChange = {
+                        if (!isEdit) number = CurrencyFormatter.normalizeDigits(it).filter { c -> c.isLetterOrDigit() }
+                    },
                     label = { Text("رقم الغرفة") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     enabled = !isEdit,

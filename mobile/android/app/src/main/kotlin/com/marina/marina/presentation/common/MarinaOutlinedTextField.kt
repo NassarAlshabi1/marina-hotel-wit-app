@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.VisualTransformation
-import com.marina.marina.domain.util.CurrencyFormatter
 
 /**
  * سياسة أرقام حقل الإدخال.
@@ -26,17 +25,6 @@ import com.marina.marina.domain.util.CurrencyFormatter
  * المستخدم، توكن API) التي تُقارن بايتاً بايت مع مخزّنها؛ تحويلها قد
  * يقفل المستخدم خارج حسابه إن كُتبت برقم عربي يوم إنشائه.
  */
-enum class InputDigitPolicy {
-    EnglishDigits {
-        override fun normalize(raw: String): String = CurrencyFormatter.normalizeDigits(raw)
-    },
-    Raw {
-        override fun normalize(raw: String): String = raw
-    };
-
-    abstract fun normalize(raw: String): String
-}
-
 /**
  * حقل الإدخال الوحيد المسموح في التطبيق — نظير Material3 `OutlinedTextField`
  * بنفس المعاملات، يزيدها بـ[digitPolicy] فقط. كل حقل (مبلغ، هاتف، رقم
@@ -47,6 +35,9 @@ enum class InputDigitPolicy {
  * `onValueChange` بعد هذا التحويل كما كانت.
  */
 @Composable
+// نفس مساحة معاملات Material3 OutlinedTextField عمداً — كل مواضع الاستدعاء
+// (125) تمرر معاملاتها هنا، والقاعدة تفحص تعريف الغلاف لا الاستدعاءات.
+@Suppress("LongParameterList")
 fun MarinaOutlinedTextField(
     value: String,
     onValueChange: (String) -> Unit,

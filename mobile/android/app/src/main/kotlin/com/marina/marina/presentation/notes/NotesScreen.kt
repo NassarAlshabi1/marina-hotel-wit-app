@@ -273,7 +273,12 @@ private fun NoteDialog(
         title = { Text(if (note == null) "ملاحظة جديدة" else "تعديل الملاحظة", style = AppTypography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                MarinaOutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("العنوان") }, singleLine = true)
+                MarinaOutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("العنوان") },
+                    singleLine = true
+                )
                 MarinaOutlinedTextField(
                     value = content,
                     onValueChange = { content = it },

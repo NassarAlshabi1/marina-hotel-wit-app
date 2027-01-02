@@ -14,7 +14,7 @@ import org.junit.Test
  */
 class EnglishDigitsFieldGuardTest {
 
-    private val wrapper = "com/marina/marina/presentation/common/EnglishDigitsTextField.kt"
+    private val wrapper = "com/marina/marina/presentation/common/MarinaOutlinedTextField.kt"
     private val forbidden = listOf("OutlinedTextField(", "TextField(", "BasicTextField(")
 
     private fun sourceRoot(): File {
