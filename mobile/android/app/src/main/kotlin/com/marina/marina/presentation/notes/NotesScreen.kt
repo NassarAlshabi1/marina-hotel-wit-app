@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.*
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import com.marina.marina.ui.components.MarinaPullToRefresh
 import com.marina.marina.ui.components.MarinaFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
@@ -272,8 +273,8 @@ private fun NoteDialog(
         title = { Text(if (note == null) "ملاحظة جديدة" else "تعديل الملاحظة", style = AppTypography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("العنوان") }, singleLine = true)
-                OutlinedTextField(
+                MarinaOutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("العنوان") }, singleLine = true)
+                MarinaOutlinedTextField(
                     value = content,
                     onValueChange = { content = it },
                     label = { Text("المحتوى") },

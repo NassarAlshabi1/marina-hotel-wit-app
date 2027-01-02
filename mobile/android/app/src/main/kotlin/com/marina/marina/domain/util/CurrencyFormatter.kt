@@ -97,7 +97,9 @@ object CurrencyFormatter {
      * an Arabic/Persian digit typed or pasted becomes its English
      * counterpart immediately, so no Arabic digit is ever displayed
      * or stored and no input is lost (rejection would drop it).
-     * Free Arabic text is never passed through here and stays intact.
+     * Owner rule (2027-01-02): EVERY editable field goes through
+     * MarinaOutlinedTextField, so free text gets English digits too; only
+     * credential fields (InputDigitPolicy.Raw) stay byte-exact.
      * This is the single central entry point; [normalizeDigits] and
      * [normalizeAmountInput] are its amount/general forms.
      */

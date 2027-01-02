@@ -14,7 +14,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,7 +62,7 @@ fun MarinaSearchTextField(
             runCatching { effectiveFocusRequester.requestFocus() }
         }
     }
-    OutlinedTextField(
+    MarinaOutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,

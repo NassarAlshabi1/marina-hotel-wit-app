@@ -21,7 +21,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.Scaffold
 import com.marina.marina.ui.components.MarinaPullToRefresh
 import com.marina.marina.ui.components.MarinaFab
@@ -150,7 +150,7 @@ fun BlacklistScreen(
                 Spacer(modifier = Modifier.padding(top = 12.dp))
             }
             // فحص يدوي لنزيل بالاسم/الهوية/الهاتف (فحص #2).
-            OutlinedTextField(
+            MarinaOutlinedTextField(
                 value = checkName,
                 onValueChange = { checkName = it },
                 label = { Text("فحص يدوي: اسم النزيل") },
@@ -160,7 +160,7 @@ fun BlacklistScreen(
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = checkId,
                     onValueChange = { checkId = CurrencyFormatter.normalizeIdInput(it) },
                     label = { Text("الهوية (اختياري)") },
@@ -168,9 +168,9 @@ fun BlacklistScreen(
                     singleLine = true,
                     modifier = Modifier.weight(1f)
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = checkPhone,
-                    onValueChange = { checkPhone = CurrencyFormatter.normalizeDigits(it) },
+                    onValueChange = { checkPhone = CurrencyFormatter.normalizePhoneInput(it) },
                     label = { Text("الهاتف (اختياري)") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
@@ -303,12 +303,12 @@ private fun BlacklistEditorDialog(
         title = { Text(if (initial == null) "إضافة للقائمة السوداء" else "تعديل") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم *") })
-                OutlinedTextField(value = nationalId, onValueChange = { nationalId = CurrencyFormatter.normalizeIdInput(it) }, label = { Text("رقم الهوية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), singleLine = true)
-                OutlinedTextField(value = phone, onValueChange = { phone = CurrencyFormatter.normalizeDigits(it) }, label = { Text("الهاتف") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
-                OutlinedTextField(value = nationality, onValueChange = { nationality = it }, label = { Text("الجنسية") }, singleLine = true)
-                OutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("السبب") })
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("ملاحظات") })
+                MarinaOutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم *") })
+                MarinaOutlinedTextField(value = nationalId, onValueChange = { nationalId = CurrencyFormatter.normalizeIdInput(it) }, label = { Text("رقم الهوية") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii), singleLine = true)
+                MarinaOutlinedTextField(value = phone, onValueChange = { phone = CurrencyFormatter.normalizePhoneInput(it) }, label = { Text("الهاتف") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
+                MarinaOutlinedTextField(value = nationality, onValueChange = { nationality = it }, label = { Text("الجنسية") }, singleLine = true)
+                MarinaOutlinedTextField(value = reason, onValueChange = { reason = it }, label = { Text("السبب") })
+                MarinaOutlinedTextField(value = notes, onValueChange = { notes = it }, label = { Text("ملاحظات") })
             }
         },
         confirmButton = {

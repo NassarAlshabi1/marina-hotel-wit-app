@@ -35,7 +35,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
+import com.marina.marina.presentation.common.InputDigitPolicy
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -143,9 +144,10 @@ fun CloudflareLoginScreen(
                         color = AppColors.TextSecondary
                     )
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = state.usernameField,
                         onValueChange = viewModel::onUsernameChange,
+                        digitPolicy = InputDigitPolicy.Raw,
                         label = { Text("اسم المستخدم") },
                         leadingIcon = { Icon(Icons.Default.PersonOutline, contentDescription = null) },
                         singleLine = true,
@@ -154,10 +156,12 @@ fun CloudflareLoginScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = state.passwordField,
                         onValueChange = viewModel::onPasswordChange,
+                        digitPolicy = InputDigitPolicy.Raw,
                         label = { Text("كلمة المرور") },
                         leadingIcon = { Icon(Icons.Outlined.Lock, contentDescription = null) },
                         singleLine = true,
@@ -179,6 +183,7 @@ fun CloudflareLoginScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    
                     Spacer(Modifier.height(16.dp))
                     androidx.compose.material3.Button(
                         onClick = viewModel::login,

@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
@@ -300,7 +301,7 @@ fun PaymentHistoryScreen(
                             "ويُحدَّث الرصيد والصندوق والتقارير، " +
                             "مع بقاء أثرها للتدقيق. متابعة؟"
                     )
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = reason,
                         onValueChange = { reason = it },
                         label = { Text("سبب الإلغاء") },

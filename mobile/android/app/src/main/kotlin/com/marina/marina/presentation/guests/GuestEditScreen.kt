@@ -48,7 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -520,7 +520,7 @@ fun GuestEditScreen(
                         )
                         Spacer(Modifier.height(12.dp))
                         Row {
-                            OutlinedTextField(
+                            MarinaOutlinedTextField(
                                 value = idIssueDate,
                                 onValueChange = {},
                                 readOnly = true,
@@ -539,7 +539,7 @@ fun GuestEditScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(Modifier.width(12.dp))
-                            OutlinedTextField(
+                            MarinaOutlinedTextField(
                                 value = idIssuePlace,
                                 onValueChange = {
                                     idIssuePlace = it
@@ -868,7 +868,7 @@ private fun GuestTextField(
     keyboardType: KeyboardType = KeyboardType.Text,
     onValueChange: (String) -> Unit
 ) {
-    OutlinedTextField(
+    MarinaOutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
@@ -896,7 +896,7 @@ private fun GuestDropdown(
         expanded = expanded,
         onExpandedChange = { if (enabled) expanded = !expanded }
     ) {
-        OutlinedTextField(
+        MarinaOutlinedTextField(
             value = display,
             onValueChange = {},
             readOnly = true,
@@ -1060,7 +1060,7 @@ private fun BookingRoomCard(
                 }
             }
             Spacer(Modifier.height(12.dp))
-            OutlinedTextField(
+            MarinaOutlinedTextField(
                 value = checkinDate,
                 onValueChange = {},
                 readOnly = true,
@@ -1133,7 +1133,7 @@ private fun BookingRoomCard(
                     onSelect = onDiscountTypeSelect
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = discountText,
                     onValueChange = onDiscountChange,
                     enabled = false,
@@ -1146,7 +1146,7 @@ private fun BookingRoomCard(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = discountStart,
                     onValueChange = {},
                     readOnly = true,

@@ -229,6 +229,34 @@ describe('hotel day boundary 14:01 Asia/Aden', () => {
     const nextReport = await buildDailyReport(env.DB, NEXT, NEXT);
     expect(nextReport.finance.revenue).toBe(33000);
   });
+
+  // قفل الانحدار لبند P1 رقم 6 في «تقرير-تشخيص-اليوم-الفندقي.md»: المغادرات
+  // والمتأخرات كانت تُقارن ببادئة `substr(...,1,10)` التقويمية الخام، فكانت
+  // مغادرة 01: عدن تُحسب في تقرير اليوم الفندقي التالي خطأً. الآن عبر
+  // hotelDayExpr فقط (التوقيت الفعلي، لا المفتاح) وhotel_day_checkout.
+  it('buckets departures and overdue by hotel checkout day, not calendar prefix', async () => {
+    await seedRoom('101', 'محجوزة');
+    await seedRoom('102', 'محجوزة');
+    await seedRoom('103', 'محجوزة');
+    await seedRoom('104', 'محجوزة');
+    // مغادرة فعلية 01:00 عدن من NEXT: قبل الحدّ → اليوم الفندقي DAY.
+    await seedBooking({ room: '101', status: 'مكتمل', checkin: '2026-12-22', checkout: NEXT, actualCheckout: `${NEXT}T01:00:00` });
+    // مغادرة فعلية 14:01 عدن من NEXT: بعد الحدّ → NEXT.
+    await seedBooking({ room: '102', status: 'مكتمل', checkin: '2026-12-22', checkout: NEXT, actualCheckout: `${NEXT} 14:01:00` });
+    // مغادرة مجدولة 01:00 عدن من NEXT (نشط بلا مغادرة فعلية): اليوم الفندقي DAY.
+    await seedBooking({ room: '103', status: 'محجوزة', checkin: '2026-12-22', checkout: `${NEXT}T01:00:00` });
+    // مغادرة مجدولة 14:01 عدن من NEXT: NEXT.
+    await seedBooking({ room: '104', status: 'محجوزة', checkin: '2026-12-22', checkout: `${NEXT} 14:01:00` });
+
+    const dayReport = await buildDailyReport(env.DB, DAY, DAY);
+    expect(dayReport.movement).toEqual({ arrivals: 0, departuresActual: 1, departuresScheduled: 1 });
+
+    const nextReport = await buildDailyReport(env.DB, NEXT, NEXT);
+    expect(nextReport.movement).toEqual({ arrivals: 0, departuresActual: 1, departuresScheduled: 1 });
+    // 103 فقط: يوم مغادرتها الفندقي DAY < NEXT وما زالت نشطة بلا مغادرة فعلية.
+    // 104 يوم مغادرتها الفندقي NEXT فليست متأخرة بعد.
+    expect(nextReport.alerts.join('\n')).toContain('حجوزات متأخرة عن المغادرة: 1');
+  });
 });
 
 describe('hotelDayExpr offsets and single-digit hour (regression)', () => {

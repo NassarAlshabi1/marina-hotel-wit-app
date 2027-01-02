@@ -8,7 +8,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -52,7 +52,7 @@ fun TelegramSetupDialog(
             Column(modifier = Modifier.fillMaxWidth()) {
                 Text(description, color = AppColors.TextPrimary)
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = botToken,
                     onValueChange = {
                         botToken = TelegramCredentialValidator.normalizeToken(it)
@@ -72,7 +72,7 @@ fun TelegramSetupDialog(
                 TextButton(onClick = { showToken = !showToken }) {
                     Text(if (showToken) "إخفاء التوكن" else "إظهار التوكن")
                 }
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = chatId,
                     onValueChange = {
                         chatId = TelegramCredentialValidator.normalizeChatId(it)

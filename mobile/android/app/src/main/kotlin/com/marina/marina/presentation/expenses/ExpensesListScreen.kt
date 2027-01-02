@@ -9,6 +9,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import com.marina.marina.ui.components.marinaTouchTarget
 import com.marina.marina.ui.components.MarinaPullToRefresh
 import com.marina.marina.ui.components.MarinaFab
@@ -681,7 +682,7 @@ private fun ExpenseDialog(
                     }
                 }
 
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = amount,
                     onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it) },
                     label = { Text("المبلغ") },
@@ -689,7 +690,7 @@ private fun ExpenseDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
                     label = { Text("الوصف") },
@@ -778,7 +779,7 @@ private fun TypeDropdown(
 ) {
     var expanded by remember { mutableStateOf(false) }
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-        OutlinedTextField(
+        MarinaOutlinedTextField(
             value = selected,
             onValueChange = {},
             readOnly = true,
@@ -823,7 +824,7 @@ private fun EmployeeDropdown(
         ?: archived?.takeIf { it.id == selectedId }?.let { archivedLabel(it) }
         ?: ""
     ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = it }) {
-        OutlinedTextField(
+        MarinaOutlinedTextField(
             value = selectedLabel,
             onValueChange = {},
             readOnly = true,

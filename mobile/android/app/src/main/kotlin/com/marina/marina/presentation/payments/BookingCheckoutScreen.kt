@@ -8,6 +8,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import com.marina.marina.ui.components.MarinaSnackbarHost
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -402,7 +403,7 @@ private fun CheckoutAddPaymentDialog(
         title = { Text("إضافة دفعة جديدة", style = AppTypography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = amount,
                     onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it); amountError = null },
                     label = { Text("المبلغ *") },
@@ -452,7 +453,7 @@ private fun CheckoutAddPaymentDialog(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
                     label = { Text("ملاحظات") },

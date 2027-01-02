@@ -123,4 +123,4 @@ fun AppBarSyncIconButton(
 
 /** تنسيق الكميات كما يعرضها Dart (أعداد صحيحة بلا فاصلة عشرية). */
 fun formatQuantity(value: Double): String =
-    if (value == value.toLong().toDouble()) value.toLong().toString() else value.toString()
+    value.toLong().toString()

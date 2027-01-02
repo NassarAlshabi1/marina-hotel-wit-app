@@ -31,7 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -106,7 +106,7 @@ internal fun PaymentDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = amount,
                     onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it); amountError = null },
@@ -118,7 +118,7 @@ internal fun PaymentDialog(
                     singleLine = true
                 )
                 if (request.method == PayMethodUi.CARD) {
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         textStyle = PaymentInputTextStyle,
                         value = cardDigits,
                         onValueChange = { cardDigits = CurrencyFormatter.normalizeAmountInput(it).take(4) },
@@ -129,7 +129,7 @@ internal fun PaymentDialog(
                     )
                 }
                 if (request.method == PayMethodUi.TRANSFER) {
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         textStyle = PaymentInputTextStyle,
                         value = bank,
                         onValueChange = { bank = it },
@@ -139,7 +139,7 @@ internal fun PaymentDialog(
                     )
                 }
                 if (request.method == PayMethodUi.TRANSFER || request.method == PayMethodUi.CHECK) {
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         textStyle = PaymentInputTextStyle,
                         value = reference,
                         onValueChange = { reference = CurrencyFormatter.normalizeDigits(it) },
@@ -160,7 +160,7 @@ internal fun PaymentDialog(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = notes,
                     onValueChange = { notes = it },
@@ -327,7 +327,7 @@ internal fun NegotiatedRateDialog(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("أدخل قيمة الزيادة المتفق عليها لكل ليلة:")
                 Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = increaseText,
                     onValueChange = { increaseText = CurrencyFormatter.normalizeAmountInput(it) },
@@ -339,7 +339,7 @@ internal fun NegotiatedRateDialog(
                     singleLine = true
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = effectiveDay,
                     onValueChange = {},
@@ -421,7 +421,7 @@ internal fun NegotiatedRateDialog(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = reason,
                     onValueChange = { reason = it },
@@ -1219,7 +1219,7 @@ internal fun DiscountDialog(
                 HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
                 Text("مبلغ الخصم الجديد:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = amountText,
                     onValueChange = { amountText = CurrencyFormatter.normalizeAmountInput(it) },
@@ -1246,7 +1246,7 @@ internal fun DiscountDialog(
                     singleLine = true
                 )
                 Spacer(Modifier.height(8.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     textStyle = PaymentInputTextStyle,
                     value = reason,
                     onValueChange = { reason = it },

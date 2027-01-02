@@ -35,7 +35,7 @@ import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import com.marina.marina.ui.components.MarinaSnackbarHost
@@ -226,7 +226,7 @@ fun CreateDebtFromBookingScreen(
                     Spacer(Modifier.height(16.dp))
                     DebtSummary(data)
                     Spacer(Modifier.height(16.dp))
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = state.amountText,
                         onValueChange = { viewModel.setAmountText(CurrencyFormatter.normalizeAmountInput(it)) },
                         label = { Text("مبلغ الدين", style = LabelStyle) },
@@ -238,7 +238,7 @@ fun CreateDebtFromBookingScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(16.dp))
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = state.notes,
                         onValueChange = viewModel::setNotes,
                         label = { Text("ملاحظات", style = LabelStyle) },
@@ -333,7 +333,7 @@ private fun BookingSelector(
                 expanded = expanded,
                 onExpandedChange = { expanded = it }
             ) {
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = selectedBooking?.let { "${it.roomNumber} - ${it.guestName}" } ?: "",
                     onValueChange = {},
                     readOnly = true,
@@ -459,7 +459,7 @@ private fun DateRangeSelector(
 
 @Composable
 private fun DateField(label: String, value: String) {
-    OutlinedTextField(
+    MarinaOutlinedTextField(
         value = value,
         onValueChange = {},
         readOnly = true,

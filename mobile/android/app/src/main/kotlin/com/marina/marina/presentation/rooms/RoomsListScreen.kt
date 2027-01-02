@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.*
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import com.marina.marina.ui.components.MarinaPullToRefresh
 import com.marina.marina.ui.components.MarinaFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
@@ -439,21 +440,21 @@ private fun RoomDialog(
         title = { Text(if (isEdit) "تعديل الغرفة" else "إضافة غرفة جديدة", style = AppTypography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = number,
-                    onValueChange = { if (!isEdit) number = CurrencyFormatter.normalizeDigits(it) },
+                    onValueChange = { if (!isEdit) number = CurrencyFormatter.normalizeDigits(it).filter { c -> c.isLetterOrDigit() } },
                     label = { Text("رقم الغرفة") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     enabled = !isEdit,
                     singleLine = true
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = type,
                     onValueChange = { type = it },
                     label = { Text("النوع") },
                     singleLine = true
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = price,
                     onValueChange = { price = CurrencyFormatter.normalizeAmountInput(it); priceError = null },
                     label = { Text("السعر / الليلة (ريال)") },

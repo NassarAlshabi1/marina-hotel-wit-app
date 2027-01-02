@@ -46,7 +46,7 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MenuAnchorType
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.MaterialTheme
@@ -651,7 +651,9 @@ private fun InformationEditorDialog(
     var entryDate by remember {
         mutableStateOf(
             existing?.entryDate ?: if (existing == null) {
-                SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Aden") }.format(Date())
+                // اليوم الفندقي لا التقويمي (حدّ 14:01 عدن): تسجيل الساعة 01:00
+                // يخص اليوم الفندقي السابق — نظير بقية مفاتيح «اليوم» في التطبيق.
+                InformationViewModel.defaultEntryDate()
             } else {
                 ""
             }
@@ -677,9 +679,9 @@ private fun InformationEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = room,
-                    onValueChange = { room = CurrencyFormatter.normalizeDigits(it); roomError = false },
+                    onValueChange = { room = CurrencyFormatter.normalizeDigits(it).filter { c -> c.isLetterOrDigit() }; roomError = false },
                     label = { Text("رقم الغرفة") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     isError = roomError && room.trim().isEmpty(),
@@ -689,7 +691,7 @@ private fun InformationEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = guestName,
                     onValueChange = { guestName = it; guestNameError = false },
                     label = { Text("اسم النزيل") },
@@ -700,7 +702,7 @@ private fun InformationEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = nationality,
                     onValueChange = { nationality = it; nationalityError = false },
                     label = { Text("الجنسية") },
@@ -711,7 +713,7 @@ private fun InformationEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = idNumber,
                     onValueChange = { idNumber = CurrencyFormatter.normalizeIdInput(it); idNumberError = false },
                     label = { Text("رقم الهوية") },
@@ -727,7 +729,7 @@ private fun InformationEditorDialog(
                     expanded = idTypeMenuExpanded,
                     onExpandedChange = { idTypeMenuExpanded = it }
                 ) {
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = selectedIdType,
                         onValueChange = {},
                         readOnly = true,
@@ -752,7 +754,7 @@ private fun InformationEditorDialog(
                         }
                     }
                 }
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = issueDate,
                     onValueChange = {},
                     readOnly = true,
@@ -765,21 +767,21 @@ private fun InformationEditorDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = issuePlace,
                     onValueChange = { issuePlace = it },
                     label = { Text("مكان الإصدار") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = governorate,
                     onValueChange = { governorate = it },
                     label = { Text("المحافظة") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = entryDate,
                     onValueChange = {},
                     readOnly = true,
@@ -793,7 +795,7 @@ private fun InformationEditorDialog(
                     modifier = Modifier.fillMaxWidth()
                 )
                 Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
                     label = { Text("الملاحظات") },

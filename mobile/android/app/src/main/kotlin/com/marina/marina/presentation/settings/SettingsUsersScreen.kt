@@ -44,7 +44,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
+import com.marina.marina.presentation.common.InputDigitPolicy
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -534,28 +535,31 @@ private fun AddUserDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = fullName, onValueChange = { fullName = it },
                     label = { Text("الاسم الكامل") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = username, onValueChange = { username = it },
+                MarinaOutlinedTextField(
+                    value = username, onValueChange = { username = it }, digitPolicy = InputDigitPolicy.Raw,
                     label = { Text("اسم المستخدم") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = password, onValueChange = { password = it },
+                
+                MarinaOutlinedTextField(
+                    value = password, onValueChange = { password = it }, digitPolicy = InputDigitPolicy.Raw,
                     label = { Text("كلمة المرور") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
-                    value = confirm, onValueChange = { confirm = it },
+                
+                MarinaOutlinedTextField(
+                    value = confirm, onValueChange = { confirm = it }, digitPolicy = InputDigitPolicy.Raw,
                     label = { Text("تأكيد كلمة المرور") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
+                
                 UserTypeDropdown(
                     types = AppUserTypes.addable,
                     selected = userType,
@@ -653,7 +657,7 @@ private fun EditUserDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text("المعلومات الأساسية", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = fullName, onValueChange = { fullName = it },
                     label = { Text("الاسم الكامل") }, singleLine = true,
                     leadingIcon = { Icon(Icons.Default.Person, contentDescription = null) },
@@ -678,16 +682,18 @@ private fun EditUserDialog(
                 )
 
                 Text("تغيير كلمة المرور (اختياري)", fontWeight = FontWeight.Bold, style = MaterialTheme.typography.bodyMedium)
-                OutlinedTextField(
-                    value = password, onValueChange = { password = it },
+                MarinaOutlinedTextField(
+                    value = password, onValueChange = { password = it }, digitPolicy = InputDigitPolicy.Raw,
                     label = { Text("كلمة المرور الجديدة") }, singleLine = true,
                     placeholder = { Text("اتركه فارغاً لعدم التغيير") },
                     leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                
+                MarinaOutlinedTextField(
                     value = confirm, onValueChange = { confirm = it },
+                    digitPolicy = InputDigitPolicy.Raw,
                     label = { Text("تأكيد كلمة المرور") }, singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth()
@@ -839,7 +845,7 @@ private fun UserTypeDropdown(
         expanded = expanded,
         onExpandedChange = { expanded = it }
     ) {
-        OutlinedTextField(
+        MarinaOutlinedTextField(
             value = labelFor(selected),
             onValueChange = {},
             readOnly = true,

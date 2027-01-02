@@ -36,6 +36,12 @@ class FullDatabaseExportService @Inject constructor(
         /** سقف صفوف الورقة في Excel (أقصى صف 1,048,576). */
         private const val MAX_ROWS = 1000000
         private const val MAX_COLS = 16384
+
+        /** جدول → أعمدة لا تُصدَّر (هاش كلمة المرور، توكن إشعارات الجهاز). */
+        private val REDACTED_COLUMNS: Map<String, Set<String>> = mapOf(
+            "app_users" to setOf("password"),
+            "devices" to setOf("fcm_token")
+        )
     }
 
     /**
@@ -177,41 +183,63 @@ class FullDatabaseExportService @Inject constructor(
                 "<sheetData>"
         )
         val safe = table.replace("\"", "\"\"")
-        sq.query("SELECT * FROM \"$safe\" LIMIT $MAX_ROWS").use { c ->
-            // صف العناوين
-            sb.append("<row r=\"1\">")
-            for (i in 0 until c.columnCount.coerceAtMost(MAX_COLS)) {
-                val col = colName(i)
-                sb.append("<c r=\"").append(col).append("1\" t=\"inlineStr\"><is><t>")
-                    .append(escapeXml(c.getColumnName(i))).append("</t></is></c>")
-            }
-            sb.append("</row>")
-            // الصفوف
-            var rowIdx = 2
-            while (c.moveToNext()) {
-                sb.append("<row r=\"").append(rowIdx).append("\">")
-                for (i in 0 until c.columnCount.coerceAtMost(MAX_COLS)) {
-                    val col = colName(i)
-                    when (c.getType(i)) {
-                        android.database.Cursor.FIELD_TYPE_NULL -> {}
-                        android.database.Cursor.FIELD_TYPE_INTEGER ->
-                            sb.append("<c r=\"").append(col).append(rowIdx).append("\"><v>")
-                                .append(c.getLong(i)).append("</v></c>")
-                        android.database.Cursor.FIELD_TYPE_FLOAT ->
-                            sb.append("<c r=\"").append(col).append(rowIdx).append("\"><v>")
-                                .append(c.getDouble(i)).append("</v></c>")
-                        android.database.Cursor.FIELD_TYPE_BLOB -> {}
-                        else -> sb.append("<c r=\"").append(col).append(rowIdx)
-                            .append("\" t=\"inlineStr\"><is><t>")
-                            .append(escapeXml(c.getString(i) ?: "")).append("</t></is></c>")
-                    }
+        // عمودان اثنان فقط هما المختاران (PRAGMA) لا `SELECT *`: هاش كلمة المرور
+        // وتوكن إشعارات الجهاز لا يخرجان في ملف نصي غير مشفّر يُشارك خارج التطبيق.
+        val columns = exportableColumns(sq, safe, table)
+        if (columns.isNotEmpty()) {
+            val projection = columns.joinToString(",") { "\"" + it.replace("\"", "\"\"") + "\"" }
+            sq.query("SELECT $projection FROM \"$safe\" LIMIT $MAX_ROWS").use { c ->
+                // صف العناوين
+                sb.append("<row r=\"1\">")
+                columns.forEachIndexed { i, name ->
+                    sb.append("<c r=\"").append(colName(i)).append("1\" t=\"inlineStr\"><is><t>")
+                        .append(escapeXml(name)).append("</t></is></c>")
                 }
                 sb.append("</row>")
-                rowIdx++
+                // الصفوف
+                var rowIdx = 2
+                while (c.moveToNext()) {
+                    sb.append("<row r=\"").append(rowIdx).append("\">")
+                    for (i in 0 until c.columnCount.coerceAtMost(MAX_COLS)) {
+                        val col = colName(i)
+                        when (c.getType(i)) {
+                            android.database.Cursor.FIELD_TYPE_NULL -> {}
+                            android.database.Cursor.FIELD_TYPE_INTEGER ->
+                                sb.append("<c r=\"").append(col).append(rowIdx).append("\"><v>")
+                                    .append(c.getLong(i)).append("</v></c>")
+                            android.database.Cursor.FIELD_TYPE_FLOAT ->
+                                sb.append("<c r=\"").append(col).append(rowIdx).append("\"><v>")
+                                    .append(c.getDouble(i)).append("</v></c>")
+                            android.database.Cursor.FIELD_TYPE_BLOB -> {}
+                            else -> sb.append("<c r=\"").append(col).append(rowIdx)
+                                .append("\" t=\"inlineStr\"><is><t>")
+                                .append(escapeXml(c.getString(i) ?: "")).append("</t></is></c>")
+                        }
+                    }
+                    sb.append("</row>")
+                    rowIdx++
+                }
             }
         }
         sb.append("</sheetData></worksheet>")
         return sb.toString()
+    }
+
+    /**
+     * أعمدة الاعتماد/الأجهزة المستثناة من تصدير Excel (بند ب/8 في
+     * docs/SECURITY_AUDIT_2027-01-02_AR.md): هاش كلمة المرور وتوكن إشعارات
+     * الجهاز ليسا بيانات فندقية، والملف نصي غير مشفّر يُشارك خارج التطبيق
+     * (وكان يُقرأ من مجلد خارجي على API 26-28). بقية أعمدة الجدول نفسه
+     * تبقى — لا يُسقط جدول كامل فلا تُفقد بيانات.
+     */
+    private fun exportableColumns(sq: androidx.sqlite.db.SupportSQLiteDatabase, quoted: String, table: String): List<String> {
+        val redacted = REDACTED_COLUMNS[table].orEmpty()
+        val names = mutableListOf<String>()
+        sq.query("PRAGMA table_info(\"$quoted\")").use { c ->
+            val nameIndex = c.getColumnIndexOrThrow("name")
+            while (c.moveToNext()) names += c.getString(nameIndex)
+        }
+        return names.filter { it !in redacted }.take(MAX_COLS)
     }
 
     /** فهرس عمود Excel: 0→A, 1→B, … 25→Z, 26→AA … */

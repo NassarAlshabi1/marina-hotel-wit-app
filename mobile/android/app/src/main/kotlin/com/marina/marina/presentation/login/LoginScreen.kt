@@ -32,7 +32,8 @@ import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
+import com.marina.marina.presentation.common.InputDigitPolicy
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -146,12 +147,13 @@ fun LoginScreen(
                                     )
                                 }
 
-                                OutlinedTextField(
+                                MarinaOutlinedTextField(
                                     value = username,
                                     onValueChange = {
                                         username = it
                                         usernameError = null
                                     },
+                                    digitPolicy = InputDigitPolicy.Raw,
                                     label = { Text("اسم المستخدم") },
                                     placeholder = { Text("أدخل اسم المستخدم") },
                                     leadingIcon = {
@@ -170,13 +172,15 @@ fun LoginScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = loginFieldColors()
                                 )
+                                
 
-                                OutlinedTextField(
+                                MarinaOutlinedTextField(
                                     value = password,
                                     onValueChange = {
                                         password = it
                                         passwordError = null
                                     },
+                                    digitPolicy = InputDigitPolicy.Raw,
                                     label = { Text("كلمة المرور") },
                                     placeholder = { Text("أدخل كلمة المرور") },
                                     leadingIcon = {
@@ -219,6 +223,7 @@ fun LoginScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = loginFieldColors()
                                 )
+                                
 
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,

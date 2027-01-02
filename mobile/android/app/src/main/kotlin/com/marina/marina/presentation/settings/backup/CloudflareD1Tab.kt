@@ -33,7 +33,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
+import com.marina.marina.presentation.common.InputDigitPolicy
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -160,7 +161,7 @@ fun CloudflareD1Tab(
                 Column(Modifier.padding(16.dp)) {
                     Text("إعدادات الاتصال", style = MaterialTheme.typography.titleSmall)
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = state.accountId,
                         onValueChange = { v ->
                             viewModel.updateConnection(CurrencyFormatter.normalizeIdInput(v), state.databaseId, state.apiToken, state.deviceLabel)
@@ -171,7 +172,7 @@ fun CloudflareD1Tab(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = state.databaseId,
                         onValueChange = { v ->
                             viewModel.updateConnection(state.accountId, CurrencyFormatter.normalizeIdInput(v), state.apiToken, state.deviceLabel)
@@ -182,11 +183,12 @@ fun CloudflareD1Tab(
                         modifier = Modifier.fillMaxWidth()
                     )
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = state.apiToken,
                         onValueChange = { v ->
                             viewModel.updateConnection(state.accountId, state.databaseId, v, state.deviceLabel)
                         },
+                        digitPolicy = InputDigitPolicy.Raw,
                         label = { Text("API Token (صلاحية D1 Edit يُنصح بها)") },
                         singleLine = true,
                         visualTransformation = if (state.obscureToken)
@@ -204,8 +206,9 @@ fun CloudflareD1Tab(
                         },
                         modifier = Modifier.fillMaxWidth()
                     )
+                    
                     Spacer(Modifier.height(10.dp))
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = state.deviceLabel,
                         onValueChange = { v ->
                             viewModel.updateConnection(state.accountId, state.databaseId, state.apiToken, v)

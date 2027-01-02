@@ -53,7 +53,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -326,7 +326,7 @@ fun CloudflareSyncSettingsScreen(
                     icon = Icons.Default.Public,
                     valueEllipsis = true
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = state.customUrlField,
                     onValueChange = viewModel::onCustomUrlFieldChange,
                     label = { Text("النطاق المخصّص (اختياري)") },

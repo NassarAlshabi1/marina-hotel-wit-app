@@ -50,7 +50,7 @@ import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -418,7 +418,7 @@ fun BookingEditScreen(
                     containerColor = AppColors.SurfaceColor
                 ) {
                     Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        OutlinedTextField(
+                        MarinaOutlinedTextField(
                             value = guestName,
                             onValueChange = { guestName = it },
                             modifier = Modifier.fillMaxWidth(),
@@ -429,7 +429,7 @@ fun BookingEditScreen(
                             },
                             singleLine = true
                         )
-                        OutlinedTextField(
+                        MarinaOutlinedTextField(
                             value = guestPhone,
                             onValueChange = { guestPhone = CurrencyFormatter.normalizePhoneInput(it) },
                             modifier = Modifier.fillMaxWidth(),
@@ -459,7 +459,7 @@ fun BookingEditScreen(
                             options = ID_TYPES,
                             onSelect = { idType = it }
                         )
-                        OutlinedTextField(
+                        MarinaOutlinedTextField(
                             value = idNumber,
                             onValueChange = { idNumber = CurrencyFormatter.normalizeIdInput(it) },
                             modifier = Modifier.fillMaxWidth(),
@@ -484,7 +484,7 @@ fun BookingEditScreen(
                                 },
                                 onClick = { pickerTarget = "idIssueDate" }
                             )
-                            OutlinedTextField(
+                            MarinaOutlinedTextField(
                                 value = idIssuePlace,
                                 onValueChange = { idIssuePlace = it },
                                 textStyle = AppTypography.bodyMedium.copy(
@@ -495,7 +495,7 @@ fun BookingEditScreen(
                                 singleLine = true
                             )
                         }
-                        OutlinedTextField(
+                        MarinaOutlinedTextField(
                             value = nationality,
                             onValueChange = { nationality = it },
                             modifier = Modifier.fillMaxWidth(),
@@ -509,7 +509,7 @@ fun BookingEditScreen(
                             },
                             singleLine = true
                         )
-                        OutlinedTextField(
+                        MarinaOutlinedTextField(
                             value = guestAddress,
                             onValueChange = { guestAddress = it },
                             modifier = Modifier.fillMaxWidth(),
@@ -567,7 +567,7 @@ fun BookingEditScreen(
                             options = STATUS_OPTIONS,
                             onSelect = { status = it }
                         )
-                        OutlinedTextField(
+                        MarinaOutlinedTextField(
                             value = nightsPreview(checkinDate, checkoutDate, booking).toString(),
                             onValueChange = {},
                             readOnly = true,
@@ -579,7 +579,7 @@ fun BookingEditScreen(
                             singleLine = true
                         )
                         booking?.actualCheckout?.let { actualCheckout ->
-                            OutlinedTextField(
+                            MarinaOutlinedTextField(
                                 value = actualCheckout,
                                 onValueChange = {},
                                 readOnly = true,
@@ -616,7 +616,7 @@ fun BookingEditScreen(
                             }
                         }
                         if (hasAdvancePayment) {
-                            OutlinedTextField(
+                            MarinaOutlinedTextField(
                                 value = advanceAmount,
                                 onValueChange = { advanceAmount = CurrencyFormatter.normalizeAmountInput(it) },
                                 modifier = Modifier.fillMaxWidth(),
@@ -638,7 +638,7 @@ fun BookingEditScreen(
                                 options = PAYMENT_METHODS,
                                 onSelect = { advanceMethod = it }
                             )
-                            OutlinedTextField(
+                            MarinaOutlinedTextField(
                                 value = advanceNotes,
                                 onValueChange = { advanceNotes = it },
                                 modifier = Modifier.fillMaxWidth(),
@@ -657,7 +657,7 @@ fun BookingEditScreen(
                     variant = MarinaCardVariant.Section,
                     containerColor = AppColors.SurfaceColor
                 ) {
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = notes,
                         onValueChange = { notes = it },
                         modifier = Modifier
@@ -894,7 +894,7 @@ private fun ReadOnlyPickField(
     onClick: () -> Unit
 ) {
     Box(modifier) {
-        OutlinedTextField(
+        MarinaOutlinedTextField(
             value = value,
             onValueChange = {},
             readOnly = true,
@@ -933,7 +933,7 @@ private fun RoomSelector(
         fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary
     )
     if (rooms.isEmpty()) {
-        OutlinedTextField(
+        MarinaOutlinedTextField(
             value = currentValue,
             onValueChange = {},
             readOnly = isNew,
@@ -951,7 +951,7 @@ private fun RoomSelector(
         expanded = expanded,
         onExpandedChange = { expanded = it }
     ) {
-        OutlinedTextField(
+        MarinaOutlinedTextField(
             value = currentValue,
             onValueChange = {},
             readOnly = true,
@@ -1000,7 +1000,7 @@ private fun DropdownField(label: String, value: String, options: List<String>, o
         expanded = expanded,
         onExpandedChange = { expanded = it }
     ) {
-        OutlinedTextField(
+        MarinaOutlinedTextField(
             value = value,
             onValueChange = {},
             readOnly = true,

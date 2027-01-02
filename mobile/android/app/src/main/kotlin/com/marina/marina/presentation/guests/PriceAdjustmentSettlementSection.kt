@@ -28,7 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.MenuAnchorType
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -861,7 +861,7 @@ private fun SettlementActionDialog(
                 if (action.kind != SettlementActionKind.STOP &&
                     action.kind != SettlementActionKind.RETRO_CANCEL
                 ) {
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = amountText,
                         onValueChange = {
                             amountText = CurrencyFormatter.normalizeAmountInput(it)
@@ -1097,7 +1097,7 @@ private fun SettlementActionDialog(
                         Spacer(Modifier.height(12.dp))
                     }
                 }
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
                     label = {
@@ -1343,7 +1343,7 @@ private fun SettlementActionDialog(
 
 @Composable
 private fun HotelDayField(label: String, day: LocalDate, onPick: () -> Unit) {
-    OutlinedTextField(
+    MarinaOutlinedTextField(
         value = day.toString(),
         onValueChange = {},
         readOnly = true,
@@ -1374,7 +1374,7 @@ private fun SettlementDropdown(
         expanded = expanded,
         onExpandedChange = { expanded = it }
     ) {
-        OutlinedTextField(
+        MarinaOutlinedTextField(
             value = options.firstOrNull { it.first == value }?.second ?: value,
             onValueChange = {},
             readOnly = true,

@@ -8,6 +8,7 @@ import com.marina.marina.domain.repository.GuestInfosRepository
 import com.marina.marina.domain.repository.SyncRepository
 import com.marina.marina.domain.session.UserSessionManager
 import com.marina.marina.domain.util.ArabicQuery
+import com.marina.marina.domain.util.HotelTimeEngine
 import com.marina.marina.presentation.common.AppSnackbar
 import com.marina.marina.ui.theme.AppColors
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -247,5 +248,21 @@ class InformationViewModel @Inject constructor(
                 tokens.all { token -> name.contains(token) }
             }
         }
+
+        /**
+         * القيمة الافتراضية لحقل «تاريخ الدخول» في محرر سجل معلومات جديد:
+         * **اليوم الفندقي** (حدّ 14:01 Asia/Aden) لا اليوم التقويمي —
+         * [HotelTimeEngine.hotelDayKey]. تسجيل نزيل الساعة 01:00 يخص اليوم
+         * الفندقي السابق، وهو نفس اليوم الذي تُحسب فيه ليلته وقيوده في
+         * كل الشاشات الأخرى، فلا يخرج في تقرير المعلومية بتاريخٍ لا يوافق
+         * اليوم الفندقي الذي دخل فيه. الوقت محقون للاختبار.
+         *
+         * انحراف مقصود عن نظير Dart (`DateFormat('yyyy-MM-dd').format(
+         * DateTime.now())` يكتب اليوم التقويمي) — بند P1 رقم 2 في
+         * «تقرير-تشخيص-اليوم-الفندقي.md». المستخدم يعدّل القيمة من
+         * منتقي التاريخ قبل الحفظ كما كان.
+         */
+        fun defaultEntryDate(nowMillis: Long = System.currentTimeMillis()): String =
+            HotelTimeEngine.hotelDayKey(nowMillis)
     }
 }

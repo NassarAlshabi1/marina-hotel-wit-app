@@ -63,7 +63,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -933,7 +933,7 @@ private fun PartialPaymentDialog(
                 HorizontalDivider()
                 Text("مبلغ الدفعة:", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = amount,
                     onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it); amountError = null },
                     isError = amountError != null,
@@ -954,7 +954,7 @@ private fun PartialPaymentDialog(
                         .fillMaxWidth()
                         .clickable { showDatePicker = true }
                 ) {
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = dateText,
                         onValueChange = {},
                         readOnly = true,
@@ -980,7 +980,7 @@ private fun PartialPaymentDialog(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text("ملاحظة (اختياري):", style = MaterialTheme.typography.bodySmall)
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
                     modifier = Modifier.fillMaxWidth(),
@@ -1118,7 +1118,7 @@ private fun DebtFormDialog(
         },
         text = {
             Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = guestName,
                     onValueChange = { guestName = it },
                     label = { Text("اسم النزيل*", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
@@ -1129,7 +1129,7 @@ private fun DebtFormDialog(
                 Spacer(Modifier.height(12.dp))
                 Row {
                     Box(modifier = Modifier.weight(1f).clickable { pickField = "checkin" }) {
-                        OutlinedTextField(
+                        MarinaOutlinedTextField(
                             value = checkinDate,
                             onValueChange = {},
                             readOnly = true,
@@ -1150,7 +1150,7 @@ private fun DebtFormDialog(
                     }
                     Spacer(Modifier.width(8.dp))
                     Box(modifier = Modifier.weight(1f).clickable { pickField = "checkout" }) {
-                        OutlinedTextField(
+                        MarinaOutlinedTextField(
                             value = checkoutDate,
                             onValueChange = {},
                             readOnly = true,
@@ -1171,7 +1171,7 @@ private fun DebtFormDialog(
                     }
                 }
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = debtReason,
                     onValueChange = { debtReason = it },
                     label = { Text("سبب الدين", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
@@ -1181,7 +1181,7 @@ private fun DebtFormDialog(
                 )
                 Spacer(Modifier.height(12.dp))
                 Row {
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = total,
                         onValueChange = { total = CurrencyFormatter.normalizeAmountInput(it) },
                         label = { Text("إجمالي المبلغ*", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
@@ -1191,7 +1191,7 @@ private fun DebtFormDialog(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
                     )
                     Spacer(Modifier.width(8.dp))
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = paid,
                         onValueChange = { paid = CurrencyFormatter.normalizeAmountInput(it) },
                         label = { Text("المدفوع", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
@@ -1202,7 +1202,7 @@ private fun DebtFormDialog(
                     )
                 }
                 Spacer(Modifier.height(12.dp))
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = CurrencyFormatter.formatAmount(remaining),
                     onValueChange = {},
                     readOnly = true,
@@ -1213,7 +1213,7 @@ private fun DebtFormDialog(
                 )
                 Spacer(Modifier.height(12.dp))
                 Row {
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = pledge,
                         onValueChange = { pledge = it },
                         label = { Text("الرهن", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
@@ -1222,7 +1222,7 @@ private fun DebtFormDialog(
                         singleLine = true
                     )
                     Spacer(Modifier.width(8.dp))
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = pledgeType,
                         onValueChange = { pledgeType = it },
                         label = { Text("نوع الرهن", fontSize = 13.sp, fontWeight = FontWeight.Bold) },
@@ -1245,7 +1245,7 @@ private fun DebtFormDialog(
                     )
                     Spacer(Modifier.height(12.dp))
                 }
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("ملاحظة إضافية", fontSize = 13.sp, fontWeight = FontWeight.Bold) },

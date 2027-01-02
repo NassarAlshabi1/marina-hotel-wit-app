@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
@@ -158,7 +159,7 @@ fun MaintenanceScreen(
                         1 -> {
                             item {
                                 MaintenanceCard("البحث في الحجر الصحي") {
-                                    OutlinedTextField(value = state.draftSearch, onValueChange = viewModel::editSearch,
+                                    MarinaOutlinedTextField(value = state.draftSearch, onValueChange = viewModel::editSearch,
                                         modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !busy,
                                         label = { Text("الجدول أو المعرف أو سبب الرفض") },
                                         leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) })

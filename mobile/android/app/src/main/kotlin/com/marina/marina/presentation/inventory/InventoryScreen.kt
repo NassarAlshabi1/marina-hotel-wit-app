@@ -39,7 +39,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -485,7 +485,7 @@ private fun AddItemDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = name,
                     onValueChange = { name = it; showNameError = false },
                     label = { Text("اسم الصنف") },
@@ -496,21 +496,21 @@ private fun AddItemDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = unit,
                     onValueChange = { unit = it },
                     label = { Text("الوحدة") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = category,
                     onValueChange = { category = it },
                     label = { Text("التصنيف (اختياري)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = initial,
                     onValueChange = { initial = CurrencyFormatter.normalizeAmountInput(it); showInitialError = false },
                     label = { Text("الرصيد الافتتاحي") },
@@ -524,7 +524,7 @@ private fun AddItemDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = minimum,
                     onValueChange = { minimum = CurrencyFormatter.normalizeAmountInput(it); showMinimumError = false },
                     label = { Text("حد التنبيه الأدنى") },
@@ -591,7 +591,7 @@ private fun MovementDialog(
         text = {
             Column {
                 Text("الصنف: ${item.name} (${formatQuantity(item.currentQuantity)} ${item.unit})")
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = quantity,
                     onValueChange = { quantity = CurrencyFormatter.normalizeAmountInput(it); showQuantityError = false },
                     label = { Text("الكمية (${item.unit})") },
@@ -603,7 +603,7 @@ private fun MovementDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("ملاحظة (اختياري)") },
@@ -657,7 +657,7 @@ private fun StockDialog(
         text = {
             Column {
                 Text("الرصيد الحالي: ${formatQuantity(item.currentQuantity)} ${item.unit}")
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = quantity,
                     onValueChange = { quantity = CurrencyFormatter.normalizeAmountInput(it); showQuantityError = false },
                     label = { Text("الرصيد الفعلي (${item.unit})") },
@@ -669,7 +669,7 @@ private fun StockDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().focusRequester(focusRequester)
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
                     label = { Text("ملاحظة (اختياري)") },

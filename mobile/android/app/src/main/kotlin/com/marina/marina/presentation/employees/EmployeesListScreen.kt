@@ -8,6 +8,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.*
+import com.marina.marina.presentation.common.MarinaOutlinedTextField
 import com.marina.marina.ui.components.MarinaPullToRefresh
 import com.marina.marina.ui.components.MarinaFab
 import com.marina.marina.ui.components.MarinaSnackbarHost
@@ -243,7 +244,7 @@ fun EmployeesListScreen(
                             )
                         }
                     }
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = date,
                         onValueChange = {
                             date = CurrencyFormatter.normalizeDateInput(it)
@@ -256,7 +257,7 @@ fun EmployeesListScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
                         singleLine = true
                     )
-                    OutlinedTextField(
+                    MarinaOutlinedTextField(
                         value = reason,
                         onValueChange = { reason = it },
                         label = { Text("سبب الإنهاء (اختياري)") },
@@ -471,7 +472,7 @@ private fun WithdrawalDialog(
                         FilterChip(selected = type == t, onClick = { type = t }, label = { Text(t, style = MaterialTheme.typography.bodySmall) })
                     }
                 }
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = amount,
                     onValueChange = { amount = CurrencyFormatter.normalizeAmountInput(it); amountError = null },
                     label = { Text("المبلغ (ريال)") },
@@ -480,7 +481,7 @@ private fun WithdrawalDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
-                OutlinedTextField(
+                MarinaOutlinedTextField(
                     value = reason,
                     onValueChange = { reason = it },
                     label = { Text("ملاحظات (اختياري)") },
@@ -546,9 +547,9 @@ private fun EmployeeDialog(
         title = { Text(if (employee == null) "إضافة موظف" else "تعديل الموظف", style = AppTypography.titleLarge) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم") }, singleLine = true)
-                OutlinedTextField(value = position, onValueChange = { position = it }, label = { Text("المنصب") }, singleLine = true)
-                OutlinedTextField(
+                MarinaOutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("الاسم") }, singleLine = true)
+                MarinaOutlinedTextField(value = position, onValueChange = { position = it }, label = { Text("المنصب") }, singleLine = true)
+                MarinaOutlinedTextField(
                     value = salary,
                     onValueChange = { salary = CurrencyFormatter.normalizeAmountInput(it); salaryError = null },
                     label = { Text("الراتب الأساسي (ريال)") },
@@ -557,7 +558,7 @@ private fun EmployeeDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     singleLine = true
                 )
-                OutlinedTextField(value = phone, onValueChange = { phone = CurrencyFormatter.normalizeDigits(it) }, label = { Text("الهاتف") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
+                MarinaOutlinedTextField(value = phone, onValueChange = { phone = CurrencyFormatter.normalizePhoneInput(it) }, label = { Text("الهاتف") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone), singleLine = true)
             }
         },
         confirmButton = {
