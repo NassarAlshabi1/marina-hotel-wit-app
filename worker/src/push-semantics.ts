@@ -300,13 +300,31 @@ const LINK_FIELDS: Record<string, LinkSpec[]> = {
   inventory_transactions: [{ field: 'item_local_uuid', target: 'inventory_items' }],
 };
 
-/** أعمدة يختمها الخادم أو يشتقها — لا تُطلب من العميل عند الإنشاء. */
+/**
+ * أعمدة يختمها الخادم أو يشتقها — لا تُطلب من العميل عند الإنشاء.
+ *
+ * ✅ جذري (تشخيص "مزامنة المصروفات/سحب الرواتب لا تعمل" — دفتر
+ * تعارضات 2027-01-02): كل إنشاء لـ`expenses`/`salary_withdrawals`
+ * كان يُدفن فوراً بـ`validation_error: last_modified: required field
+ * missing on create` رغم أن `createRecord` (database.ts:2386-2388,
+ * 2893-2895) يملأ `last_modified`/`created_at_epoch`/
+ * `last_modified_epoch` دوماً حين تغيب — بلا شرط. الفحص هنا كان
+ * يعتمد بدل ذلك على `dflt_value` الحي من `PRAGMA table_info` لتقرير
+ * إن كان العمود "له افتراضي"؛ أي انجراف مخطط حقيقي بين D1 المنشورة
+ * و`schema.sql` (الجدول الحي بلا `DEFAULT 0` الذي يحمله المصدر حالياً)
+ * يجعل هذا الفحص يرفض كل إنشاء رغم أن الخادم نفسه لا يحتاج القيمة من
+ * العميل إطلاقاً. هذه الأعمدة الثلاثة مُدرَجة هنا كي يطابق الفحص
+ * السلوك الفعلي لـ`createRecord` بلا اعتماد هش على مخطط D1 الحي.
+ */
 const SERVER_STAMPED_COLUMNS = new Set([
   'id',
   'local_uuid',
   'created_at',
   'updated_at',
   'server_id',
+  'last_modified',
+  'created_at_epoch',
+  'last_modified_epoch',
 ]);
 
 const columnMetaCache = new Map<
