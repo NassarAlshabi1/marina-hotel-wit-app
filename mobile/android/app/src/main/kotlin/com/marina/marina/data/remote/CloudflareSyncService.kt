@@ -550,16 +550,20 @@ class CloudflareSyncService @Inject constructor(
                 )
             }
             try {
-                if (operations.any { it.entity == "expenses" && it.operation != "delete" && it.data["expense_kind"] != null }) {
-                    // An older Worker silently filters unknown columns. Never
-                    // send a typed financial edit until server AND schema opt in.
-                    val health = withTimeout(8_000L) { api.d1Health().awaitProbeResponse() }
-                    val capability = health.body()
-                    check(health.isSuccessful && capability?.status == "ok" && capability.d1 == "ok" &&
-                        capability.expenseKindSupported == true) {
-                        "يلزم تحديث Worker وترحيل D1 رقم 0015 قبل رفع أنواع المصروفات؛ بقيت التغييرات محلياً"
-                    }
-                }
+                // ✅ جذري لا ترقيعي (تشخيص "مزامنة المصروفات لا تعمل"):
+                // كان يُحجب كل دفعة فيها مصروف مصنَّف خلف فحص قدرة
+                // استباقي (GET /api/health/d1) — أي تعثر في ذلك الفحص
+                // وحده (مهلة 8 ثوانٍ، Worker قديم لا يُرجع الحقل، شبكة
+                // متذبذبة) كان يرمي استثناءً يُصنَّف "عابر" فيُعاد محاولة
+                // الدفعة كاملة إلى ما لا نهاية بلا أي تقدّم — لا المصروف
+                // يُرفع ولا الدفعة تتخطّاه. الفحص كان زائداً أصلاً: الخادم
+                // يتعامل مع عمود غير معروف بأمان تام عبر whitelist حي
+                // بالمخطط الفعلي (`cleanInsertRecord`/`buildUpdateStatement`
+                // في database.ts) — لا "no such column"، والعملية تنجح دوماً (توافق أمامي)
+                // مع تعارض مرئي غير حاجب (`dropped_fields`) يلتقطه
+                // [OutboxRepository] إن أُسقط العمود فعلاً. إسقاط الفحص
+                // هنا يزيل نقطة الفشل الوحيدة ويترك الشبكة والخادم
+                // يحكمان النتيجة الفعلية بدل تخمين محلي مسبق.
                 var response = api.push(WorkerPushRequest(operations)).execute()
 
                 // ✅ P0-18: Handle 401 by re-login (token kept until a new one succeeds), then retry once
