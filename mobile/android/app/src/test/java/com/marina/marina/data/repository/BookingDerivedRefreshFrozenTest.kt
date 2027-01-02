@@ -55,6 +55,17 @@ class BookingDerivedRefreshFrozenTest {
         db.close()
     }
 
+    // مرساة زمنية **نسبية**: كان الاختبار يبني الإقامة بتواريخ ثابتة
+    // (2026-01-01T14:01) فانكسر في 2027-01-02 14:01 عدن حين تجاوزت
+    // «الليالي منذ الدخول» سقف MAX_NIGHTS = 366 (خطأ سنة كاملة يجمّد
+    // البناء) — فصار البناء يرد false رغم ثبات المنطق. الآن تُبنى
+    // الإقامة دائماً كنشطة منذ نحو 36 ساعة، والدخول **على حدّ 14:01
+    // نفسه** (hotelDayStart) كالأصل الثابت: بهذا تمتد المكتملة ليلةَ
+    // فندقية واحدة بالضبط (checkin+24h−1s يقع قبل حدّ اليوم التالي)،
+    // والنشطة تعدّ ليلتين/ثلاث ≤ السقف مع «الليلة الجارية تُحسب».
+    private val checkinMillis: Long =
+        HotelTimeEngine.hotelDayStart(System.currentTimeMillis() - 36L * 60L * 60L * 1000L)
+
     private suspend fun seed(price: Double, completed: Boolean, roomUuid: String = "frozen-room"): Long {
         db.roomsDao().insert(
             RoomEntity(roomNumber = "101", type = "single", price = price, status = "محجوزة", localUuid = roomUuid)
@@ -62,8 +73,15 @@ class BookingDerivedRefreshFrozenTest {
         return db.bookingsDao().insert(
             BookingEntity(
                 roomNumber = "101", guestName = "ضيف", guestPhone = "", guestNationality = "يمني",
-                checkinDate = "2026-01-01T14:01:00", checkoutDate = "2026-01-03T14:01:00",
-                actualCheckout = if (completed) "2026-01-02T14:00:59" else null,
+                checkinDate = HotelTimeEngine.formatIso(checkinMillis),
+                // المكتملة: مغادرتها المجدولة في الماضي أيضاً — مستقبلها
+                // يُبقي الصف «داخل إقامته» فيمنع مسار التجميد ويسعّر من جديد.
+                checkoutDate = HotelTimeEngine.formatIso(
+                    if (completed) checkinMillis + 24L * 60L * 60L * 1000L - 1000L
+                    else checkinMillis + 48L * 60L * 60L * 1000L
+                ),
+                actualCheckout = if (completed)
+                    HotelTimeEngine.formatIso(checkinMillis + 24L * 60L * 60L * 1000L - 1000L) else null,
                 status = if (completed) "مكتمل" else "نشط", localUuid = "frozen-b1",
                 calculatedNights = 1, expectedNights = 2,
                 totalDueCached = 90.0
@@ -73,8 +91,9 @@ class BookingDerivedRefreshFrozenTest {
 
     private suspend fun seedNight(bookingId: Long) = db.bookingNightsDao().insert(
         BookingNightEntity(
-            bookingLocalId = bookingId, hotelDayKey = "2026-01-01",
-            nightStart = "2026-01-01 14:01:00", nightEnd = "2026-01-02 14:00:59",
+            bookingLocalId = bookingId, hotelDayKey = HotelTimeEngine.hotelDayKey(checkinMillis),
+            nightStart = HotelTimeEngine.formatIso(checkinMillis),
+            nightEnd = HotelTimeEngine.formatIso(checkinMillis + 24L * 60L * 60L * 1000L - 1000L),
             nightlyRate = 100.0, baseRate = 100.0, adjustment = -10.0, finalRate = 90.0,
             sequence = 1, localUuid = "frozen-night-1", bookingUuidCache = "frozen-b1"
         )
@@ -82,7 +101,8 @@ class BookingDerivedRefreshFrozenTest {
 
     private suspend fun seedPayment(bookingId: Long, amount: Double) = db.paymentsDao().insert(
         PaymentEntity(
-            bookingLocalId = bookingId, amount = amount, paymentDate = "2026-01-01",
+            bookingLocalId = bookingId, amount = amount,
+            paymentDate = HotelTimeEngine.hotelDayKey(checkinMillis),
             paymentMethod = "cash", revenueType = "room", localUuid = "frozen-pay-$amount"
         )
     )
