@@ -6,13 +6,13 @@ name: Android Release APK Build
 on:
   push:
     branches:
-      - agent/wave-cloud-bi9f
-      - agent/pulse-storm-pdj1
+      - agent/drift-stone-xfbh
+    
       - agent/android-cloudflare
       - agent/nights-rebuild-after-pull
     paths:
       - 'mobile/android/**'
-      - 'mobile/Keystore.txt'
+      - 'config/detekt/**'
       - '.github/workflows/android-kotlin-build.yml'
   workflow_dispatch:
 
@@ -24,6 +24,9 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # اعتماد الدخول التلقائي للـ Worker — من الأسرار فقط (انظر SECURITY.md).
+  MARINA_WORKER_USERNAME: ${{ secrets.MARINA_WORKER_USERNAME }}
+  MARINA_WORKER_PASSWORD: ${{ secrets.MARINA_WORKER_PASSWORD }}
   APK_ROOTS: mobile/build/app/outputs/apk mobile/android/app/build/outputs/apk
 
 jobs:
@@ -57,13 +60,14 @@ jobs:
             ${{ runner.os }}-gradle-
 
       - name: Restore signing keystore
+        env:
+          MARINA_KEYSTORE_BASE64: ${{ secrets.MARINA_KEYSTORE_BASE64 }}
+          MARINA_KEYSTORE_PASSWORD: ${{ secrets.MARINA_KEYSTORE_PASSWORD }}
+          MARINA_KEY_ALIAS: ${{ secrets.MARINA_KEY_ALIAS }}
+          MARINA_KEY_PASSWORD: ${{ secrets.MARINA_KEY_PASSWORD }}
+          MARINA_KEYSTORE_SHA256: ${{ secrets.MARINA_KEYSTORE_SHA256 }}
         working-directory: .
-        run: |
-          grep -oP '(?<=KEYSTORE_BASE64: )[A-Za-z0-9+/=]+' mobile/Keystore.txt \
-            | base64 -d > mobile/android/app/marina-hotel-key.jks
-          sha256sum mobile/android/app/marina-hotel-key.jks
-          echo "4f6e5c58abc68e20f842c868060d515fe2d64d4964572d17ecf9ac04bb7fb865  mobile/android/app/marina-hotel-key.jks" | sha256sum -c -
-
+        run: ./.github/scripts/android-restore-signing-key.sh
       - name: Ensure Android SDK components
         run: |
           set -x
@@ -82,6 +86,25 @@ jobs:
           ls "$ANDROID_HOME/platforms" 2>/dev/null || true
           echo "--- installed build-tools ---"
           ls "$ANDROID_HOME/build-tools" 2>/dev/null || true
+
+      # بوابة detekt حاجبة: القواعد كلها مفعّلة مع أساس config/detekt/
+      # detekt-baseline.xml مع ignoreFailures=false (app/build.gradle) — أي ملاحظة
+      # جديدة خارجة عن الأساس تفشل البناء قبل الاختبارات. كانت الخطوة
+      # في workflows أخرى إعلامية (|| true) فلم تحمِ هذا الفرع أبداً.
+      - name: Detekt static analysis (blocking, baseline-gated)
+        run: |
+          set -o pipefail
+          ./gradlew :app:detekt --console=plain 2>&1 \
+            | tee "$RUNNER_TEMP/android-detekt.log"
+
+      - name: Upload detekt report (evidence)
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: marina-detekt-report
+          path: mobile/build/app/reports/detekt/
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Run unit tests (launch smoke + domain logic)
         run: |
